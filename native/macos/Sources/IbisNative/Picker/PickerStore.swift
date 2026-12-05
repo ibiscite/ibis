@@ -109,7 +109,7 @@ final class PickerStore: ObservableObject {
     /// Return pressed before the engine caught up, bound to the query it was
     /// pressed on and the highlight on screen for that query, if any. It runs
     /// once, when that query settles; any new input drops it.
-    private var pendingReturn: (copyOnly: Bool, query: String, shown: IbisDelivery?, seen: ItemRef?)?
+    private var pendingReturn: (copyOnly: Bool, query: String, shown: IbisDelivery?, seen: ItemRef?, runAction: Bool)?
     /// Each reference's details as last sent, until that intent's own reply
     /// arrives, so an older reply never overwrites what is being typed.
     private var sentDetails: [ItemRef: PickerDetails] = [:]
@@ -159,6 +159,10 @@ final class PickerStore: ObservableObject {
     var sections: [PickerSection] { state?.sections ?? [] }
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
+    var peekRow: PickerRow? {
+        guard let peek else { return nil }
+        return rows.first { $0.id == peek } ?? (state?.palette != nil ? entry(peek)?.row : nil)
+    }
     var resumed: String? { isOpening ? nil : state?.resumed }
     var citation: [PickerEntry] { practicing ? [] : state?.citation ?? [] }
     var added: [PickerEntry] { citation.filter(\.added) }
@@ -260,6 +264,11 @@ final class PickerStore: ObservableObject {
     }
 
     func dismissNotice(_ notice: PickerNotice) {
+        if notice.kind == .onlineResult {
+            send(.dismissOnlineResult)
+            restoreSearchFocus()
+            return
+        }
         guard let prompt = notice.prompt else { return }
         send(.noticeFeedback(feedback: .dismissed, opening: notice.opening, prompt: prompt))
         restoreSearchFocus()
@@ -753,6 +762,7 @@ final class PickerStore: ObservableObject {
         guard let pending = pendingReturn, settled else { return }
         pendingReturn = nil
         guard pending.query == query else { return }
+        if pending.runAction, runPalette() { return }
         if state?.citationDecided == true || (pending.seen != nil && pending.seen == highlight) {
             deliver(copyOnly: pending.copyOnly, shown: pending.shown)
         }
@@ -764,7 +774,10 @@ final class PickerStore: ObservableObject {
         if !showsList { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }
         // Peek follows the highlight, as Quick Look follows the selection.
-        if peek != nil { peek = highlight.flatMap { item in rows.contains { $0.id == item } ? item : nil } }
+        if peek != nil {
+            peek = next.palette == nil ? highlight.flatMap { item in rows.contains { $0.id == item } ? item : nil }
+                : citation.last?.row.id
+        }
         if let editing { examples(for: editing) }
         announcer.update(from: previous, to: next, after: intent) { [weak self] in $0.post(in: self) }
         panel?.fitHeight()
@@ -781,7 +794,8 @@ final class PickerStore: ObservableObject {
 
     /// ⇧↩ in search: what is typed and highlighted joins the citation; the field clears.
     func add() {
-        guard !practicing, !rows.isEmpty, editing == nil else { return }
+        guard !practicing, !rows.isEmpty, editing == nil,
+              !query.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(">") else { return }
         // A row already added stays as it is, and so does the search.
         if settled, let highlight, isAdded(highlight) { return }
         query = ""
@@ -915,19 +929,20 @@ final class PickerStore: ObservableObject {
 
     /// Return delivers what the footer shows, once the engine has caught up.
     /// ⌥Return copies it instead of pasting.
-    func deliver(copyOnly: Bool = false) {
+    func deliver(copyOnly: Bool = false, runAction: Bool = false) {
         // A footer still waiting for the engine says Copy, so this Return copies.
         let shown = pasteDecision == IbisPasted && !showsPaste ? IbisCopied : pasteDecision
-        deliver(copyOnly: copyOnly, shown: shown)
+        deliver(copyOnly: copyOnly, shown: shown, runAction: runAction)
     }
 
-    private func deliver(copyOnly: Bool, shown: IbisDelivery?) {
+    private func deliver(copyOnly: Bool, shown: IbisDelivery?, runAction: Bool = false) {
         guard opening != nil, !isDelivering else { return }
         if !settled {
             if pump == nil, !isOpening { send(.type(query: query)) }
-            pendingReturn = (copyOnly, query, shown, state?.query == query && !isOpening ? highlight : nil)
+            pendingReturn = (copyOnly, query, shown, state?.query == query && !isOpening ? highlight : nil, runAction)
             return
         }
+        if runAction, runPalette() { return }
         if practicing { completePractice(); return }
         guard canRun(copyOnly ? .copy : .deliver), let preview = state?.preview else { return }
         let footer = pasteDecision
@@ -1117,8 +1132,9 @@ final class PickerStore: ObservableObject {
     }
 
     func togglePeek(_ item: ItemRef? = nil) {
-        guard !practicing, let item = item ?? highlight else { return }
-        if item != highlight { highlight(item) }
+        let reference = state?.palette == nil ? highlight : citation.last?.row.id
+        guard !practicing, let item = item ?? reference else { return }
+        if state?.palette == nil, item != highlight { highlight(item) }
         peek = peek == item ? nil : item
     }
 

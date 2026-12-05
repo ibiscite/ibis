@@ -101,6 +101,9 @@ fn summary_reply(
             let summary = search_summary(&rows, holdings, out)?;
             let mut lines = data.collections.iter().map(collection_match).collect::<Vec<_>>();
             lines.push(format!("{}{summary}", read.unwrap_or_default()));
+            if let Some(list) = &data.list {
+                lines.extend(list.public_links.iter().map(|link| field(link)));
+            }
             Some(lines.join("\n"))
         }
         Reply::Libraries(data) => {
@@ -197,7 +200,17 @@ fn summary_reply(
             Some(lines.join("\n"))
         }
         // `ibis share` writes its own report, naming the keys it was given.
-        Reply::Citation(_) | Reply::Schema(_) | Reply::Share(_) | Reply::Fields(_) => None,
+        Reply::Citation(_)
+        | Reply::Quote(_)
+        | Reply::Schema(_)
+        | Reply::Share(_)
+        | Reply::Fields(_)
+        | Reply::Lookup(_)
+        | Reply::Added(_)
+        | Reply::Undone(_)
+        | Reply::Retractions(_)
+        | Reply::Links(_)
+        | Reply::Archive(_) => None,
     }
 }
 
@@ -286,6 +299,7 @@ fn outline_summary(data: &ibis_engine::OutlineResult) -> String {
                 ibis_engine::TextAvailability::NotLocal => cli("cli-outline-not-local", &[]),
                 ibis_engine::TextAvailability::NotPdf => cli("cli-outline-not-pdf", &[]),
                 ibis_engine::TextAvailability::Damaged => cli("cli-outline-damaged", &[]),
+                ibis_engine::TextAvailability::NoText => cli("reason-no-pdf-text", &[]),
                 ibis_engine::TextAvailability::TimedOut => cli("cli-outline-timed-out", &[]),
                 ibis_engine::TextAvailability::NotYet => cli("cli-outline-not-yet", &[]),
             };
@@ -1073,6 +1087,9 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
         collections: vec![],
         shorthand: None,
         kept_words: false,
+        parsed_query: Default::default(),
+        ignored: Vec::new(),
+        hint: None,
         source_health: SourceHealth::of(std::iter::empty()),
     })))
 }

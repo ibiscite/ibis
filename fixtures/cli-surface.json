@@ -417,6 +417,252 @@
     "shortFlagAliases": [],
     "subcommandRequired": true,
     "subcommands": {
+      "add-lookup": {
+        "aliases": [],
+        "arguments": {
+          "bib": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": null,
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "bib",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--bib FILE",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "FILE"
+            ]
+          },
+          "file": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Open a BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file, or a folder of PDFs Ibis has kept; repeat for several libraries",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "file",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--file PATH",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "PATH"
+            ]
+          },
+          "help": {
+            "action": "Help",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Print help",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "help",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": "h",
+            "shortAliases": [],
+            "spelling": "--help",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "source": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "source",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--source NAME[=LIBRARY]",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME[=LIBRARY]"
+            ]
+          },
+          "to-zotero": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": null,
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "to-zotero",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--to-zotero",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "zotero-group": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a local Zotero group library by its group ID; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-group",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-group GROUP_ID",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "GROUP_ID"
+            ]
+          },
+          "zotero-profile": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Which Zotero profile to read while Zotero is closed, when there are several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-profile",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-profile NAME",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME"
+            ]
+          }
+        },
+        "argumentsRequiredElseHelp": false,
+        "description": " Append a reference to an existing BibTeX file or send it to Zotero on this computer.",
+        "groups": {
+          "lookup-destination": {
+            "arguments": [
+              "bib",
+              "to-zotero"
+            ],
+            "multiple": false,
+            "required": true
+          }
+        },
+        "hidden": false,
+        "longFlag": null,
+        "longFlagAliases": [],
+        "shortFlag": null,
+        "shortFlagAliases": [],
+        "subcommandRequired": false,
+        "subcommands": {}
+      },
       "agents": {
         "aliases": [],
         "arguments": {
@@ -1119,6 +1365,243 @@
             "subcommands": {}
           }
         }
+      },
+      "archive-link": {
+        "aliases": [],
+        "arguments": {
+          "file": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Open a BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file, or a folder of PDFs Ibis has kept; repeat for several libraries",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "file",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--file PATH",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "PATH"
+            ]
+          },
+          "help": {
+            "action": "Help",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Print help",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "help",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": "h",
+            "shortAliases": [],
+            "spelling": "--help",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "save": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Ask Wayback to make a public snapshot if none exists",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "save",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--save",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "source": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "source",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--source NAME[=LIBRARY]",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME[=LIBRARY]"
+            ]
+          },
+          "url": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": null,
+            "hidden": false,
+            "ignoreCase": false,
+            "index": 1,
+            "last": false,
+            "long": null,
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": true,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "URL",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "URL"
+            ]
+          },
+          "zotero-group": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a local Zotero group library by its group ID; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-group",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-group GROUP_ID",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "GROUP_ID"
+            ]
+          },
+          "zotero-profile": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Which Zotero profile to read while Zotero is closed, when there are several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-profile",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-profile NAME",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME"
+            ]
+          }
+        },
+        "argumentsRequiredElseHelp": false,
+        "description": " Find a Wayback snapshot, or explicitly ask Wayback to save the link.",
+        "groups": {},
+        "hidden": false,
+        "longFlag": null,
+        "longFlagAliases": [],
+        "shortFlag": null,
+        "shortFlagAliases": [],
+        "subcommandRequired": false,
+        "subcommands": {}
       },
       "call": {
         "aliases": [],
@@ -1875,7 +2358,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "Output to write: a key syntax or a common style [default: pandoc]; list them with: ibis outputs",
+            "help": "Output to write: a key syntax, a template or a common style [default: pandoc]; list them with: ibis outputs",
             "hidden": false,
             "ignoreCase": false,
             "index": null,
@@ -1958,6 +2441,11 @@
                 "help": "CSL-JSON",
                 "hidden": false
               },
+              "developer": {
+                "aliases": [],
+                "help": "Developer reference",
+                "hidden": false
+              },
               "doi-links": {
                 "aliases": [],
                 "help": "DOI links",
@@ -1986,6 +2474,11 @@
               "keys": {
                 "aliases": [],
                 "help": "Keys only",
+                "hidden": false
+              },
+              "markdown-link": {
+                "aliases": [],
+                "help": "Markdown link",
                 "hidden": false
               },
               "modern-language-association": {
@@ -2048,9 +2541,19 @@
                 "help": "Typst",
                 "hidden": false
               },
+              "url": {
+                "aliases": [],
+                "help": "URL",
+                "hidden": false
+              },
               "vancouver-nlm": {
                 "aliases": [],
                 "help": "Vancouver",
+                "hidden": false
+              },
+              "wikipedia": {
+                "aliases": [],
+                "help": "Wikipedia citation",
                 "hidden": false
               }
             },
@@ -2920,6 +3423,285 @@
         "subcommandRequired": false,
         "subcommands": {}
       },
+      "dead-link-check": {
+        "aliases": [],
+        "arguments": {
+          "document": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Check a manuscript and the references it cites",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "document",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--document FILE",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "FILE"
+            ]
+          },
+          "file": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Open a BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file, or a folder of PDFs Ibis has kept; repeat for several libraries",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "file",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--file PATH",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "PATH"
+            ]
+          },
+          "help": {
+            "action": "Help",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Print help",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "help",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": "h",
+            "shortAliases": [],
+            "spelling": "--help",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "library": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Check every open library",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "library",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--library",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "source": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "source",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--source NAME[=LIBRARY]",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME[=LIBRARY]"
+            ]
+          },
+          "value": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": null,
+            "hidden": false,
+            "ignoreCase": false,
+            "index": 1,
+            "last": false,
+            "long": null,
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "URL",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "URL"
+            ]
+          },
+          "zotero-group": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a local Zotero group library by its group ID; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-group",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-group GROUP_ID",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "GROUP_ID"
+            ]
+          },
+          "zotero-profile": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Which Zotero profile to read while Zotero is closed, when there are several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-profile",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-profile NAME",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME"
+            ]
+          }
+        },
+        "argumentsRequiredElseHelp": false,
+        "description": " Check links for availability and follow public web redirects.",
+        "groups": {
+          "check-target": {
+            "arguments": [
+              "value",
+              "library",
+              "document"
+            ],
+            "multiple": false,
+            "required": true
+          }
+        },
+        "hidden": false,
+        "longFlag": null,
+        "longFlagAliases": [],
+        "shortFlag": null,
+        "shortFlagAliases": [],
+        "subcommandRequired": false,
+        "subcommands": {}
+      },
       "doctor": {
         "aliases": [],
         "arguments": {
@@ -3623,7 +4405,17 @@
             "long": null,
             "longAliases": [],
             "possibleValues": {
+              "add-lookup": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
               "agents": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "archive-link": {
                 "aliases": [],
                 "help": null,
                 "hidden": false
@@ -3644,6 +4436,11 @@
                 "hidden": false
               },
               "completions": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "dead-link-check": {
                 "aliases": [],
                 "help": null,
                 "hidden": false
@@ -3669,6 +4466,11 @@
                 "hidden": false
               },
               "libraries": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "lookup": {
                 "aliases": [],
                 "help": null,
                 "hidden": false
@@ -3703,7 +4505,17 @@
                 "help": null,
                 "hidden": false
               },
+              "quote": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
               "read": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "retraction-check": {
                 "aliases": [],
                 "help": null,
                 "hidden": false
@@ -3749,6 +4561,11 @@
                 "hidden": false
               },
               "toggle": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "undo-lookup": {
                 "aliases": [],
                 "help": null,
                 "hidden": false
@@ -4104,6 +4921,243 @@
         },
         "argumentsRequiredElseHelp": false,
         "description": "List the libraries and their warnings",
+        "groups": {},
+        "hidden": false,
+        "longFlag": null,
+        "longFlagAliases": [],
+        "shortFlag": null,
+        "shortFlagAliases": [],
+        "subcommandRequired": false,
+        "subcommands": {}
+      },
+      "lookup": {
+        "aliases": [],
+        "arguments": {
+          "file": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Open a BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file, or a folder of PDFs Ibis has kept; repeat for several libraries",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "file",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--file PATH",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "PATH"
+            ]
+          },
+          "help": {
+            "action": "Help",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Print help",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "help",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": "h",
+            "shortAliases": [],
+            "spelling": "--help",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "identifier": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": null,
+            "hidden": false,
+            "ignoreCase": false,
+            "index": 1,
+            "last": false,
+            "long": null,
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": true,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "DOI_OR_PMID",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "DOI_OR_PMID"
+            ]
+          },
+          "source": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "source",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--source NAME[=LIBRARY]",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME[=LIBRARY]"
+            ]
+          },
+          "style": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "CSL style ID, default APA",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "style",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--style STYLE",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "STYLE"
+            ]
+          },
+          "zotero-group": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a local Zotero group library by its group ID; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-group",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-group GROUP_ID",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "GROUP_ID"
+            ]
+          },
+          "zotero-profile": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Which Zotero profile to read while Zotero is closed, when there are several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-profile",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-profile NAME",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME"
+            ]
+          }
+        },
+        "argumentsRequiredElseHelp": false,
+        "description": " Look up a DOI, PubMed ID or arXiv ID and format its reference. Sends only the identifier.",
         "groups": {},
         "hidden": false,
         "longFlag": null,
@@ -4720,7 +5774,7 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "List the outputs cite writes: key syntaxes, then the common styles",
+        "description": "List the outputs cite writes: key syntaxes, templates and common styles",
         "groups": {},
         "hidden": false,
         "longFlag": null,
@@ -5304,6 +6358,11 @@
                     "help": "CSL-JSON",
                     "hidden": false
                   },
+                  "developer": {
+                    "aliases": [],
+                    "help": "Developer reference",
+                    "hidden": false
+                  },
                   "doi-links": {
                     "aliases": [],
                     "help": "DOI links",
@@ -5332,6 +6391,11 @@
                   "keys": {
                     "aliases": [],
                     "help": "Keys only",
+                    "hidden": false
+                  },
+                  "markdown-link": {
+                    "aliases": [],
+                    "help": "Markdown link",
                     "hidden": false
                   },
                   "modern-language-association": {
@@ -5394,9 +6458,19 @@
                     "help": "Typst",
                     "hidden": false
                   },
+                  "url": {
+                    "aliases": [],
+                    "help": "URL",
+                    "hidden": false
+                  },
                   "vancouver-nlm": {
                     "aliases": [],
                     "help": "Vancouver",
+                    "hidden": false
+                  },
+                  "wikipedia": {
+                    "aliases": [],
+                    "help": "Wikipedia citation",
                     "hidden": false
                   }
                 },
@@ -5928,6 +7002,11 @@
                     "help": "CSL-JSON",
                     "hidden": false
                   },
+                  "developer": {
+                    "aliases": [],
+                    "help": "Developer reference",
+                    "hidden": false
+                  },
                   "doi-links": {
                     "aliases": [],
                     "help": "DOI links",
@@ -5956,6 +7035,11 @@
                   "keys": {
                     "aliases": [],
                     "help": "Keys only",
+                    "hidden": false
+                  },
+                  "markdown-link": {
+                    "aliases": [],
+                    "help": "Markdown link",
                     "hidden": false
                   },
                   "modern-language-association": {
@@ -6018,9 +7102,19 @@
                     "help": "Typst",
                     "hidden": false
                   },
+                  "url": {
+                    "aliases": [],
+                    "help": "URL",
+                    "hidden": false
+                  },
                   "vancouver-nlm": {
                     "aliases": [],
                     "help": "Vancouver",
+                    "hidden": false
+                  },
+                  "wikipedia": {
+                    "aliases": [],
+                    "help": "Wikipedia citation",
                     "hidden": false
                   }
                 },
@@ -6580,6 +7674,339 @@
           }
         }
       },
+      "quote": {
+        "aliases": [],
+        "arguments": {
+          "attachment": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "The attachment's id, as ibis outline prints it",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": 1,
+            "last": false,
+            "long": null,
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": true,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "ATTACHMENT",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "ATTACHMENT"
+            ]
+          },
+          "file": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Open a BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file, or a folder of PDFs Ibis has kept; repeat for several libraries",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "file",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--file PATH",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "PATH"
+            ]
+          },
+          "help": {
+            "action": "Help",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Print help",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "help",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": "h",
+            "shortAliases": [],
+            "spelling": "--help",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "page": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "The printed page to cite when the PDF does not give one",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "page",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--page LABEL",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "LABEL"
+            ]
+          },
+          "pdf-page": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Choose a physical PDF page when the words appear on several pages",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "pdf-page",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--pdf-page N",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "N"
+            ]
+          },
+          "quote": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "The exact words to quote",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": 2,
+            "last": false,
+            "long": null,
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": true,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "WORDS",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "WORDS"
+            ]
+          },
+          "source": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "source",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--source NAME[=LIBRARY]",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME[=LIBRARY]"
+            ]
+          },
+          "style": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "The CSL citation style (default: APA)",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "style",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--style STYLE",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "STYLE"
+            ]
+          },
+          "zotero-group": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a local Zotero group library by its group ID; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-group",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-group GROUP_ID",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "GROUP_ID"
+            ]
+          },
+          "zotero-profile": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Which Zotero profile to read while Zotero is closed, when there are several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-profile",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-profile NAME",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME"
+            ]
+          }
+        },
+        "argumentsRequiredElseHelp": false,
+        "description": "Find and quote words from a PDF with their page citation",
+        "groups": {},
+        "hidden": false,
+        "longFlag": null,
+        "longFlagAliases": [],
+        "shortFlag": null,
+        "shortFlagAliases": [],
+        "subcommandRequired": false,
+        "subcommands": {}
+      },
       "read": {
         "aliases": [],
         "arguments": {
@@ -6849,6 +8276,285 @@
         "subcommandRequired": false,
         "subcommands": {}
       },
+      "retraction-check": {
+        "aliases": [],
+        "arguments": {
+          "document": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Check a manuscript and the references it cites",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "document",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--document FILE",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "FILE"
+            ]
+          },
+          "file": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Open a BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file, or a folder of PDFs Ibis has kept; repeat for several libraries",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "file",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--file PATH",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "PATH"
+            ]
+          },
+          "help": {
+            "action": "Help",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Print help",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "help",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": "h",
+            "shortAliases": [],
+            "spelling": "--help",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "library": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Check every open library",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "library",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--library",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "source": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "source",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--source NAME[=LIBRARY]",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME[=LIBRARY]"
+            ]
+          },
+          "value": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": null,
+            "hidden": false,
+            "ignoreCase": false,
+            "index": 1,
+            "last": false,
+            "long": null,
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "DOI",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "DOI"
+            ]
+          },
+          "zotero-group": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a local Zotero group library by its group ID; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-group",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-group GROUP_ID",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "GROUP_ID"
+            ]
+          },
+          "zotero-profile": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Which Zotero profile to read while Zotero is closed, when there are several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-profile",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-profile NAME",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME"
+            ]
+          }
+        },
+        "argumentsRequiredElseHelp": false,
+        "description": " Check a DOI, library or manuscript for updates listed by Crossref.",
+        "groups": {
+          "check-target": {
+            "arguments": [
+              "value",
+              "library",
+              "document"
+            ],
+            "multiple": false,
+            "required": true
+          }
+        },
+        "hidden": false,
+        "longFlag": null,
+        "longFlagAliases": [],
+        "shortFlag": null,
+        "shortFlagAliases": [],
+        "subcommandRequired": false,
+        "subcommands": {}
+      },
       "schema": {
         "aliases": [],
         "arguments": {
@@ -7089,6 +8795,38 @@
               "NAME_OR_KEY"
             ]
           },
+          "explain": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Print how the query was parsed to stderr",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "explain",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--explain",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
           "file": {
             "action": "Append",
             "allowHyphenValues": false,
@@ -7221,7 +8959,7 @@
           },
           "query": {
             "action": "Set",
-            "allowHyphenValues": false,
+            "allowHyphenValues": true,
             "allowNegativeNumbers": false,
             "arity": {
               "max": 1,
@@ -7232,7 +8970,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "Words from the author, title, year or citation key; quote several words",
+            "help": "Words, quoted phrases, or filters such as a:, #tag, in:, y: and sort:",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -7244,11 +8982,11 @@
             "required": false,
             "short": null,
             "shortAliases": [],
-            "spelling": "WORDS",
+            "spelling": "QUERY",
             "terminator": null,
             "trailingVarArg": false,
             "valueNames": [
-              "WORDS"
+              "QUERY"
             ]
           },
           "shorthand": {
@@ -9538,6 +11276,211 @@
         },
         "argumentsRequiredElseHelp": false,
         "description": "Show or hide the desktop picker",
+        "groups": {},
+        "hidden": false,
+        "longFlag": null,
+        "longFlagAliases": [],
+        "shortFlag": null,
+        "shortFlagAliases": [],
+        "subcommandRequired": false,
+        "subcommands": {}
+      },
+      "undo-lookup": {
+        "aliases": [],
+        "arguments": {
+          "bib": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": null,
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "bib",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": true,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--bib FILE",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "FILE"
+            ]
+          },
+          "file": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Open a BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file, or a folder of PDFs Ibis has kept; repeat for several libraries",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "file",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--file PATH",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "PATH"
+            ]
+          },
+          "help": {
+            "action": "Help",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Print help",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "help",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": "h",
+            "shortAliases": [],
+            "spelling": "--help",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "source": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "source",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--source NAME[=LIBRARY]",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME[=LIBRARY]"
+            ]
+          },
+          "zotero-group": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a local Zotero group library by its group ID; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-group",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-group GROUP_ID",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "GROUP_ID"
+            ]
+          },
+          "zotero-profile": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Which Zotero profile to read while Zotero is closed, when there are several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-profile",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-profile NAME",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME"
+            ]
+          }
+        },
+        "argumentsRequiredElseHelp": false,
+        "description": " Remove the unchanged BibTeX entry that a previous add appended.",
         "groups": {},
         "hidden": false,
         "longFlag": null,

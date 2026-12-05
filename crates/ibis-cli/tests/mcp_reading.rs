@@ -47,6 +47,80 @@ fn settings(directory: &std::path::Path, chosen: Value) -> std::path::PathBuf {
     path
 }
 
+#[test]
+fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::write(
+        root.join("atlas.pdf"),
+        ibis_sources::pdf::read::invented_pdf(&["Chapter cover", "An invented brass lantern."], None),
+    )
+    .unwrap();
+    let library = root.join("refs.bib");
+    std::fs::write(
+        &library,
+        "@book{atlas2026, author={Lee, Ada}, year={2026}, title={Invented atlas}, file={atlas.pdf}}",
+    )
+    .unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(env!("CARGO_BIN_EXE_ibis").into());
+    engine
+        .dispatch(
+            Method::Libraries,
+            &json!({"action":"open-file", "path":library}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let chosen = json!([engine.libraries().unwrap().libraries[0].id]);
+    let path = settings(root, chosen);
+    let mut session = mcp::Session::default().with_formats(path);
+    let outlined = call(&engine, &mut session, "outline", json!({"ref":"atlas2026"}));
+    let attachment = &outlined["result"]["structuredContent"]["attachments"][0]["id"];
+    assert!(attachment.is_string(), "{outlined}");
+    let found = call(
+        &engine,
+        &mut session,
+        "find_in",
+        json!({"attachment":attachment, "query":"brass lantern"}),
+    );
+    let passage = &found["result"]["structuredContent"]["passages"][0];
+    let mut arguments = json!({"attachment":attachment, "quote":passage["quote"], "pdf_page":passage["pdf_page"]});
+    let unknown = call(&engine, &mut session, "quote", arguments.clone());
+    assert_eq!(unknown["result"]["isError"], false, "{unknown}");
+    let data = &unknown["result"]["structuredContent"];
+    assert_eq!(data["quote"], "brass lantern");
+    assert_eq!(data["pdf_page"], 2);
+    assert_eq!(
+        data["notice"],
+        "Found on PDF page 2. Check the printed page before citing."
+    );
+    assert!(data["text"].is_null());
+
+    arguments["page"] = json!("417");
+    let quoted = call(&engine, &mut session, "quote", arguments.clone());
+    assert_eq!(quoted["result"]["isError"], false, "{quoted}");
+    let data = &quoted["result"]["structuredContent"];
+    assert_eq!(data["text"], "“brass lantern” (Lee, 2026, p. 417)");
+    assert!(data["cite_page"].is_null());
+    assert!(data["provenance"].is_string());
+    assert!(
+        quoted["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("“brass lantern” (Lee, 2026, p. 417)")
+    );
+
+    settings(root, json!([]));
+    let refused = call(&engine, &mut session, "quote", arguments);
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    let error = &refused["result"]["structuredContent"]["error"];
+    assert_eq!(error["code"], "invalid-attachment-text");
+    assert_eq!(error["recovery"]["action"], "review-settings");
+    assert!(!refused.to_string().contains("brass lantern"));
+}
+
 #[cfg(unix)]
 #[test]
 fn outside_library_permission_is_checked_on_every_attachment_tool_call() {
@@ -91,6 +165,7 @@ fn outside_library_permission_is_checked_on_every_attachment_tool_call() {
     for (tool, arguments) in [
         ("read", json!({"attachment":attachment})),
         ("find_in", json!({"attachment":attachment, "query":"lantern"})),
+        ("quote", json!({"attachment":attachment, "quote":"lantern"})),
     ] {
         assert_eq!(call(&engine, &mut session, tool, arguments)["result"]["isError"], false);
     }
@@ -99,6 +174,7 @@ fn outside_library_permission_is_checked_on_every_attachment_tool_call() {
         ("outline", json!({"ref":"atlas2026"})),
         ("read", json!({"attachment":attachment})),
         ("find_in", json!({"attachment":attachment, "query":"lantern"})),
+        ("quote", json!({"attachment":attachment, "quote":"lantern"})),
     ] {
         let refused = call(&engine, &mut session, tool, arguments);
         assert_eq!(refused["result"]["isError"], true, "{refused}");

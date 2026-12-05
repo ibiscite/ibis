@@ -13,6 +13,9 @@ use super::actions::ScreenInput;
 use super::{PickerChoices, PickerOpening};
 
 mod notice;
+mod online;
+mod palette;
+use ibis_core::search::query::palette_input;
 pub use notice::NoticeMemory;
 use notice::{NoticeCandidates, NoticeOpening};
 
@@ -45,6 +48,11 @@ pub struct PickerSession {
     scope: Option<PickerFormatScope>,
     held: Option<String>,
     query: String,
+    palette_source_query: String,
+    palette_rows: Vec<ItemRef>,
+    palette_highlight: Option<ItemRef>,
+    palette_action: Option<PickerActionId>,
+    palette_detail: Option<String>,
     found: Option<PickerSearchResult>,
     highlight: Option<ItemRef>,
     /// The row the person highlighted, until a search moves the highlight.
@@ -66,6 +74,7 @@ pub struct PickerSession {
     notice_prompt: Option<NoticePrompt>,
     removal_notice: Option<(Instant, String)>,
     choices: PickerChoices,
+    online: online::Online,
 }
 
 impl PickerSession {
@@ -306,33 +315,76 @@ impl PickerSession {
                 }
                 self.notice_memory.record(prompt, feedback);
             }
+            Online { command } => self.run_online(engine, command)?,
+            DismissOnlineResult => self.online.dismiss(),
             Type { query } => {
                 if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
                 }
-                self.query = query;
+                self.palette_detail = None;
+                let previous = std::mem::replace(&mut self.query, query);
+                if palette_input(&self.query).is_none() {
+                    self.online.dismiss();
+                } else if palette_input(&previous).is_none() {
+                    self.palette_source_query = previous;
+                }
                 self.search(engine)?;
             }
             Highlight { item } => {
-                if self.rows().any(|row| row.id == item) {
+                if palette_input(&self.query).is_some() {
+                    if self.palette_rows.contains(&item) {
+                        self.palette_highlight = Some(item);
+                    }
+                } else if self.rows().any(|row| row.id == item) {
                     self.highlight = Some(item.clone());
                     self.chosen = Some(item);
                 }
             }
             Move { step } => {
-                let rows: Vec<_> = self.rows().map(|row| row.id.clone()).collect();
-                if !rows.is_empty() {
-                    let current = self
-                        .highlight
-                        .as_ref()
-                        .and_then(|id| rows.iter().position(|row| row == id))
-                        .unwrap_or(0) as i64;
-                    let next = (current + i64::from(step)).clamp(0, rows.len() as i64 - 1) as usize;
-                    self.highlight = Some(rows[next].clone());
-                    self.chosen = self.highlight.clone();
+                if palette_input(&self.query).is_some() {
+                    self.palette_highlight = moved(&self.palette_rows, self.palette_highlight.as_ref(), step);
+                } else {
+                    let rows: Vec<_> = self.rows().map(|row| row.id.clone()).collect();
+                    if let Some(item) = moved(&rows, self.highlight.as_ref(), step) {
+                        self.highlight = Some(item.clone());
+                        self.chosen = Some(item);
+                    }
                 }
             }
-            Add => self.add_pending(engine, true)?,
+            Add if palette_input(&self.query).is_none() => self.add_pending(engine, true)?,
+            Add => {}
+            RunPalette if palette_input(&self.query).is_some() => {
+                use PickerActionId as Action;
+                match self.palette_action {
+                    Some(Action::Peek | Action::Page) => {
+                        self.palette_detail = self
+                            .highlight
+                            .as_ref()
+                            .and_then(|id| self.rows().find(|row| &row.id == id))
+                            .map(|row| {
+                                [row.title.as_str(), row.full_byline.as_str()]
+                                    .into_iter()
+                                    .filter(|text| !text.is_empty())
+                                    .collect::<Vec<_>>()
+                                    .join(" · ")
+                            });
+                    }
+                    Some(Action::Toggle) => {
+                        if let Some(item) = self.highlight.clone() {
+                            return self.act(engine, Toggle { item });
+                        }
+                    }
+                    Some(Action::KeepOrder) => return self.act(engine, KeepOrder { on: !self.keep_order }),
+                    Some(Action::Undo) => return self.act(engine, Undo),
+                    Some(Action::StartOver) => return self.act(engine, StartOver),
+                    Some(Action::ClearSearch) => return self.act(engine, ClearSearch),
+                    Some(action) if Action::ONLINE.contains(&action) && action != Action::CopyOnlineResult => {
+                        self.run_online(engine, action)?;
+                    }
+                    _ => {}
+                }
+            }
+            RunPalette => {}
             Toggle { item } => {
                 if !self.remove_added(&item) {
                     let Some(row) = self.rows().find(|row| row.id == item).cloned() else {
@@ -400,11 +452,13 @@ impl PickerSession {
             }
             ClearSearch => {
                 self.query.clear();
+                self.online.dismiss();
                 self.search(engine)?;
             }
             Dismiss => self.dismiss_at(SystemTime::now()),
             StartOver => {
                 self.delivered();
+                self.online.dismiss();
                 self.search(engine)?;
             }
         }
@@ -430,6 +484,14 @@ impl PickerSession {
 
     fn search(&mut self, engine: &Engine) -> Result<(), EngineError> {
         self.problem = None;
+        if palette_input(&self.query).is_some() {
+            return Ok(());
+        }
+        self.palette_rows.clear();
+        self.palette_source_query.clear();
+        self.palette_highlight = None;
+        self.palette_action = None;
+        self.palette_detail = None;
         if !self.opening.ready() && !self.practice {
             self.found = None;
             self.clear_selection();
@@ -627,7 +689,7 @@ impl PickerSession {
         let found = self.found.as_ref()?;
         let language = self.language;
         let current = found.segments.last().filter(|segment| !segment.complete);
-        let mut parts = Vec::new();
+        let mut parts: Vec<_> = found.hint.iter().cloned().collect();
         if let Some(locator) = current.and_then(|segment| segment.locator.as_ref()) {
             let term = word(language, &catalogue::id("locator", locator.term), &[]);
             parts.push(word(
@@ -733,10 +795,11 @@ impl PickerSession {
                 && !preview.content_hash.is_empty()
                 && !preview.text.is_empty()
         });
+        let input = palette_input(&self.query);
         let copy = self
             .presentation
             .copy
-            .filter(|_| can_deliver)
+            .filter(|_| can_deliver && input.is_none())
             .map(|reason| notice::copy_notice(reason, language));
         let reload = status
             .iter()
@@ -780,7 +843,7 @@ impl PickerSession {
                 ))
             })
             .flatten();
-        let mut notice = self
+        let notice = self
             .notice_opening
             .choose(
                 NoticeCandidates {
@@ -797,10 +860,27 @@ impl PickerSession {
                 &self.notice_memory,
             )
             .or(reload);
+        let mut notice = self.online.notice().or(notice);
         if let Some(notice) = notice.as_mut() {
             notice.opening = self.notice_generation;
             notice::resolve_action_label(notice, language);
         }
+        let links = input
+            .map(|input| {
+                let page = palette::page_input(input).1.or_else(|| {
+                    entries
+                        .last()?
+                        .details
+                        .locator
+                        .as_ref()
+                        .filter(|locator| locator.term == LocatorTerm::Page)?
+                        .value
+                        .parse()
+                        .ok()
+                });
+                palette::Links::for_reference(engine, self.highlight.as_ref(), page)
+            })
+            .unwrap_or_default();
         let screen = ScreenInput {
             language,
             library: self.opening.library.as_ref(),
@@ -812,7 +892,11 @@ impl PickerSession {
                 && self.presentation.copy.is_none(),
             target_app: self.opening.target_app.as_deref(),
             query: &self.query,
-            has_rows: self.rows().next().is_some(),
+            has_rows: input.is_some() || self.rows().next().is_some(),
+            palette: input.is_some(),
+            open_reference: links.open.is_some(),
+            open_at_page: links.page.is_some(),
+            reveal_in_zotero: links.zotero.is_some(),
             library_empty: engine.snapshot().is_ok_and(|snapshot| {
                 !snapshot
                     .objects()
@@ -831,24 +915,66 @@ impl PickerSession {
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),
             keys: &self.choices.keys,
+            online: &self.offered_online(engine),
             text_size: self.choices.text_size,
         }
         .screen();
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
+        let mut sections = self
+            .found
+            .as_ref()
+            .map(|found| found.sections.clone())
+            .unwrap_or_default();
+        let mut reads_as = self.reads_as();
+        let mut count_label = self.found.as_ref().and_then(|found| found.count_label.clone());
+        let mut highlight = self.highlight.clone();
+        let palette = input.map(|input| {
+            let actions = palette::actions(&screen, input, language);
+            let rows: Vec<_> = actions.iter().map(|action| palette::row(action)).collect();
+            self.palette_rows = rows.iter().map(|row| row.id.clone()).collect();
+            let selected = self
+                .palette_highlight
+                .as_ref()
+                .and_then(|id| rows.iter().position(|row| &row.id == id))
+                .unwrap_or(0);
+            highlight = self.palette_rows.get(selected).cloned();
+            self.palette_highlight = highlight.clone();
+            self.palette_action = actions
+                .get(selected)
+                .filter(|action| action.enabled)
+                .map(|action| action.id);
+            reads_as = self.palette_detail.clone().or_else(|| {
+                if rows.is_empty() {
+                    Some(word(language, "palette-no-actions", &[]))
+                } else {
+                    actions
+                        .get(selected)?
+                        .refusal
+                        .as_ref()
+                        .map(|refusal| refusal.text.clone())
+                }
+            });
+            sections = vec![PickerSection {
+                kind: PickerSectionKind::Best,
+                rows,
+            }];
+            count_label = None;
+            PickerPalette {
+                action: self.palette_action,
+                uri: self.palette_action.and_then(|action| links.for_action(action)),
+            }
+        });
         PickerState {
             revision: self.revision,
             query: self.query.clone(),
             screen,
             resumed: self.resumed.clone(),
             notice,
-            sections: self
-                .found
-                .as_ref()
-                .map(|found| found.sections.clone())
-                .unwrap_or_default(),
-            count_label: self.found.as_ref().and_then(|found| found.count_label.clone()),
-            highlight: self.highlight.clone(),
-            reads_as: self.reads_as(),
+            sections,
+            count_label,
+            highlight,
+            reads_as,
+            palette,
             citation: entries,
             citation_decided,
             keep_order,
@@ -862,6 +988,14 @@ impl PickerSession {
             status,
         }
     }
+}
+
+fn moved(rows: &[ItemRef], highlight: Option<&ItemRef>, step: i32) -> Option<ItemRef> {
+    let current = highlight
+        .and_then(|id| rows.iter().position(|row| row == id))
+        .unwrap_or(0) as i64;
+    let last = rows.len().checked_sub(1)? as i64;
+    rows.get((current + i64::from(step)).clamp(0, last) as usize).cloned()
 }
 
 /// Whether a typed query is short enough to search.

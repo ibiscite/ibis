@@ -271,9 +271,13 @@ fn attachments_carry_zoteros_index_counts_and_never_fail_a_read() {
          INSERT INTO itemAttachments VALUES(17,10,3,NULL,NULL);
          INSERT INTO fulltextItems(itemID,indexedPages,totalPages) VALUES(14,2,12);
          INSERT INTO itemDataValues VALUES(900,'Invented full text');
-         INSERT INTO itemData VALUES(14,1,900);",
+         INSERT INTO itemData VALUES(14,1,900);
+         INSERT INTO items VALUES(18,2,'NOTE0002',2,3,'2020-01-01 00:00:00','2020-01-01 00:00:00');
+         INSERT INTO itemNotes(itemID,parentItemID,note) VALUES(13,10,'Invented note'),(18,11,'Deleted invented note');
+         INSERT INTO deletedItems(itemID) VALUES(18);",
     );
     let snapshot = read_fixture(dir.path()).unwrap();
+    assert_eq!(snapshot.note_parents, [(1, "SYNTH001".to_owned())]);
     let attachments = snapshot.attachments.unwrap();
     assert_eq!(attachments.len(), 2);
     let pdf = attachments

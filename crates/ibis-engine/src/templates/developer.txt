@@ -1,0 +1,5 @@
+name: Developer reference
+escape: plain
+require: title
+
+${title}${?author}, ${author}${/}${?year} (${year})${/}${?link} <${link}>${/}

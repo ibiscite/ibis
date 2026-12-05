@@ -650,7 +650,7 @@ public sealed partial class PickerWindow : Window
             {
                 SetSearchText(state.Query);
                 ShowResults(state);
-                ShowScreen(state.Screen);
+                ShowScreen(state);
                 ShowFormat(state);
                 ShowCitation(state);
                 ReadsAs.Text = state.ReadsAs ?? "";
@@ -689,6 +689,7 @@ public sealed partial class PickerWindow : Window
     private void InvalidatePreview()
     {
         preview = null;
+        palette = null;
         CopyCitation.IsEnabled = false;
         ClearCopyConfirmation();
     }
@@ -712,7 +713,8 @@ public sealed partial class PickerWindow : Window
         bool warning = notice?.Kind == PickerNoticeKind.Problem || (notice is null && libraryRecovery is not null);
         string? title = subject is not null && message?.Contains(subject, StringComparison.CurrentCulture) == false ? subject : null;
         SetNoticeBar(message, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, action, title);
-        NoticeBar.IsClosable = notice is { Dismissible: true, Prompt: not null };
+        NoticeBar.IsClosable = notice is { Dismissible: true }
+            && (notice.Prompt is not null || notice.Kind == PickerNoticeKind.OnlineResult);
     }
 
     private void ClearCopyConfirmation()

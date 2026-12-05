@@ -17,6 +17,7 @@ public sealed partial class PickerWindow
     private readonly Button noticeAction = new();
     private PickerScreen? screen;
     private PickerNotice? notice;
+    private PickerPalette? palette;
     private FlyoutBase? openFlyout;
     private bool menuOpen => openFlyout is not null;
 
@@ -64,9 +65,10 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>The engine's screen for the current input: commands, labels and keys.</summary>
-    private void ShowScreen(PickerScreen? value)
+    private void ShowScreen(PickerState? state)
     {
-        screen = value;
+        screen = state?.Screen;
+        palette = state?.Palette;
         Hint(OpenSettingsButton, Action(PickerActionId.Settings), "Ctrl+,");
         Hint(ActionsButton, Action(PickerActionId.Actions), "Ctrl+K");
         if (Action(PickerActionId.Deliver) is { } deliver && PickerKeys.Shown(deliver) is { } key)
@@ -104,7 +106,10 @@ public sealed partial class PickerWindow
             PickerActionId.ClearSearch => Search.IsEnabled && Search.Text.Length != 0,
             PickerActionId.Undo => Search.IsEnabled && shownState?.CanUndo == true,
             PickerActionId.StartOver => Search.IsEnabled && shownState?.Resumed is not null,
-            PickerActionId.DismissNotice => notice?.Prompt is not null,
+            PickerActionId.DismissNotice => notice?.Prompt is not null || notice?.Kind == PickerNoticeKind.OnlineResult,
+            PickerActionId.LookupOnline or PickerActionId.RetractionCheck or PickerActionId.DeadLinkCheck
+                or PickerActionId.ArchiveLink or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex
+                or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
             _ => false,
         };
     }
@@ -161,6 +166,24 @@ public sealed partial class PickerWindow
                 SubmitAct(new PickerIntentStartOver(), clearSearch: true);
                 Search.Focus(FocusState.Programmatic);
                 break;
+            case PickerActionId.LookupOnline:
+            case PickerActionId.RetractionCheck:
+            case PickerActionId.DeadLinkCheck:
+            case PickerActionId.ArchiveLink:
+            case PickerActionId.SaveArchiveLink:
+            case PickerActionId.AddLookupBibtex:
+            case PickerActionId.AddLookupZotero:
+            case PickerActionId.UndoLookup:
+                SubmitAct(new PickerIntentOnline(id));
+                break;
+            case PickerActionId.CopyOnlineResult:
+                if (notice is { Kind: PickerNoticeKind.OnlineResult } result)
+                {
+                    var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                    data.SetText(result.Text);
+                    Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+                }
+                break;
             case PickerActionId.DismissNotice:
                 if (notice is { } dismissed)
                     DismissNotice(dismissed);
@@ -206,10 +229,18 @@ public sealed partial class PickerWindow
                     SubmitAct(new PickerIntentAdd(), clearSearch: true);
                 return true;
             }
-            if (action.Id is PickerActionId.Deliver or PickerActionId.Copy && Search.IsEnabled && InputPending)
+            // Return runs the highlighted palette command, or delivers the citation.
+            if (action.Id == PickerActionId.Deliver && Search.IsEnabled && screen.Empty?.ReturnRunsPrimary != true &&
+                (palette is not null || InputPending))
             {
                 if (!args.KeyStatus.WasKeyDown)
-                    SubmitCopy(copyOnly: action.Id == PickerActionId.Copy);
+                    SubmitReturn(origin);
+                return true;
+            }
+            if (action.Id == PickerActionId.Copy && Search.IsEnabled && InputPending)
+            {
+                if (!args.KeyStatus.WasKeyDown)
+                    SubmitCopy(copyOnly: true);
                 return true;
             }
             if (CanRun(action.Id))
@@ -247,6 +278,50 @@ public sealed partial class PickerWindow
         if (!args.KeyStatus.WasKeyDown)
             SubmitAct(new PickerIntentRemove(last.Row.Id));
         return true;
+    }
+
+    private void SubmitReturn(Control? origin)
+    {
+        if (!Search.IsEnabled)
+            return;
+
+        pendingSearch = null;
+        long input = inputRevision;
+        long source = libraryRevision;
+        bool waiting = InputPending;
+        var seen = shownState?.Highlight;
+        // Resolve the highlighted command after queued input and navigation reach the engine.
+        Enqueue(engine => palette is { } shown && IsCurrent(source, input)
+            ? RunPalette(engine, shown, source, input, origin)
+            : Copy(engine, source, input, copyOnly: false, waiting, seen));
+    }
+
+    private async Task RunPalette(PickerEngine engine, PickerPalette shown, long source, long input, Control? origin)
+    {
+        if (shown.Uri is { } uri)
+        {
+            await Launcher.LaunchUriAsync(new Uri(uri));
+            return;
+        }
+
+        if (shown.Action is not { } action)
+            return;
+
+        switch (action)
+        {
+            case PickerActionId.Copy:
+            case PickerActionId.Deliver:
+                await Copy(engine, source, input, action == PickerActionId.Copy, waiting: false, shownState?.Highlight);
+                return;
+            case PickerActionId.Settings or PickerActionId.ChooseLibrary or PickerActionId.Format or PickerActionId.Reload:
+            case PickerActionId.CopyOnlineResult:
+                if (CanRun(action))
+                    Run(action, origin);
+                return;
+        }
+
+        var state = await engine.ActAsync(new PickerIntentRunPalette(), closing.Token);
+        ApplyReply(state, source, input, new PickerIntentRunPalette());
     }
 
     /// <summary>Ctrl+K: every command that can run now, grouped, with its key.</summary>
@@ -371,7 +446,9 @@ public sealed partial class PickerWindow
 
     private void DismissNotice(PickerNotice shown)
     {
-        if (shown.Prompt is { } prompt)
+        if (shown.Kind == PickerNoticeKind.OnlineResult)
+            SubmitAct(new PickerIntentDismissOnlineResult());
+        else if (shown.Prompt is { } prompt)
             SubmitAct(new PickerIntentNoticeFeedback(NoticeFeedback.Dismissed, shown.Opening, prompt));
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);

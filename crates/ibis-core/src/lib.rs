@@ -52,6 +52,7 @@ pub mod shorthand;
 pub mod source;
 pub mod summary;
 pub mod syntax;
+pub mod template;
 pub mod zotero;
 
 const BUILT: &str = match option_env!("IBIS_VERSION") {

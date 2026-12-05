@@ -44,12 +44,15 @@ impl Fixture {
             .unwrap()
             .value
     }
-    fn export(&self, document: &Path, syntax: KeySyntax) -> ExportResult {
+    fn export(&self, document: &Path, syntax: &'static str) -> ExportResult {
         self.engine
             .export_document(
                 &ExportRequest {
                     document: document.to_owned(),
-                    output: OutputSpec::Key { syntax, command: None },
+                    output: OutputSpec::Key {
+                        syntax: syntax.into(),
+                        command: None,
+                    },
                     destination: None,
                 },
                 &Cancellation::default(),
@@ -284,7 +287,7 @@ fn an_exported_set_locks_the_cited_records() {
         .export_document(
             &ExportRequest {
                 document: draft.clone(),
-                output: CSL_JSON,
+                output: csl_json_output(),
                 destination: Some(set.clone()),
             },
             &Cancellation::default(),
@@ -353,7 +356,7 @@ fn export_writes_bibtex_and_refuses_citation_outputs() {
     let draft = fixture.file("draft.md", "[@fen2023; @vale2024] and [@fen2023].\n");
     let ExportResult::Exported {
         records: Some(records), ..
-    } = fixture.export(&draft, KeySyntax::Bibtex)
+    } = fixture.export(&draft, "bibtex")
     else {
         panic!()
     };
@@ -412,7 +415,7 @@ fn an_export_keeps_alias_selections_and_reports_duplicate_output_keys() {
             .export_document(
                 &ExportRequest {
                     document: draft,
-                    output: CSL_JSON,
+                    output: csl_json_output(),
                     destination: Some(destination.clone()),
                 },
                 &Cancellation::default(),
@@ -455,7 +458,7 @@ fn export_creates_only_a_new_file_with_records() {
     let fixture = Fixture::new(LIBRARY);
     let draft = fixture.file("draft.md", "Read [@vale2024].\n");
     let output = OutputSpec::Key {
-        syntax: KeySyntax::Bibtex,
+        syntax: "bibtex".into(),
         command: None,
     };
     let source = draft.with_file_name("refs.bib");
@@ -548,7 +551,7 @@ fn a_large_set_reads_back_and_a_wildcard_is_named_on_export() {
         read,
         records: Some(records),
         written: false,
-    } = fixture.export(&draft, KeySyntax::CslJson)
+    } = fixture.export(&draft, "csl-json")
     else {
         panic!()
     };

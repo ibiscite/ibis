@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What every Word client does, whatever drives Word: read the document's
+// What every Word and Writer client does: read the document's
 // Zotero fields, ask Ibis's `fields` method what to write, and write it. A
 // client supplies the document side (`doc`) and the way to reach Ibis (`ibis`);
 // both may answer with promises.
@@ -85,22 +85,28 @@ export async function fields(command, options, params) {
   return answer.data;
 }
 
+/** Desktop options precede `--`, library options follow it. */
+export async function desktopArgs(extra = {}) {
+  const { parseArgs } = await import("node:util");
+  const split = process.argv.indexOf("--");
+  const own = split < 0 ? process.argv.slice(2) : process.argv.slice(2, split);
+  const options = split < 0 ? [] : process.argv.slice(split + 1);
+  const { positionals: [command = "refresh"], values } = parseArgs({
+    args: own,
+    allowPositionals: true,
+    options: { style: { type: "string" }, key: { type: "string" }, page: { type: "string" }, field: { type: "string" }, ...extra },
+  });
+  return { command, values, options };
+}
+
 /**
- * Desktop command line. The adapter reads the active document, places and
+ * Word desktop command line. The adapter reads the active document, places and
  * removes its empty field, and writes preference pieces and prepared edits.
  * `write` returns the ids it skipped because their code or text changed.
  */
 export async function desktop(adapter) {
   try {
-    const { parseArgs } = await import("node:util");
-    const split = process.argv.indexOf("--");
-    const own = split < 0 ? process.argv.slice(2) : process.argv.slice(2, split);
-    const options = split < 0 ? [] : process.argv.slice(split + 1);
-    const { positionals: [command = "refresh"], values } = parseArgs({
-      args: own,
-      allowPositionals: true,
-      options: { style: { type: "string" }, key: { type: "string" }, page: { type: "string" }, field: { type: "string" } },
-    });
+    const { command, values, options } = await desktopArgs();
     if (command === "read") {
       console.log(JSON.stringify(adapter.read(), null, 1));
       return;
@@ -143,9 +149,9 @@ function cite(values) {
   }];
 }
 
-function request(snapshot, style, set = {}) {
+function request(app, snapshot, style, set = {}) {
   return {
-    app: "word",
+    app,
     prefs: snapshot.prefs,
     ...(style ? { style } : {}),
     fields: snapshot.fields.map(({ id, code, text, note }) => ({ id, code, text, note, ...(set[id] ? { set: set[id] } : {}) })),
@@ -178,22 +184,23 @@ async function store(doc, snapshot, answer) {
  * (`values.field`'s citation). `values` holds `style`, `key`, `page` and `field`.
  */
 export async function run(command, values, doc, ibis) {
+  const app = doc.app ?? "word";
   let snapshot = await doc.read();
   let set = {};
   if (command === "insert" || command === "bibliography") {
     // Ask for nothing Ibis would refuse before touching the document.
     const cites = command === "insert" ? cite(values) : null;
-    const notes = command === "insert" && (await ask(ibis, request(snapshot, values.style))).notes;
+    const notes = command === "insert" && (await ask(ibis, request(app, snapshot, values.style))).notes;
     const id = await doc.placeholder(command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY, notes);
-    snapshot = await doc.read();
-    set = { [id]: cites ? { citation: cites } : "bibliography" };
     try {
-      return await store(doc, snapshot, await ask(ibis, request(snapshot, values.style, set)));
+      snapshot = await doc.read();
+      set = { [id]: cites ? { citation: cites } : "bibliography" };
+      return await store(doc, snapshot, await ask(ibis, request(app, snapshot, values.style, set)));
     } catch (failure) {
-      // Leave no empty field behind, nor a footnote made to hold it; a
-      // client removes only its own placeholder, still empty.
+      // Live clients remove their own empty placeholder; file clients discard
+      // their unsaved edits when they close the document.
       try {
-        await doc.remove(id);
+        await doc.remove?.(id);
       } catch {
         failure.message += " Its empty field may still be in the document.";
       }
@@ -201,9 +208,12 @@ export async function run(command, values, doc, ibis) {
     }
   }
   if (command === "edit") {
+    if (!snapshot.fields.some(({ id, code }) => id === values.field && code.includes("ZOTERO_ITEM CSL_CITATION "))) {
+      throw new Error("name a citation from read with --field");
+    }
     set = { [values.field]: { citation: cite(values) } };
   } else if (command !== "refresh") {
     throw new Error(`unknown command: ${command}`);
   }
-  return store(doc, snapshot, await ask(ibis, request(snapshot, values.style, set)));
+  return store(doc, snapshot, await ask(ibis, request(app, snapshot, values.style, set)));
 }

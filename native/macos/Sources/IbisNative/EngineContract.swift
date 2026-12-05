@@ -296,6 +296,12 @@ enum ErrorCode: String, Codable, Hashable, Sendable {
 }
 
 enum ErrorReason: String, Codable, Hashable, Sendable {
+    case onlineActionsOff = "online-actions-off"
+    case onlineService = "online-service"
+    case onlineNotFound = "online-not-found"
+    case onlineInput = "online-input"
+    case onlineZotero = "online-zotero"
+    case onlineBib = "online-bib"
     case strictCitation = "strict-citation"
     case unknownStyle = "unknown-style"
     case unknownOutput = "unknown-output"
@@ -328,8 +334,12 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case duplicateRecord = "duplicate-record"
     case rejectedRecord = "rejected-record"
     case noAttachmentText = "no-attachment-text"
+    case noPdfText = "no-pdf-text"
     case attachmentOutsideLibrary = "attachment-outside-library"
     case noSuchPages = "no-such-pages"
+    case quoteNotFound = "quote-not-found"
+    case quoteNeedsPdf = "quote-needs-pdf"
+    case quoteMultiplePages = "quote-multiple-pages"
     case destinationExists = "destination-exists"
     case destinationUnwritable = "destination-unwritable"
     case documentCitations = "document-citations"
@@ -467,6 +477,9 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case startOver = "start-over"
     case library = "library"
     case openSource = "open-source"
+    case openReference = "open-reference"
+    case openAtPage = "open-at-page"
+    case revealInZotero = "reveal-in-zotero"
     case locateLibrary = "locate-library"
     case chooseLibrary = "choose-library"
     case reload = "reload"
@@ -481,6 +494,15 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case practice = "practice"
     case focusFooter = "focus-footer"
     case allowPaste = "allow-paste"
+    case lookupOnline = "lookup-online"
+    case retractionCheck = "retraction-check"
+    case deadLinkCheck = "dead-link-check"
+    case archiveLink = "archive-link"
+    case saveArchiveLink = "save-archive-link"
+    case addLookupBibtex = "add-lookup-bibtex"
+    case addLookupZotero = "add-lookup-zotero"
+    case undoLookup = "undo-lookup"
+    case copyOnlineResult = "copy-online-result"
 }
 
 struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
@@ -655,7 +677,10 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case keepOrder(on: Bool)
     case useFormat(id: String?)
     case undo
+    case online(command: PickerActionId)
+    case dismissOnlineResult
     case clearSearch
+    case runPalette
     case noticeContext(completedDeliveries: UInt64?, offers: [NoticePrompt], tip: Bool)
     case presentation(presentation: PickerPresentation)
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
@@ -670,6 +695,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case details = "details"
         case on = "on"
         case id = "id"
+        case command = "command"
         case completedDeliveries = "completed_deliveries"
         case offers = "offers"
         case tip = "tip"
@@ -715,8 +741,15 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encodeIfPresent(id, forKey: .id)
         case .undo:
             try container.encode("undo", forKey: .intent)
+        case let .online(command):
+            try container.encode("online", forKey: .intent)
+            try container.encode(command, forKey: .command)
+        case .dismissOnlineResult:
+            try container.encode("dismiss-online-result", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
+        case .runPalette:
+            try container.encode("run-palette", forKey: .intent)
         case let .noticeContext(completedDeliveries, offers, tip):
             try container.encode("notice-context", forKey: .intent)
             try container.encodeIfPresent(completedDeliveries, forKey: .completedDeliveries)
@@ -807,6 +840,7 @@ enum PickerNoticeCopyReason: String, Codable, Hashable, Sendable {
 }
 
 enum PickerNoticeKind: String, Codable, Hashable, Sendable {
+    case onlineResult = "online-result"
     case problem = "problem"
     case removal = "removal"
     case copy = "copy"
@@ -860,6 +894,11 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case status = "status"
         case textSize = "text_size"
     }
+}
+
+struct PickerPalette: Codable, Hashable, Sendable {
+    let action: PickerActionId?
+    let uri: String?
 }
 
 struct PickerPracticeOpenRequest: Codable, Hashable, Sendable {
@@ -1068,6 +1107,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let highlight: ItemRef?
     let keepOrder: Bool
     let notice: PickerNotice?
+    let palette: PickerPalette?
     let preview: PickerPreviewResult?
     let query: String
     let readsAs: String?
@@ -1090,6 +1130,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case highlight = "highlight"
         case keepOrder = "keep_order"
         case notice = "notice"
+        case palette = "palette"
         case preview = "preview"
         case query = "query"
         case readsAs = "reads_as"
@@ -1259,6 +1300,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
     case rowYear = "row_year"
     case rowVenue = "row_venue"
     case paste = "paste"
+    case onlineActions = "online_actions"
     case giveBackClipboard = "give_back_clipboard"
 }
 
@@ -1266,6 +1308,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
     let appearance: Appearance
     let density: Density
     let giveBackClipboard: Bool
+    let onlineActions: Bool
     let paste: Bool
     let rowAuthors: Bool
     let rowVenue: Bool
@@ -1276,6 +1319,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
         case appearance = "appearance"
         case density = "density"
         case giveBackClipboard = "give_back_clipboard"
+        case onlineActions = "online_actions"
         case paste = "paste"
         case rowAuthors = "row_authors"
         case rowVenue = "row_venue"
@@ -1332,6 +1376,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
 enum SettingsRowId: String, Codable, Hashable, Sendable {
     case shortcut = "shortcut"
     case paste = "paste"
+    case onlineActions = "online-actions"
     case giveBackClipboard = "give-back-clipboard"
     case pasteAccess = "paste-access"
     case loginItem = "login-item"

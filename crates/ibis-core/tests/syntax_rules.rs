@@ -9,14 +9,14 @@ fn seed() -> GoldenCase {
 }
 
 /// A key output, as the key syntax and command listed in `syntax::CAPABILITIES`.
-type Format = (KeySyntax, Option<&'static str>);
-const PANDOC: Format = (KeySyntax::Pandoc, None);
-const AUTOCITE: Format = (KeySyntax::Biblatex, Some("autocite"));
-const PARENCITE: Format = (KeySyntax::Biblatex, Some("parencite"));
-const TEXTCITE: Format = (KeySyntax::Biblatex, Some("textcite"));
-const CITE: Format = (KeySyntax::Latex, Some("cite"));
-const TYPST: Format = (KeySyntax::Typst, None);
-const KEYS: Format = (KeySyntax::Keys, None);
+type Format = (&'static str, Option<&'static str>);
+const PANDOC: Format = ("pandoc", None);
+const AUTOCITE: Format = ("biblatex", Some("autocite"));
+const PARENCITE: Format = ("biblatex", Some("parencite"));
+const TEXTCITE: Format = ("biblatex", Some("textcite"));
+const CITE: Format = ("latex", Some("cite"));
+const TYPST: Format = ("typst", None);
+const KEYS: Format = ("keys", None);
 const ALL: [Format; 7] = [PANDOC, AUTOCITE, PARENCITE, TEXTCITE, CITE, TYPST, KEYS];
 
 /// One reference with its citation details.
@@ -64,7 +64,7 @@ fn cite(format: Format, items: &[Cite]) -> Result<CitationResult, CitationError>
     let mut records: Vec<Record> = Vec::new();
     let mut request = case.request.clone();
     request.output = OutputSpec::Key {
-        syntax: format.0,
+        syntax: format.0.into(),
         command: format.1.map(str::to_string),
     };
     request.items.clear();

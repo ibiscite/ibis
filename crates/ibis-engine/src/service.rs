@@ -3,7 +3,10 @@ use crate::{Method, request::*};
 use ibis_core::{
     citable::{CitableFields, FieldProjection},
     contract::*,
-    search::{MatchField, SearchScope, SnapshotIndex},
+    search::{
+        MatchField, SearchScope, SnapshotIndex,
+        query::{FieldKind, ParsedQuery, QueryExplanation, QueryIssue},
+    },
 };
 use ibis_csl::CitationRepresentations;
 pub use ibis_csl::{
@@ -38,6 +41,7 @@ pub(crate) mod answers;
 pub use answers::MethodSchema;
 mod document;
 mod project;
+mod query;
 mod reading;
 mod share;
 mod shorthand;
@@ -153,10 +157,13 @@ pub struct SearchHit {
     /// nothing matches every term.
     pub partial: bool,
 }
-/// Missing explicit citation keys in a recognized pasted list.
+/// Unmatched citation keys and identifiers in a recognized paste.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PastedList {
     pub missing: Vec<String>,
+    /// Public resolver addresses for unmatched identifiers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub public_links: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchResult {
@@ -178,6 +185,12 @@ pub struct SearchResult {
     /// as words (maintainer, 2026-11-18). A comma asks for the page: `room, 22`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept_words: bool,
+    pub parsed_query: QueryExplanation,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignored: Vec<QueryIssue>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub hint: Option<String>,
     /// The libraries searched, as they were when these hits were found.
     pub source_health: health::SourceHealth,
 }
@@ -240,11 +253,18 @@ pub enum Reply {
     Outline(health::Checked<OutlineResult>),
     Read(health::Checked<ReadResult>),
     FindIn(health::Checked<FindInResult>),
+    Quote(health::Checked<QuoteResult>),
     Share(health::Checked<ShareResult>),
     Fields(FieldsResult),
     Styles(StylesResult),
     Outputs(crate::outputs::OutputsResult),
     Schema(Vec<answers::MethodSchema>),
+    Lookup(crate::online::LookupResult),
+    Added(crate::online::Added),
+    Undone(crate::online::Undone),
+    Retractions(crate::online::RetractionResult),
+    Links(crate::online::LinkResult),
+    Archive(crate::online::ArchiveResult),
 }
 impl DispatchResult<health::Checked<CitationResult>> {
     pub fn citation(
@@ -400,6 +420,9 @@ pub struct Engine {
     external_sources: Arc<BTreeMap<String, std::path::PathBuf>>,
     source_directory: Option<std::path::PathBuf>,
     attachment_text_outside_library: bool,
+    online_settings: Option<std::path::PathBuf>,
+    #[cfg(test)]
+    pub(crate) online_test_http: Option<Arc<crate::online::http::Http>>,
 }
 impl Engine {
     /// Connections with different selections can reuse the same immutable file records.
@@ -413,6 +436,42 @@ impl Engine {
             Snapshot::new(vec![]).map_err(|_| error(ErrorCode::Internal))?,
         )))
     }
+    /// Choose the local settings profile that controls explicit online requests.
+    pub fn with_online_settings(mut self, path: std::path::PathBuf) -> Self {
+        self.online_settings = Some(path);
+        self
+    }
+
+    /// Check the current, usable setting at the point of a request.
+    pub fn online_actions_enabled(&self) -> bool {
+        self.online_settings.as_deref().is_some_and(|path| {
+            crate::settings::load(path)
+                .cites()
+                .is_ok_and(|settings| settings.portable.online_actions())
+        })
+    }
+
+    pub(crate) fn online_permission(&self, cancel: &Cancellation) -> Result<&std::path::Path, EngineError> {
+        cancel.check()?;
+        self.online_settings
+            .as_deref()
+            .filter(|_| self.online_actions_enabled())
+            .ok_or_else(crate::online::off)
+    }
+
+    pub fn check_online_actions(&self, cancel: &Cancellation) -> Result<(), EngineError> {
+        self.online_permission(cancel).map(|_| ())
+    }
+
+    pub(crate) fn online_http(&self, cancel: &Cancellation) -> Result<&crate::online::http::Http, EngineError> {
+        self.online_permission(cancel)?;
+        #[cfg(test)]
+        if let Some(http) = &self.online_test_http {
+            return Ok(http);
+        }
+        Ok(crate::online::http::Http::shared())
+    }
+
     /// One-shot callers read files without installing background watches.
     pub fn without_file_watches(mut self) -> Self {
         self.watch_files = false;
@@ -500,6 +559,9 @@ impl Engine {
             external_sources: Arc::default(),
             source_directory: None,
             attachment_text_outside_library: false,
+            online_settings: None,
+            #[cfg(test)]
+            online_test_http: None,
         }
     }
     /// An isolated IPv4-loopback transport for synthetic clients.
@@ -620,17 +682,33 @@ impl Engine {
                 .is_none_or(|scope| scope.contains(&library.id))
         }));
         let (items, collections) = search_filters(&state, request, cancel)?;
-        let scope = SearchScope {
+        let base_scope = SearchScope {
             libraries: request.libraries.as_deref(),
             items: items.as_ref(),
         };
-        let pasted = state
+        let stop = || cancel.is_cancelled();
+        let cancelled = || error(ErrorCode::Cancelled);
+        let parsed = ParsedQuery::parse(&request.query, &stop).ok_or_else(cancelled)?;
+        let jumped = state
             .index
-            .pasted_list_within(&request.query, scope, &|| cancel.is_cancelled())
-            .ok_or_else(|| error(ErrorCode::Cancelled))?;
-        // Exact lists win before reading what is typed around the search
-        // (`see vale 417`) or closest-match search.
-        let interpret = request.interpret_locator && pasted.is_none();
+            .exact_key_hits(&request.query, base_scope, &stop)
+            .ok_or_else(cancelled)?;
+        let pasted = if jumped.is_empty() {
+            state
+                .index
+                .pasted_list_within(&request.query, base_scope, &stop)
+                .ok_or_else(cancelled)?
+        } else {
+            None
+        };
+        let filtered = query::filter_items(self, &state, &parsed, base_scope, cancel)?;
+        let scope = SearchScope {
+            items: filtered.as_ref().or(base_scope.items),
+            ..base_scope
+        };
+        // A locator can follow search terms. It cannot take a field or phrase's value.
+        let interpret =
+            request.interpret_locator && pasted.is_none() && jumped.is_empty() && parsed.permits_shorthand();
         let shorthand::Reading {
             shorthand,
             media_hits,
@@ -640,22 +718,75 @@ impl Engine {
         } else {
             shorthand::Reading::default()
         };
-        let query = shorthand
-            .as_ref()
-            .map_or(request.query.as_str(), |read| read.search.as_str());
+        let parsed = match &shorthand {
+            Some(read) => ParsedQuery::parse(&read.search, &stop).ok_or_else(cancelled)?,
+            None => parsed,
+        };
+        let jump = !jumped.is_empty();
         let (mut hits, total, list) = match (pasted, media_hits) {
+            _ if jump => {
+                let total = jumped.len();
+                (jumped, total, None)
+            }
             (Some(list), _) => {
                 let total = list.hits.len();
-                (list.hits, total, Some(PastedList { missing: list.missing }))
+                (
+                    list.hits,
+                    total,
+                    Some(PastedList {
+                        missing: list.missing,
+                        public_links: list.public_links,
+                    }),
+                )
             }
             (None, Some((hits, total))) => (hits, total, None),
             (None, None) => {
                 let (hits, total) = state
                     .index
-                    .search_with_total(query, request.limit, scope, &|| cancel.is_cancelled())
-                    .ok_or_else(|| error(ErrorCode::Cancelled))?;
+                    .search_parsed(&parsed, request.limit, scope, &stop)
+                    .ok_or_else(cancelled)?;
                 (hits, total, None)
             }
+        };
+        let hint = if jump || list.is_some() {
+            None
+        } else if parsed.hint.is_some_and(|field| field.kind == FieldKind::Year) {
+            Some("y:2019..2021 · y:>2018".into())
+        } else {
+            let snapshot = state.index.snapshot();
+            let hint_items = if parsed.hint.is_some() && parsed.has_terms() {
+                let (matching, _) = state
+                    .index
+                    .search_parsed(&parsed, snapshot.objects().len(), scope, &stop)
+                    .ok_or_else(cancelled)?;
+                Some(
+                    matching
+                        .into_iter()
+                        .filter(|hit| !hit.partial)
+                        .map(|hit| hit.item.object.id())
+                        .collect(),
+                )
+            } else {
+                None
+            };
+            let hint_scope = SearchScope {
+                items: hint_items.as_ref().or(scope.items),
+                ..scope
+            };
+            let hints = query::hints(snapshot, &parsed, hint_scope, cancel)?;
+            (!hints.is_empty()).then(|| {
+                hints
+                    .into_iter()
+                    .map(|(name, count)| format!("{name} ({count})"))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            })
+        };
+        let parsed_query = parsed.explanation();
+        let ignored = if jump || list.is_some() {
+            Vec::new()
+        } else {
+            parsed.issues
         };
         let complete = list.is_some() || total <= request.limit;
         if list.is_none() {
@@ -679,11 +810,15 @@ impl Engine {
             collections: &'a [CollectionMatch],
             #[serde(skip_serializing_if = "Option::is_none")]
             shorthand: Option<&'a ibis_core::shorthand::Shorthand>,
+            parsed_query: &'a QueryExplanation,
+            ignored: &'a [QueryIssue],
             source_health: &'a health::SourceHealth,
         }
         let view = SearchView {
             complete,
             source_health: &source_health,
+            parsed_query: &parsed_query,
+            ignored: &ignored,
             snapshot: state.index.snapshot().fingerprints(),
             list: list.as_ref(),
             collections: &collections,
@@ -720,6 +855,9 @@ impl Engine {
                     .collect(),
                 shorthand,
                 kept_words,
+                parsed_query,
+                ignored,
+                hint,
                 source_health,
             },
             total,
@@ -791,7 +929,7 @@ impl Engine {
         Ok(CitationRequest {
             strict: request.strict,
             items,
-            keep_order: request.keep_order || matches!(output, OutputSpec::Key { .. }),
+            keep_order: request.keep_order || matches!(output, OutputSpec::Key { .. } | OutputSpec::Template { .. }),
             output,
             form: request.form,
             input_language: None,
@@ -896,7 +1034,7 @@ impl Engine {
         let citation = CitationRequest {
             strict: request.strict,
             items,
-            keep_order: matches!(output, OutputSpec::Key { .. }),
+            keep_order: matches!(output, OutputSpec::Key { .. } | OutputSpec::Template { .. }),
             output,
             form: request.form,
             input_language: None,
@@ -960,20 +1098,16 @@ impl Engine {
         };
         // Both marker formats accept only their own fixed locator vocabulary.
         if matches!(
-            request.output,
+            &request.output,
             OutputSpec::Key {
-                syntax: KeySyntax::AsciiDoc | KeySyntax::ScannableCite,
-                ..
-            }
+                syntax, ..
+            } if matches!(syntax.as_str(), "ascii-doc" | "scannable-cite")
         ) && request.items.iter().any(is_timestamp)
         {
             return Err(key_error(CitationError::UnsupportedTimestamp));
         }
         let mut result = match &request.output {
-            OutputSpec::Key {
-                syntax: KeySyntax::ScannableCite,
-                ..
-            } => {
+            OutputSpec::Key { syntax, .. } if syntax == "scannable-cite" => {
                 // Which Zotero library each reference came from is the engine's
                 // own record of what it read; an id names one library for good.
                 ibis_core::syntax::scannable::cite(snapshot, request, |library| context.zotero.get(library).copied())
@@ -982,6 +1116,10 @@ impl Engine {
             OutputSpec::Key { .. } => {
                 ibis_core::syntax::cite_with_fields(snapshot, request, project_fields).map_err(key_error)?
             }
+            OutputSpec::Template { name } => crate::outputs::template(name)
+                .ok_or_else(|| error(ErrorCode::Internal))?
+                .cite(snapshot, request, project_fields)
+                .map_err(key_error)?,
             OutputSpec::Csl { .. } => self.formatted(
                 snapshot,
                 request,
@@ -1219,13 +1357,7 @@ fn search_filters<'a>(
     }
     let snapshot = state.index.snapshot();
     let mut tagged = HashSet::new();
-    let mut by_name = Vec::new();
-    let mut by_key = Vec::new();
-    let qualified = request
-        .collection
-        .as_deref()
-        .and_then(|value| value.trim().split_once('/'));
-    let key = |id: &'a ItemRef| id.key.strip_prefix("collection:").unwrap_or(&id.key);
+    let key = query::collection_key;
     for object in snapshot.objects() {
         cancel.check()?;
         let id = object.object.id();
@@ -1236,25 +1368,15 @@ fn search_filters<'a>(
         {
             continue;
         }
-        match &object.object {
-            LibraryObject::Tag(found) if tag.as_ref().is_some_and(|name| *name == found.name.to_lowercase()) => {
-                tagged.extend(&found.items);
-            }
-            LibraryObject::Collection(found) if let Some(name) = &collection => {
-                if key(id).eq_ignore_ascii_case(name)
-                    || qualified.is_some_and(|(library, wanted)| {
-                        id.library.as_str() == library && key(id).eq_ignore_ascii_case(wanted)
-                    })
-                {
-                    by_key.push(found);
-                } else if *name == found.name.to_lowercase() {
-                    by_name.push(found);
-                }
-            }
-            _ => {}
+        if let LibraryObject::Tag(found) = &object.object
+            && tag.as_ref().is_some_and(|name| *name == found.name.to_lowercase())
+        {
+            tagged.extend(&found.items);
         }
     }
-    let matched = if by_key.is_empty() { by_name } else { by_key };
+    let matched = collection.as_ref().map_or_else(Vec::new, |value| {
+        query::collections(snapshot, value, request.libraries.as_deref())
+    });
     let choices = if matched.len() > 1 {
         matched
             .iter()

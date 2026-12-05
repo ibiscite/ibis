@@ -363,6 +363,7 @@ pub(super) fn read(
         }
     }
     let attachments = attachments(&db, &budget)?;
+    let note_parents = note_parents(&db, &budget)?;
     control.check()?;
     Ok((
         ClosedSnapshot {
@@ -379,9 +380,29 @@ pub(super) fn read(
             better_bibtex_unmoved: false,
             owner,
             attachments,
+            note_parents,
         },
         zotero,
     ))
+}
+
+/// Read the parent keys only. Note contents never enter the search snapshot.
+fn note_parents(db: &Connection, budget: &Budget) -> Result<Vec<(i64, String)>, ClosedError> {
+    if validate_table(db, "itemNotes", &["itemID", "parentItemID"]).is_err() {
+        return Ok(Vec::new());
+    }
+    let sql = "SELECT DISTINCT P.libraryID,P.key FROM itemNotes N JOIN items I USING(itemID) JOIN items P ON P.itemID=N.parentItemID AND P.libraryID=I.libraryID WHERE typeof(P.key)='text' AND octet_length(P.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=N.itemID OR X.itemID=P.itemID)";
+    let mut parents = Vec::new();
+    each(db, sql, budget, |row| {
+        if parents.len() >= MAX_ITEMS {
+            return budget.limit();
+        }
+        let key: String = row.get(1)?;
+        budget.charge(key.len().saturating_add(32))?;
+        parents.push((row.get(0)?, key));
+        Ok(())
+    })?;
+    Ok(parents)
 }
 
 /// Attachments and Zotero's record of what it indexed (decision 0055). They

@@ -1,4 +1,5 @@
 import AppKit
+import CIbisNative
 
 typealias PickerCommand = PickerActionId
 
@@ -25,6 +26,8 @@ extension PickerStore {
         case .focusFooter: searchField?.hasFocus == true
         case .format: !isChangingFormat
         case .chooseLibrary, .locateLibrary: !choosingLibrary
+        case .lookupOnline, .retractionCheck, .deadLinkCheck, .archiveLink, .saveArchiveLink,
+             .addLookupBibtex, .addLookupZotero, .undoLookup, .copyOnlineResult: settled
         default: true
         }
     }
@@ -73,6 +76,9 @@ extension PickerStore {
         case .startOver: startOver()
         case .library: panel?.openLibrary?()
         case .openSource: panel?.openSource()
+        case .openReference, .openAtPage, .revealInZotero:
+            guard let uri = state?.palette?.uri, let url = URL(string: uri) else { return false }
+            NSWorkspace.shared.open(url)
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()
         case .reload: reload()
@@ -82,9 +88,29 @@ extension PickerStore {
         case .settings: panel?.openSettings?()
         case .actions: openActionsMenu()
         case .practice: startPractice()
+        case .lookupOnline, .retractionCheck, .deadLinkCheck, .archiveLink, .saveArchiveLink,
+             .addLookupBibtex, .addLookupZotero, .undoLookup:
+            send(.online(command: command))
+        case .copyOnlineResult:
+            if let notice = engineNotice, notice.kind == .onlineResult {
+                return withUtf8(notice.text) { ibis_native_copy_text($0) }
+            }
         case .copy: deliver(copyOnly: true)
         case .deliver: deliver()
         case .allowPaste: PermissionHelper.shared.show()
+        }
+        return true
+    }
+
+    /// The engine supplies the action on the highlighted palette row.
+    func runPalette() -> Bool {
+        guard let palette = state?.palette else { return false }
+        if let action = palette.action {
+            if action == .toggle {
+                send(.runPalette)
+            } else {
+                run(action)
+            }
         }
         return true
     }

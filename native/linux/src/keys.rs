@@ -2,9 +2,11 @@
 //! writes and shows them.
 use gtk::gdk;
 use ibis_core::contract::picker::PickerActionId;
+use ibis_engine::keys::Binding;
 
 /// Engine commands this picker runs from a key, and the application action each runs.
-pub const ACTIONS: [(PickerActionId, &str); 3] = [
+pub const ACTIONS: [(PickerActionId, &str); 4] = [
+    (PickerActionId::Actions, "app.actions"),
     (PickerActionId::Settings, "app.settings"),
     (PickerActionId::Copy, "app.copy"),
     (PickerActionId::ChooseLibrary, "app.choose-library"),
@@ -44,6 +46,10 @@ pub fn binding(key: gdk::Key, modifiers: gdk::ModifierType) -> String {
         }
     }));
     parts.join("+")
+}
+
+pub fn matches(keys: &[Binding], key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+    Binding::parse(&binding(key, modifiers)).is_some_and(|pressed| keys.contains(&pressed))
 }
 
 /// A key as Linux writes it, such as Ctrl+Shift+C.
@@ -174,5 +180,17 @@ mod tests {
             let key = gdk::Key::from_name(name).unwrap_or_else(|| panic!("{name}"));
             assert_eq!(key.to_unicode().map(String::from).as_deref(), Some(symbol), "{name}");
         }
+    }
+
+    #[test]
+    fn submission_uses_the_engine_binding_and_accepts_keypad_return() {
+        let keys = [Binding::parse("Return").unwrap()];
+        let unmodified = gdk::ModifierType::empty();
+        assert!(matches(&keys, gdk::Key::Return, unmodified));
+        assert!(matches(&keys, gdk::Key::KP_Enter, unmodified));
+        assert!(!matches(&keys, gdk::Key::Return, gdk::ModifierType::SHIFT_MASK));
+        let keys = [Binding::parse("Control+r").unwrap()];
+        assert!(!matches(&keys, gdk::Key::Return, unmodified));
+        assert!(matches(&keys, gdk::Key::r, gdk::ModifierType::CONTROL_MASK));
     }
 }

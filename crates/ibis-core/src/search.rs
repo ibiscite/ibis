@@ -27,8 +27,11 @@ use crate::identifier::{self, Identifier};
 use crate::model::{Name, is_cjk_char};
 
 mod pasted;
+pub mod query;
 mod readings;
 mod snapshot;
+pub use query::without_filters;
+use query::{ParsedQuery, Sort, TextTerm, Years};
 pub use snapshot::{PastedList, RecordHit, SearchScope, SnapshotIndex};
 
 /// Which part of a record matched a query term.
@@ -116,6 +119,7 @@ trait SearchDocument {
     fn source(&self) -> &Self::Source;
     fn year(&self) -> Option<i32>;
     fn exact_key(&self, query: &str) -> bool;
+    fn sort_text(&self, sort: Sort) -> Option<&str>;
 }
 
 fn key_eq(key: &str, query: &str) -> bool {
@@ -413,9 +417,10 @@ fn by_identifier<'r, 'i, T: SearchDocument + 'r>(
     let Some(wanted) = identifier::parse_query(query) else {
         return Some(None);
     };
-    let field = match wanted {
-        Identifier::Doi(_) => MatchField::Doi,
-        _ => MatchField::Identifier,
+    let field = if wanted.kind == "doi" {
+        MatchField::Doi
+    } else {
+        MatchField::Identifier
     };
     let mut hits = Vec::new();
     for (n, (reference, ids)) in docs.enumerate() {
@@ -504,97 +509,52 @@ impl Term {
     }
 }
 
-/// A `y:` hint: an exact year or range, or the digits typed so far.
-#[derive(Debug, PartialEq)]
-enum Years {
-    Range(i32, i32),
-    Prefix(String),
-}
-
-impl Years {
-    fn parse(text: &str) -> Option<Years> {
-        let digits = |text: &str| !text.is_empty() && text.len() <= 4 && text.bytes().all(|b| b.is_ascii_digit());
-        let bound = |text: &str, open: i32| match text.len() {
-            0 => Some(open),
-            4 if digits(text) => text.parse().ok(),
-            // A year still being typed leaves this end open.
-            1..=3 if digits(text) => Some(open),
-            _ => None,
-        };
-        match text.split_once(['-', '–', '—']) {
-            None if text.len() == 4 && digits(text) => text.parse().ok().map(|year| Years::Range(year, year)),
-            None if digits(text) => Some(Years::Prefix(text.into())),
-            None => None,
-            Some((from, to)) => {
-                let (from, to) = (bound(from, i32::MIN)?, bound(to, i32::MAX)?);
-                Some(Years::Range(from.min(to), from.max(to)))
-            }
-        }
-    }
-
-    fn contains(&self, year: Option<i32>) -> bool {
-        match (self, year) {
-            (Years::Range(from, to), Some(year)) => (*from..=*to).contains(&year),
-            (Years::Prefix(prefix), Some(year)) => year.to_string().starts_with(prefix.as_str()),
-            (_, None) => false,
-        }
-    }
-}
-
 struct Query {
     terms: Vec<Term>,
-    years: Option<Years>,
-    /// The whole query, normalised, when it has no hints: compared with
-    /// citation keys and titles for the exact-match bonus.
+    excluded: Vec<Term>,
+    years: Vec<(Years, bool)>,
     plain: String,
-    /// The trimmed query, lowercased character by character with final sigma
-    /// folded, so keys are compared without allocating per record.
     exact: String,
 }
 
 impl Query {
-    /// `None` means cancellation; a query with nothing to search for has no terms.
-    fn parse(query: &str, stop: &dyn Fn() -> bool) -> Option<Query> {
-        // Each word with the fields it may match, whether it was quoted and
-        // whether it is still being typed (the query's last word, no space after).
-        let mut words: Vec<(String, u8, bool, bool)> = Vec::new();
-        let mut years = None;
-        let mut hinted = false;
-        let tokens = tokens(query);
-        let typing_token = tokens.len().wrapping_sub(1);
-        let still_typing = !query.ends_with(char::is_whitespace);
-        for (n, token) in tokens.into_iter().enumerate() {
+    fn compile(parsed: &ParsedQuery<'_>, stop: &dyn Fn() -> bool) -> Option<Self> {
+        let mut words = Vec::new();
+        let mut excluded = Vec::new();
+        for (
+            n,
+            TextTerm {
+                text,
+                field,
+                phrase: quoted,
+                typing,
+                negated,
+            },
+        ) in parsed.words.iter().enumerate()
+        {
             if n % TERM_CHECK_INTERVAL == 0 && stop() {
                 return None;
             }
-            let (fields, text) = match hint(token) {
-                Some((None, text)) => {
-                    hinted = true;
-                    years = Years::parse(text.trim_end_matches([',', ';', '.'])).or(years);
-                    continue;
+            let fields = field.map_or(ANY_FIELD, MatchField::bit);
+            let text = normalize(text);
+            let mut push = |word: &str, typing| {
+                if word.is_empty() {
+                    return;
                 }
-                Some((Some(field), text)) => {
-                    hinted = true;
-                    (field.bit(), text)
+                if *negated {
+                    let tag = *field == Some(MatchField::Keyword);
+                    excluded.push(Term::new(word.to_owned(), fields, tag, tag, Typo::Never));
+                } else {
+                    words.push((word.to_owned(), fields, *quoted, typing));
                 }
-                None => (ANY_FIELD, token),
             };
-            let typing = n == typing_token && still_typing;
-            if text.contains(is_quote) {
-                // A quoted phrase is one term, searched as written.
-                let phrase = normalize(&text.replace(is_quote, " "));
-                if !phrase.is_empty() {
-                    words.push((phrase, fields, true, typing));
-                }
+            if *quoted || *field == Some(MatchField::Keyword) {
+                push(&text, *typing);
             } else {
-                let text = normalize(text);
                 let last = text.split(' ').count() - 1;
-                words.extend(
-                    text.split(' ')
-                        .enumerate()
-                        .filter(|(_, word)| !word.is_empty())
-                        .map(|(w, word)| (word.into(), fields, false, typing && w == last)),
-                );
+                for (n, word) in text.split(' ').enumerate() {
+                    push(word, *typing && n == last);
+                }
             }
         }
         // "et al." and "and" between names say nothing about a record.
@@ -618,7 +578,7 @@ impl Query {
             })
             .map(|(_, word)| word.clone())
             .collect();
-        if !kept.is_empty() || hinted {
+        if !kept.is_empty() || parsed.fielded {
             words = kept;
         }
         let mut terms: Vec<Term> = Vec::new();
@@ -657,61 +617,20 @@ impl Query {
         terms.sort_by_key(|term| std::cmp::Reverse(term.text.len()));
         Some(Query {
             terms,
-            years,
-            plain: if hinted { String::new() } else { normalize(query) },
-            exact: query.trim().chars().flat_map(lower).collect(),
+            excluded,
+            years: parsed.years.clone(),
+            plain: if parsed.fielded {
+                String::new()
+            } else {
+                normalize(parsed.raw)
+            },
+            exact: parsed.raw.trim().chars().flat_map(lower).collect(),
         })
     }
-}
 
-fn is_quote(c: char) -> bool {
-    matches!(c, '"' | '“' | '”')
-}
-
-/// Whitespace-separated tokens, except that quotes keep a phrase, and any
-/// hint written before it, together: `t:"cell signaling" 2020`.
-fn tokens(query: &str) -> Vec<&str> {
-    let mut tokens = Vec::new();
-    let mut start = None;
-    let mut quoted = false;
-    for (at, c) in query.char_indices() {
-        if is_quote(c) {
-            quoted = !quoted;
-        } else if c.is_whitespace() && !quoted {
-            if let Some(start) = start.take() {
-                tokens.push(&query[start..at]);
-            }
-            continue;
-        }
-        start.get_or_insert(at);
+    fn has_positive_year(&self) -> bool {
+        self.years.iter().any(|(_, negated)| !negated)
     }
-    tokens.extend(start.map(|start| &query[start..]));
-    tokens
-}
-
-/// The search without its field hints and tags, to offer when nothing matched:
-/// `None` when it has none. Empty when hints are all it had.
-pub fn without_filters(query: &str) -> Option<String> {
-    let tokens = tokens(query);
-    let plain: Vec<_> = tokens.iter().copied().filter(|token| hint(token).is_none()).collect();
-    (plain.len() < tokens.len()).then(|| plain.join(" "))
-}
-
-/// A field hint at the start of `token`: `Some((None, …))` for years.
-fn hint(token: &str) -> Option<(Option<MatchField>, &str)> {
-    if let Some(tag) = token.strip_prefix('#').filter(|tag| !tag.is_empty()) {
-        return Some((Some(MatchField::Keyword), tag));
-    }
-    let (name, text) = token.split_once(':')?;
-    let field = match name.to_ascii_lowercase().as_str() {
-        "a" | "author" => MatchField::Author,
-        "t" | "title" => MatchField::Title,
-        "j" | "journal" => MatchField::Container,
-        "k" | "key" => MatchField::Citekey,
-        "y" | "year" => return Some((None, text)),
-        _ => return None,
-    };
-    Some((Some(field), text))
 }
 
 struct Candidate<'r, T> {
@@ -798,22 +717,36 @@ impl ScanCache {
 fn rank<'r, T: SearchDocument>(
     docs: &'r [T],
     texts: &Texts,
-    query: &str,
+    parsed: &ParsedQuery<'_>,
     limit: usize,
+    scoped: bool,
     allowed: &impl Fn(&T) -> bool,
     stop: &dyn Fn() -> bool,
 ) -> Option<Ranked<'r, T>> {
-    let raw = query;
-    let query = Query::parse(query, stop)?;
+    let raw = parsed.raw;
+    let query = Query::compile(parsed, stop)?;
     if limit == 0 {
         return Some((Vec::new(), 0));
     }
     let mut found = vec![false; docs.len()];
+    for term in &query.excluded {
+        let mut scores = Vec::new();
+        scan(term, texts, true, &mut scores, stop)?;
+        for (excluded, score) in found.iter_mut().zip(scores) {
+            *excluded |= score != 0;
+        }
+    }
     let mut candidates: Vec<Candidate<'r, T>> = Vec::new();
     let mut packed = ScanCache::new(query.terms.len());
     let all: Vec<usize> = (0..query.terms.len()).collect();
     // A query of only unfinished or invalid hints searches nothing but keys.
-    let searches = !query.terms.is_empty() || query.years.is_some();
+    let sorted = parsed.sort != Sort::Relevance;
+    let searches = !query.terms.is_empty()
+        || !query.years.is_empty()
+        || !query.excluded.is_empty()
+        || !parsed.filters.is_empty()
+        || sorted
+        || scoped;
 
     let exact = if searches {
         matching(&query, docs, texts, &all, false, allowed, &found, &mut packed, stop)?
@@ -855,7 +788,7 @@ fn rank<'r, T: SearchDocument>(
         .iter()
         .fold(0_usize, |sum, term| sum.saturating_add(term.count as usize));
     let short_query = typed_words <= MAX_TYPO_QUERY_TERMS;
-    let typos = candidates.len() < limit && short_query;
+    let typos = (sorted || candidates.len() < limit) && short_query;
     for (t, term) in query.terms.iter().enumerate() {
         if !typos || term.typo == Typo::Never {
             continue;
@@ -884,7 +817,10 @@ fn rank<'r, T: SearchDocument>(
 
     // Exact matching already exhausted metadata. Without abstract text this
     // pass cannot add a hit, including when an earlier pass found fewer than limit.
-    if candidates.len() < limit && !query.terms.is_empty() && texts.abstracts.bytes().any(|byte| byte != b' ') {
+    if (sorted || candidates.len() < limit)
+        && !query.terms.is_empty()
+        && texts.abstracts.bytes().any(|byte| byte != b' ')
+    {
         for (n, score, matched) in matching(&query, docs, texts, &all, true, allowed, &found, &mut packed, stop)? {
             candidates.push(candidate(&query, &docs[n], texts, n, Pass::Abstract, score, matched));
         }
@@ -922,7 +858,7 @@ fn rank<'r, T: SearchDocument>(
             }
         }
         // Each word's match includes the year's score; count it once per record.
-        let year_score = if query.years.is_some() {
+        let year_score = if query.has_positive_year() {
             MatchField::Year.weight() * WHOLE_WORD
         } else {
             0
@@ -961,8 +897,18 @@ fn rank<'r, T: SearchDocument>(
     // record (as typed, one typo, abstract), then the field-weighted score
     // (better fields and whole words first), then newest year, then a stable order.
     let order = |a: &Candidate<T>, b: &Candidate<T>| {
-        b.exact
-            .cmp(&a.exact)
+        let chosen = match parsed.sort {
+            Sort::Relevance => std::cmp::Ordering::Equal,
+            Sort::Year => missing_last(a.reference.year(), b.reference.year(), false),
+            Sort::NewestYear => missing_last(a.reference.year(), b.reference.year(), true),
+            sort => missing_last(
+                a.reference.sort_text(sort),
+                b.reference.sort_text(sort),
+                sort == Sort::Added,
+            ),
+        };
+        chosen
+            .then(b.exact.cmp(&a.exact))
             .then(a.pass.cmp(&b.pass))
             .then(b.terms.cmp(&a.terms))
             .then(b.score.cmp(&a.score))
@@ -992,6 +938,16 @@ fn rank<'r, T: SearchDocument>(
             .collect(),
         total,
     ))
+}
+
+fn missing_last<T: Ord>(a: Option<T>, b: Option<T>, reverse: bool) -> std::cmp::Ordering {
+    match (a, b) {
+        (Some(a), Some(b)) if reverse => b.cmp(&a),
+        (Some(a), Some(b)) => a.cmp(&b),
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, None) => std::cmp::Ordering::Equal,
+    }
 }
 
 fn candidate<'r, T: SearchDocument>(
@@ -1037,12 +993,18 @@ fn matching<T: SearchDocument>(
     packed: &mut ScanCache,
     stop: &dyn Fn() -> bool,
 ) -> Option<Vec<Partial>> {
-    let (year_score, year_bit) = match &query.years {
-        Some(_) => (MatchField::Year.weight() * WHOLE_WORD, MatchField::Year.bit()),
-        None => (0, 0),
+    let (year_score, year_bit) = if query.has_positive_year() {
+        (MatchField::Year.weight() * WHOLE_WORD, MatchField::Year.bit())
+    } else {
+        (0, 0)
     };
     let usable = |n: usize| {
-        !found[n] && allowed(&docs[n]) && query.years.as_ref().is_none_or(|years| years.contains(docs[n].year()))
+        !found[n]
+            && allowed(&docs[n])
+            && query
+                .years
+                .iter()
+                .all(|(years, negated)| years.contains(docs[n].year()) != *negated)
     };
     let mut records: Vec<Partial> = Vec::new();
     // On a fallback pass, start from the rarest scan we already have rather
@@ -1480,7 +1442,7 @@ mod tests {
         ] {
             first.csl.insert(name.into(), value);
         }
-        first.identifiers.push(Identifier::Arxiv("2101.00001".into()));
+        first.identifiers.push(Identifier::new("arxiv", "2101.00001".into()));
         let mut refs = vec![first];
         for n in 0..3 {
             let mut r = refs[0].clone();
@@ -1638,7 +1600,7 @@ mod tests {
         pmid.csl
             .insert("URL".into(), json!("https://pubmed.ncbi.nlm.nih.gov/12345/"));
         let mut old = reference("old", "Strings", "Example", 1997);
-        old.identifiers.push(Identifier::Arxiv("hep-th/9711200".into()));
+        old.identifiers.push(Identifier::new("arxiv", "hep-th/9711200".into()));
         let refs = vec![
             doi,
             isbn,

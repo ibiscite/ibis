@@ -65,7 +65,11 @@ pub struct Stream {
 
 pub enum Turn {
     /// Open the picker; `resume` continues the session a summon left.
-    Open(Option<String>, bool),
+    Open {
+        file: Option<String>,
+        resume: bool,
+        reload: bool,
+    },
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
     SetKey(PickerActionId, Option<String>),
@@ -76,6 +80,8 @@ pub enum Turn {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
+    RunPalette,
+    Online(PickerActionId),
     Copy(Preview, String),
 }
 
@@ -108,8 +114,8 @@ fn date(date_text: Option<&str>) -> Option<&str> {
 impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
-            Turn::Open(file, resume) => self
-                .open(file, resume)
+            Turn::Open { file, resume, reload } => self
+                .open(file, resume, reload)
                 .map(|opened| Reply::Opened(Box::new(opened), None)),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
@@ -128,12 +134,14 @@ impl Stream {
                 .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
                 let saved = self.call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseFile { file })?;
-                self.open(None, false)
+                self.open(None, false, false)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
             Turn::Move(step) => self.act(&PickerIntent::Move { step }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
+            Turn::RunPalette => self.act(&PickerIntent::RunPalette),
+            Turn::Online(command) => self.act(&PickerIntent::Online { command }),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::Copy(preview, delivery) => {
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
@@ -147,14 +155,14 @@ impl Stream {
         }
     }
 
-    fn open(&mut self, file: Option<String>, resume: bool) -> io::Result<PickerOpenResult> {
+    fn open(&mut self, file: Option<String>, resume: bool, reload: bool) -> io::Result<PickerOpenResult> {
         let mut opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             file,
             app: None,
             identity: None,
             site: None,
             language: catalogue::language(),
-            reload: false,
+            reload,
             resume,
         })?;
         let copy = if opened.paste_enabled {
@@ -315,6 +323,7 @@ mod tests {
         for ((name, index), (method, id, reply)) in &turns {
             let decoded = match method.as_str() {
                 "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
+                "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
                 "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
@@ -340,6 +349,22 @@ mod tests {
         let opened: PickerOpenResult = decode(reply, id).unwrap();
         assert!(opened.libraries[0].condition == PickerLibraryCondition::Ready);
         assert!(!opened.formats.is_empty());
+        let (reply, id) = turn("picker-act.suggestions", 0);
+        let suggestions: PickerState = decode(reply, id).unwrap();
+        assert!(suggestions.reads_as.as_deref().unwrap().contains("Vale"));
+        let (reply, id) = turn("picker-act.palette", 0);
+        let palette: PickerState = decode(reply, id).unwrap();
+        assert_eq!(palette.palette.unwrap().action, Some(PickerActionId::ClearSearch));
+        assert!(
+            action(&palette.screen, PickerActionId::Deliver)
+                .unwrap()
+                .keys
+                .iter()
+                .any(|key| key == "Return")
+        );
+        let (reply, id) = turn("picker-act.palette", 1);
+        let cleared: PickerState = decode(reply, id).unwrap();
+        assert!(cleared.query.is_empty() && cleared.palette.is_none());
         let (reply, id) = turn("picker-act", 0);
         let lantern: PickerState = decode(reply, id).unwrap();
         let titles: Vec<_> = lantern

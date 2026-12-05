@@ -222,6 +222,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -382,6 +393,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -389,6 +405,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -1792,6 +1823,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -1952,6 +1994,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -1959,6 +2006,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -2065,77 +2127,21 @@
             ]
           },
           "Identifier": {
+            "additionalProperties": false,
             "description": "A recognized identifier in canonical form.",
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "doi",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+            "properties": {
+              "kind": {
+                "type": "string"
               },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "isbn",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "arxiv",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "pmid",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+              "value": {
+                "type": "string"
               }
-            ]
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "type": "object"
           },
           "ItemRef": {
             "additionalProperties": false,
@@ -2413,9 +2419,16 @@
             "type": "object"
           },
           "PastedList": {
-            "description": "Missing explicit citation keys in a recognized pasted list.",
+            "description": "Unmatched citation keys and identifiers in a recognized paste.",
             "properties": {
               "missing": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "public_links": {
+                "description": "Public resolver addresses for unmatched identifiers.",
                 "items": {
                   "type": "string"
                 },
@@ -2424,6 +2437,75 @@
             },
             "required": [
               "missing"
+            ],
+            "type": "object"
+          },
+          "QueryExplanation": {
+            "properties": {
+              "sort": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "terms": {
+                "items": {
+                  "$ref": "#/$defs/QueryTerm"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "terms"
+            ],
+            "type": "object"
+          },
+          "QueryIssue": {
+            "properties": {
+              "reason": {
+                "$ref": "#/$defs/QueryIssueKind"
+              },
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "token",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "QueryIssueKind": {
+            "enum": [
+              "unknown-field",
+              "missing-value",
+              "invalid-value",
+              "unclosed-quote"
+            ],
+            "type": "string"
+          },
+          "QueryTerm": {
+            "properties": {
+              "field": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "negated": {
+                "type": "boolean"
+              },
+              "phrase": {
+                "type": "boolean"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "phrase",
+              "negated"
             ],
             "type": "object"
           },
@@ -3184,6 +3266,12 @@
             },
             "type": "array"
           },
+          "ignored": {
+            "items": {
+              "$ref": "#/$defs/QueryIssue"
+            },
+            "type": "array"
+          },
           "kept_words": {
             "description": "A signal or page could have been read, but the words as typed name\nsomething in the library (a title, key or number), so they were searched\nas words (maintainer, 2026-11-18). A comma asks for the page: `room, 22`.",
             "type": "boolean"
@@ -3197,6 +3285,9 @@
                 "type": "null"
               }
             ]
+          },
+          "parsed_query": {
+            "$ref": "#/$defs/QueryExplanation"
           },
           "shorthand": {
             "anyOf": [
@@ -3221,6 +3312,7 @@
           "snapshot",
           "hits",
           "complete",
+          "parsed_query",
           "source_health"
         ],
         "title": "SearchResult",
@@ -3507,6 +3599,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -3667,6 +3770,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -3674,6 +3782,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -3780,77 +3903,21 @@
             ]
           },
           "Identifier": {
+            "additionalProperties": false,
             "description": "A recognized identifier in canonical form.",
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "doi",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+            "properties": {
+              "kind": {
+                "type": "string"
               },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "isbn",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "arxiv",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "pmid",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+              "value": {
+                "type": "string"
               }
-            ]
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "type": "object"
           },
           "ItemRef": {
             "additionalProperties": false,
@@ -4871,6 +4938,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -5031,6 +5109,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -5038,6 +5121,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -5825,29 +5923,6 @@
             ],
             "type": "object"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -5923,12 +5998,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -5951,7 +6043,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -6682,6 +6774,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -6842,6 +6945,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -6849,6 +6957,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -7053,29 +7176,6 @@
             ],
             "type": "object"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -7250,12 +7350,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -7278,7 +7395,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -7981,6 +8098,659 @@
     },
     {
       "contract": 1,
+      "method": "lookup",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [
+        "query"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "identifier": {
+            "description": "DOI, PMID (digits, pmid: or a PubMed link), or a recognized arXiv ID.",
+            "type": "string"
+          },
+          "style": {
+            "description": "CSL style ID. Defaults to APA.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "identifier"
+        ],
+        "title": "LookupRequest",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "citation": {
+            "type": "string"
+          },
+          "record": true
+        },
+        "required": [
+          "record",
+          "citation"
+        ],
+        "title": "LookupResult",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "add-lookup",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [],
+      "params": {
+        "$defs": {
+          "Destination": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "bibtex",
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "path"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "zotero",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "$ref": "#/$defs/Destination"
+          },
+          "record": true
+        },
+        "required": [
+          "record",
+          "destination"
+        ],
+        "title": "AddRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "BibUndo": {
+            "additionalProperties": false,
+            "properties": {
+              "appended": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "file": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "key": {
+                "type": "string"
+              },
+              "length": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "offset": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "key",
+              "file",
+              "offset",
+              "length",
+              "appended"
+            ],
+            "type": "object"
+          },
+          "Fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "properties": {
+              "destination": {
+                "const": "bibtex",
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "undo": {
+                "$ref": "#/$defs/BibUndo"
+              }
+            },
+            "required": [
+              "destination",
+              "key",
+              "undo"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "destination": {
+                "const": "zotero",
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination"
+            ],
+            "type": "object"
+          }
+        ],
+        "title": "Added"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "undo-lookup",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [],
+      "params": {
+        "$defs": {
+          "BibUndo": {
+            "additionalProperties": false,
+            "properties": {
+              "appended": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "file": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "key": {
+                "type": "string"
+              },
+              "length": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "offset": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "key",
+              "file",
+              "offset",
+              "length",
+              "appended"
+            ],
+            "type": "object"
+          },
+          "Fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "undo": {
+            "$ref": "#/$defs/BibUndo"
+          }
+        },
+        "required": [
+          "path",
+          "undo"
+        ],
+        "title": "UndoRequest",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "Undone",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "retraction-check",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [
+        "query",
+        "reference"
+      ],
+      "params": {
+        "$defs": {
+          "CheckScope": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "scope": {
+                    "const": "one",
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "library": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LibraryId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "scope": {
+                    "const": "library",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "document": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "const": "manuscript",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "document"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "LibraryId": {
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "$ref": "#/$defs/CheckScope"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "title": "CheckOnlineRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "RetractionCheck": {
+            "properties": {
+              "doi": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/RetractionStatus"
+              },
+              "updates": {
+                "items": {
+                  "$ref": "#/$defs/WorkUpdate"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "doi",
+              "status",
+              "updates"
+            ],
+            "type": "object"
+          },
+          "RetractionStatus": {
+            "enum": [
+              "updates-listed",
+              "no-updates-listed",
+              "no-crossref-record",
+              "could-not-check",
+              "invalid-doi"
+            ],
+            "type": "string"
+          },
+          "UpdateKind": {
+            "enum": [
+              "retracted",
+              "partially-retracted",
+              "withdrawn",
+              "corrected",
+              "concern",
+              "reinstated"
+            ],
+            "type": "string"
+          },
+          "WorkUpdate": {
+            "properties": {
+              "is_notice": {
+                "description": "True when the DOI checked is itself a notice about another work.",
+                "type": "boolean"
+              },
+              "kind": {
+                "$ref": "#/$defs/UpdateKind"
+              },
+              "related_doi": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "is_notice"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/$defs/RetractionCheck"
+            },
+            "type": "array"
+          },
+          "unresolved_citations": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checks",
+          "unresolved_citations"
+        ],
+        "title": "RetractionResult",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "dead-link-check",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [
+        "query",
+        "reference"
+      ],
+      "params": {
+        "$defs": {
+          "CheckScope": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "scope": {
+                    "const": "one",
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "library": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LibraryId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "scope": {
+                    "const": "library",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "document": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "const": "manuscript",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "document"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "LibraryId": {
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "$ref": "#/$defs/CheckScope"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "title": "CheckOnlineRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "LinkCheck": {
+            "properties": {
+              "final_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "http_status": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/$defs/LinkStatus"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "status"
+            ],
+            "type": "object"
+          },
+          "LinkStatus": {
+            "enum": [
+              "alive",
+              "redirected",
+              "dead",
+              "could-not-check",
+              "invalid-url"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/$defs/LinkCheck"
+            },
+            "type": "array"
+          },
+          "unresolved_citations": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checks",
+          "unresolved_citations"
+        ],
+        "title": "LinkResult",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "archive-link",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [
+        "query",
+        "reference"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "save": {
+            "default": false,
+            "description": "Explicitly allow Wayback to take a public snapshot if none exists.",
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ArchiveRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "ArchiveStatus": {
+            "enum": [
+              "existing",
+              "no-snapshot",
+              "saved",
+              "requested"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "snapshot_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/$defs/ArchiveStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ArchiveResult",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
       "method": "records",
       "needs": "nothing",
       "network": "offline",
@@ -7995,29 +8765,6 @@
               "year-only",
               "full",
               "bibliography-only"
-            ],
-            "type": "string"
-          },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
             ],
             "type": "string"
           },
@@ -8091,12 +8838,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -8119,7 +8883,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -8887,6 +9651,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -9047,6 +9822,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -9054,6 +9834,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -9258,29 +10053,6 @@
             ],
             "type": "object"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -9455,12 +10227,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -9483,7 +10272,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -10268,6 +11057,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -10428,6 +11228,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -10435,6 +11240,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -11357,6 +12177,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -11517,6 +12348,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -11524,6 +12360,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -12619,6 +13470,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -12779,6 +13641,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -12786,6 +13653,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -13579,7 +14461,7 @@
                 "type": "boolean"
               },
               "id": {
-                "description": "Pass to `read` or `find-in` while the library's content, attachment\nrevision and indexed text remain unchanged.",
+                "description": "Pass to `read`, `find-in` or `quote` while the library's content, attachment\nrevision and indexed text remain unchanged.",
                 "type": "string"
               },
               "media_type": {
@@ -13652,6 +14534,17 @@
           "ErrorReason": {
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
+              {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
               {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
@@ -13813,6 +14706,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -13820,6 +14718,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -14508,6 +15421,11 @@
                 "type": "string"
               },
               {
+                "const": "no-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "timed-out",
                 "description": "Reading the PDF took longer than ten seconds.",
                 "type": "string"
@@ -14615,6 +15533,17 @@
           "ErrorReason": {
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
+              {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
               {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
@@ -14776,6 +15705,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -14783,6 +15717,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -15572,6 +16521,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -15732,6 +16692,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -15739,6 +16704,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -15883,13 +16863,18 @@
                   "null"
                 ]
               },
+              "quote": {
+                "description": "The words that matched, normalized for quoting, without the surrounding text.",
+                "type": "string"
+              },
               "text": {
                 "description": "About 400 characters around the words, on one line.",
                 "type": "string"
               }
             },
             "required": [
-              "text"
+              "text",
+              "quote"
             ],
             "type": "object"
           },
@@ -16444,136 +17429,73 @@
     },
     {
       "contract": 1,
-      "method": "share",
-      "needs": "records",
+      "method": "quote",
+      "needs": "attachment-text",
       "network": "offline",
       "palette": [
-        "reference",
-        "references"
+        "attachment"
       ],
       "params": {
         "$defs": {
-          "ItemRef": {
-            "additionalProperties": false,
-            "description": "Identity inside one library; citation keys are intentionally separate.\nNon-item kinds use source-namespaced keys (for example `tag:...`) so\nsource tags and collections cannot collide with native item keys.",
-            "properties": {
-              "key": {
-                "$ref": "#/$defs/RecordId"
-              },
-              "library": {
-                "$ref": "#/$defs/LibraryId"
-              }
-            },
-            "required": [
-              "library",
-              "key"
-            ],
-            "type": "object"
-          },
-          "ItemSelector": {
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "by": {
-                    "const": "id",
-                    "type": "string"
-                  },
-                  "value": {
-                    "$ref": "#/$defs/ItemRef"
-                  }
-                },
-                "required": [
-                  "by",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "by": {
-                    "const": "key",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "by",
-                  "value"
-                ],
-                "type": "object"
-              }
-            ]
-          },
-          "LibraryId": {
-            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
-            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "Fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
             "type": "string"
-          },
-          "RecordId": {
-            "type": "string",
-            "x-ibis-opaque": "RecordId"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A pack of references to hand to someone (#1953): a reading list page,\na `.bib` file and, when asked, the references' PDFs. The pack metadata\npasses the share-safe filter. Attached PDFs are copied as they are,\nincluding anything inside them. Without a destination the answer previews\nthe pack.",
+        "description": "Copyable quotation and citation from one reference's PDF attachment.",
         "properties": {
-          "destination": {
-            "default": null,
-            "description": "The zip file or folder to create, as an absolute path in a folder\nthat exists. Nothing already there is ever replaced. Omitted, nothing\nis written.",
+          "attachment": {
+            "description": "The attachment id from `outline`. It identifies both the reference and the PDF.",
+            "type": "string"
+          },
+          "expected_cite": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The citation fingerprint of a reference already selected by the caller."
+          },
+          "page": {
+            "description": "A printed page supplied by the reader when the PDF's label is unknown.",
             "type": [
               "string",
               "null"
             ]
           },
-          "document": {
-            "description": "An absolute manuscript path. Use the keys it cites, in first-citation order.",
+          "pdf_page": {
+            "description": "The physical PDF page, from 1, to choose a match when it occurs more than once.",
+            "format": "uint32",
+            "minimum": 1,
             "type": [
-              "string",
+              "integer",
               "null"
             ]
           },
-          "folder": {
-            "default": false,
-            "description": "Write a plain folder rather than one zip file.",
-            "type": "boolean"
-          },
-          "items": {
-            "default": [],
-            "description": "The references, in order; a repeated one is packed once. Omit with `document`.",
-            "items": {
-              "$ref": "#/$defs/ItemSelector"
-            },
-            "maxItems": 1000,
-            "minItems": 1,
-            "type": "array"
-          },
-          "output_locale": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "pdfs": {
-            "default": false,
-            "description": "Add each reference's PDFs, only those inside its library's folder or\nZotero's storage.",
-            "type": "boolean"
+          "quote": {
+            "description": "The words to quote, or `quote` from a `find-in` passage.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
           },
           "style": {
-            "default": null,
-            "description": "The CSL style the reading list is written in; omitted, APA.",
+            "description": "The CSL style for the citation. Omitted uses APA.",
             "type": [
               "string",
               "null"
             ]
           }
         },
-        "title": "ShareRequest",
+        "required": [
+          "attachment",
+          "quote"
+        ],
+        "title": "QuoteRequest",
         "type": "object"
       },
       "result": {
@@ -16601,6 +17523,17 @@
           "ErrorReason": {
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
+              {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
               {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
@@ -16762,6 +17695,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -16769,6 +17707,1065 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "destination-exists",
+                "description": "Something is already where a pack of references was to be written;\nIbis never replaces it.",
+                "type": "string"
+              },
+              {
+                "const": "destination-unwritable",
+                "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
+                "type": "string"
+              },
+              {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
+                "type": "string"
+              },
+              {
+                "const": "source-not-found",
+                "description": "No built-in or explicitly configured adapter could be started.",
+                "type": "string"
+              },
+              {
+                "const": "source-manager-closed",
+                "description": "The reference manager must be open to be read.",
+                "type": "string"
+              },
+              {
+                "const": "source-library-needed",
+                "description": "Several of the manager's libraries could be meant; name one.",
+                "type": "string"
+              },
+              {
+                "const": "source-library-not-found",
+                "description": "None of the manager's libraries has the name given.",
+                "type": "string"
+              },
+              {
+                "const": "source-permission",
+                "description": "The operating system did not let Ibis ask the reference manager.",
+                "type": "string"
+              },
+              {
+                "const": "source-failed",
+                "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+                "type": "string"
+              }
+            ]
+          },
+          "FocusTarget": {
+            "enum": [
+              "format-picker",
+              "library-picker",
+              "source-file",
+              "zotero-sharing-help",
+              "search",
+              "results",
+              "locator",
+              "citation",
+              "citation-form",
+              "session-references",
+              "language",
+              "recovery-action",
+              "project-name",
+              "project-menu",
+              "settings",
+              "request"
+            ],
+            "type": "string"
+          },
+          "HealthStatus": {
+            "oneOf": [
+              {
+                "enum": [
+                  "ok",
+                  "findings"
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "LibraryId": {
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "Message": {
+            "properties": {
+              "args": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "context": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CitationSurface"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "args"
+            ],
+            "type": "object"
+          },
+          "NoRecoveryReason": {
+            "enum": [
+              "cancelled",
+              "in-progress"
+            ],
+            "type": "string"
+          },
+          "Recovery": {
+            "description": "Exactly one next action; absence must have an explicit, machine-readable reason.",
+            "oneOf": [
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-output",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-style",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-form",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "locate-file",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-library",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "open-zotero-sharing-help",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "open-zotero",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "retry",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-project",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "rename-project",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "remove-project",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "reopen-project-menu",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "finish-editor-request",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "review-settings",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "edit-citation",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "edit-locator",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "edit-input",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "search-references",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "select-references",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "reduce-selection",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "remove-references",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "close",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-locale",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "review-library",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "free-disk-space",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "upgrade-ibis",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-backup",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "download-file",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-shortcut",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "open-ibis",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "restart-session",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "list-proposals",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "propose-again",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "none",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "$ref": "#/$defs/NoRecoveryReason"
+                  }
+                },
+                "required": [
+                  "action",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "SourceFinding": {
+            "description": "A problem with one library a result consulted. Codes only: no source text.",
+            "oneOf": [
+              {
+                "description": "The library changed and could not be read again; the result used the\nreferences from its last successful read.",
+                "properties": {
+                  "code": {
+                    "const": "refresh-failed",
+                    "type": "string"
+                  },
+                  "error": {
+                    "$ref": "#/$defs/ErrorCode"
+                  },
+                  "focus": {
+                    "$ref": "#/$defs/FocusTarget"
+                  },
+                  "last_successful_read_ms": {
+                    "format": "uint64",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "library": {
+                    "$ref": "#/$defs/LibraryId"
+                  },
+                  "message": {
+                    "$ref": "#/$defs/Message"
+                  },
+                  "reason": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/ErrorReason"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recovery": {
+                    "$ref": "#/$defs/Recovery"
+                  }
+                },
+                "required": [
+                  "code",
+                  "library",
+                  "error",
+                  "message",
+                  "recovery",
+                  "focus",
+                  "last_successful_read_ms"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Entries were skipped or read with problems; `ibis libraries` lists them.",
+                "properties": {
+                  "code": {
+                    "const": "source-warnings",
+                    "type": "string"
+                  },
+                  "count": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "library": {
+                    "$ref": "#/$defs/LibraryId"
+                  }
+                },
+                "required": [
+                  "code",
+                  "library",
+                  "count"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "SourceHealth": {
+            "description": "Whether the sources behind one result were healthy, read from the same\nlibrary state the result came from: a later refresh never changes it.",
+            "properties": {
+              "findings": {
+                "description": "One entry per problem, in library order; empty when `status` is `ok`.",
+                "items": {
+                  "$ref": "#/$defs/SourceFinding"
+                },
+                "type": "array"
+              },
+              "status": {
+                "$ref": "#/$defs/HealthStatus"
+              }
+            },
+            "required": [
+              "status",
+              "findings"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A result with the health of the sources it consulted.",
+        "properties": {
+          "cite_page": {
+            "description": "The PDF's verified printed label, if available.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notice": {
+            "description": "Where the quotation was found and whether the printed page needs checking.",
+            "type": "string"
+          },
+          "pdf_page": {
+            "description": "The physical page, from 1.",
+            "format": "uint32",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "quote": {
+            "description": "The PDF's wording and case, with whitespace, ligatures and line-end hyphenation normalized.",
+            "type": "string"
+          },
+          "source_health": {
+            "$ref": "#/$defs/SourceHealth"
+          },
+          "text": {
+            "description": "The quotation and formatted citation, ready to paste. Null without a printed page to cite.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "quote",
+          "pdf_page",
+          "notice",
+          "source_health"
+        ],
+        "title": "Checked",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "share",
+      "needs": "records",
+      "network": "offline",
+      "palette": [
+        "reference",
+        "references"
+      ],
+      "params": {
+        "$defs": {
+          "ItemRef": {
+            "additionalProperties": false,
+            "description": "Identity inside one library; citation keys are intentionally separate.\nNon-item kinds use source-namespaced keys (for example `tag:...`) so\nsource tags and collections cannot collide with native item keys.",
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/RecordId"
+              },
+              "library": {
+                "$ref": "#/$defs/LibraryId"
+              }
+            },
+            "required": [
+              "library",
+              "key"
+            ],
+            "type": "object"
+          },
+          "ItemSelector": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "const": "id",
+                    "type": "string"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/ItemRef"
+                  }
+                },
+                "required": [
+                  "by",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "const": "key",
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "by",
+                  "value"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "LibraryId": {
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "RecordId": {
+            "type": "string",
+            "x-ibis-opaque": "RecordId"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "A pack of references to hand to someone (#1953): a reading list page,\na `.bib` file and, when asked, the references' PDFs. The pack metadata\npasses the share-safe filter. Attached PDFs are copied as they are,\nincluding anything inside them. Without a destination the answer previews\nthe pack.",
+        "properties": {
+          "destination": {
+            "default": null,
+            "description": "The zip file or folder to create, as an absolute path in a folder\nthat exists. Nothing already there is ever replaced. Omitted, nothing\nis written.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "document": {
+            "description": "An absolute manuscript path. Use the keys it cites, in first-citation order.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "folder": {
+            "default": false,
+            "description": "Write a plain folder rather than one zip file.",
+            "type": "boolean"
+          },
+          "items": {
+            "default": [],
+            "description": "The references, in order; a repeated one is packed once. Omit with `document`.",
+            "items": {
+              "$ref": "#/$defs/ItemSelector"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "output_locale": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pdfs": {
+            "default": false,
+            "description": "Add each reference's PDFs, only those inside its library's folder or\nZotero's storage.",
+            "type": "boolean"
+          },
+          "style": {
+            "default": null,
+            "description": "The CSL style the reading list is written in; omitted, APA.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "ShareRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "CitationSurface": {
+            "description": "Wording context only; operations choose their recovery before presentation.",
+            "enum": [
+              "bibliography"
+            ],
+            "type": "string"
+          },
+          "ErrorCode": {
+            "enum": [
+              "usage",
+              "bad-input",
+              "not-found",
+              "source-unavailable",
+              "resource-limit",
+              "newer-format",
+              "internal",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "ErrorReason": {
+            "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
+            "oneOf": [
+              {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "strict-citation",
+                "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
+                "type": "string"
+              },
+              {
+                "const": "unknown-style",
+                "description": "No style has the requested id; `styles` lists them.",
+                "type": "string"
+              },
+              {
+                "const": "unknown-output",
+                "description": "No output has the requested id; `outputs` lists them.",
+                "type": "string"
+              },
+              {
+                "const": "unknown-locale",
+                "description": "The requested locale is not bundled; `styles` lists the locales.",
+                "type": "string"
+              },
+              {
+                "const": "duplicate-key",
+                "description": "The key is repeated in a library, so every entry under it is skipped.",
+                "type": "string"
+              },
+              {
+                "const": "damaged-entry",
+                "description": "The entry with this key is damaged, so it is skipped; the library's\nwarnings say where and why.",
+                "type": "string"
+              },
+              {
+                "const": "ambiguous-key",
+                "description": "Several references share the key.",
+                "type": "string"
+              },
+              {
+                "const": "missing-key",
+                "description": "A key output needs a citation key this reference does not have.",
+                "type": "string"
+              },
+              {
+                "const": "missing-file",
+                "description": "The selected library file was moved, renamed or removed.",
+                "type": "string"
+              },
+              {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "app-missing",
+                "description": "The program started as the Ibis app does not exist.",
+                "type": "string"
+              },
+              {
+                "const": "not-ibis",
+                "description": "The program started as the Ibis app is not Ibis.",
+                "type": "string"
+              },
+              {
+                "const": "no-answer",
+                "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "settings-read-timeout",
+                "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-sharing-off",
+                "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-profile-needed",
+                "description": "Zotero is closed and which profile to read is not settled; name one.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-needs-opening",
+                "description": "A closed read is unsafe or impossible here; opening Zotero is the fix.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-not-found",
+                "description": "No Zotero library is on this computer.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-no-space",
+                "description": "A closed read needs a private copy and there is no room for it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-reference-needed",
+                "description": "This link needs a reference from a Zotero library.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-pdf-missing",
+                "description": "No PDF matched the requested Zotero attachment.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-pdf-choice-needed",
+                "description": "The reference has several PDFs. The caller must choose one.",
+                "type": "string"
+              },
+              {
+                "const": "csv-template",
+                "description": "A CSV file's first row does not name the columns of Ibis's template.",
+                "type": "string"
+              },
+              {
+                "const": "library-cut-short",
+                "description": "Nothing has the key in what was read, and a library was too large to read whole.",
+                "type": "string"
+              },
+              {
+                "const": "unknown-format",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
+                "type": "string"
+              },
+              {
+                "const": "duplicate-record",
+                "description": "Two records a request sends share an `id`, `1` and `\"1\"` included.",
+                "type": "string"
+              },
+              {
+                "const": "rejected-record",
+                "description": "A record a request sends was not valid CSL-JSON, so none is cited.",
+                "type": "string"
+              },
+              {
+                "const": "no-attachment-text",
+                "description": "The attachment has no text Ibis can read: Zotero has not indexed it,\nit is a link, or its file is missing, damaged or one Ibis cannot read.",
+                "type": "string"
+              },
+              {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
+                "const": "attachment-outside-library",
+                "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
+                "type": "string"
+              },
+              {
+                "const": "no-such-pages",
+                "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -18498,29 +20495,6 @@
             ],
             "type": "string"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "OutputInfo": {
             "description": "One output, as the `outputs` method lists it.",
             "properties": {
@@ -18596,12 +20570,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -18624,7 +20615,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -18685,6 +20676,12 @@
               "show",
               "zotero-link",
               "cite",
+              "lookup",
+              "add-lookup",
+              "undo-lookup",
+              "retraction-check",
+              "dead-link-check",
+              "archive-link",
               "records",
               "project",
               "check",
@@ -18692,6 +20689,7 @@
               "outline",
               "read",
               "find-in",
+              "quote",
               "share",
               "fields",
               "styles",
@@ -18729,6 +20727,12 @@
               "show",
               "zotero-link",
               "cite",
+              "lookup",
+              "add-lookup",
+              "undo-lookup",
+              "retraction-check",
+              "dead-link-check",
+              "archive-link",
               "records",
               "project",
               "check",
@@ -18736,6 +20740,7 @@
               "outline",
               "read",
               "find-in",
+              "quote",
               "share",
               "fields",
               "styles",
@@ -18832,6 +20837,11 @@
                 "type": "string"
               },
               {
+                "const": "opt-in",
+                "description": "Only on explicit request, while Online actions is enabled.",
+                "type": "string"
+              },
+              {
                 "const": "as-called",
                 "description": "As the method it calls does.",
                 "type": "string"
@@ -18848,7 +20858,13 @@
             "description": "A selection ⌘K can offer a method for.",
             "oneOf": [
               {
-                "const": "reference",
+                "enum": [
+                  "reference"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "query",
                 "description": "One reference.",
                 "type": "string"
               },
@@ -18888,6 +20904,12 @@
               "show",
               "zotero-link",
               "cite",
+              "lookup",
+              "add-lookup",
+              "undo-lookup",
+              "retraction-check",
+              "dead-link-check",
+              "archive-link",
               "records",
               "project",
               "check",
@@ -18895,6 +20917,7 @@
               "outline",
               "read",
               "find-in",
+              "quote",
               "share",
               "fields",
               "styles",
@@ -18923,6 +20946,42 @@
       },
       "result": {
         "$defs": {
+          "Added": {
+            "oneOf": [
+              {
+                "properties": {
+                  "destination": {
+                    "const": "bibtex",
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "undo": {
+                    "$ref": "#/$defs/BibUndo"
+                  }
+                },
+                "required": [
+                  "destination",
+                  "key",
+                  "undo"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "destination": {
+                    "const": "zotero",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "destination"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "Annotation": {
             "properties": {
               "comment": {
@@ -18979,6 +21038,32 @@
             ],
             "type": "object"
           },
+          "ArchiveResult": {
+            "properties": {
+              "snapshot_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/$defs/ArchiveStatus"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          "ArchiveStatus": {
+            "enum": [
+              "existing",
+              "no-snapshot",
+              "saved",
+              "requested"
+            ],
+            "type": "string"
+          },
           "Attachment": {
             "properties": {
               "availability": {
@@ -19032,7 +21117,7 @@
                 "type": "boolean"
               },
               "id": {
-                "description": "Pass to `read` or `find-in` while the library's content, attachment\nrevision and indexed text remain unchanged.",
+                "description": "Pass to `read`, `find-in` or `quote` while the library's content, attachment\nrevision and indexed text remain unchanged.",
                 "type": "string"
               },
               "media_type": {
@@ -19093,6 +21178,38 @@
               "unknown"
             ],
             "type": "string"
+          },
+          "BibUndo": {
+            "additionalProperties": false,
+            "properties": {
+              "appended": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "file": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "key": {
+                "type": "string"
+              },
+              "length": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "offset": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "key",
+              "file",
+              "offset",
+              "length",
+              "appended"
+            ],
+            "type": "object"
           },
           "Checked": {
             "description": "A result with the health of the sources it consulted.",
@@ -19211,6 +21328,49 @@
             "type": "object"
           },
           "Checked12": {
+            "description": "A result with the health of the sources it consulted.",
+            "properties": {
+              "cite_page": {
+                "description": "The PDF's verified printed label, if available.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "notice": {
+                "description": "Where the quotation was found and whether the printed page needs checking.",
+                "type": "string"
+              },
+              "pdf_page": {
+                "description": "The physical page, from 1.",
+                "format": "uint32",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "quote": {
+                "description": "The PDF's wording and case, with whitespace, ligatures and line-end hyphenation normalized.",
+                "type": "string"
+              },
+              "source_health": {
+                "$ref": "#/$defs/SourceHealth"
+              },
+              "text": {
+                "description": "The quotation and formatted citation, ready to paste. Null without a printed page to cite.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "quote",
+              "pdf_page",
+              "notice",
+              "source_health"
+            ],
+            "type": "object"
+          },
+          "Checked13": {
             "description": "A result with the health of the sources it consulted.",
             "properties": {
               "document_keys": {
@@ -20372,6 +22532,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -20532,6 +22703,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -20539,6 +22715,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -21018,77 +23209,21 @@
             ]
           },
           "Identifier": {
+            "additionalProperties": false,
             "description": "A recognized identifier in canonical form.",
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "doi",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+            "properties": {
+              "kind": {
+                "type": "string"
               },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "isbn",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "arxiv",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "pmid",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+              "value": {
+                "type": "string"
               }
-            ]
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "type": "object"
           },
           "ItemOutcome": {
             "oneOf": [
@@ -21287,29 +23422,6 @@
                 "type": "object"
               }
             ]
-          },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
           },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
@@ -21559,6 +23671,66 @@
               }
             ]
           },
+          "LinkCheck": {
+            "properties": {
+              "final_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "http_status": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/$defs/LinkStatus"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "status"
+            ],
+            "type": "object"
+          },
+          "LinkResult": {
+            "properties": {
+              "checks": {
+                "items": {
+                  "$ref": "#/$defs/LinkCheck"
+                },
+                "type": "array"
+              },
+              "unresolved_citations": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "checks",
+              "unresolved_citations"
+            ],
+            "type": "object"
+          },
+          "LinkStatus": {
+            "enum": [
+              "alive",
+              "redirected",
+              "dead",
+              "could-not-check",
+              "invalid-url"
+            ],
+            "type": "string"
+          },
           "LocaleInfo": {
             "properties": {
               "english": {
@@ -21629,6 +23801,19 @@
               "volume"
             ],
             "type": "string"
+          },
+          "LookupResult": {
+            "properties": {
+              "citation": {
+                "type": "string"
+              },
+              "record": true
+            },
+            "required": [
+              "record",
+              "citation"
+            ],
+            "type": "object"
           },
           "Loss": {
             "properties": {
@@ -21761,6 +23946,12 @@
               "show",
               "zotero-link",
               "cite",
+              "lookup",
+              "add-lookup",
+              "undo-lookup",
+              "retraction-check",
+              "dead-link-check",
+              "archive-link",
               "records",
               "project",
               "check",
@@ -21768,6 +23959,7 @@
               "outline",
               "read",
               "find-in",
+              "quote",
               "share",
               "fields",
               "styles",
@@ -21861,6 +24053,11 @@
               {
                 "const": "offline",
                 "description": "Never.",
+                "type": "string"
+              },
+              {
+                "const": "opt-in",
+                "description": "Only on explicit request, while Online actions is enabled.",
                 "type": "string"
               },
               {
@@ -21993,12 +24190,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -22021,7 +24235,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -22131,20 +24345,32 @@
                   "null"
                 ]
               },
+              "quote": {
+                "description": "The words that matched, normalized for quoting, without the surrounding text.",
+                "type": "string"
+              },
               "text": {
                 "description": "About 400 characters around the words, on one line.",
                 "type": "string"
               }
             },
             "required": [
-              "text"
+              "text",
+              "quote"
             ],
             "type": "object"
           },
           "PastedList": {
-            "description": "Missing explicit citation keys in a recognized pasted list.",
+            "description": "Unmatched citation keys and identifiers in a recognized paste.",
             "properties": {
               "missing": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "public_links": {
+                "description": "Public resolver addresses for unmatched identifiers.",
                 "items": {
                   "type": "string"
                 },
@@ -22330,6 +24556,75 @@
                 "type": "string"
               }
             ]
+          },
+          "QueryExplanation": {
+            "properties": {
+              "sort": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "terms": {
+                "items": {
+                  "$ref": "#/$defs/QueryTerm"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "terms"
+            ],
+            "type": "object"
+          },
+          "QueryIssue": {
+            "properties": {
+              "reason": {
+                "$ref": "#/$defs/QueryIssueKind"
+              },
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "token",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "QueryIssueKind": {
+            "enum": [
+              "unknown-field",
+              "missing-value",
+              "invalid-value",
+              "unclosed-quote"
+            ],
+            "type": "string"
+          },
+          "QueryTerm": {
+            "properties": {
+              "field": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "negated": {
+                "type": "boolean"
+              },
+              "phrase": {
+                "type": "boolean"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "phrase",
+              "negated"
+            ],
+            "type": "object"
           },
           "ReadNext": {
             "properties": {
@@ -22880,6 +25175,58 @@
               }
             ]
           },
+          "RetractionCheck": {
+            "properties": {
+              "doi": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/RetractionStatus"
+              },
+              "updates": {
+                "items": {
+                  "$ref": "#/$defs/WorkUpdate"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "doi",
+              "status",
+              "updates"
+            ],
+            "type": "object"
+          },
+          "RetractionResult": {
+            "properties": {
+              "checks": {
+                "items": {
+                  "$ref": "#/$defs/RetractionCheck"
+                },
+                "type": "array"
+              },
+              "unresolved_citations": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "checks",
+              "unresolved_citations"
+            ],
+            "type": "object"
+          },
+          "RetractionStatus": {
+            "enum": [
+              "updates-listed",
+              "no-updates-listed",
+              "no-crossref-record",
+              "could-not-check",
+              "invalid-doi"
+            ],
+            "type": "string"
+          },
           "SavedSearch": {
             "properties": {
               "conditions": {
@@ -22989,6 +25336,12 @@
                 },
                 "type": "array"
               },
+              "ignored": {
+                "items": {
+                  "$ref": "#/$defs/QueryIssue"
+                },
+                "type": "array"
+              },
               "kept_words": {
                 "description": "A signal or page could have been read, but the words as typed name\nsomething in the library (a title, key or number), so they were searched\nas words (maintainer, 2026-11-18). A comma asks for the page: `room, 22`.",
                 "type": "boolean"
@@ -23002,6 +25355,9 @@
                     "type": "null"
                   }
                 ]
+              },
+              "parsed_query": {
+                "$ref": "#/$defs/QueryExplanation"
               },
               "shorthand": {
                 "anyOf": [
@@ -23026,6 +25382,7 @@
               "snapshot",
               "hits",
               "complete",
+              "parsed_query",
               "source_health"
             ],
             "type": "object"
@@ -23034,7 +25391,13 @@
             "description": "A selection ⌘K can offer a method for.",
             "oneOf": [
               {
-                "const": "reference",
+                "enum": [
+                  "reference"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "query",
                 "description": "One reference.",
                 "type": "string"
               },
@@ -23454,6 +25817,11 @@
                 "type": "string"
               },
               {
+                "const": "no-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "timed-out",
                 "description": "Reading the PDF took longer than ten seconds.",
                 "type": "string"
@@ -23507,6 +25875,28 @@
               "typed"
             ],
             "type": "object"
+          },
+          "Undone": {
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "type": "object"
+          },
+          "UpdateKind": {
+            "enum": [
+              "retracted",
+              "partially-retracted",
+              "withdrawn",
+              "corrected",
+              "concern",
+              "reinstated"
+            ],
+            "type": "string"
           },
           "UpstreamRelease": {
             "properties": {
@@ -23706,6 +26096,28 @@
             ],
             "type": "string"
           },
+          "WorkUpdate": {
+            "properties": {
+              "is_notice": {
+                "description": "True when the DOI checked is itself a notice about another work.",
+                "type": "boolean"
+              },
+              "kind": {
+                "$ref": "#/$defs/UpdateKind"
+              },
+              "related_doi": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "is_notice"
+            ],
+            "type": "object"
+          },
           "WritingName": {
             "additionalProperties": false,
             "description": "The writing that chose a format.",
@@ -23807,6 +26219,9 @@
             "$ref": "#/$defs/Checked12"
           },
           {
+            "$ref": "#/$defs/Checked13"
+          },
+          {
             "$ref": "#/$defs/FieldsResult"
           },
           {
@@ -23820,6 +26235,24 @@
               "$ref": "#/$defs/MethodSchema"
             },
             "type": "array"
+          },
+          {
+            "$ref": "#/$defs/LookupResult"
+          },
+          {
+            "$ref": "#/$defs/Added"
+          },
+          {
+            "$ref": "#/$defs/Undone"
+          },
+          {
+            "$ref": "#/$defs/RetractionResult"
+          },
+          {
+            "$ref": "#/$defs/LinkResult"
+          },
+          {
+            "$ref": "#/$defs/ArchiveResult"
           }
         ],
         "description": "One method's result, as `call` answers it.",

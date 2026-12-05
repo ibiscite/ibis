@@ -426,6 +426,7 @@ fn the_socket_and_stdio_return_the_generated_methods() {
             Method::Share => json!({"items":[{"by":"key","value":"lantern"}]}),
             Method::Read => json!({"attachment":"absent"}),
             Method::FindIn => json!({"attachment":"absent","query":"nothing"}),
+            Method::Quote => json!({"attachment":"absent","quote":"nothing"}),
             Method::Call => json!({"method":"outputs"}),
             _ => Value::Null,
         };
@@ -923,6 +924,20 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     let open = json!({"app":"com.example.writer","language":"en-US"});
     transcripts.push(("picker-open", shell_turn(engine, "picker/open", open)));
+    let suggestions = shell_turn(engine, "picker/act", json!({"intent":"type","query":"a:"}));
+    let hint = reply(&suggestions);
+    assert!(
+        hint["result"]["reads_as"]
+            .as_str()
+            .is_some_and(|text| text.contains("Vale"))
+    );
+    transcripts.push(("picker-act.suggestions", suggestions));
+    let mut palette = shell_turn(engine, "picker/act", json!({"intent":"type","query":">clear search"}));
+    assert_eq!(reply(&palette)["result"]["palette"]["action"], "clear-search");
+    let run = shell_turn(engine, "picker/act", json!({"intent":"run-palette"}));
+    assert_eq!(reply(&run)["result"]["query"], "");
+    palette.extend(run);
+    transcripts.push(("picker-act.palette", palette));
     let typed = shell_turn(engine, "picker/act", json!({"intent":"type","query":"lantern"}));
     let preview = reply(&typed)["result"]["preview"].clone();
     assert!(preview["ticket"].is_string(), "{typed:?}");

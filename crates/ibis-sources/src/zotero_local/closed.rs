@@ -157,6 +157,7 @@ pub struct ClosedSnapshot {
     /// Attachments of the items read, or `None` when this database's
     /// attachment or full-text tables could not be read. Never fails a read.
     pub attachments: Option<Vec<ClosedAttachment>>,
+    pub note_parents: Vec<(i64, String)>,
 }
 
 /// One attachment of an item, with the page counts Zotero recorded when it

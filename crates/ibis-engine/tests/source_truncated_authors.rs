@@ -77,7 +77,7 @@ fn bibtex_truncated_authors_never_become_a_copyable_author_named_others() {
             &KeyCitationRequest {
                 keys: vec!["truncated".into()],
                 output: OutputSpec::Key {
-                    syntax: KeySyntax::Pandoc,
+                    syntax: "pandoc".into(),
                     command: None,
                 },
                 form: CitationForm::Normal,

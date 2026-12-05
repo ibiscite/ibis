@@ -71,7 +71,7 @@ pub struct SyntaxCapabilities {
     pub name: &'static str,
     /// What it writes for one reference whose key is `key`.
     pub example: Option<&'static str>,
-    pub syntax: KeySyntax,
+    pub syntax: &'static str,
     pub command: Option<&'static str>,
     /// The command of the same syntax that writes the narrative form, when
     /// this command has none: a citation whose every reference is narrative
@@ -97,7 +97,7 @@ impl SyntaxCapabilities {
     /// The output this entry writes, as a request names it.
     pub fn output(&self) -> OutputSpec {
         OutputSpec::Key {
-            syntax: self.syntax,
+            syntax: self.syntax.into(),
             command: self.command.map(str::to_owned),
         }
     }
@@ -125,7 +125,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "pandoc",
         name: "Pandoc",
         example: Some("[@key]"),
-        syntax: KeySyntax::Pandoc,
+        syntax: "pandoc",
         command: None,
         narrative: None,
         exports_records: false,
@@ -144,7 +144,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "pandoc-bare",
         name: "Pandoc without brackets",
         example: Some("@key"),
-        syntax: KeySyntax::Pandoc,
+        syntax: "pandoc",
         command: Some("bare"),
         narrative: None,
         exports_records: false,
@@ -162,7 +162,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "autocite",
         name: "BibLaTeX \\autocite",
         example: Some("\\autocite{key}"),
-        syntax: KeySyntax::Biblatex,
+        syntax: "biblatex",
         command: Some("autocite"),
         narrative: Some("textcite"),
         exports_records: false,
@@ -180,7 +180,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "parencite",
         name: "BibLaTeX \\parencite",
         example: Some("\\parencite{key}"),
-        syntax: KeySyntax::Biblatex,
+        syntax: "biblatex",
         command: Some("parencite"),
         narrative: Some("textcite"),
         exports_records: false,
@@ -198,7 +198,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "textcite",
         name: "BibLaTeX \\textcite",
         example: Some("\\textcite{key}"),
-        syntax: KeySyntax::Biblatex,
+        syntax: "biblatex",
         command: Some("textcite"),
         narrative: None,
         exports_records: false,
@@ -216,7 +216,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "natbib",
         name: "natbib",
         example: Some("\\citep{key}"),
-        syntax: KeySyntax::Natbib,
+        syntax: "natbib",
         command: None,
         narrative: None,
         exports_records: false,
@@ -239,7 +239,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "cite",
         name: "LaTeX \\cite",
         example: Some("\\cite{key}"),
-        syntax: KeySyntax::Latex,
+        syntax: "latex",
         command: Some("cite"),
         narrative: None,
         exports_records: false,
@@ -257,7 +257,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "context",
         name: "ConTeXt",
         example: Some("\\cite[key]"),
-        syntax: KeySyntax::Context,
+        syntax: "context",
         command: None,
         narrative: None,
         exports_records: false,
@@ -281,7 +281,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "typst",
         name: "Typst",
         example: Some("@key"),
-        syntax: KeySyntax::Typst,
+        syntax: "typst",
         command: None,
         narrative: None,
         exports_records: false,
@@ -311,7 +311,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "org-cite",
         name: "Org mode",
         example: Some("[cite:@key]"),
-        syntax: KeySyntax::OrgCite,
+        syntax: "org-cite",
         command: None,
         narrative: None,
         exports_records: false,
@@ -334,7 +334,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "myst",
         name: "MyST",
         example: Some("{cite:p}`key`"),
-        syntax: KeySyntax::Myst,
+        syntax: "myst",
         command: None,
         narrative: None,
         exports_records: false,
@@ -352,7 +352,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "multi-markdown",
         name: "MultiMarkdown",
         example: Some("[#key][]"),
-        syntax: KeySyntax::MultiMarkdown,
+        syntax: "multi-markdown",
         command: None,
         narrative: None,
         exports_records: false,
@@ -370,7 +370,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "ascii-doc",
         name: "AsciiDoc",
         example: Some("cite:[key]"),
-        syntax: KeySyntax::AsciiDoc,
+        syntax: "ascii-doc",
         command: None,
         narrative: None,
         exports_records: false,
@@ -388,7 +388,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "jupyter",
         name: "Jupyter",
         example: Some("<cite data-cite=\"key\">key</cite>"),
-        syntax: KeySyntax::Jupyter,
+        syntax: "jupyter",
         command: None,
         narrative: None,
         exports_records: false,
@@ -406,7 +406,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "jekyll-scholar",
         name: "Jekyll Scholar",
         example: Some("{% cite key %}"),
-        syntax: KeySyntax::JekyllScholar,
+        syntax: "jekyll-scholar",
         command: None,
         narrative: None,
         exports_records: false,
@@ -424,7 +424,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "cayw-json",
         name: "CAYW JSON",
         example: Some(r#"[{"citationKey":"key"}]"#),
-        syntax: KeySyntax::CaywJson,
+        syntax: "cayw-json",
         command: None,
         narrative: None,
         exports_records: false,
@@ -442,7 +442,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "keys",
         name: "Keys only",
         example: Some("key"),
-        syntax: KeySyntax::Keys,
+        syntax: "keys",
         command: None,
         narrative: None,
         exports_records: false,
@@ -460,7 +460,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "csl-json",
         name: "CSL-JSON",
         example: None,
-        syntax: KeySyntax::CslJson,
+        syntax: "csl-json",
         command: None,
         narrative: None,
         exports_records: true,
@@ -478,7 +478,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "bibtex",
         name: "BibTeX",
         example: None,
-        syntax: KeySyntax::Bibtex,
+        syntax: "bibtex",
         command: None,
         narrative: None,
         exports_records: true,
@@ -496,7 +496,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "doi-links",
         name: "DOI links",
         example: None,
-        syntax: KeySyntax::DoiLinks,
+        syntax: "doi-links",
         command: None,
         narrative: None,
         exports_records: true,
@@ -517,7 +517,7 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         id: "scannable-cite",
         name: "Zotero RTF/ODF Scan",
         example: Some("{ | Example, 2026 | | | zu:0:ABCD2345 }"),
-        syntax: KeySyntax::ScannableCite,
+        syntax: "scannable-cite",
         command: None,
         narrative: None,
         exports_records: false,
@@ -537,14 +537,14 @@ pub fn capabilities(output: &OutputSpec) -> Result<&'static SyntaxCapabilities, 
     let OutputSpec::Key { syntax, command } = output else {
         return Err(CitationError::UnsupportedOutput);
     };
-    let command = match (syntax, command.as_deref()) {
-        (KeySyntax::Biblatex, None) => Some("autocite"),
-        (KeySyntax::Latex, None) => Some("cite"),
+    let command = match (syntax.as_str(), command.as_deref()) {
+        ("biblatex", None) => Some("autocite"),
+        ("latex", None) => Some("cite"),
         (_, command) => command,
     };
     CAPABILITIES
         .iter()
-        .find(|entry| entry.syntax == *syntax && entry.command == command)
+        .find(|entry| entry.syntax == syntax && entry.command == command)
         .ok_or(CitationError::UnsupportedOutput)
 }
 
@@ -602,7 +602,7 @@ pub fn cite_with_fields(
                 && (request.items.len() == 1 || !caps.single_item_forms.contains(&form))
                 && !(item.suppress_author && matches!(form, Narrative | CitationForm::AuthorOnly | CitationForm::Full))
                 // Natbib's numerical mode silently discards author-only postnotes.
-                && !(caps.syntax == KeySyntax::Natbib && form == CitationForm::AuthorOnly
+                && !(caps.syntax == "natbib" && form == CitationForm::AuthorOnly
                     && (item.locator.is_some() || item.suffix.iter().any(|run| !run.text.trim().is_empty()))),
         }
     })?;
@@ -636,7 +636,7 @@ pub fn cite_with_fields(
                     code: *code,
                 }));
                 // A MyST role and a ConTeXt `\cite` apply one form to every key they contain.
-                if matches!(caps.syntax, KeySyntax::Myst | KeySyntax::Context)
+                if matches!(caps.syntax, "myst" | "context")
                     && picks.first().is_some_and(|first: &Pick<'_>| first.form != form)
                 {
                     outcomes.push(ItemOutcome::Refused {
@@ -713,9 +713,7 @@ pub fn cite_with_fields(
                 }
                 // An export's id is its key, so two records with one key
                 // could not both be read back.
-                if caps.syntax == KeySyntax::CslJson
-                    && *exported.entry(key.to_owned()).or_insert(&record.id) != &record.id
-                {
+                if caps.syntax == "csl-json" && *exported.entry(key.to_owned()).or_insert(&record.id) != &record.id {
                     outcomes.push(ItemOutcome::Refused {
                         item: index,
                         error: CitationError::AmbiguousKey,
@@ -785,7 +783,7 @@ fn resolve<'a>(
 ) -> Result<(&'a Record, &'a str, CitationForm, Option<crate::citable::DoiLink>), CitationError> {
     let form = item.form.unwrap_or(default_form);
     let mut doi_link = None;
-    let key = if caps.syntax == KeySyntax::DoiLinks {
+    let key = if caps.syntax == "doi-links" {
         // DOI links identify the work without needing a citation key.
         doi_link = Some(
             project_fields(record.csl.to_map())
@@ -810,7 +808,7 @@ fn resolve<'a>(
             || key
                 .chars()
                 .any(|c| c.is_whitespace() || c.is_control() || matches!(c, ',' | '{' | '}'))
-            || caps.syntax == KeySyntax::Bibtex && !bibtex::valid_key(key)
+            || caps.syntax == "bibtex" && !bibtex::valid_key(key)
             || caps.escaping == Escaping::Latex && key.contains(['%', '#', '\\', '~', '^', '$', '&'])
             || !escape::key_fits(caps.escaping, key)
         {

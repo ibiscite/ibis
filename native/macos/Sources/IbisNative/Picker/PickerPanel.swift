@@ -103,7 +103,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         store.reconcileKeyboardFocus()
         guard shown else { return }
         peek.appearance = appearance
-        peek.show(store.peek.flatMap { item in store.rows.first { $0.id == item } }, beside: frame,
+        peek.show(store.peekRow, beside: frame,
                   grid: grid, visibleFrame: visibleFrame)
     }
 
@@ -303,7 +303,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     /// Return delivers what the footer shows; with no library yet, it finds one.
     func submit() {
         if store.resolveLibraryIfNeeded() { return }
-        store.deliver()
+        store.deliver(runAction: true)
     }
 
     override func sendEvent(_ event: NSEvent) {

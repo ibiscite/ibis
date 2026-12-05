@@ -8,6 +8,11 @@ search. Use **Format** beside the preview to choose an output for the current
 citation. Escape closes the format menu and returns focus to Search. After a
 successful copy, the next citation uses the usual format.
 
+Type a field prefix such as `a:` for author suggestions in the status area.
+Type `>` to find commands, use Up and Down to highlight one, and press Enter
+to run it. When the selected reference has the required Zotero links, the
+palette can reveal it in Zotero or open its PDF at a page you enter.
+
 The picker explains when automatic paste is unavailable. A library warning
 takes priority over that explanation. If the engine refuses a citation, the
 picker shows the reason and disables copying. Screen readers announce changed
@@ -17,7 +22,10 @@ dates fit in the date column, with the full date available to screen readers
 and in a tooltip. The status line names the library when a search finds no
 matches or a file fails to open.
 
-Settings shows the opening shortcut and the library with its status.
+Search Settings by name or related words, then choose a result to go to its
+control. Welcome walks through choosing a library, copying and pasting, the
+opening shortcut, and trying a search. It opens on first run without a library
+and is also available from the picker menu.
 
 Install the GTK 4 and libadwaita development packages
 (`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu). The repository build needs

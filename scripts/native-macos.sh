@@ -169,7 +169,7 @@ if [[ "$mode" == test ]]; then
   fi
   test_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/ibis-native-tests.XXXXXXXX")
   trap 'rm -rf "$test_snapshot"' EXIT
-  preferences="$HOME/Library/Preferences"
+  preferences="${CFFIXED_USER_HOME:-$HOME}/Library/Preferences"
   snapshot_preferences() {
     if [[ -d "$preferences" ]]; then
       find "$preferences" -maxdepth 1 -type f \

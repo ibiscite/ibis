@@ -153,7 +153,7 @@ fn removed(ch: char) -> bool {
 
 /// Inspect every encoding layer without changing the text an exporter prints.
 /// Refuse values that do not stabilize within the bound, including invalid UTF-8.
-pub(super) fn decode_for_privacy(source: &str) -> Option<String> {
+pub(crate) fn decode_for_privacy(source: &str) -> Option<String> {
     let mut value = source.to_owned();
     for _ in 0..8 {
         let entities = decode_entities(&value);

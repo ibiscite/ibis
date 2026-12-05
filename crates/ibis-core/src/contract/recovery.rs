@@ -248,7 +248,10 @@ impl EngineError {
                 ErrorReason::FileChanging | ErrorReason::FilePermission => R::Retry,
                 ErrorReason::AppMissing | ErrorReason::NotIbis => R::UpgradeIbis,
                 ErrorReason::NoAnswer => R::Retry,
-                ErrorReason::SettingsReadTimeout => R::Retry,
+                ErrorReason::SettingsReadTimeout | ErrorReason::OnlineService => R::Retry,
+                ErrorReason::OnlineActionsOff => R::ReviewSettings,
+                ErrorReason::OnlineNotFound | ErrorReason::OnlineInput | ErrorReason::OnlineBib => R::EditInput,
+                ErrorReason::OnlineZotero => R::OpenZotero,
                 ErrorReason::NoLibraryChosen => R::ChooseLibrary,
                 ErrorReason::ZoteroSharingOff => R::OpenZoteroSharingHelp,
                 ErrorReason::ZoteroProfileNeeded | ErrorReason::ZoteroNotFound => R::ChooseLibrary,
@@ -260,9 +263,12 @@ impl EngineError {
                 ErrorReason::CsvTemplate | ErrorReason::UnknownFormat => R::ChooseLibrary,
                 ErrorReason::LibraryCutShort => R::ReviewLibrary,
                 ErrorReason::DuplicateRecord | ErrorReason::RejectedRecord => R::EditInput,
-                ErrorReason::NoAttachmentText => R::ReviewLibrary,
+                ErrorReason::NoAttachmentText | ErrorReason::NoPdfText => R::ReviewLibrary,
                 ErrorReason::AttachmentOutsideLibrary => R::ReviewSettings,
-                ErrorReason::NoSuchPages => R::EditInput,
+                ErrorReason::NoSuchPages
+                | ErrorReason::QuoteNotFound
+                | ErrorReason::QuoteMultiplePages
+                | ErrorReason::QuoteNeedsPdf => R::EditInput,
                 ErrorReason::DestinationExists
                 | ErrorReason::DestinationUnwritable
                 | ErrorReason::DocumentCitations

@@ -230,6 +230,7 @@ impl PageId {
 pub enum RowId {
     Shortcut,
     Paste,
+    OnlineActions,
     GiveBackClipboard,
     PasteAccess,
     LoginItem,
@@ -296,7 +297,11 @@ impl RowId {
             Copy => Self::KeyCopy,
             Practice => Self::KeyPractice,
             // The notice button turns pasting on; it has no key of its own.
-            FocusFooter | Toggle | Deliver | AllowPaste => return None,
+            FocusFooter | Toggle | Deliver | AllowPaste | OpenReference | OpenAtPage | RevealInZotero
+            | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink | AddLookupBibtex
+            | AddLookupZotero | UndoLookup | CopyOnlineResult => {
+                return None;
+            }
         })
     }
 }
@@ -508,6 +513,18 @@ const fn row(preference: Preference) -> Row {
             None,
             Capability::Always,
         ),
+        Preference::OnlineActions => (
+            RowId::OnlineActions,
+            "settings-online-actions",
+            "settings-online-actions-help",
+            "settings-online-actions-help",
+            &["settings-online-actions-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.online_actions,
+            },
+            None,
+            Capability::Always,
+        ),
         Preference::Paste => (
             RowId::Paste,
             "general-paste-label",
@@ -696,7 +713,10 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 group("picker-keys", Some("settings-picker-keys"), commands.collect()),
             ]
         }
-        PageId::Permissions => vec![group("paste", None, vec![paste_access_row()])],
+        PageId::Permissions => vec![
+            group("paste", None, vec![paste_access_row()]),
+            group("online", None, vec![row(Preference::OnlineActions)]),
+        ],
         PageId::Updates => vec![group(
             "updates",
             None,
@@ -1363,6 +1383,7 @@ mod tests {
                 PageId::General,
                 PageId::Libraries,
                 PageId::Shortcuts,
+                PageId::Permissions,
                 PageId::Appearance
             ]
         );
@@ -1371,6 +1392,7 @@ mod tests {
             [
                 PageId::Libraries,
                 PageId::Shortcuts,
+                PageId::Permissions,
                 PageId::Appearance,
                 PageId::Advanced
             ]

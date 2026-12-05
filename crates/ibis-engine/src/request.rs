@@ -1,7 +1,7 @@
 //! Method parameters. File locations are headless/native input only and never
 //! appear in method results or diagnostics; the app exposes a narrower surface.
 use crate::Method;
-use ibis_core::contract::{CitationForm, ItemRef, LibraryId, Locator, OutputSpec, RichText};
+use ibis_core::contract::{CitationForm, Fingerprint, ItemRef, LibraryId, Locator, OutputSpec, RichText};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -223,6 +223,26 @@ pub struct FindInRequest {
     pub attachment: String,
     /// Words to find in this order, ignoring case and line breaks.
     pub query: String,
+}
+
+/// Copyable quotation and citation from one reference's PDF attachment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteRequest {
+    /// The attachment id from `outline`. It identifies both the reference and the PDF.
+    pub attachment: String,
+    /// The words to quote, or `quote` from a `find-in` passage.
+    #[schemars(length(min = 1, max = 1024))]
+    pub quote: String,
+    /// The physical PDF page, from 1, to choose a match when it occurs more than once.
+    #[schemars(range(min = 1))]
+    pub pdf_page: Option<u32>,
+    /// A printed page supplied by the reader when the PDF's label is unknown.
+    pub page: Option<String>,
+    /// The CSL style for the citation. Omitted uses APA.
+    pub style: Option<String>,
+    /// The citation fingerprint of a reference already selected by the caller.
+    pub expected_cite: Option<Fingerprint>,
 }
 
 /// A pack of references to hand to someone (#1953): a reading list page,

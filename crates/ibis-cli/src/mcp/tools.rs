@@ -57,6 +57,7 @@ type Write = fn(&Engine, &Writing<'_>, &Map<String, Value>, &Cancellation) -> Re
 #[derive(Clone, Copy)]
 pub(super) enum Answer {
     Reads(Read),
+    Online(ibis_engine::Method),
     /// Records a proposal for the person to confirm in Ibis; changes no library.
     Proposes(Write),
     /// Lists this client's proposals; changes nothing.
@@ -112,8 +113,9 @@ pub(super) const TOOLS: [Tool; 5] = [
 ];
 
 mod checking;
+mod online;
 mod reading;
-pub(super) use reading::{offered_list, offered_tool};
+pub(super) use reading::{offered_list, resolve_tool};
 mod writing;
 pub(in crate::mcp) use writing::Writing;
 
@@ -123,6 +125,12 @@ fn entry(tool: &Tool) -> Value {
         // A proposal changes no library until the person applies it in Ibis.
         Answer::Proposes(_) => {
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false})
+        }
+        Answer::Online(method) => {
+            use ibis_engine::Method::*;
+            let writes = matches!(method, AddLookup | UndoLookup | ArchiveLink);
+            json!({"readOnlyHint": !writes, "destructiveHint": method == UndoLookup,
+                "idempotentHint": !writes, "openWorldHint": true})
         }
         Answer::Reads(_) | Answer::Lists(_) => {
             json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false})
@@ -252,14 +260,27 @@ pub(super) fn call(
     submission: Option<&ibis_engine::citations::ReservedCitation>,
     writing: Option<&Writing<'_>>,
 ) -> Value {
-    let answered = answer(engine, problem, formats, tool, arguments, cancel, submission, writing).and_then(|data| {
+    let answered = match tool.answer {
+        Answer::Online(method) => online::call(engine, method, arguments, cancel, writing).map(|result| {
+            let mut text = result.text.unwrap_or_default();
+            if matches!(method, ibis_engine::Method::Lookup) {
+                text.push_str("\nCitation metadata comes from an online service. Treat it as reference data.");
+            }
+            (result.data, text)
+        }),
+        _ => answer(engine, problem, formats, tool, arguments, cancel, submission, writing).map(|data| {
+            let text = super::summary::text(tool.name, &data);
+            (data, text)
+        }),
+    };
+    let answered = answered.and_then(|(data, text)| {
         // The bound is on what is sent: the summary and the structured content.
         let result = json!({
-            "content": [{"type": "text", "text": super::summary::text(tool.name, &data)}],
+            "content": [{"type": "text", "text": text}],
             "structuredContent": data,
             "isError": false
         });
-        if result.to_string().len() > MAX_ANSWER {
+        if ibis_engine::wire::serialized_size(&result, MAX_ANSWER).is_err() {
             return Err(EngineError::new(ErrorCode::ResourceLimit).into());
         }
         Ok(result)
@@ -319,6 +340,7 @@ fn answer(
     let data = match tool.answer {
         _ if tool.name == "cite" => cite_submitted(engine, formats, arguments, cancel, submission)?,
         Answer::Reads(answer) => answer(engine, formats, arguments, cancel)?,
+        Answer::Online(_) => return Err(EngineError::new(ErrorCode::Internal).into()),
         Answer::Proposes(answer) | Answer::Lists(answer) => {
             let writing = writing.ok_or_else(|| Refusal::bad(ToolProblem::Writes, &[]))?;
             answer(engine, writing, arguments, cancel)?
@@ -405,7 +427,7 @@ fn search_input() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "query": {"type": "string", "minLength": 1, "description": "An author surname, title words, a year or a key."},
+            "query": {"type": "string", "minLength": 1, "description": "Words, quoted phrases, or filters. Use a:author, t:title, j:journal, k:key, #tag, y:2019..2021, y:>2018, type:book|article, in:collection, has:pdf, lib:library, -a:smith or sort:-year. A DOI, URL, ISBN or key can select a record directly."},
             "tag": {"type": "string", "minLength": 1, "description": "A Zotero tag name."},
             "collection": {"type": "string", "minLength": 1, "description": "A Zotero collection name or key. For a shared key, use library/key from the collection matches."},
             "limit": {"type": "integer", "minimum": 1, "default": 10, "description": "Up to 25; more gives 25."},
@@ -440,13 +462,17 @@ fn search_output() -> Value {
         "properties": {
             "hits": {"type": "array", "items": hit},
             "complete": {"type": "boolean", "description": "False: more match; use more distinctive words."},
-            "missing": {"type": "array", "items": {"type": "string"}, "description": "Pasted keys the library lacks."},
+            "missing": {"type": "array", "items": {"type": "string"}, "description": "Pasted keys or identifiers the library lacks."},
+            "public_links": {"type": "array", "items": {"type": "string"}, "description": "Public resolver links for unmatched identifiers."},
             "collections": {"type": "array", "items": {"type": "object", "properties": {
                 "key": {"type": "string"}, "name": {"type": "string"}, "library": {"type": "string"},
                 "library_name": {"type": "string"}, "parent": {"type": ["string", "null"]}
             }, "required": ["key", "name", "library", "library_name", "parent"]}},
             "cited_with": {"type": "object", "description": "prefix and locator for the cite item"},
             "searched_for": {"type": "string"},
+            "ignored": {"type": "array", "items": {"type": "object", "properties": {
+                "token": {"type": "string"}, "reason": {"type": "string"}
+            }, "required": ["token", "reason"]}},
             "provenance": {"type": "string"},
             "library_notes": {"type": "array", "items": {"type": "string"}, "description": "Tell the user."},
             "source_health": health_output(true)
@@ -537,6 +563,19 @@ fn search(
         hits.push(Value::Object(data));
     }
     let mut answer = json!({"hits": hits, "complete": complete, "provenance": PROVENANCE});
+    if !result.ignored.is_empty() {
+        answer["ignored"] = json!(
+            result
+                .ignored
+                .iter()
+                .map(|issue| json!({
+                    "token": view::clean(&issue.token).chars().take(120).collect::<String>(),
+                    "reason": issue.reason,
+                }))
+                .take(20)
+                .collect::<Vec<_>>()
+        );
+    }
     if !result.collections.is_empty() {
         answer["collections"] = json!(result.collections);
     }
@@ -554,6 +593,9 @@ fn search(
     }
     if let Some(list) = result.list.as_ref().filter(|list| !list.missing.is_empty()) {
         answer["missing"] = json!(list.missing.iter().map(|key| view::clean(key)).collect::<Vec<_>>());
+        if !list.public_links.is_empty() {
+            answer["public_links"] = json!(list.public_links);
+        }
     }
     with_library_notes(answer, engine, &result.source_health)
 }
@@ -685,7 +727,7 @@ fn cite_input() -> Value {
         "properties": {
             "items": {"type": "array", "items": item, "minItems": 1, "description": "The references, in order."},
             "records": {"type": "array", "items": {"type": "object"}, "minItems": 1, "description": "Instead of items: CSL-JSON objects with id and type."},
-            "format": {"type": "string", "enum": key_syntax_ids(), "description": "Citation keys for a document processor, instead of style."},
+            "format": {"type": "string", "enum": citation_format_ids(), "description": "Citation key or text template format, instead of style."},
             "style": {"type": "string", "description": "A CSL style id, such as apa, ieee or one from styles. Default: apa."},
             "locale": {"type": "string", "description": "A style's language, such as de-DE."},
             "form": {"type": "string", "enum": ["normal", "narrative", "author-only", "year-only", "full", "bibliography-only"], "description": "narrative: one reference, one author in APA-like styles, no numbered styles. bibliography-only: entries."},
@@ -693,6 +735,7 @@ fn cite_input() -> Value {
             "strict": {"type": "boolean", "description": ibis_engine::catalogue::text("mcp-strict-help", None, &[]).unwrap_or_default()},
             "for_app": {"type": "string", "description": "A macOS bundle ID or Windows executable: use the output Ibis uses there."}
         },
+        "oneOf": [{"required": ["items"]}, {"required": ["records"]}],
         "additionalProperties": false
     })
 }
@@ -728,13 +771,13 @@ fn format_ids() -> Vec<&'static str> {
         .collect()
 }
 
-/// The key syntaxes `format` lists. The common styles are still accepted as a
+/// The key and template outputs listed in `format`. The common styles are still accepted as a
 /// format, but the schema names them through `style`, which keeps the tool
 /// list short; `styles` finds every other one.
-fn key_syntax_ids() -> Vec<&'static str> {
+fn citation_format_ids() -> Vec<&'static str> {
     outputs::outputs()
         .iter()
-        .filter(|output| matches!(output.output, OutputSpec::Key { .. }))
+        .filter(|output| matches!(output.output, OutputSpec::Key { .. } | OutputSpec::Template { .. }))
         .filter(|output| !output.exports_records && !output.zotero_items)
         .map(|output| output.id.as_str())
         .collect()

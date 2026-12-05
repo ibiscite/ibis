@@ -1,11 +1,12 @@
 //! The method registry shared by typed engine calls and headless front ends.
 use crate::health::Checked;
+use crate::online::{self, *};
 use crate::outputs::OutputsResult;
 use crate::request::*;
 use crate::service::{
     Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FieldsRequest, FieldsResult,
-    FindInResult, LibrariesResult, OutlineResult, ProjectResult, ReadResult, Reply, SearchResult, ShareResult,
-    StylesResult, ZoteroLinkResult, answers, parameters,
+    FindInResult, LibrariesResult, OutlineResult, ProjectResult, QuoteResult, ReadResult, Reply, SearchResult,
+    ShareResult, StylesResult, ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
@@ -32,6 +33,12 @@ impl Method {
     }
     pub fn network(self) -> Network {
         self.row().network
+    }
+    pub fn params_schema(self) -> Value {
+        (self.row().params)()
+    }
+    pub fn result_schema(self) -> Value {
+        (self.row().result)()
     }
     pub fn palette(self) -> &'static [Selection] {
         self.row().palette
@@ -73,6 +80,8 @@ impl Needs {
 pub enum Network {
     /// Never.
     Offline,
+    /// Only on explicit request, while Online actions is enabled.
+    OptIn,
     /// As the method it calls does.
     AsCalled,
 }
@@ -82,6 +91,7 @@ pub enum Network {
 #[serde(rename_all = "kebab-case")]
 pub enum Selection {
     /// One reference.
+    Query,
     Reference,
     /// Several references.
     References,
@@ -322,6 +332,54 @@ rows! {
             network: Offline,
             palette: [],
         }
+        /// Look up a DOI, PubMed ID or arXiv ID and format its reference. Sends only the identifier.
+        Lookup "lookup": LookupRequest => LookupResult {
+            answer: online::lookup,
+            reply: Reply::Lookup,
+            needs: Nothing,
+            network: OptIn,
+            palette: [Query],
+        }
+        /// Append a reference to an existing BibTeX file or send it to Zotero on this computer.
+        AddLookup "add-lookup": AddRequest => Added {
+            answer: online::add,
+            reply: Reply::Added,
+            needs: Nothing,
+            network: OptIn,
+            palette: [],
+        }
+        /// Remove the unchanged BibTeX entry that a previous add appended.
+        UndoLookup "undo-lookup": UndoRequest => Undone {
+            answer: online::undo,
+            reply: Reply::Undone,
+            needs: Nothing,
+            network: OptIn,
+            palette: [],
+        }
+        /// Check a DOI, library or manuscript for updates listed by Crossref.
+        RetractionCheck "retraction-check": CheckOnlineRequest => RetractionResult {
+            answer: online::retraction,
+            reply: Reply::Retractions,
+            needs: Nothing,
+            network: OptIn,
+            palette: [Query, Reference],
+        }
+        /// Check links for availability and follow public web redirects.
+        DeadLinkCheck "dead-link-check": CheckOnlineRequest => LinkResult {
+            answer: online::dead_link,
+            reply: Reply::Links,
+            needs: Nothing,
+            network: OptIn,
+            palette: [Query, Reference],
+        }
+        /// Find a Wayback snapshot, or explicitly ask Wayback to save the link.
+        ArchiveLink "archive-link": ArchiveRequest => ArchiveResult {
+            answer: online::archive,
+            reply: Reply::Archive,
+            needs: Nothing,
+            network: OptIn,
+            palette: [Query, Reference],
+        }
         /// A citation or export of CSL-JSON records sent with the request, without a library.
         Records "records": RecordsRequest => Checked<CitationResult> {
             answer: answers::records,
@@ -374,6 +432,14 @@ rows! {
         FindIn "find-in": FindInRequest => Checked<FindInResult> {
             answer: answers::find_in,
             reply: Reply::FindIn,
+            needs: AttachmentText,
+            network: Offline,
+            palette: [Attachment],
+        }
+        /// Words from a PDF, their page, and text ready to paste with a citation when the printed page is known.
+        Quote "quote": QuoteRequest => Checked<QuoteResult> {
+            answer: answers::quote,
+            reply: Reply::Quote,
             needs: AttachmentText,
             network: Offline,
             palette: [Attachment],
@@ -539,6 +605,7 @@ mod tests {
         }
         check::<methods::Libraries>();
         check::<methods::FindIn>();
+        check::<methods::Quote>();
         check::<methods::Call>();
     }
 
@@ -548,11 +615,17 @@ mod tests {
             let delegates = method == Method::Call;
             assert_eq!(method.network() == Network::AsCalled, delegates, "{}", method.as_str());
             assert_eq!(method.needs() == Needs::AsCalled, delegates, "{}", method.as_str());
-            // No row reaches the network on its own yet; one that does is a
-            // reviewed change to this test and to PRIVACY.md (decision 0008).
-            assert!(matches!(method.network(), Network::Offline | Network::AsCalled));
+            // Every row that can go online is recorded in PRIVACY.md (decision 0008).
+            use Method::*;
+            assert_eq!(
+                method.network() == Network::OptIn,
+                matches!(
+                    method,
+                    Lookup | AddLookup | UndoLookup | RetractionCheck | DeadLinkCheck | ArchiveLink
+                )
+            );
             // A ⌘K verb acts on what is selected, so it needs a library's records or text.
-            if !method.palette().is_empty() {
+            if !method.palette().is_empty() && !method.palette().contains(&Selection::Query) {
                 assert!(method.needs().capability().is_some(), "{}", method.as_str());
             }
         }

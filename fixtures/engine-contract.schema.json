@@ -1185,6 +1185,17 @@
       "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
       "oneOf": [
         {
+          "type": "string",
+          "enum": [
+            "online-actions-off",
+            "online-service",
+            "online-not-found",
+            "online-input",
+            "online-zotero",
+            "online-bib"
+          ]
+        },
+        {
           "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
           "type": "string",
           "const": "strict-citation"
@@ -1345,6 +1356,11 @@
           "const": "no-attachment-text"
         },
         {
+          "description": "The PDF has no searchable text.",
+          "type": "string",
+          "const": "no-pdf-text"
+        },
+        {
           "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
           "type": "string",
           "const": "attachment-outside-library"
@@ -1353,6 +1369,21 @@
           "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
           "type": "string",
           "const": "no-such-pages"
+        },
+        {
+          "description": "The words were not found together on a PDF page.",
+          "type": "string",
+          "const": "quote-not-found"
+        },
+        {
+          "description": "Only PDFs can supply a quotation with a verified physical page.",
+          "type": "string",
+          "const": "quote-needs-pdf"
+        },
+        {
+          "description": "The words occur on more than one PDF page.",
+          "type": "string",
+          "const": "quote-multiple-pages"
         },
         {
           "description": "Something is already where a pack of references was to be written;\nIbis never replaces it.",
@@ -1551,75 +1582,19 @@
     },
     "Identifier": {
       "description": "A recognized identifier in canonical form.",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "doi"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "value"
-          ]
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
         },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "isbn"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "value"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "arxiv"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "value"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "pmid"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "value"
-          ]
+        "value": {
+          "type": "string"
         }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "value"
       ]
     },
     "ItemOutcome": {
@@ -1693,29 +1668,6 @@
       "required": [
         "library",
         "key"
-      ]
-    },
-    "KeySyntax": {
-      "type": "string",
-      "enum": [
-        "pandoc",
-        "biblatex",
-        "natbib",
-        "latex",
-        "context",
-        "typst",
-        "org-cite",
-        "myst",
-        "multi-markdown",
-        "ascii-doc",
-        "jupyter",
-        "jekyll-scholar",
-        "scannable-cite",
-        "keys",
-        "csl-json",
-        "bibtex",
-        "doi-links",
-        "cayw-json"
       ]
     },
     "LibraryId": {
@@ -2035,13 +1987,30 @@
               "const": "key"
             },
             "syntax": {
-              "$ref": "#/$defs/KeySyntax"
+              "type": "string"
             }
           },
           "additionalProperties": false,
           "required": [
             "kind",
             "syntax"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "template"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "name"
           ]
         },
         {
@@ -2062,7 +2031,7 @@
           ]
         },
         {
-          "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+          "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
           "type": "object",
           "properties": {
             "kind": {

@@ -329,7 +329,7 @@ fn page_doi(said: &Said) -> Option<String> {
 
 fn identifier(value: &str) -> Option<String> {
     match ibis_core::identifier::parse_query(value)? {
-        ibis_core::identifier::Identifier::Doi(doi) => Some(doi),
+        identifier if identifier.kind == "doi" => Some(identifier.value),
         _ => None,
     }
 }

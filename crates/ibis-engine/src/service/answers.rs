@@ -2,8 +2,8 @@
 //! written by hand, routed by the table.
 use super::{
     Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FieldsRequest, FieldsResult,
-    FindInResult, LibrariesResult, OutlineResult, ProjectResult, ReadResult, Reply, SearchResult, ShareResult,
-    StylesResult, ZoteroLinkResult, error, health,
+    FindInResult, LibrariesResult, OutlineResult, ProjectResult, QuoteResult, ReadResult, Reply, SearchResult,
+    ShareResult, StylesResult, ZoteroLinkResult, error, health,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -150,6 +150,19 @@ pub(crate) fn find_in(engine: &Engine, request: FindInRequest, cancel: &Cancella
     checked(engine.find_in(&request, cancel)?, ExitCode::Ok)
 }
 
+pub(crate) fn quote(engine: &Engine, request: QuoteRequest, cancel: &Cancellation) -> Checked<QuoteResult> {
+    let mut result = checked(engine.quote(&request, cancel)?, ExitCode::Ok)?;
+    result.text = Some(
+        result
+            .data
+            .value
+            .text
+            .clone()
+            .unwrap_or_else(|| format!("“{}”", result.data.value.quote)),
+    );
+    Ok(result)
+}
+
 pub(crate) fn share(engine: &Engine, request: ShareRequest, cancel: &Cancellation) -> Checked<ShareResult> {
     let result = engine.share(&request, cancel)?;
     // A reference left out of a file it was asked for is a finding.
@@ -216,8 +229,8 @@ pub(crate) fn schema(_: &Engine, request: SchemaRequest, cancel: &Cancellation) 
             network: method.network(),
             palette: method.palette().to_vec(),
             contract: ibis_core::contract::CONTRACT_VERSION,
-            params: (method.row().params)(),
-            result: (method.row().result)(),
+            params: method.params_schema(),
+            result: method.result_schema(),
         })
         .collect();
     catalogue(schemas, cancel)

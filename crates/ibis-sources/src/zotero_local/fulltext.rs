@@ -16,6 +16,8 @@ use crate::zotero_local::api::{Transport, TransportError};
 use ibis_core::contract::Fingerprint;
 use ibis_core::zotero::Library;
 use serde_json::Value;
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 /// The most text one attachment may hold for Ibis to read it.
 pub const MAX_TEXT_BYTES: usize = 16 * 1024 * 1024;
@@ -85,6 +87,89 @@ fn prefix(library: Library) -> String {
     match library {
         Library::User => "users/0".into(),
         Library::Group(id) => format!("groups/{id}"),
+    }
+}
+
+/// Child items whose parent should match a holdings filter.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChildKind {
+    Pdf,
+    Note,
+}
+
+pub(crate) fn holding_parents(
+    transport: &mut impl Transport,
+    library: Library,
+    kind: ChildKind,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<BTreeSet<String>, super::live::LiveError> {
+    use super::live::LiveError;
+    let item_type = match kind {
+        ChildKind::Pdf => "attachment",
+        ChildKind::Note => "note",
+    };
+    let mut parents = BTreeSet::new();
+    let mut start = 0;
+    let mut bytes = 0usize;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut expected = None;
+    loop {
+        if cancelled() {
+            return Err(LiveError::Cancelled);
+        }
+        if start >= 100_000 || bytes > 32 * 1024 * 1024 || Instant::now() >= deadline {
+            return Err(LiveError::Limit);
+        }
+        let response = transport
+            .get(&format!(
+                "{}/items?itemType={item_type}&format=json&include=data&limit=100&start={start}",
+                prefix(library)
+            ))
+            .map_err(LiveError::Transport)?;
+        if response.status != 200 || response.header("Zotero-API-Version") != Some("3") {
+            return Err(LiveError::Status(response.status));
+        }
+        bytes += response.body.len();
+        if bytes > 32 * 1024 * 1024 {
+            return Err(LiveError::Limit);
+        }
+        let total = response
+            .header("Total-Results")
+            .and_then(|value| value.parse::<usize>().ok())
+            .ok_or(LiveError::Incomplete)?;
+        let version = response.header("Last-Modified-Version").unwrap_or_default();
+        let revision = (total, version.to_owned());
+        if expected.as_ref().is_some_and(|expected| expected != &revision) {
+            return Err(LiveError::Changing);
+        }
+        expected = Some(revision);
+        let rows: Vec<Value> = serde_json::from_slice(&response.body).map_err(|_| LiveError::Incomplete)?;
+        if rows.len() > 100 || start + rows.len() > total || rows.is_empty() && start != total {
+            return Err(LiveError::Incomplete);
+        }
+        for row in &rows {
+            if let Some(data) = row.get("data")
+                && data.get("itemType").and_then(Value::as_str) == Some(item_type)
+                && data
+                    .get("deleted")
+                    .is_none_or(|deleted| deleted != 1 && deleted != true)
+                && (kind == ChildKind::Note
+                    || data
+                        .get("contentType")
+                        .and_then(Value::as_str)
+                        .is_some_and(|media| media.eq_ignore_ascii_case("application/pdf")))
+                && let Some(parent) = data
+                    .get("parentItem")
+                    .and_then(Value::as_str)
+                    .filter(|key| valid_key(key))
+            {
+                parents.insert(parent.to_owned());
+            }
+        }
+        start += rows.len();
+        if start == total {
+            return Ok(parents);
+        }
     }
 }
 

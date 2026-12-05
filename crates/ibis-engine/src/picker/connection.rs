@@ -223,7 +223,7 @@ impl<'a> Connection<'a> {
     /// citations beside it.
     pub fn new(services: Services<'a>, access: Access<'a>, settings: PathBuf) -> Result<Self, EngineError> {
         Ok(Self {
-            engine: (services.engine)()?,
+            engine: (services.engine)()?.with_online_settings(settings.clone()),
             services,
             access,
             drafts: Drafts::beside(&settings),
@@ -400,7 +400,7 @@ impl<'a> Connection<'a> {
             Some(Found::Changes(read)) => self.engine.accept_zotero_reload(read).is_ok(),
             Some(Found::File(read)) => self.engine.accept_file_reload(read).is_ok(),
             Some(Found::Whole(engine)) if whole => {
-                self.engine = engine;
+                self.engine = engine.with_online_settings(self.settings.clone());
                 true
             }
             Some(Found::StartsOver) => {
@@ -575,7 +575,7 @@ impl<'a> Connection<'a> {
             if source != self.source {
                 // Each picker connection has its own library selection; file
                 // reads and formatting still use the process's shared caches.
-                self.engine = (self.services.engine)()?;
+                self.engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
                 self.source = None;
             }
             let cancel = Cancellation::default();
