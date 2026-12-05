@@ -8,18 +8,21 @@ internal sealed record OnboardingStep(OnboardingStepId Id, string Line, Settings
 internal enum OnboardingStepId { Library, Paste, Shortcut, Try }
 internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker, SetEditorEndpoint }
 internal abstract record SettingsBinding {
-    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
+    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPreference(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPreference(this);
     }
     internal sealed record Native(SettingsNative Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onNative(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onNative(this);
     }
     internal sealed record Action(SettingsAction Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onAction(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onAction(this);
+    }
+    internal sealed record AiApps : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onAiApps(this);
     }
     internal sealed record PickerKey(PickerActionId Command) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
 internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, Updates, SettingsFile }
@@ -31,30 +34,33 @@ internal abstract record SettingsCondition {
     }
 }
 internal abstract record SettingsControl {
-    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint);
+    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint);
     internal sealed record Toggle(bool Default) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onToggle(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onToggle(this);
     }
     internal sealed record Choice(string Default, SettingsOption[] Options, SettingsChoiceStyle Style) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onChoice(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onChoice(this);
     }
     internal sealed record Shortcut(bool Recordable, string? Unavailable) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onShortcut(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onShortcut(this);
     }
     internal sealed record Library : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onLibrary(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onLibrary(this);
+    }
+    internal sealed record AiApps : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onAiApps(this);
     }
     internal sealed record Status(SettingsStatusState[] States) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onStatus(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onStatus(this);
     }
     internal sealed record Text(string? Placeholder) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onText(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onText(this);
     }
     internal sealed record Action(string Button) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onAction(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onAction(this);
     }
     internal sealed record EditorEndpoint : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onEditorEndpoint(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onEditorEndpoint(this);
     }
 }
 internal sealed record SettingsGroup(string? Footer, string Id, SettingsRow[] Rows, string? Title);
@@ -449,6 +455,31 @@ internal static partial class SettingsDeclaration {
             [
                 new SettingsGroup(
                     null,
+                    "ai-apps",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.AiApps(),
+                            SettingsCapability.Always,
+                            new SettingsControl.AiApps(),
+                            null,
+                            "ai-apps-description",
+                            "ai-apps-description",
+                            SettingsRowId.AiApps,
+                            "ai-apps-group",
+                            ["ai-apps-words"]
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.Ai,
+            "World",
+            "settings-ai"
+        ),
+        new SettingsPage(
+            [
+                new SettingsGroup(
+                    null,
                     "picker",
                     [
                         new SettingsRow(
@@ -647,6 +678,20 @@ internal static partial class SettingsDeclaration {
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
         ["en-US"] = new() {
+            ["ai-apps-change-failed"] = "Couldn’t confirm the connection change.",
+            ["ai-apps-checking"] = "Checking AI apps…",
+            ["ai-apps-copied"] = "Setup copied.",
+            ["ai-apps-copy"] = "Copy Manual Setup",
+            ["ai-apps-copy-failed"] = "Couldn’t copy setup. Try again.",
+            ["ai-apps-description"] = "Connect Ibis to the AI apps on this computer.",
+            ["ai-apps-empty"] = "No supported AI apps found on this computer.",
+            ["ai-apps-group"] = "Apps on this computer",
+            ["ai-apps-manual-setup"] = "Manual setup",
+            ["ai-apps-read-failed"] = "Couldn’t check AI app connections. Refresh to try again.",
+            ["ai-apps-refresh"] = "Refresh",
+            ["ai-apps-setup-description"] = "Paste the Ibis server entry into another MCP app’s settings.",
+            ["ai-apps-setup-unavailable"] = "Install Ibis in a permanent location and reopen it to copy setup.",
+            ["ai-apps-words"] = "agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
             ["app-tray-settings"] = "Settings…",
             ["citations-editor"] = "Cite from your editor",
             ["citations-editor-address"] = "Address for your editor",
@@ -707,6 +752,7 @@ internal static partial class SettingsDeclaration {
             ["picker-reload-library"] = "Reload Library",
             ["picker-undo"] = "Undo",
             ["settings-advanced-title"] = "Advanced",
+            ["settings-ai"] = "AI & Integrations",
             ["settings-density-words"] = "rows spacing compact comfortable list size",
             ["settings-file"] = "Settings file",
             ["settings-file-line"] = "Every setting lives in one text file you can edit.",

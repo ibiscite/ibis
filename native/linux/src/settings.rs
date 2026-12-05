@@ -1,3 +1,4 @@
+mod ai;
 mod login;
 mod search;
 mod welcome;
@@ -32,6 +33,8 @@ pub struct Settings {
     file: Option<(adw::ActionRow, String)>,
     editor: Option<Rc<EditorRow>>,
     settings_act: Rc<dyn Fn(SettingsAct)>,
+    // Keeps the connections pane alive while its widget callbacks are registered.
+    _ai_apps: Option<Rc<ai::AiApps>>,
 }
 
 /// Settings actions whose controls do not bind a portable preference.
@@ -86,6 +89,7 @@ impl Settings {
         let mut file = None;
         let mut editor = None;
         let settings_act: Rc<dyn Fn(SettingsAct)> = Rc::new(settings_act);
+        let mut ai_apps = None;
         let text = |id| declaration.words[id].as_str();
         let pages = adw::ViewStack::new();
         let mut targets = Vec::new();
@@ -125,6 +129,12 @@ impl Settings {
                             let rendered = view.row.clone();
                             library = Some(view);
                             rendered
+                        }
+                        Control::AiApps => {
+                            let view = ai::AiApps::new(action_row(row, &declaration.words), &section);
+                            let header = view.header.clone();
+                            ai_apps = Some(view);
+                            header
                         }
                         Control::Toggle { .. }
                             if matches!(
@@ -240,6 +250,7 @@ impl Settings {
             file,
             editor,
             settings_act,
+            _ai_apps: ai_apps,
         }
     }
 
@@ -1034,6 +1045,7 @@ mod tests {
                     }
                     Control::Shortcut { .. } => settings.shortcut.title(),
                     Control::Library => settings.library.row.title(),
+                    Control::AiApps => settings._ai_apps.as_ref().unwrap().header.title(),
                     Control::Toggle { .. } if row.id == RowId::LoginItem => {
                         assert!(
                             declaration

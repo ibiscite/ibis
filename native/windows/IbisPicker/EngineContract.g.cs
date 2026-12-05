@@ -57,6 +57,12 @@ internal static class EngineMethods
     /// <summary>Change one setting or the library.</summary>
     internal static EngineMethod<SettingsChangeRequest, SettingsResult> SettingsChange { get; } =
         new("settings/change", false, EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
+    /// <summary>Observe local AI app connections and prepare manual setup.</summary>
+    internal static EngineMethod<SettingsAiRequest, SettingsAiResult> SettingsAi { get; } =
+        new("settings/ai", true, EngineContractJson.Default.SettingsAiRequest, EngineContractJson.Default.SettingsAiResult);
+    /// <summary>Change one AI app connection against the revision shown.</summary>
+    internal static EngineMethod<SettingsAiChangeRequest, SettingsAiResult> SettingsAiChange { get; } =
+        new("settings/ai-change", false, EngineContractJson.Default.SettingsAiChangeRequest, EngineContractJson.Default.SettingsAiResult);
     /// <summary>Settings rows matching typed words, ranked the same on every system.</summary>
     internal static EngineMethod<SettingsSearchRequest, SettingsSearchResult> SettingsSearch { get; } =
         new("settings/search", true, EngineContractJson.Default.SettingsSearchRequest, EngineContractJson.Default.SettingsSearchResult);
@@ -67,7 +73,7 @@ internal static class EngineMethods
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
         new("diagnostics/report", true, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/editor-wait", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-preview", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "settings/file", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/editor-wait", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-preview", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "settings/search", "settings/file", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -93,6 +99,9 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerPracticeRequest))]
 [JsonSerializable(typeof(PickerPracticeResult))]
 [JsonSerializable(typeof(PickerState))]
+[JsonSerializable(typeof(SettingsAiChangeRequest))]
+[JsonSerializable(typeof(SettingsAiRequest))]
+[JsonSerializable(typeof(SettingsAiResult))]
 [JsonSerializable(typeof(SettingsChangeRequest))]
 [JsonSerializable(typeof(SettingsFile))]
 [JsonSerializable(typeof(SettingsFileRequest))]
@@ -1900,6 +1909,55 @@ internal sealed class ScriptConverter : JsonConverter<Script>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record SettingsAiAction(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("request"), JsonRequired] SettingsAiChangeRequest Request);
+
+public sealed partial record SettingsAiApp(
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("status"), JsonRequired] string Status,
+    [property: JsonPropertyName("action")] SettingsAiAction? Action = null,
+    [property: JsonPropertyName("preview")] string? Preview = null);
+
+public sealed partial record SettingsAiChangeRequest(
+    [property: JsonPropertyName("app"), JsonRequired] string App,
+    [property: JsonPropertyName("operation"), JsonRequired] SettingsAiOperation Operation,
+    [property: JsonPropertyName("revision"), JsonRequired] string Revision);
+
+[JsonConverter(typeof(SettingsAiOperationConverter))]
+public enum SettingsAiOperation { Connect, Remove }
+
+internal sealed class SettingsAiOperationConverter : JsonConverter<SettingsAiOperation>
+{
+    internal static SettingsAiOperation? Parse(string? wire) => wire switch
+    {
+        "connect" => SettingsAiOperation.Connect,
+        "remove" => SettingsAiOperation.Remove,
+        _ => null,
+    };
+
+    internal static string Wire(SettingsAiOperation value) => value switch
+    {
+        SettingsAiOperation.Connect => "connect",
+        SettingsAiOperation.Remove => "remove",
+        _ => throw new JsonException($"Unknown SettingsAiOperation {value}"),
+    };
+
+    public override SettingsAiOperation Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown SettingsAiOperation");
+
+    public override void Write(Utf8JsonWriter writer, SettingsAiOperation value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record SettingsAiRequest;
+
+public sealed partial record SettingsAiResult(
+    [property: JsonPropertyName("apps"), JsonRequired] SettingsAiApp[] Apps,
+    [property: JsonPropertyName("outcome")] string? Outcome = null,
+    [property: JsonPropertyName("setup")] string? Setup = null);
+
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsChangeRequestSet), "set")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetShortcut), "set-shortcut")]
@@ -2077,7 +2135,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, OnlineActions, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, SettingsFile, ResetSettings, OpenPicker, EditorEndpoint, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, OnlineActions, GiveBackClipboard, PasteAccess, LoginItem, Library, AiApps, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, SettingsFile, ResetSettings, OpenPicker, EditorEndpoint, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -2090,6 +2148,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "paste-access" => SettingsRowId.PasteAccess,
         "login-item" => SettingsRowId.LoginItem,
         "library" => SettingsRowId.Library,
+        "ai-apps" => SettingsRowId.AiApps,
         "updates" => SettingsRowId.Updates,
         "automatic-updates" => SettingsRowId.AutomaticUpdates,
         "appearance" => SettingsRowId.Appearance,
@@ -2136,6 +2195,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.PasteAccess => "paste-access",
         SettingsRowId.LoginItem => "login-item",
         SettingsRowId.Library => "library",
+        SettingsRowId.AiApps => "ai-apps",
         SettingsRowId.Updates => "updates",
         SettingsRowId.AutomaticUpdates => "automatic-updates",
         SettingsRowId.Appearance => "appearance",

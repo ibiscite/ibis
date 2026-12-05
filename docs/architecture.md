@@ -394,6 +394,15 @@ with one status line and at most one fix, a `PickerFix` id with its label.
 against the schema. Mac Settings search indexes the same rows as the form,
 including help and choice labels.
 
+The AI connections row reads `settings/ai` separately from Ibis preferences.
+`ibis_engine::agent_apps` shares discovery and edits with `ibis agents`. The
+reply gives each app's status, any proposed replacement and the request for
+its button, pinned to the observed connection by a revision. The shell sends
+that request once and displays the fresh reply. Direct file edits recheck the
+observed entry inside the writer lock before staging a private backup and
+replacement. The engine prepares the manual setup text and shells write it
+to the system clipboard on request.
+
 The engine chooses one output: the selected project, the app's remembered format, the person's
 format for its kind (keys or documents), then a suggestion, naming its source. Key formats come first: an app Ibis does not list is suggested the engine's default key output; Word, LibreOffice and other listed document apps a style.
 First run asks nothing; the first successful suggested paste remembers the

@@ -71,6 +71,8 @@ pub enum Control {
     },
     /// The libraries Ibis searches, each with its status and fix.
     Library,
+    /// Live app connections and a copyable setup snippet for other clients.
+    AiApps,
     /// A system fact the shell reports, in words the engine chose for each state.
     Status {
         states: &'static [StatusState],
@@ -128,6 +130,7 @@ pub enum Binding {
     Action {
         key: Action,
     },
+    AiApps,
     /// One picker command's key; `settings/change` `set-key` saves it.
     PickerKey {
         command: PickerActionId,
@@ -237,6 +240,7 @@ pub enum RowId {
     PasteAccess,
     LoginItem,
     Library,
+    AiApps,
     Updates,
     AutomaticUpdates,
     Appearance,
@@ -864,7 +868,22 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 },
             ],
         )],
-        PageId::Citations | PageId::Ai => Vec::new(),
+        PageId::Ai => vec![group(
+            "ai-apps",
+            None,
+            vec![Row {
+                id: RowId::AiApps,
+                label: "ai-apps-group",
+                help_line: "ai-apps-description",
+                help: "ai-apps-description",
+                search_words: &["ai-apps-words"],
+                control: Control::AiApps,
+                binding: Binding::AiApps,
+                enabled_when: None,
+                capability: Capability::Always,
+            }],
+        )],
+        PageId::Citations => Vec::new(),
     }
 }
 
@@ -1053,6 +1072,19 @@ impl Control {
                 .iter()
                 .flat_map(|state| std::iter::once(state.text).chain(state.action.as_ref().map(|action| action.label)))
                 .collect(),
+            Self::AiApps => vec![
+                "ai-apps-checking",
+                "ai-apps-empty",
+                "ai-apps-refresh",
+                "ai-apps-copy",
+                "ai-apps-manual-setup",
+                "ai-apps-setup-description",
+                "ai-apps-setup-unavailable",
+                "ai-apps-read-failed",
+                "ai-apps-change-failed",
+                "ai-apps-copied",
+                "ai-apps-copy-failed",
+            ],
             Self::Shortcut { unavailable, .. } => unavailable.iter().copied().collect(),
             Self::Text { placeholder } => placeholder.iter().copied().collect(),
             Self::Action { button } => vec![button],
@@ -1286,7 +1318,7 @@ mod tests {
             for row in rows(&compile(platform, Language::English).unwrap()) {
                 let preference = matches!(row.binding, Binding::Preference { .. });
                 let drawn = match &row.control {
-                    Control::Shortcut { .. } | Control::Library => true,
+                    Control::Shortcut { .. } | Control::Library | Control::AiApps => true,
                     Control::Toggle { .. } => {
                         preference || matches!(row.binding, Binding::Native { key: Native::LoginItem })
                     }
@@ -1372,7 +1404,7 @@ mod tests {
             .flat_map(|group| group.rows)
             .filter_map(|row| match row.binding {
                 Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
-                Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } => None,
+                Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } | Binding::AiApps => None,
             })
             .collect();
         expected.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
@@ -1464,6 +1496,7 @@ mod tests {
                 PageId::Libraries,
                 PageId::Shortcuts,
                 PageId::Permissions,
+                PageId::Ai,
                 PageId::Updates,
                 PageId::Appearance,
                 PageId::Advanced
@@ -1476,6 +1509,7 @@ mod tests {
                 PageId::Libraries,
                 PageId::Shortcuts,
                 PageId::Permissions,
+                PageId::Ai,
                 PageId::Appearance,
                 PageId::Advanced
             ]
@@ -1487,6 +1521,7 @@ mod tests {
                 PageId::Libraries,
                 PageId::Shortcuts,
                 PageId::Permissions,
+                PageId::Ai,
                 PageId::Appearance,
                 PageId::Advanced
             ]

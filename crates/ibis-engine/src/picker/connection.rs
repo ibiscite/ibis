@@ -537,6 +537,14 @@ impl<'a> Connection<'a> {
             ShellMethod::SettingsSearch => {
                 answer::<shell_methods::SettingsSearch>(params, |request| Ok(settings::declaration::search(&request)))
             }
+            ShellMethod::SettingsAi => answer::<shell_methods::SettingsAi>(params, |_| {
+                let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+                Ok(crate::agent_apps::settings(&home))
+            }),
+            ShellMethod::SettingsAiChange => answer::<shell_methods::SettingsAiChange>(params, |request| {
+                let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+                crate::agent_apps::change_settings(&home, request)
+            }),
             ShellMethod::SettingsFile => {
                 answer::<shell_methods::SettingsFile>(params, |_request| settings::native::settings_file(&self.owner()))
             }

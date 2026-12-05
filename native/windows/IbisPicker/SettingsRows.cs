@@ -129,6 +129,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 focus = OpeningControls(card, label, helpLine);
             },
             onLibrary: _ => card.Content = focus = LibraryButton(card),
+            onAiApps: _ => { }, // Settings hosts the live list as a full group.
             onStatus: _ => { },
             onText: _ => { },
             onAction: action =>

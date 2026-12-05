@@ -124,6 +124,11 @@ internal sealed class PickerEngine : IDisposable
     public Task<SettingsResult> ChangeSettingsAsync(SettingsChangeRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsChange, request, cancellation);
 
+    public Task<SettingsAiResult> AiSettingsAsync(SettingsAiChangeRequest? request, CancellationToken cancellation) =>
+        request is null
+            ? CallAsync(EngineMethods.SettingsAi, new SettingsAiRequest(), cancellation)
+            : CallAsync(EngineMethods.SettingsAiChange, request, cancellation);
+
     public Task<SettingsFile> SettingsFileAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsFile, new SettingsFileRequest(), cancellation);
 

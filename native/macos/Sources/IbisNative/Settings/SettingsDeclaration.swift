@@ -35,6 +35,7 @@ enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
     case native(key: SettingsNative)
     case action(key: SettingsAction)
+    case aiApps
     case pickerKey(command: PickerActionId)
 }
 enum SettingsCapability: String, Hashable, Sendable {
@@ -59,6 +60,7 @@ enum SettingsControl: Hashable, Sendable {
     case choice(`default`: String, options: [SettingsOption], style: SettingsChoiceStyle)
     case shortcut(recordable: Bool, unavailable: String?)
     case library
+    case aiApps
     case status(states: [SettingsStatusState])
     case text(placeholder: String?)
     case action(button: String)
@@ -531,6 +533,31 @@ enum SettingsDeclaration {
             groups: [
                 SettingsGroup(
                     footer: nil,
+                    id: "ai-apps",
+                    rows: [
+                        SettingsRow(
+                            binding: .aiApps,
+                            capability: .always,
+                            control: .aiApps,
+                            enabledWhen: nil,
+                            help: "ai-apps-description",
+                            helpLine: "ai-apps-description",
+                            id: .aiApps,
+                            label: "ai-apps-group",
+                            searchWords: ["ai-apps-words"]
+                        )
+                    ],
+                    title: nil
+                )
+            ],
+            id: .ai,
+            symbol: "sparkles",
+            title: "settings-ai"
+        ),
+        SettingsPage(
+            groups: [
+                SettingsGroup(
+                    footer: nil,
                     id: "updates",
                     rows: [
                         SettingsRow(
@@ -777,20 +804,22 @@ enum SettingsDeclaration {
     static let permissionsPage = pages[3]
     static let pasteAccess = pages[3].groups[0].rows[0]
     static let onlineActions = pages[3].groups[1].rows[0]
-    static let updatesPage = pages[4]
-    static let updates = pages[4].groups[0].rows[0]
-    static let automaticUpdates = pages[4].groups[0].rows[1]
-    static let appearancePage = pages[5]
-    static let appearance = pages[5].groups[0].rows[0]
-    static let density = pages[5].groups[0].rows[1]
-    static let textSize = pages[5].groups[0].rows[2]
-    static let rowAuthors = pages[5].groups[0].rows[3]
-    static let rowYear = pages[5].groups[0].rows[4]
-    static let rowVenue = pages[5].groups[0].rows[5]
-    static let smallSurprises = pages[5].groups[0].rows[6]
-    static let advancedPage = pages[6]
-    static let settingsFile = pages[6].groups[0].rows[0]
-    static let resetSettings = pages[6].groups[0].rows[1]
+    static let aiPage = pages[4]
+    static let aiApps = pages[4].groups[0].rows[0]
+    static let updatesPage = pages[5]
+    static let updates = pages[5].groups[0].rows[0]
+    static let automaticUpdates = pages[5].groups[0].rows[1]
+    static let appearancePage = pages[6]
+    static let appearance = pages[6].groups[0].rows[0]
+    static let density = pages[6].groups[0].rows[1]
+    static let textSize = pages[6].groups[0].rows[2]
+    static let rowAuthors = pages[6].groups[0].rows[3]
+    static let rowYear = pages[6].groups[0].rows[4]
+    static let rowVenue = pages[6].groups[0].rows[5]
+    static let smallSurprises = pages[6].groups[0].rows[6]
+    static let advancedPage = pages[7]
+    static let settingsFile = pages[7].groups[0].rows[0]
+    static let resetSettings = pages[7].groups[0].rows[1]
 
     static let onboarding = Onboarding(
         back: "onboarding-back",
@@ -904,6 +933,20 @@ enum SettingsDeclaration {
     }
 
     private static let words: [String: PickerWord] = [
+        "ai-apps-change-failed": .aiAppsChangeFailed,
+        "ai-apps-checking": .aiAppsChecking,
+        "ai-apps-copied": .aiAppsCopied,
+        "ai-apps-copy": .aiAppsCopy,
+        "ai-apps-copy-failed": .aiAppsCopyFailed,
+        "ai-apps-description": .aiAppsDescription,
+        "ai-apps-empty": .aiAppsEmpty,
+        "ai-apps-group": .aiAppsGroup,
+        "ai-apps-manual-setup": .aiAppsManualSetup,
+        "ai-apps-read-failed": .aiAppsReadFailed,
+        "ai-apps-refresh": .aiAppsRefresh,
+        "ai-apps-setup-description": .aiAppsSetupDescription,
+        "ai-apps-setup-unavailable": .aiAppsSetupUnavailable,
+        "ai-apps-words": .aiAppsWords,
         "app-tray-settings": .appTraySettings,
         "citations-editor": .citationsEditor,
         "citations-editor-address": .citationsEditorAddress,
@@ -985,6 +1028,7 @@ enum SettingsDeclaration {
         "picker-reload-library": .pickerReloadLibrary,
         "picker-undo": .pickerUndo,
         "settings-advanced-title": .settingsAdvancedTitle,
+        "settings-ai": .settingsAi,
         "settings-appearance-words": .settingsAppearanceWords,
         "settings-density-words": .settingsDensityWords,
         "settings-file": .settingsFile,

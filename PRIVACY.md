@@ -38,7 +38,9 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   computer and not part of a settings backup. Text is held in memory for one
   request, never written to disk, and returned in bounded parts: at most five
   pages or 32 KiB, or ten passages. Ids name an attachment, never its path.
-  CLI and MCP attachment text tools refuse files whose resolved path is outside the `.bib` library’s folder or Zotero’s storage folder unless **Allow attachment text outside the library’s folder** is enabled in **Settings › AI Apps › Attachment text** (`attachment_text_outside_library`, device-only and off by default).
+  CLI and MCP attachment text tools use files inside the `.bib` library’s
+  folder or Zotero’s storage folder by default. The device-only
+  `attachment_text_outside_library` setting allows outside files when enabled.
 - **Proposed changes:** only when an AI app's `ibis mcp` command includes
   `--allow-writes`, its tools can propose adding a reference, changing a
   reference's fields or adding and removing its tags. Each proposal is one
@@ -103,11 +105,13 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   on PATH, with a receipt and a `command-settled` marker in
   `~/.local/share/ibis`. Later launches leave the choice in Settings alone;
   Remove Command deletes the link and receipt.
-- **AI apps:** `ibis agents setup` and `remove`, run by you, add or remove
-  one `ibis` server entry in the AI apps' own settings files (or through their
-  own `mcp add` command), keeping a new `<file>.ibis-backup-N` copy of each file
-  they change. Backups are created privately and never replace an older backup.
-  They read those files only to find that entry, and send nothing.
+- **AI apps:** Settings › AI & Integrations and `ibis agents` read the apps’
+  settings on this computer to find the `ibis` server entry. When you change
+  a connection, Ibis edits that entry or uses the app’s own MCP command.
+  For each direct edit to an existing file, Ibis keeps a private numbered
+  backup beside it and an empty writer lock to serialize edits. The pane
+  displays the proposed new entry when replacing a connection and keeps its
+  existing values private. The manual setup button copies only the new entry.
 - **Settings:** `settings.json` holds library choices, formats, appearance,
   shortcuts, update consent, optional project names/paths and selections per
   app, and formats per app or website site name. Atomic saves use `.tmp`, `.bak` and a writer `.lock`. `apps.json` keeps
