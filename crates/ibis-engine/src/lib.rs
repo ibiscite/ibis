@@ -65,6 +65,12 @@ pub mod outputs;
 /// Each delivery pastes at most once, across processes and restarts.
 pub mod delivered;
 pub mod diagnostics;
+pub mod about {
+    pub const SOURCE: &str = env!("CARGO_PKG_REPOSITORY");
+    pub const PROBLEMS: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
+    pub const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
+    pub const LICENCE: &str = env!("CARGO_PKG_LICENSE");
+}
 /// Per-app paste choices in `apps.json`, shared by every delivering process.
 pub mod grants;
 /// Keyboard bindings for the opening shortcut and picker commands.

@@ -33,7 +33,7 @@ impl Parent {
         Some(Self::Wayland(surface, receiver.await.ok()?))
     }
 
-    fn identifier(&self) -> String {
+    pub fn identifier(&self) -> String {
         match self {
             Self::Wayland(_, handle) => format!("wayland:{handle}"),
             Self::X11(surface) => format!("x11:{:x}", surface.xid()),

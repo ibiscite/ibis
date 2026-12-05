@@ -770,6 +770,7 @@ about-check-newest = You have the newest version.
 about-check-busy = Ibis is already checking, or an update is waiting for your answer.
 about-copied = Copied
 about-copy-failed = The version could not be copied.
+about-copy-version = Copy Version
 about-version = Version { $version }
 about-mission = One shortcut to cite from your library in any app.
 about-updates = Updates
@@ -1136,12 +1137,14 @@ onboarding-paste-title =
     { $platform ->
         [macos] Let Ibis paste for you
         [windows] Ibis pastes for you
+        [linux] Let Ibis paste for you
        *[other] You paste with Ctrl+V
     }
 onboarding-paste-line =
     { $platform ->
         [macos] macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.
         [windows] Return pastes the citation into the app you came from. Alt+Return copies it instead.
+        [linux] On Wayland, your desktop asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press Ctrl+V.
        *[other] Ibis copies the citation, and you press Ctrl+V where you’re typing.
     }
 onboarding-shortcut-title = Open Ibis from any app
@@ -2494,6 +2497,7 @@ picker-native-after-example = emphasis added
 picker-native-form-narrative = Name in the text
 picker-native-copy-citation = Copy Citation
 picker-native-paste-short = Paste
+picker-native-linux-paste-destination = the previous app
 picker-native-no-matches-in = No matches in { $name }
 
 picker-native-remember-format = Remember for { $app }

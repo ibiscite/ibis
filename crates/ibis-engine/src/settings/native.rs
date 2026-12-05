@@ -389,7 +389,6 @@ fn word(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::DEFAULTS;
 
     use std::sync::{
         Arc,
@@ -617,7 +616,10 @@ mod tests {
             let mutations = count_mutations(&owner);
             drop(read_settings(request, &owner, None).unwrap()); // First connection lost its reply.
             let retried = read_settings(request, &owner, None).unwrap();
-            assert_eq!(retried.preferences.paste, DEFAULTS.paste);
+            assert_eq!(
+                retried.preferences.paste,
+                super::super::paste_default(cfg!(target_os = "linux"))
+            );
             assert!(retried.libraries.is_empty());
             assert!(!owner.path().exists());
             assert_eq!(mutations.load(Ordering::Relaxed), 0);
@@ -631,7 +633,7 @@ mod tests {
         for request in [
             SettingsChangeRequest::Set {
                 key: Preference::Paste,
-                value: PreferenceValue::Switch(false),
+                value: PreferenceValue::Switch(cfg!(target_os = "linux")),
             },
             SettingsChangeRequest::ChooseFile {
                 file: file.to_string_lossy().into_owned(),
