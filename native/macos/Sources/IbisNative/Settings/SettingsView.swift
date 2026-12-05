@@ -387,6 +387,13 @@ struct SettingsRowView: View {
                 SettingsLibrarySources(libraries: libraries)
                 Button(title) { fixLibrary(fix?.id ?? .chooseLibrary) }.fixedSize()
             }
+            if let message = libraries.replacementMessage {
+                Text(verbatim: message)
+                    .font(.callout)
+                    .foregroundStyle(NativeInk.quietText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+            }
             if libraries.isReplacing { ProgressView().controlSize(.small) }
         }
     }

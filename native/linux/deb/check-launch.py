@@ -161,12 +161,18 @@ def prove():
                 print("A missing library recovered without a stale warning. The former login flag exited before GTK startup.")
                 print("After recovery, Format switched to Pandoc and copied [@Example2026] byte for byte.")
             print(f"{entry} launched the installed picker and its adjacent ibis.")
-            print(f"Return copied {expected.decode()} byte for byte. Both processes exited.")
+            print(f"Return copied {expected.decode()} byte for byte. The picker and its relay exited.")
         finally:
-            if pid and executable(pid) == app:
-                os.kill(pid, signal.SIGTERM)
-            wm.terminate()
-            wm.wait(timeout=5)
+            try:
+                if pid and executable(pid) == app:
+                    os.kill(pid, signal.SIGTERM)
+                runtime = os.environ["XDG_RUNTIME_DIR"]
+                if (daemon := check.daemon_pid(runtime)) and executable(daemon) == engine:
+                    os.kill(daemon, signal.SIGTERM)
+                    check.wait(lambda: executable(daemon) != engine, "the warm daemon did not exit")
+            finally:
+                wm.terminate()
+                wm.wait(timeout=5)
 
 
 prove()

@@ -18,11 +18,6 @@ struct IbisApplication {
 
 @MainActor
 private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
-    private enum LibraryChoice {
-        case file(URL)
-        case zotero(restoreNightly: Bool)
-    }
-
     private struct Launch {
         let file: URL?
         let show: Bool
@@ -525,7 +520,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         default: .zoteroLibraryHint
         }
         alert.informativeText = PickerWords.text(hint)
-        var zoteroChoices: [LibraryChoice] = []
+        var zoteroChoices: [LibrarySources.Choice] = []
         if sources.previousNightlyZotero == .available {
             alert.addButton(withTitle: PickerWords.text(.usePreviousZotero))
             zoteroChoices.append(.zotero(restoreNightly: true))
@@ -590,22 +585,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     /// The engine validates a chosen source before saving it.
-    private func useLibrary(_ choice: LibraryChoice, fromSettings: Bool) {
+    private func useLibrary(_ choice: LibrarySources.Choice, fromSettings: Bool) {
         guard !updates.restarting else { return }
         panel.choosingLibrary = true
-        libraries.beginReplacement()
         Task {
-            defer {
-                panel.choosingLibrary = false
-                libraries.finishReplacement()
-            }
+            defer { panel.choosingLibrary = false }
             do {
-                let saved: SettingsResult
-                switch choice {
-                case .file(let file): saved = try await engine.chooseLibrary(file)
-                case .zotero(let restoreNightly): saved = try await engine.chooseZotero(restoreNightly: restoreNightly)
-                }
-                menuState.choseLibrary(saved)
+                let saved = try await libraries.replace(with: choice, using: engine)
+                menuState.appliedSettings(saved)
                 statusMenu.update()
                 store.useSavedLibrary()
                 settingsWindow?.didSave(saved)
@@ -615,7 +602,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     else { summonPicker() }
                 }
             } catch {
-                libraries.rejectReplacement(error)
                 if !fromSettings {
                     if !panel.pickerIsOpen { summonPicker() }
                     store.reportLibraryChoice(libraries)
