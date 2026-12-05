@@ -159,19 +159,28 @@ export async function citations(doc) {
   const { fields } = await doc.read();
   return fields.filter(({ code }) => code.trimStart().startsWith("ADDIN ZOTERO_ITEM CSL_CITATION "))
     .map((field) => {
-      let items = [];
-      try {
-        const data = JSON.parse(field.code.slice(field.code.indexOf(" CSL_CITATION ") + " CSL_CITATION ".length));
-        items = (data.citationItems ?? []).map((item) => ({
-          title: item.itemData?.title,
-          locator: item.locator ?? "",
-          label: item.label ?? "page",
-        }));
-      } catch {
-        // A damaged field can still be shown by its visible text.
-      }
-      return { ...field, items };
+      const data = citationData(field);
+      const items = (Array.isArray(data?.citationItems) ? data.citationItems : []).map((item) => ({
+        title: typeof item?.itemData?.title === "string" ? item.itemData.title : undefined,
+        locator: ["string", "number"].includes(typeof item?.locator) ? item.locator : "",
+        label: typeof item?.label === "string" ? item.label : "page",
+        missing: !item?.itemData || typeof item.itemData !== "object" || Array.isArray(item.itemData),
+      }));
+      const { plainCitation, custom, dontUpdate } = data?.properties ?? {};
+      const edited = (typeof plainCitation === "string" && plainCitation !== field.text) || Boolean(custom);
+      const missing = !items.length || items.some((item) => item.missing);
+      return { ...field, items, edited, missing, locked: dontUpdate === true };
     });
+}
+
+function citationData(field) {
+  const marker = " CSL_CITATION ";
+  try {
+    return JSON.parse(field.code.slice(field.code.indexOf(marker) + marker.length));
+  } catch {
+    // A damaged field can still be shown by its visible text.
+    return null;
+  }
 }
 
 function request(app, snapshot, style, set = {}) {
@@ -201,6 +210,35 @@ function unchanged(now, snapshot) {
 async function store(doc, snapshot, answer) {
   if (!unchanged(await doc.read(), snapshot)) throw new Error("The document changed while Ibis worked; nothing was written. Run it again.");
   return doc.apply(snapshot, answer);
+}
+
+// Compose revisions against the engine's proposed writes, then check and
+// write the whole result once. A refused reference leaves every page as it was.
+async function revise(doc, snapshot, ibis, style, id, revisions) {
+  if (!revisions.length) return { written: 0, kept: [], changed: [] };
+  const app = doc.app ?? "word";
+  const edits = new Map();
+  let draft = snapshot;
+  let answer;
+  for (const { index, item, page: value, keepLocator } of revisions) {
+    answer = await ask(ibis, request(app, draft, style, {
+      [id]: { revise: { index, item: item ? { by: "id", value: item } : null, locator: keepLocator ?? page(value) } },
+    }));
+    const changed = new Map(answer.edits.map((edit) => [edit.id, edit]));
+    draft = {
+      prefs: answer.prefs,
+      fields: draft.fields.map((field) => {
+        const edit = changed.get(field.id);
+        if (!edit) return field;
+        const previous = edits.get(field.id);
+        const formatted = edit.code_only && previous ? previous : edit;
+        edits.set(field.id, { ...formatted, code: edit.code, expect: previous?.expect ?? edit.expect });
+        return { ...field, code: edit.code, text: edit.code_only ? field.text : editText(edit) };
+      }),
+    };
+  }
+  const writes = snapshot.fields.flatMap(({ id }) => edits.has(id) ? [edits.get(id)] : []);
+  return store(doc, snapshot, { ...answer, edits: writes });
 }
 
 /**
@@ -244,11 +282,7 @@ export async function run(command, values, doc, ibis) {
     }
     set = { [values.field]: { citation: cite(values) } };
   } else if (command === "revise") {
-    set = { [values.field]: { revise: {
-      index: values.index,
-      item: values.item ? { by: "id", value: values.item } : null,
-      locator: values.keepLocator ?? page(values.page),
-    } } };
+    return revise(doc, snapshot, ibis, style, values.field, values.revisions ?? [values]);
   } else if (command === "fix") {
     set = { [values.field]: "fix" };
   } else if (command !== "refresh") {
