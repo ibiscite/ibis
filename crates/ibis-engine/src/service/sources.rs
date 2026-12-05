@@ -1033,7 +1033,7 @@ impl Engine {
     }
     /// What reads the chosen Zotero libraries' attachments, and the port
     /// Zotero answers on while it runs.
-    pub(super) fn zotero_reading(&self) -> Result<(ibis_sources::zotero_source::ZoteroReading, u16), EngineError> {
+    pub(crate) fn zotero_reading(&self) -> Result<(ibis_sources::zotero_source::ZoteroReading, u16), EngineError> {
         let reading = self.resources.zotero.recover_lock().reading();
         let port = self
             .resources

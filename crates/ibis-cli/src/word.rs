@@ -1,7 +1,7 @@
 //! The Word add-in's loopback-only HTTPS origin. One request per connection.
 use crate::{Backend, Defaults, Failure};
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use ibis_core::contract::{EngineError, ErrorCode};
+use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
 use ibis_engine::{Cancellation, Engine, Method, protocol};
 use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::pem::PemObject};
 use serde_json::json;
@@ -51,7 +51,8 @@ pub(super) fn command() -> Command {
                         .long("test-certificate")
                         .hide(true)
                         .value_parser(clap::value_parser!(PathBuf))
-                        .value_name("CERTIFICATE_DIRECTORY"),
+                        .value_name("CERTIFICATE_DIRECTORY")
+                        .help("Load a fixture certificate and key from this directory"),
                 ),
         )
 }
@@ -62,7 +63,7 @@ pub(super) fn run(
     args: &ArgMatches,
     defaults: Defaults,
     output: &mut impl Write,
-) -> Result<u8, Failure> {
+) -> Result<ExitCode, Failure> {
     let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
     let supported = cfg!(any(target_os = "macos", windows));
     let test_certificate = (name == "serve")
@@ -82,7 +83,7 @@ pub(super) fn run(
     if name == "setup" {
         #[cfg(any(target_os = "macos", windows))]
         certificate::setup(&config()?, action.get_flag("trust"), output)?;
-        return Ok(0);
+        return Ok(ExitCode::Ok);
     }
     let directory = match test_certificate {
         Some(directory) => directory.clone(),
@@ -134,7 +135,7 @@ pub(super) fn run(
         }
         listen(&listener, engine, &tls);
     });
-    Ok(0)
+    Ok(ExitCode::Ok)
 }
 
 fn unavailable(message: &str) -> Failure {

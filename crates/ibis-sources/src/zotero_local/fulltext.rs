@@ -12,6 +12,7 @@
 //! moves every break. So page breaks are trusted only when they separate exactly
 //! the number of pages Zotero recorded; otherwise the text has no pages.
 
+use super::valid_key;
 use crate::zotero_local::api::{Transport, TransportError};
 use ibis_core::contract::Fingerprint;
 use ibis_core::zotero::Library;
@@ -76,11 +77,6 @@ pub fn pages(text: &str, indexed: Option<u32>) -> Option<Vec<&str>> {
     let text = text.strip_suffix('\u{c}').unwrap_or(text);
     let pages: Vec<&str> = text.split('\u{c}').collect();
     (pages.len() == indexed).then_some(pages)
-}
-
-/// A valid Zotero key: eight capital letters and digits.
-pub fn valid_key(key: &str) -> bool {
-    key.len() == 8 && key.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
 }
 
 fn prefix(library: Library) -> String {

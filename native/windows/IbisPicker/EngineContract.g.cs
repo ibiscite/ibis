@@ -1213,12 +1213,21 @@ public sealed partial record PickerFormsRequest(
     [property: JsonPropertyName("item"), JsonRequired] ulong Item,
     [property: JsonPropertyName("ticket"), JsonRequired] string Ticket);
 
+public sealed partial record PickerHighlight(
+    [property: JsonPropertyName("action_label"), JsonRequired] string ActionLabel,
+    [property: JsonPropertyName("excerpt"), JsonRequired] string Excerpt,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("citation")] string? Citation = null,
+    [property: JsonPropertyName("page")] string? Page = null);
+
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "intent", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PickerIntentType), "type")]
 [JsonDerivedType(typeof(PickerIntentScreenText), "screen-text")]
 [JsonDerivedType(typeof(PickerIntentHighlight), "highlight")]
 [JsonDerivedType(typeof(PickerIntentMove), "move")]
 [JsonDerivedType(typeof(PickerIntentAdd), "add")]
+[JsonDerivedType(typeof(PickerIntentCiteHighlight), "cite-highlight")]
 [JsonDerivedType(typeof(PickerIntentToggle), "toggle")]
 [JsonDerivedType(typeof(PickerIntentRemove), "remove")]
 [JsonDerivedType(typeof(PickerIntentReorder), "reorder")]
@@ -1246,6 +1255,7 @@ public sealed partial record PickerIntentHighlight(
 public sealed partial record PickerIntentMove(
     [property: JsonPropertyName("step"), JsonRequired] long Step) : PickerIntent;
 public sealed partial record PickerIntentAdd : PickerIntent;
+public sealed partial record PickerIntentCiteHighlight : PickerIntent;
 public sealed partial record PickerIntentToggle(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentRemove(
@@ -1714,6 +1724,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("screen"), JsonRequired] PickerScreen Screen,
     [property: JsonPropertyName("sections"), JsonRequired] PickerSection[] Sections,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
+    [property: JsonPropertyName("zotero_highlight_pending"), JsonRequired] bool ZoteroHighlightPending,
     [property: JsonPropertyName("count_label")] string? CountLabel = null,
     [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("format_scope")] PickerFormatScope? FormatScope = null,
@@ -1722,7 +1733,8 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("palette")] PickerPalette? Palette = null,
     [property: JsonPropertyName("preview")] PickerPreviewResult? Preview = null,
     [property: JsonPropertyName("reads_as")] string? ReadsAs = null,
-    [property: JsonPropertyName("resumed")] string? Resumed = null);
+    [property: JsonPropertyName("resumed")] string? Resumed = null,
+    [property: JsonPropertyName("zotero_highlight")] PickerHighlight? ZoteroHighlight = null);
 
 public sealed partial record PickerStatus(
     [property: JsonPropertyName("cause"), JsonRequired] PickerProblemKind Cause,

@@ -319,27 +319,27 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `DOI_OR_PMID` |  |
+| `DOI_OR_PMID` | The DOI or PubMed ID of the reference to look up |
 | `--style STYLE` | CSL style ID, default APA |
 
 **`ibis add-lookup`**:  Append a reference to an existing BibTeX file or send it to Zotero on this computer.
 
 | Option | Does |
 | --- | --- |
-| `--bib FILE` |  |
-| `--to-zotero` |  |
+| `--bib FILE` | Add the reference to this BibTeX file |
+| `--to-zotero` | Send the reference to a running Zotero |
 
 **`ibis undo-lookup`**:  Remove the unchanged BibTeX entry that a previous add appended.
 
 | Option | Does |
 | --- | --- |
-| `--bib FILE` |  |
+| `--bib FILE` | The BibTeX file to remove the added reference from |
 
 **`ibis retraction-check`**:  Check a DOI, library or manuscript for updates listed by Crossref.
 
 | Option | Does |
 | --- | --- |
-| `DOI` |  |
+| `DOI` | The DOI of the reference to check |
 | `--library` | Check every open library |
 | `--document FILE` | Check a manuscript and the references it cites |
 
@@ -347,7 +347,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `URL` |  |
+| `URL` | The URL to check |
 | `--library` | Check every open library |
 | `--document FILE` | Check a manuscript and the references it cites |
 
@@ -355,7 +355,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `URL` |  |
+| `URL` | The URL to find in the archive |
 | `--save` | Ask Wayback to make a public snapshot if none exists |
 
 **`ibis project`**: Check citation keys against a project's own .bib, read-only

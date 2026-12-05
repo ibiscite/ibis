@@ -634,26 +634,31 @@ pub fn command() -> Command {
                         .help("Language of the reading list, such as de-DE; default the style's own"),
                 ),
             Method::Lookup => subcommand.about(method.docs())
-                .arg(Arg::new("identifier").value_name("DOI_OR_PMID").required(true))
+                .arg(Arg::new("identifier").value_name("DOI_OR_PMID").required(true)
+                    .help("The DOI or PubMed ID of the reference to look up"))
                 .arg(Arg::new("style").long("style").value_name("STYLE").help("CSL style ID, default APA")),
             Method::RetractionCheck | Method::DeadLinkCheck => subcommand.about(method.docs())
                 .group(clap::ArgGroup::new("check-target").args(["value", "library", "document"]).required(true))
-                .arg(Arg::new("value").value_name(if method == Method::RetractionCheck { "DOI" } else { "URL" }))
+                .arg(Arg::new("value").value_name(if method == Method::RetractionCheck { "DOI" } else { "URL" })
+                    .help(if method == Method::RetractionCheck { "The DOI of the reference to check" } else { "The URL to check" }))
                 .arg(Arg::new("library").long("library").action(ArgAction::SetTrue).help("Check every open library"))
                 .arg(Arg::new("document").long("document").value_name("FILE")
                     .value_parser(clap::value_parser!(PathBuf)).help("Check a manuscript and the references it cites")),
             Method::ArchiveLink => subcommand.about(method.docs())
-                .arg(Arg::new("url").value_name("URL").required(true))
+                .arg(Arg::new("url").value_name("URL").required(true).help("The URL to find in the archive"))
                 .arg(Arg::new("save").long("save").action(ArgAction::SetTrue)
                     .help("Ask Wayback to make a public snapshot if none exists")),
             Method::AddLookup => subcommand.about(method.docs())
                 .after_help("Read one CSL-JSON record from stdin.")
                 .group(clap::ArgGroup::new("lookup-destination").args(["bib", "to-zotero"]).required(true))
-                .arg(Arg::new("bib").long("bib").value_name("FILE").value_parser(clap::value_parser!(PathBuf)))
-                .arg(Arg::new("to-zotero").long("to-zotero").action(ArgAction::SetTrue)),
+                .arg(Arg::new("bib").long("bib").value_name("FILE").value_parser(clap::value_parser!(PathBuf))
+                    .help("Add the reference to this BibTeX file"))
+                .arg(Arg::new("to-zotero").long("to-zotero").action(ArgAction::SetTrue)
+                    .help("Send the reference to a running Zotero")),
             Method::UndoLookup => subcommand.about(method.docs())
                 .after_help("Read the undo receipt from stdin.")
-                .arg(Arg::new("bib").long("bib").value_name("FILE").value_parser(clap::value_parser!(PathBuf)).required(true)),
+                .arg(Arg::new("bib").long("bib").value_name("FILE").value_parser(clap::value_parser!(PathBuf)).required(true)
+                    .help("The BibTeX file to remove the added reference from")),
             Method::Styles => subcommand
                 .about("Find bundled CSL styles and citation languages")
                 .after_help("Examples:\n  ibis styles            # the common styles first\n  ibis styles nature\n  ibis styles \"gb/t 7714\"\n  ibis styles --locales")

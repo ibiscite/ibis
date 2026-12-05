@@ -2361,6 +2361,7 @@ picker-native-resumed-minutes =
        *[other] Where you left off, { $count } minutes ago
     }
 picker-native-format = Format
+picker-native-cite-highlight = Cite This Page
 picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by title, author, year or key. Type > for actions.
 picker-native-choose-title = Choose a library
