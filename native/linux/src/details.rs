@@ -1,5 +1,6 @@
 use crate::word;
-use gtk::{glib, prelude::*};
+use adw::prelude::*;
+use gtk::glib;
 use ibis_core::contract::picker::{PickerEntry, PickerForm, PickerIntent, PickerLocator};
 use ibis_core::contract::{CitationForm, Locator};
 use std::rc::Rc;
@@ -69,42 +70,66 @@ pub fn editor(
     forms: &[&PickerForm],
     send: impl Fn(PickerIntent) + 'static,
     close: impl Fn() + 'static,
-) -> (gtk::Box, gtk::Entry) {
-    let fields = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    fields.append(&gtk::Label::builder().label(&entry.row.title).wrap(true).build());
+) -> (gtk::Box, adw::EntryRow) {
+    // libadwaita rows in one boxed list, as GNOME draws a short form in a popover.
+    let fields = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(12)
+        .width_request(340)
+        .build();
+    fields.append(
+        &gtk::Label::builder()
+            .label(&entry.row.title)
+            .wrap(true)
+            .xalign(0.0)
+            .css_classes(["heading"])
+            .build(),
+    );
+    let rows = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
     let locator_names: Vec<_> = locators.iter().map(|option| option.name.as_str()).collect();
-    let kind = gtk::DropDown::from_strings(&locator_names);
+    let kind = adw::ComboRow::builder()
+        .title(word("citation-details-locator-type"))
+        .model(&gtk::StringList::new(&locator_names))
+        .build();
     let term = entry
         .details
         .locator
         .as_ref()
         .map_or(ibis_core::contract::LocatorTerm::Page, |locator| locator.term);
     kind.set_selected(locators.iter().position(|option| option.term == term).unwrap_or(0) as u32);
-    field(&fields, "citation-details-locator-type", &kind);
-    let locator = gtk::Entry::new();
+    rows.append(&kind);
+    let name = locator_names.get(kind.selected() as usize).copied().unwrap_or("");
+    let locator = adw::EntryRow::builder().title(name).build();
     if let Some(value) = &entry.details.locator {
         locator.set_text(&value.value);
     }
-    let name = locator_names.get(kind.selected() as usize).copied().unwrap_or("");
-    locator.update_property(&[gtk::accessible::Property::Label(name)]);
-    fields.append(&locator);
-    let before = gtk::Entry::builder()
+    rows.append(&locator);
+    let before = adw::EntryRow::builder()
+        .title(word("citation-details-prefix"))
         .text(entry.details.prefix.as_deref().unwrap_or_default())
-        .placeholder_text(word("picker-native-before-example"))
+        .tooltip_text(word("picker-native-before-example"))
         .build();
-    field(&fields, "citation-details-prefix", &before);
-    let after = gtk::Entry::builder()
+    rows.append(&before);
+    let after = adw::EntryRow::builder()
+        .title(word("citation-details-suffix"))
         .text(entry.details.suffix.as_deref().unwrap_or_default())
-        .placeholder_text(word("picker-native-after-example"))
+        .tooltip_text(word("picker-native-after-example"))
         .build();
-    field(&fields, "citation-details-suffix", &after);
+    rows.append(&after);
     let names: Vec<_> = forms.iter().map(|option| option.name.as_str()).collect();
-    let form = gtk::DropDown::from_strings(&names);
+    let form = adw::ComboRow::builder()
+        .title(word("citation-details-form"))
+        .model(&gtk::StringList::new(&names))
+        .build();
     let current = entry.details.form.unwrap_or_default();
     form.set_selected(forms.iter().position(|option| option.form == current).unwrap_or(0) as u32);
     if names.len() > 1 {
-        field(&fields, "citation-details-form", &form);
+        rows.append(&form);
     }
+    fields.append(&rows);
     let terms: Vec<_> = locators
         .iter()
         .map(|option| (option.term, option.name.clone()))
@@ -126,7 +151,7 @@ pub fn editor(
         move || {
             let mut details = saved.clone();
             if let Some((term, name)) = terms.get(kind.selected() as usize) {
-                locator.update_property(&[gtk::accessible::Property::Label(name)]);
+                locator.set_title(name);
                 details.locator = (!locator.text().trim().is_empty()).then(|| Locator {
                     term: *term,
                     value: locator.text().to_string(),
@@ -150,23 +175,10 @@ pub fn editor(
     let closed = Rc::new(close);
     for entry in [&locator, &before, &after] {
         let closed = Rc::clone(&closed);
-        entry.connect_activate(move |_| closed());
+        entry.connect_entry_activated(move |_| closed());
     }
     let on_kind = Rc::clone(&changed);
     kind.connect_selected_notify(move |_| on_kind());
     form.connect_selected_notify(move |_| changed());
     (fields, locator)
-}
-
-fn field(parent: &gtk::Box, id: &str, widget: &impl IsA<gtk::Widget>) {
-    let label = gtk::Label::builder()
-        .label(word(id))
-        .xalign(0.0)
-        .mnemonic_widget(widget)
-        .build();
-    widget
-        .upcast_ref::<gtk::Widget>()
-        .update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
-    parent.append(&label);
-    parent.append(widget);
 }

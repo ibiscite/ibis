@@ -1,0 +1,20 @@
+/* Ibis on GNOME: libadwaita parts, with the few values the design names. */
+
+/* The flat bird takes the brand scarlet: Scarlet 600 on light, Scarlet 400 on dark. */
+.ibis-mark, .ibis-search > image.left { color: #C23A1C; }
+.ibis-search > image.left { -gtk-icon-size: 18px; }
+@media (prefers-color-scheme: dark) {
+  .ibis-mark, .ibis-search > image.left { color: #F2552F; }
+}
+
+/* Results: flat, rows rounded like the sidebar, the highlight an accent tint. */
+.ibis-results { background: none; }
+.ibis-results > row { padding: 0; }
+.ibis-results > row:selected,
+.ibis-results > row:selected:hover {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 24%, transparent);
+}
+.ibis-results-heading { margin: 6px 12px 4px 12px; }
+
+/* Menu rows drawn as GTK draws a menu: regular weight, the key dim and plain. */
+.ibis-menu-item { font-weight: normal; min-height: 32px; padding: 0 12px; }

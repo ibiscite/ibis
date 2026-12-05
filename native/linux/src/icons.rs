@@ -9,7 +9,20 @@ pub fn register() {
     gio::resources_register_include!("icons.gresource").expect("register Ibis icon resource");
     let display = gdk::Display::default().expect("GTK has a display");
     gtk::IconTheme::for_display(&display).add_resource_path(THEME);
+    let style = gtk::CssProvider::new();
+    style.load_from_string(include_str!("style.css"));
+    gtk::style_context_add_provider_for_display(&display, &style, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     gtk::Window::set_default_icon_name(crate::application_id());
+}
+
+/// The flat bird the Mac and Windows apps draw in search and Welcome, in the brand scarlet.
+pub fn mark(size: i32) -> gtk::Image {
+    gtk::Image::builder()
+        .icon_name(SYMBOLIC_NAME)
+        .pixel_size(size)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .css_classes(["ibis-mark"])
+        .build()
 }
 
 pub fn tray_pixmaps() -> Vec<(i32, i32, Vec<u8>)> {

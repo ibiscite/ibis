@@ -216,11 +216,7 @@ impl Welcome {
             .margin_end(16)
             .build();
         // The bird above every step, as on Mac and Windows.
-        let mark = gtk::Image::builder()
-            .icon_name(crate::application_id())
-            .pixel_size(52)
-            .accessible_role(gtk::AccessibleRole::Presentation)
-            .build();
+        let mark = crate::icons::mark(52);
         content.append(&mark);
         content.append(&stack);
         content.append(&footer);
@@ -326,7 +322,12 @@ mod tests {
         ));
         let toolbar = welcome.window.content().and_downcast::<adw::ToolbarView>().unwrap();
         let content = toolbar.content().unwrap();
-        let stack = content.first_child().unwrap().next_sibling().and_downcast::<gtk::Stack>().unwrap();
+        let stack = content
+            .first_child()
+            .unwrap()
+            .next_sibling()
+            .and_downcast::<gtk::Stack>()
+            .unwrap();
         let footer = content.last_child().unwrap();
         let next = footer.last_child().and_downcast::<gtk::Button>().unwrap();
         let back = next.prev_sibling().and_downcast::<gtk::Button>().unwrap();
