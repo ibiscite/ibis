@@ -467,6 +467,9 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case startOver = "start-over"
     case library = "library"
     case openSource = "open-source"
+    case openReference = "open-reference"
+    case openAtPage = "open-at-page"
+    case revealInZotero = "reveal-in-zotero"
     case locateLibrary = "locate-library"
     case chooseLibrary = "choose-library"
     case reload = "reload"
@@ -656,6 +659,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case useFormat(id: String?)
     case undo
     case clearSearch
+    case runPalette
     case noticeContext(completedDeliveries: UInt64?, offers: [NoticePrompt], tip: Bool)
     case presentation(presentation: PickerPresentation)
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
@@ -717,6 +721,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("undo", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
+        case .runPalette:
+            try container.encode("run-palette", forKey: .intent)
         case let .noticeContext(completedDeliveries, offers, tip):
             try container.encode("notice-context", forKey: .intent)
             try container.encodeIfPresent(completedDeliveries, forKey: .completedDeliveries)
@@ -860,6 +866,11 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case status = "status"
         case textSize = "text_size"
     }
+}
+
+struct PickerPalette: Codable, Hashable, Sendable {
+    let action: PickerActionId?
+    let uri: String?
 }
 
 struct PickerPracticeOpenRequest: Codable, Hashable, Sendable {
@@ -1068,6 +1079,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let highlight: ItemRef?
     let keepOrder: Bool
     let notice: PickerNotice?
+    let palette: PickerPalette?
     let preview: PickerPreviewResult?
     let query: String
     let readsAs: String?
@@ -1090,6 +1102,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case highlight = "highlight"
         case keepOrder = "keep_order"
         case notice = "notice"
+        case palette = "palette"
         case preview = "preview"
         case query = "query"
         case readsAs = "reads_as"

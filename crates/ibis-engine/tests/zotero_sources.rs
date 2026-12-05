@@ -675,3 +675,37 @@ fn a_restarted_zotero_is_read_again_beside_the_picker_and_taken_up_without_a_cit
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
     });
 }
+
+#[test]
+fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
+    use ibis_core::contract::picker::{PickerActionId, PickerIntent};
+
+    let shared = picker::Shared::new();
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+        for (query, action, uri) in [
+            (
+                ">reveal",
+                PickerActionId::RevealInZotero,
+                "zotero://select/library/items/SYNTH234",
+            ),
+            (
+                ">open reference",
+                PickerActionId::OpenReference,
+                "zotero://open-pdf/library/items/PDFA0001",
+            ),
+            (
+                ">open at page 42",
+                PickerActionId::OpenAtPage,
+                "zotero://open-pdf/library/items/PDFA0001?page=42",
+            ),
+        ] {
+            let state = picker.act(PickerIntent::Type { query: query.into() });
+            let palette = state.palette.unwrap();
+            assert_eq!(palette.action, Some(action), "{query}");
+            assert_eq!(palette.uri.as_deref(), Some(uri), "{query}");
+            assert_eq!(state.citation[0].row.title, "Invented atlas");
+        }
+    });
+}

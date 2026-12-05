@@ -65,7 +65,11 @@ pub struct Stream {
 
 pub enum Turn {
     /// Open the picker; `resume` continues the session a summon left.
-    Open(Option<String>, bool),
+    Open {
+        file: Option<String>,
+        resume: bool,
+        reload: bool,
+    },
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
     SetKey(PickerActionId, Option<String>),
@@ -76,6 +80,7 @@ pub enum Turn {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
+    RunPalette,
     Copy(Preview, String),
 }
 
@@ -108,8 +113,8 @@ fn date(date_text: Option<&str>) -> Option<&str> {
 impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
-            Turn::Open(file, resume) => self
-                .open(file, resume)
+            Turn::Open { file, resume, reload } => self
+                .open(file, resume, reload)
                 .map(|opened| Reply::Opened(Box::new(opened), None)),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
@@ -128,12 +133,13 @@ impl Stream {
                 .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
                 let saved = self.call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseFile { file })?;
-                self.open(None, false)
+                self.open(None, false, false)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
             Turn::Move(step) => self.act(&PickerIntent::Move { step }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
+            Turn::RunPalette => self.act(&PickerIntent::RunPalette),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::Copy(preview, delivery) => {
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
@@ -147,14 +153,14 @@ impl Stream {
         }
     }
 
-    fn open(&mut self, file: Option<String>, resume: bool) -> io::Result<PickerOpenResult> {
+    fn open(&mut self, file: Option<String>, resume: bool, reload: bool) -> io::Result<PickerOpenResult> {
         let mut opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             file,
             app: None,
             identity: None,
             site: None,
             language: catalogue::language(),
-            reload: false,
+            reload,
             resume,
         })?;
         let copy = if opened.paste_enabled {

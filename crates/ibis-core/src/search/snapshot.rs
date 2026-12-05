@@ -2,6 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use super::query::{ParsedQuery, Sort};
 use super::{
     MatchField, SearchDocument, Texts, by_identifier, in_scope, key_eq, lower, name_text, normalize, pasted, rank,
 };
@@ -50,6 +51,10 @@ struct PreparedRecord {
     keys: Vec<String>,
     year: Option<i32>,
     identifiers: Vec<identifier::Identifier>,
+    tags: String,
+    author: String,
+    title: String,
+    added: Option<String>,
 }
 impl SearchDocument for Entry {
     type Identity = ItemRef;
@@ -62,6 +67,14 @@ impl SearchDocument for Entry {
     }
     fn year(&self) -> Option<i32> {
         self.record.year
+    }
+    fn sort_text(&self, sort: Sort) -> Option<&str> {
+        match sort {
+            Sort::Author => Some(self.record.author.as_str()).filter(|text| !text.is_empty()),
+            Sort::Title => Some(self.record.title.as_str()).filter(|text| !text.is_empty()),
+            Sort::Added => self.record.added.as_deref(),
+            _ => None,
+        }
     }
     fn exact_key(&self, query: &str) -> bool {
         self.record.keys.iter().any(|key| key_eq(key, query))
@@ -89,6 +102,15 @@ impl SnapshotIndex {
             .into_iter()
             .flat_map(|index| index.entries.iter().enumerate())
             .peekable();
+        let mut tags: BTreeMap<&ItemRef, Vec<String>> = BTreeMap::new();
+        for item in snapshot.objects() {
+            if let LibraryObject::Tag(tag) = &item.object {
+                let name = normalize(&tag.name);
+                for id in &tag.items {
+                    tags.entry(id).or_default().push(name.clone());
+                }
+            }
+        }
         let entries = snapshot
             .objects()
             .iter()
@@ -97,11 +119,13 @@ impl SnapshotIndex {
                 let LibraryObject::Record(record) = &item.object else {
                     return None;
                 };
+                let tags = tags.remove(&record.id).unwrap_or_default().join(" \u{1} ");
                 while old_entries.peek().is_some_and(|(_, old)| old.record.id < record.id) {
                     old_entries.next();
                 }
                 if let Some((n, old)) = old_entries.peek()
                     && old.record.id == record.id
+                    && old.record.tags == tags
                     && let Some(previous) = previous
                     && previous.snapshot.objects()[old.position].fingerprints.full == item.fingerprints.full
                 {
@@ -136,14 +160,27 @@ impl SnapshotIndex {
                     .collect();
                 let title = strip_markup(text("title"));
                 let container = strip_markup(text("container-title"));
+                let title_key = normalize(&title);
+                let author = record
+                    .summary()
+                    .authors
+                    .into_iter()
+                    .next()
+                    .map_or_else(String::new, |name| normalize(&format!("{} {}", name.short, name.name)));
+                let keywords = text("keyword")
+                    .split([',', ';'])
+                    .map(normalize)
+                    .chain(std::iter::once(tags.clone()))
+                    .collect::<Vec<_>>()
+                    .join(" \u{1} ");
                 texts.push(
                     [
                         normalize(&keys.join(" ")),
-                        normalize(&title),
+                        title_key.clone(),
                         name_text(names.iter()),
                         year.map(|year| year.to_string()).unwrap_or_default(),
                         normalize(text("DOI")),
-                        normalize(text("keyword")),
+                        keywords,
                         normalize(&container),
                         normalize(text("abstract")),
                     ],
@@ -162,6 +199,10 @@ impl SnapshotIndex {
                         year,
                         keys,
                         identifiers: identifier::of_record(record),
+                        tags,
+                        author,
+                        title: title_key,
+                        added: record.added_at.as_deref().and_then(added_date),
                     }),
                 })
             })
@@ -184,6 +225,10 @@ impl SnapshotIndex {
                         + 2 * std::mem::size_of::<usize>()
                         + entry.record.id.key.capacity()
                         + entry.record.id.library.as_str().len()
+                        + entry.record.tags.capacity()
+                        + entry.record.author.capacity()
+                        + entry.record.title.capacity()
+                        + entry.record.added.as_ref().map_or(0, String::capacity)
                         + entry.record.keys.capacity() * std::mem::size_of::<String>()
                         + entry.record.keys.iter().map(String::capacity).sum::<usize>()
                         + entry.record.identifiers.capacity() * std::mem::size_of::<identifier::Identifier>()
@@ -384,31 +429,65 @@ impl SnapshotIndex {
         scope: SearchScope<'_>,
         stop: &dyn Fn() -> bool,
     ) -> Option<(Vec<RecordHit<'_>>, usize)> {
-        if scope.items.is_some() && query.trim().is_empty() {
-            let mut hits = Vec::new();
-            let mut total = 0;
-            for entry in &self.entries {
-                if stop() {
-                    return None;
-                }
-                if scope.allows(entry) {
-                    total += 1;
-                    if hits.len() < limit {
-                        hits.push(RecordHit {
-                            item: &self.snapshot.objects()[entry.position],
-                            score: 0,
-                            matched: Vec::new(),
-                            typo: false,
-                            partial: false,
-                        });
-                    }
-                }
-            }
-            return Some((hits, total));
-        }
-        self.search_matching(query, limit, |entry| scope.allows(entry), stop)
+        self.search_parsed(&ParsedQuery::parse(query, stop)?, limit, scope, stop)
     }
 
+    /// Rank a parsed query within the scope already resolved for its metadata filters.
+    pub fn search_parsed(
+        &self,
+        query: &ParsedQuery<'_>,
+        limit: usize,
+        scope: SearchScope<'_>,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<(Vec<RecordHit<'_>>, usize)> {
+        self.search_matching(
+            query,
+            limit,
+            scope.items.is_some() && query.raw.trim().is_empty(),
+            |entry| scope.allows(entry),
+            stop,
+        )
+    }
+
+    /// A pasted key or exact web URL selects only the records carrying it.
+    pub fn jump(&self, query: &str, scope: SearchScope<'_>, stop: &dyn Fn() -> bool) -> Option<Vec<RecordHit<'_>>> {
+        let query = query.trim();
+        let url =
+            (query.starts_with("https://") || query.starts_with("http://")) && !query.contains(char::is_whitespace);
+        if !url && !self.snapshot.has_key(query) {
+            return Some(Vec::new());
+        }
+        let exact: String = query.chars().flat_map(lower).collect();
+        let mut hits = Vec::new();
+        for (n, entry) in self.entries.iter().enumerate() {
+            if n % super::STOP_CHECK_INTERVAL == 0 && stop() {
+                return None;
+            }
+            if !scope.allows(entry) {
+                continue;
+            }
+            let item = &self.snapshot.objects()[entry.position];
+            let field = if entry.exact_key(&exact) {
+                MatchField::Citekey
+            } else if url
+                && matches!(&item.object, LibraryObject::Record(record)
+                if record.csl.get("URL").and_then(serde_json::Value::as_str) == Some(query))
+            {
+                MatchField::Identifier
+            } else {
+                continue;
+            };
+            hits.push(RecordHit {
+                item,
+                score: 3000,
+                matched: vec![field],
+                typo: false,
+                partial: false,
+            });
+        }
+        hits.sort_by_key(|hit| hit.matched[0] != MatchField::Citekey);
+        Some(hits)
+    }
     /// Rank only records with a playback position for an unlabelled time.
     pub fn search_media(
         &self,
@@ -418,8 +497,9 @@ impl SnapshotIndex {
         stop: &dyn Fn() -> bool,
     ) -> Option<(Vec<RecordHit<'_>>, usize)> {
         self.search_matching(
-            query,
+            &ParsedQuery::parse(query, stop)?,
             limit,
+            false,
             |entry| {
                 scope.allows(entry)
                     && matches!(
@@ -433,8 +513,9 @@ impl SnapshotIndex {
 
     fn search_matching(
         &self,
-        query: &str,
+        query: &ParsedQuery<'_>,
         limit: usize,
+        scoped: bool,
         allowed: impl Fn(&Entry) -> bool,
         stop: &dyn Fn() -> bool,
     ) -> Option<(Vec<RecordHit<'_>>, usize)> {
@@ -442,13 +523,13 @@ impl SnapshotIndex {
             self.entries
                 .iter()
                 .map(|entry| (entry, entry.record.identifiers.as_slice())),
-            query,
+            query.raw,
             limit,
             &allowed,
             stop,
         )? {
             Some(hits) => hits,
-            None => rank(&self.entries, &self.texts, query, limit, &allowed, stop)?,
+            None => rank(&self.entries, &self.texts, query, limit, scoped, &allowed, stop)?,
         };
         Some((
             hits.into_iter()

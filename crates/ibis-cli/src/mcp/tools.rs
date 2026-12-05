@@ -405,7 +405,7 @@ fn search_input() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "query": {"type": "string", "minLength": 1, "description": "An author surname, title words, a year or a key."},
+            "query": {"type": "string", "minLength": 1, "description": "Words, quoted phrases, or filters. Use a:author, t:title, j:journal, k:key, #tag, y:2019..2021, y:>2018, type:book|article, in:collection, has:pdf, lib:library, -a:smith or sort:-year. A DOI, URL, ISBN or key can select a record directly."},
             "tag": {"type": "string", "minLength": 1, "description": "A Zotero tag name."},
             "collection": {"type": "string", "minLength": 1, "description": "A Zotero collection name or key. For a shared key, use library/key from the collection matches."},
             "limit": {"type": "integer", "minimum": 1, "default": 10, "description": "Up to 25; more gives 25."},
@@ -447,6 +447,9 @@ fn search_output() -> Value {
             }, "required": ["key", "name", "library", "library_name", "parent"]}},
             "cited_with": {"type": "object", "description": "prefix and locator for the cite item"},
             "searched_for": {"type": "string"},
+            "ignored": {"type": "array", "items": {"type": "object", "properties": {
+                "token": {"type": "string"}, "reason": {"type": "string"}
+            }, "required": ["token", "reason"]}},
             "provenance": {"type": "string"},
             "library_notes": {"type": "array", "items": {"type": "string"}, "description": "Tell the user."},
             "source_health": health_output(true)
@@ -537,6 +540,19 @@ fn search(
         hits.push(Value::Object(data));
     }
     let mut answer = json!({"hits": hits, "complete": complete, "provenance": PROVENANCE});
+    if !result.ignored.is_empty() {
+        answer["ignored"] = json!(
+            result
+                .ignored
+                .iter()
+                .map(|issue| json!({
+                    "token": view::clean(&issue.token).chars().take(120).collect::<String>(),
+                    "reason": issue.reason,
+                }))
+                .take(20)
+                .collect::<Vec<_>>()
+        );
+    }
     if !result.collections.is_empty() {
         answer["collections"] = json!(result.collections);
     }

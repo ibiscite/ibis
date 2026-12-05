@@ -73,6 +73,9 @@ extension PickerStore {
         case .startOver: startOver()
         case .library: panel?.openLibrary?()
         case .openSource: panel?.openSource()
+        case .openReference, .openAtPage, .revealInZotero:
+            guard let uri = state?.palette?.uri, let url = URL(string: uri) else { return false }
+            NSWorkspace.shared.open(url)
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()
         case .reload: reload()
@@ -85,6 +88,19 @@ extension PickerStore {
         case .copy: deliver(copyOnly: true)
         case .deliver: deliver()
         case .allowPaste: PermissionHelper.shared.show()
+        }
+        return true
+    }
+
+    /// The engine supplies the action on the highlighted palette row.
+    func runPalette() -> Bool {
+        guard let palette = state?.palette else { return false }
+        if let action = palette.action {
+            if action == .toggle {
+                send(.runPalette)
+            } else {
+                run(action)
+            }
         }
         return true
     }

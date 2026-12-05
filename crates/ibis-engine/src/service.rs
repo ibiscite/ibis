@@ -3,7 +3,10 @@ use crate::{Method, request::*};
 use ibis_core::{
     citable::{CitableFields, FieldProjection},
     contract::*,
-    search::{MatchField, SearchScope, SnapshotIndex},
+    search::{
+        MatchField, SearchScope, SnapshotIndex,
+        query::{FieldKind, ParsedQuery, QueryExplanation, QueryIssue},
+    },
 };
 use ibis_csl::CitationRepresentations;
 pub use ibis_csl::{
@@ -38,6 +41,7 @@ pub(crate) mod answers;
 pub use answers::MethodSchema;
 mod document;
 mod project;
+mod query;
 mod reading;
 mod share;
 mod shorthand;
@@ -178,6 +182,12 @@ pub struct SearchResult {
     /// as words (maintainer, 2026-11-18). A comma asks for the page: `room, 22`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept_words: bool,
+    pub parsed_query: QueryExplanation,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignored: Vec<QueryIssue>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub hint: Option<String>,
     /// The libraries searched, as they were when these hits were found.
     pub source_health: health::SourceHealth,
 }
@@ -620,17 +630,33 @@ impl Engine {
                 .is_none_or(|scope| scope.contains(&library.id))
         }));
         let (items, collections) = search_filters(&state, request, cancel)?;
-        let scope = SearchScope {
+        let base_scope = SearchScope {
             libraries: request.libraries.as_deref(),
             items: items.as_ref(),
         };
-        let pasted = state
+        let stop = || cancel.is_cancelled();
+        let cancelled = || error(ErrorCode::Cancelled);
+        let parsed = ParsedQuery::parse(&request.query, &stop).ok_or_else(cancelled)?;
+        let jumped = state
             .index
-            .pasted_list_within(&request.query, scope, &|| cancel.is_cancelled())
-            .ok_or_else(|| error(ErrorCode::Cancelled))?;
-        // Exact lists win before reading what is typed around the search
-        // (`see vale 417`) or closest-match search.
-        let interpret = request.interpret_locator && pasted.is_none();
+            .jump(&request.query, base_scope, &stop)
+            .ok_or_else(cancelled)?;
+        let pasted = if jumped.is_empty() {
+            state
+                .index
+                .pasted_list_within(&request.query, base_scope, &stop)
+                .ok_or_else(cancelled)?
+        } else {
+            None
+        };
+        let filtered = query::filter_items(self, &state, &parsed, base_scope, cancel)?;
+        let scope = SearchScope {
+            items: filtered.as_ref().or(base_scope.items),
+            ..base_scope
+        };
+        // A locator can follow search terms. It cannot take a field or phrase's value.
+        let interpret =
+            request.interpret_locator && pasted.is_none() && jumped.is_empty() && parsed.permits_shorthand();
         let shorthand::Reading {
             shorthand,
             media_hits,
@@ -640,10 +666,16 @@ impl Engine {
         } else {
             shorthand::Reading::default()
         };
-        let query = shorthand
-            .as_ref()
-            .map_or(request.query.as_str(), |read| read.search.as_str());
+        let parsed = match &shorthand {
+            Some(read) => ParsedQuery::parse(&read.search, &stop).ok_or_else(cancelled)?,
+            None => parsed,
+        };
+        let jump = !jumped.is_empty();
         let (mut hits, total, list) = match (pasted, media_hits) {
+            _ if jump => {
+                let total = jumped.len();
+                (jumped, total, None)
+            }
             (Some(list), _) => {
                 let total = list.hits.len();
                 (list.hits, total, Some(PastedList { missing: list.missing }))
@@ -652,10 +684,50 @@ impl Engine {
             (None, None) => {
                 let (hits, total) = state
                     .index
-                    .search_with_total(query, request.limit, scope, &|| cancel.is_cancelled())
-                    .ok_or_else(|| error(ErrorCode::Cancelled))?;
+                    .search_parsed(&parsed, request.limit, scope, &stop)
+                    .ok_or_else(cancelled)?;
                 (hits, total, None)
             }
+        };
+        let hint = if jump || list.is_some() {
+            None
+        } else if parsed.hint.is_some_and(|field| field.kind == FieldKind::Year) {
+            Some("y:2019..2021 · y:>2018".into())
+        } else {
+            let snapshot = state.index.snapshot();
+            let hint_items = if parsed.hint.is_some() && parsed.has_terms() {
+                let (matching, _) = state
+                    .index
+                    .search_parsed(&parsed, snapshot.objects().len(), scope, &stop)
+                    .ok_or_else(cancelled)?;
+                Some(
+                    matching
+                        .into_iter()
+                        .filter(|hit| !hit.partial)
+                        .map(|hit| hit.item.object.id())
+                        .collect(),
+                )
+            } else {
+                None
+            };
+            let hint_scope = SearchScope {
+                items: hint_items.as_ref().or(scope.items),
+                ..scope
+            };
+            let hints = query::hints(snapshot, &parsed, hint_scope, cancel)?;
+            (!hints.is_empty()).then(|| {
+                hints
+                    .into_iter()
+                    .map(|(name, count)| format!("{name} ({count})"))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            })
+        };
+        let parsed_query = parsed.explanation();
+        let ignored = if jump || list.is_some() {
+            Vec::new()
+        } else {
+            parsed.issues
         };
         let complete = list.is_some() || total <= request.limit;
         if list.is_none() {
@@ -679,11 +751,15 @@ impl Engine {
             collections: &'a [CollectionMatch],
             #[serde(skip_serializing_if = "Option::is_none")]
             shorthand: Option<&'a ibis_core::shorthand::Shorthand>,
+            parsed_query: &'a QueryExplanation,
+            ignored: &'a [QueryIssue],
             source_health: &'a health::SourceHealth,
         }
         let view = SearchView {
             complete,
             source_health: &source_health,
+            parsed_query: &parsed_query,
+            ignored: &ignored,
             snapshot: state.index.snapshot().fingerprints(),
             list: list.as_ref(),
             collections: &collections,
@@ -720,6 +796,9 @@ impl Engine {
                     .collect(),
                 shorthand,
                 kept_words,
+                parsed_query,
+                ignored,
+                hint,
                 source_health,
             },
             total,
@@ -1219,13 +1298,7 @@ fn search_filters<'a>(
     }
     let snapshot = state.index.snapshot();
     let mut tagged = HashSet::new();
-    let mut by_name = Vec::new();
-    let mut by_key = Vec::new();
-    let qualified = request
-        .collection
-        .as_deref()
-        .and_then(|value| value.trim().split_once('/'));
-    let key = |id: &'a ItemRef| id.key.strip_prefix("collection:").unwrap_or(&id.key);
+    let key = query::collection_key;
     for object in snapshot.objects() {
         cancel.check()?;
         let id = object.object.id();
@@ -1236,25 +1309,15 @@ fn search_filters<'a>(
         {
             continue;
         }
-        match &object.object {
-            LibraryObject::Tag(found) if tag.as_ref().is_some_and(|name| *name == found.name.to_lowercase()) => {
-                tagged.extend(&found.items);
-            }
-            LibraryObject::Collection(found) if let Some(name) = &collection => {
-                if key(id).eq_ignore_ascii_case(name)
-                    || qualified.is_some_and(|(library, wanted)| {
-                        id.library.as_str() == library && key(id).eq_ignore_ascii_case(wanted)
-                    })
-                {
-                    by_key.push(found);
-                } else if *name == found.name.to_lowercase() {
-                    by_name.push(found);
-                }
-            }
-            _ => {}
+        if let LibraryObject::Tag(found) = &object.object
+            && tag.as_ref().is_some_and(|name| *name == found.name.to_lowercase())
+        {
+            tagged.extend(&found.items);
         }
     }
-    let matched = if by_key.is_empty() { by_name } else { by_key };
+    let matched = collection.as_ref().map_or_else(Vec::new, |value| {
+        query::collections(snapshot, value, request.libraries.as_deref())
+    });
     let choices = if matched.len() > 1 {
         matched
             .iter()

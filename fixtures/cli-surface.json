@@ -7089,6 +7089,38 @@
               "NAME_OR_KEY"
             ]
           },
+          "explain": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Print how the query was parsed to stderr",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "explain",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--explain",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
           "file": {
             "action": "Append",
             "allowHyphenValues": false,
@@ -7221,7 +7253,7 @@
           },
           "query": {
             "action": "Set",
-            "allowHyphenValues": false,
+            "allowHyphenValues": true,
             "allowNegativeNumbers": false,
             "arity": {
               "max": 1,
@@ -7232,7 +7264,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "Words from the author, title, year or citation key; quote several words",
+            "help": "Words, quoted phrases, or filters such as a:, #tag, in:, y: and sort:",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -7244,11 +7276,11 @@
             "required": false,
             "short": null,
             "shortAliases": [],
-            "spelling": "WORDS",
+            "spelling": "QUERY",
             "terminator": null,
             "trailingVarArg": false,
             "valueNames": [
-              "WORDS"
+              "QUERY"
             ]
           },
           "shorthand": {

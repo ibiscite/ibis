@@ -192,9 +192,8 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Settings => &["Control+,"],
         Actions if mac => &["Command+k"],
         Actions => &["Control+k"],
-        RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library | Practice => {
-            &[]
-        }
+        RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library | Practice
+        | OpenReference | OpenAtPage | RevealInZotero => &[],
     }
 }
 
@@ -226,6 +225,9 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         AllowPaste => PickerFix::AllowPaste.label_id(),
         Library => "picker-library-region",
         OpenSource => "picker-native-open-source",
+        OpenReference => "palette-open-reference",
+        OpenAtPage => "palette-open-at-page",
+        RevealInZotero => "palette-reveal-in-zotero",
         LocateLibrary => PickerFix::LocateLibrary.label_id(),
         ChooseLibrary => PickerFix::ChooseLibrary.label_id(),
         Reload => PickerFix::ReloadLibrary.label_id(),

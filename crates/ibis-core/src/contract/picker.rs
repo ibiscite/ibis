@@ -327,6 +327,9 @@ pub enum PickerActionId {
     StartOver,
     Library,
     OpenSource,
+    OpenReference,
+    OpenAtPage,
+    RevealInZotero,
     LocateLibrary,
     ChooseLibrary,
     Reload,
@@ -439,6 +442,8 @@ pub enum PickerIntent {
     Undo,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
+    /// Run the highlighted action that the engine handles itself.
+    RunPalette,
     /// Notice offers and delivery history supplied by the shell.
     NoticeContext {
         offers: Vec<NoticePrompt>,
@@ -467,6 +472,7 @@ pub struct PickerState {
     pub revision: u64,
     pub query: String,
     pub screen: PickerScreen,
+    pub palette: Option<PickerPalette>,
     pub resumed: Option<String>,
     pub notice: Option<PickerNotice>,
     pub sections: Vec<PickerSection>,
@@ -491,6 +497,13 @@ pub struct PickerState {
     pub forms: Vec<CitationForm>,
     pub preview: Option<PickerPreviewResult>,
     pub status: Vec<PickerStatus>,
+}
+
+/// The selected command, with a link when the shell should open one.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerPalette {
+    pub action: Option<PickerActionId>,
+    pub uri: Option<String>,
 }
 
 /// One piece of feedback, as it should appear in the picker's notice line.

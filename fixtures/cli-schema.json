@@ -2427,6 +2427,75 @@
             ],
             "type": "object"
           },
+          "QueryExplanation": {
+            "properties": {
+              "sort": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "terms": {
+                "items": {
+                  "$ref": "#/$defs/QueryTerm"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "terms"
+            ],
+            "type": "object"
+          },
+          "QueryIssue": {
+            "properties": {
+              "reason": {
+                "$ref": "#/$defs/QueryIssueKind"
+              },
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "token",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "QueryIssueKind": {
+            "enum": [
+              "unknown-field",
+              "missing-value",
+              "invalid-value",
+              "unclosed-quote"
+            ],
+            "type": "string"
+          },
+          "QueryTerm": {
+            "properties": {
+              "field": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "negated": {
+                "type": "boolean"
+              },
+              "phrase": {
+                "type": "boolean"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "phrase",
+              "negated"
+            ],
+            "type": "object"
+          },
           "Record": {
             "properties": {
               "added_at": {
@@ -3184,6 +3253,12 @@
             },
             "type": "array"
           },
+          "ignored": {
+            "items": {
+              "$ref": "#/$defs/QueryIssue"
+            },
+            "type": "array"
+          },
           "kept_words": {
             "description": "A signal or page could have been read, but the words as typed name\nsomething in the library (a title, key or number), so they were searched\nas words (maintainer, 2026-11-18). A comma asks for the page: `room, 22`.",
             "type": "boolean"
@@ -3197,6 +3272,9 @@
                 "type": "null"
               }
             ]
+          },
+          "parsed_query": {
+            "$ref": "#/$defs/QueryExplanation"
           },
           "shorthand": {
             "anyOf": [
@@ -3221,6 +3299,7 @@
           "snapshot",
           "hits",
           "complete",
+          "parsed_query",
           "source_health"
         ],
         "title": "SearchResult",
@@ -22331,6 +22410,75 @@
               }
             ]
           },
+          "QueryExplanation": {
+            "properties": {
+              "sort": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "terms": {
+                "items": {
+                  "$ref": "#/$defs/QueryTerm"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "terms"
+            ],
+            "type": "object"
+          },
+          "QueryIssue": {
+            "properties": {
+              "reason": {
+                "$ref": "#/$defs/QueryIssueKind"
+              },
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "token",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "QueryIssueKind": {
+            "enum": [
+              "unknown-field",
+              "missing-value",
+              "invalid-value",
+              "unclosed-quote"
+            ],
+            "type": "string"
+          },
+          "QueryTerm": {
+            "properties": {
+              "field": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "negated": {
+                "type": "boolean"
+              },
+              "phrase": {
+                "type": "boolean"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "phrase",
+              "negated"
+            ],
+            "type": "object"
+          },
           "ReadNext": {
             "properties": {
               "first_page": {
@@ -22989,6 +23137,12 @@
                 },
                 "type": "array"
               },
+              "ignored": {
+                "items": {
+                  "$ref": "#/$defs/QueryIssue"
+                },
+                "type": "array"
+              },
               "kept_words": {
                 "description": "A signal or page could have been read, but the words as typed name\nsomething in the library (a title, key or number), so they were searched\nas words (maintainer, 2026-11-18). A comma asks for the page: `room, 22`.",
                 "type": "boolean"
@@ -23002,6 +23156,9 @@
                     "type": "null"
                   }
                 ]
+              },
+              "parsed_query": {
+                "$ref": "#/$defs/QueryExplanation"
               },
               "shorthand": {
                 "anyOf": [
@@ -23026,6 +23183,7 @@
               "snapshot",
               "hits",
               "complete",
+              "parsed_query",
               "source_health"
             ],
             "type": "object"

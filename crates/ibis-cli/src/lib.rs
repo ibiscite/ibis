@@ -221,14 +221,17 @@ fn command() -> Command {
             Method::Libraries => subcommand.about("List the libraries and their warnings"),
             Method::Search => subcommand
                 .about("Find references")
+                .arg(Arg::new("explain").long("explain").action(ArgAction::SetTrue)
+                    .help("Print how the query was parsed to stderr"))
                 .arg(Arg::new("keys").long("keys").action(ArgAction::SetTrue)
                     .conflicts_with("json").help("Print only citation keys, one per line in rank order"))
-                .after_help("Examples:\n  ibis search lantern --file refs.bib\n  ibis search lantern --file refs.bib --json | jq '.data.hits[].item.object.data.csl.title'")
+                .after_help("Examples:\n  ibis search 'a:garcia y:2019..2021 sort:-year' --file refs.bib --explain\n  ibis search lantern --file refs.bib --json | jq '.data.hits[].item.object.data.csl.title'")
                 .arg(
                     Arg::new("query")
-                        .value_name("WORDS")
+                        .value_name("QUERY")
+                        .allow_hyphen_values(true)
                         .required_unless_present_any(["tag", "collection"])
-                        .help("Words from the author, title, year or citation key; quote several words"),
+                        .help("Words, quoted phrases, or filters such as a:, #tag, in:, y: and sort:"),
                 )
                 .arg(Arg::new("tag").long("tag").value_name("NAME").help("Search references with this Zotero tag"))
                 .arg(Arg::new("collection").long("collection").value_name("NAME_OR_KEY").help("Search references in this Zotero collection"))
@@ -1784,6 +1787,16 @@ fn run_method<R: BufRead>(
             };
             let complete = search.complete;
             let mut notes = human::search_notes(&search.source_health, &libraries.libraries, &names);
+            if args.get_flag("explain") {
+                notes.push(format!("Parsed query {}", json!(search.parsed_query)));
+            }
+            notes.extend(
+                search
+                    .ignored
+                    .iter()
+                    .map(|issue| format!("{} {}", issue.message(), human::quoted(&issue.token))),
+            );
+
             let mut result = if args.get_flag("keys") {
                 notes.extend(search.collections.iter().map(human::collection_match));
                 let hits = &search.hits;

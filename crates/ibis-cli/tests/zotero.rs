@@ -56,6 +56,10 @@ impl Server {
                         {"key":root,"data":{"name":if group {"Fieldwork"} else {"Projects"},"parentCollection":false}},
                         {"key":child,"data":{"name":"Reading","parentCollection":root}}
                     ])
+                } else if request.contains("/items?itemType=attachment") {
+                    json!([{"data":{"itemType":"attachment","parentItem":"SYNTH001","contentType":"application/pdf"}}])
+                } else if request.contains("/items?itemType=note") {
+                    json!([{"data":{"itemType":"note","parentItem":"SYNTH001","note":"Invented note contents"}}])
                 } else if request.contains("/items/SYNTH001/children?") {
                     json!([{"key":"PDFA0001","data":{"key":"PDFA0001","itemType":"attachment","parentItem":"SYNTH001",
                         "title":"Invented atlas PDF","contentType":"application/pdf","linkMode":"imported_file"}}])
@@ -205,6 +209,27 @@ fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
     assert_eq!(data["complete"], true);
     let answer = search(json!({"query":"atlas","tag":"maps","collection":"GROUP002"}));
     assert_eq!(answer["result"]["structuredContent"]["hits"], json!([]));
+
+    let power_query =
+        r#"a:example in:Reading #maps type:book y:>2020 has:pdf has:notes -lib:"Zotero group 7" sort:-year"#;
+    let (code, output) = run(&engine, &["ibis", "search", power_query, "--json"]);
+    assert_eq!(code, 0);
+    let answer: Value = serde_json::from_str(&output).unwrap();
+    let hits = answer["data"]["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 1, "{output}");
+    assert_eq!(hits[0]["item"]["object"]["data"]["csl"]["title"], "Invented atlas");
+    let answer = search(json!({"query":power_query}));
+    let hits = answer["result"]["structuredContent"]["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 1, "{answer}");
+    assert_eq!(hits[0]["title"], "Invented atlas");
+    let answer = search(json!({"query":"atlas:invented sort:sideways"}));
+    assert_eq!(
+        answer["result"]["structuredContent"]["ignored"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
 
     let (code, output) = run(&engine, &["ibis", "search", "--collection", "GROUP002", "--json"]);
     assert_eq!(code, 0);

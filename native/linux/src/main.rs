@@ -8,7 +8,7 @@ use adw::prelude::*;
 use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
-use ibis_core::contract::picker::{PickerActionId, PickerLibraryCondition, PickerState};
+use ibis_core::contract::picker::{PickerActionId, PickerLibraryCondition, PickerPalette, PickerState};
 use ibis_core::contract::settings::{Preference, PreferenceValue};
 use ibis_core::destination::PASTE_DEADLINE_MS;
 use ibis_engine::catalogue;
@@ -314,7 +314,7 @@ enum Input {
     Highlight(ItemRef),
     UseFormat(String),
     /// Copy the citation; from a row, only while the engine still highlights that row.
-    Copy(Option<ItemRef>),
+    Copy(Option<ItemRef>, bool),
 }
 
 struct Picker {
@@ -335,6 +335,7 @@ struct Picker {
     pending: RefCell<VecDeque<Input>>,
     search_revision: Cell<u64>,
     ticket: RefCell<Option<Preview>>,
+    palette: RefCell<Option<PickerPalette>>,
     accept_row_input: Cell<bool>,
     closed: Cell<bool>,
     /// The row the engine last highlighted.
@@ -462,6 +463,7 @@ impl Picker {
             pending: RefCell::new(VecDeque::new()),
             search_revision: Cell::new(0),
             ticket: RefCell::new(None),
+            palette: RefCell::new(None),
             accept_row_input: Cell::new(false),
             closed: Cell::new(false),
             highlighted: RefCell::default(),
@@ -485,7 +487,14 @@ impl Picker {
         match Process::start() {
             Ok((process, stream)) => {
                 self.process.replace(Some(process));
-                self.request(Turn::Open(self.file.borrow().clone(), resume), stream);
+                self.request(
+                    Turn::Open {
+                        file: self.file.borrow().clone(),
+                        resume,
+                        reload: false,
+                    },
+                    stream,
+                );
             }
             Err(_) => self.disconnected(),
         }
@@ -499,7 +508,7 @@ impl Picker {
         self.presentation.set(self.presentation.get().wrapping_add(1));
         self.pending
             .borrow_mut()
-            .retain(|input| !matches!(input, Input::Copy(_)));
+            .retain(|input| !matches!(input, Input::Copy(..)));
         if self.process.borrow().is_none() {
             self.start(true);
             return;
@@ -566,12 +575,12 @@ impl Picker {
         self.search.connect_activate(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::Copy(None))
+            move |_| picker.enqueue(Input::Copy(None, true))
         ));
         self.copy.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::Copy(None))
+            move |_| picker.enqueue(Input::Copy(None, false))
         ));
         self.results.connect_row_selected(glib::clone!(
             #[weak(rename_to = picker)]
@@ -588,7 +597,7 @@ impl Picker {
             move |_, row| {
                 if let Some(item) = picker.row_id(row) {
                     picker.enqueue(Input::Highlight(item.clone()));
-                    picker.enqueue(Input::Copy(Some(item)));
+                    picker.enqueue(Input::Copy(Some(item), true));
                 }
             }
         ));
@@ -697,7 +706,7 @@ impl Picker {
         self.presentation.set(self.presentation.get().wrapping_add(1));
         self.pending
             .borrow_mut()
-            .retain(|input| !matches!(input, Input::Copy(_)));
+            .retain(|input| !matches!(input, Input::Copy(..)));
     }
 
     fn row_id(&self, row: &gtk::ListBoxRow) -> Option<ItemRef> {
@@ -711,6 +720,7 @@ impl Picker {
         self.search_revision.set(self.search_revision.get().wrapping_add(1));
         self.accept_row_input.set(false);
         self.ticket.take();
+        self.palette.take();
         self.preview.set_text("");
         self.copy.set_sensitive(false);
         self.pending.borrow_mut().retain(|input| {
@@ -744,7 +754,11 @@ impl Picker {
                 return;
             };
             let turn = match input {
-                Input::Open => Turn::Open(self.file.borrow().clone(), true),
+                Input::Open => Turn::Open {
+                    file: self.file.borrow().clone(),
+                    resume: true,
+                    reload: false,
+                },
                 Input::ReadSettings => Turn::ReadSettings,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
@@ -755,10 +769,61 @@ impl Picker {
                 Input::Move(step) => Turn::Move(step),
                 Input::Highlight(item) => Turn::Highlight(item),
                 Input::UseFormat(id) => Turn::UseFormat(id),
-                Input::Copy(row) => {
+                Input::Copy(row, submit) => {
                     // A summon's reply can replace the rows a double-click chose from.
                     let moved = row.is_some_and(|row| self.highlighted.borrow().as_ref() != Some(&row));
-                    let Some(ticket) = self.ticket.take().filter(|_| !moved) else {
+                    if moved {
+                        continue;
+                    }
+                    let palette = self
+                        .palette
+                        .borrow()
+                        .as_ref()
+                        .map(|palette| (palette.action, palette.uri.clone()));
+                    if submit && let Some((action, uri)) = palette {
+                        use PickerActionId::*;
+                        if let Some(uri) = uri.as_deref() {
+                            if gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>).is_err() {
+                                self.set_status(&word("picker-native-request-failed"));
+                            }
+                            continue;
+                        }
+                        match action {
+                            Some(Copy | Deliver) => {}
+                            Some(Settings) => {
+                                if let Some(app) = gio::Application::default() {
+                                    app.activate_action("settings", None);
+                                }
+                                continue;
+                            }
+                            Some(ChooseLibrary) => {
+                                self.choose_library.emit_clicked();
+                                continue;
+                            }
+                            Some(Format) => {
+                                self.format.button.popup();
+                                continue;
+                            }
+                            Some(Reload) => {
+                                self.search.set_text("");
+                                self.request(
+                                    Turn::Open {
+                                        file: self.file.borrow().clone(),
+                                        resume: false,
+                                        reload: true,
+                                    },
+                                    stream,
+                                );
+                                return;
+                            }
+                            Some(_) => {
+                                self.request(Turn::RunPalette, stream);
+                                return;
+                            }
+                            None => continue,
+                        }
+                    }
+                    let Some(ticket) = self.ticket.take() else {
                         self.announce_status();
                         continue;
                     };
@@ -773,8 +838,9 @@ impl Picker {
     fn request(self: &Rc<Self>, turn: Turn, mut stream: Stream) {
         let submitted_query = self.search.text();
         let submitted_revision = self.search_revision.get();
-        let summoning = matches!(turn, Turn::Open(_, true));
+        let summoning = matches!(turn, Turn::Open { resume: true, .. });
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_));
+        let running_palette = matches!(turn, Turn::RunPalette);
         let reading_settings = matches!(turn, Turn::ReadSettings);
         let changing_preference = matches!(
             turn,
@@ -907,7 +973,15 @@ impl Picker {
                     }
                     picker.present_reply(opened.state, stream);
                 }
-                Ok(Reply::State(state)) => picker.present_reply(*state, stream),
+                Ok(Reply::State(state)) => {
+                    if running_palette
+                        && picker.search_revision.get() == submitted_revision
+                        && picker.search.text() != state.query
+                    {
+                        picker.search.set_text(&state.query);
+                    }
+                    picker.present_reply(*state, stream);
+                }
                 Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
                     picker.stream.set(Some(stream));
                     if reading_settings {
@@ -944,6 +1018,7 @@ impl Picker {
         }
 
         self.format.confirm(state.format.as_deref(), &state.screen);
+        self.palette.replace(state.palette);
         let notice = state.notice.map(|notice| notice.text);
         self.highlighted.replace(state.highlight.clone());
         let rows: Vec<_> = state.sections.into_iter().flat_map(|section| section.rows).collect();
@@ -978,6 +1053,7 @@ impl Picker {
         let announce = notice.as_deref().is_some_and(|text| self.status.text() != text);
         let status = notice
             .as_deref()
+            .or(state.reads_as.as_deref())
             .or_else(|| state.screen.empty.as_ref().map(|empty| empty.title.as_str()))
             .unwrap_or_default();
         self.set_status(status);

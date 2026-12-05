@@ -39,6 +39,7 @@ public sealed partial class PickerWindow : Window
     private bool pasteReady;
     private PickerNotice? notice;
     private PickerPreviewResult? preview;
+    private PickerPalette? palette;
     private bool running;
     private bool applying;
     private bool active;
@@ -357,7 +358,7 @@ public sealed partial class PickerWindow : Window
         {
             args.Handled = true;
             // Alt+Return copies instead of pasting.
-            SubmitCopy(copyOnly: Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
+            SubmitCopy(runPalette: true, copyOnly: Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
                 .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
         }
         else if (Search.FocusState != FocusState.Unfocused && (args.Key is VirtualKey.Up or VirtualKey.Down))
@@ -512,13 +513,67 @@ public sealed partial class PickerWindow : Window
             Show(state, input == inputRevision);
     }
 
-    private void SubmitCopy(bool copyOnly = false)
+    private void SubmitCopy(bool copyOnly = false, bool runPalette = false)
     {
         if (!Search.IsEnabled)
             return;
 
         long input = inputRevision;
-        Enqueue(engine => Copy(engine, input, copyOnly));
+        Enqueue(async engine =>
+        {
+            if (runPalette && palette is { } shown)
+            {
+                if (input == inputRevision)
+                    await RunPalette(engine, shown, input);
+                return;
+            }
+            await Copy(engine, input, copyOnly);
+        });
+    }
+
+    private async Task RunPalette(PickerEngine engine, PickerPalette shown, long input)
+    {
+        if (shown.Uri is { } uri)
+        {
+            await Launcher.LaunchUriAsync(new Uri(uri));
+            return;
+        }
+
+        switch (shown.Action)
+        {
+            case PickerActionId.Copy:
+            case PickerActionId.Deliver:
+                await Copy(engine, input, shown.Action == PickerActionId.Copy);
+                break;
+            case PickerActionId.Settings:
+                OpenSettings(Search);
+                break;
+            case PickerActionId.ChooseLibrary:
+                OpenSettings(Search);
+                settingsWindow?.ChooseLibraryWhenReady();
+                break;
+            case PickerActionId.Format:
+                FormatMenu.ShowAt(FormatChooser);
+                break;
+            case PickerActionId.Reload:
+                ReloadLibrary();
+                break;
+            case null:
+                break;
+            default:
+                var state = await engine.ActAsync(new PickerIntentRunPalette(), closing.Token);
+                if (!closing.IsCancellationRequested && input == inputRevision)
+                {
+                    if (state.Query != Search.Text)
+                    {
+                        queryRevision++;
+                        inputQuery = state.Query;
+                        Search.Text = inputQuery;
+                    }
+                    Show(state, true);
+                }
+                break;
+        }
     }
 
     private async Task Copy(PickerEngine engine, long input, bool copyOnly)
@@ -708,7 +763,8 @@ public sealed partial class PickerWindow : Window
                 usualFormat.IsEnabled = state.FormatHeld;
                 Preview.Text = state.Preview?.Text ?? "";
                 SetNotice(state.Notice);
-                Status.Text = state.Screen.Empty?.Title ?? state.CountLabel ?? "";
+                palette = state.Palette;
+                Status.Text = state.ReadsAs ?? state.Screen.Empty?.Title ?? state.CountLabel ?? "";
             }
 
             preview = currentInput && state.Screen.Action(PickerActionId.Copy).Enabled ? state.Preview : null;

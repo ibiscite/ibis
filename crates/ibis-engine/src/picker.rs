@@ -280,6 +280,7 @@ pub(crate) struct PickerSearchResult {
     pub count_label: Option<String>,
     pub status: Vec<PickerStatus>,
     pub segments: Vec<PickerSegment>,
+    pub hint: Option<String>,
 }
 
 /// Facts captured when opening a library. The session keeps them for later replies.
@@ -650,11 +651,18 @@ pub(crate) fn search(
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());
     }
-    let mut pieces: Vec<&str> = typed.split(';').collect();
+    let whole = typed.trim();
+    let url = (whole.starts_with("https://") || whole.starts_with("http://")) && !whole.contains(char::is_whitespace);
+    let mut pieces: Vec<&str> = if url || ibis_core::identifier::parse_query(whole).is_some() {
+        vec![whole]
+    } else {
+        // Keep the final space, which ends a tag prefix.
+        ibis_core::search::query::split(typed, |ch| ch == ';').collect()
+    };
     if pieces.len() > crate::MAX_CITATION_ITEMS + 1 {
         return Err(ErrorCode::ResourceLimit.into());
     }
-    let query = pieces.pop().unwrap_or_default().trim();
+    let query = pieces.pop().unwrap_or_default();
     let mut segments = Vec::new();
     let mut status = Vec::new();
     let labels: Vec<_> = if language == Language::English {
@@ -731,7 +739,8 @@ pub(crate) fn search(
         }
         segments.push(finished);
     }
-    let (sections, total, health) = if query.is_empty() {
+    let mut hint = None;
+    let (sections, total, health) = if query.trim().is_empty() {
         let (snapshot, libraries) = engine.health()?;
         let (cited, added): (Vec<_>, Vec<_>) = recents::resolve_with_added(&snapshot, recent, 12)
             .into_iter()
@@ -753,6 +762,14 @@ pub(crate) fn search(
         (sections, None, health::SourceHealth::of(&libraries))
     } else {
         let (result, total) = search_one(query)?;
+        hint = result.hint.clone().or_else(|| {
+            let issue = result.ignored.first()?;
+            Some(format!(
+                "{} “{}”",
+                issue.message(),
+                issue.token.chars().take(80).collect::<String>()
+            ))
+        });
         let current = segment(false, &result);
         if current.unresolved && status.is_empty() {
             status.push(blocking(&unmatched(query, &result)));
@@ -775,6 +792,7 @@ pub(crate) fn search(
     status.extend(source_status(health, language));
     Ok(PickerSearchResult {
         sections,
+        hint,
         count_label: total.and_then(|count| catalogue::count_in(language, "picker-result-count", count)),
         status,
         segments,

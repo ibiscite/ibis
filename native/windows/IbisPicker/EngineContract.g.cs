@@ -931,7 +931,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, Practice, FocusFooter, AllowPaste }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, Practice, FocusFooter, AllowPaste }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -948,6 +948,9 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "start-over" => PickerActionId.StartOver,
         "library" => PickerActionId.Library,
         "open-source" => PickerActionId.OpenSource,
+        "open-reference" => PickerActionId.OpenReference,
+        "open-at-page" => PickerActionId.OpenAtPage,
+        "reveal-in-zotero" => PickerActionId.RevealInZotero,
         "locate-library" => PickerActionId.LocateLibrary,
         "choose-library" => PickerActionId.ChooseLibrary,
         "reload" => PickerActionId.Reload,
@@ -978,6 +981,9 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.StartOver => "start-over",
         PickerActionId.Library => "library",
         PickerActionId.OpenSource => "open-source",
+        PickerActionId.OpenReference => "open-reference",
+        PickerActionId.OpenAtPage => "open-at-page",
+        PickerActionId.RevealInZotero => "reveal-in-zotero",
         PickerActionId.LocateLibrary => "locate-library",
         PickerActionId.ChooseLibrary => "choose-library",
         PickerActionId.Reload => "reload",
@@ -1164,6 +1170,7 @@ public sealed partial record PickerFormsRequest(
 [JsonDerivedType(typeof(PickerIntentUseFormat), "use-format")]
 [JsonDerivedType(typeof(PickerIntentUndo), "undo")]
 [JsonDerivedType(typeof(PickerIntentClearSearch), "clear-search")]
+[JsonDerivedType(typeof(PickerIntentRunPalette), "run-palette")]
 [JsonDerivedType(typeof(PickerIntentNoticeContext), "notice-context")]
 [JsonDerivedType(typeof(PickerIntentPresentation), "presentation")]
 [JsonDerivedType(typeof(PickerIntentNoticeFeedback), "notice-feedback")]
@@ -1193,6 +1200,7 @@ public sealed partial record PickerIntentUseFormat(
     [property: JsonPropertyName("id")] string? Id = null) : PickerIntent;
 public sealed partial record PickerIntentUndo : PickerIntent;
 public sealed partial record PickerIntentClearSearch : PickerIntent;
+public sealed partial record PickerIntentRunPalette : PickerIntent;
 public sealed partial record PickerIntentNoticeContext(
     [property: JsonPropertyName("offers"), JsonRequired] NoticePrompt[] Offers,
     [property: JsonPropertyName("tip"), JsonRequired] bool Tip,
@@ -1409,6 +1417,10 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
     [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
+
+public sealed partial record PickerPalette(
+    [property: JsonPropertyName("action")] PickerActionId? Action = null,
+    [property: JsonPropertyName("uri")] string? Uri = null);
 
 public sealed partial record PickerPracticeOpenRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language);
@@ -1633,6 +1645,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("format_scope")] PickerFormatScope? FormatScope = null,
     [property: JsonPropertyName("highlight")] ItemRef? Highlight = null,
     [property: JsonPropertyName("notice")] PickerNotice? Notice = null,
+    [property: JsonPropertyName("palette")] PickerPalette? Palette = null,
     [property: JsonPropertyName("preview")] PickerPreviewResult? Preview = null,
     [property: JsonPropertyName("reads_as")] string? ReadsAs = null,
     [property: JsonPropertyName("resumed")] string? Resumed = null);

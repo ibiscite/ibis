@@ -86,6 +86,25 @@ ibis search "Coastal Field Film 12:34" --shorthand --file media.csl.json
 ibis cite coastal-video --locator 12:34 --style apa --file media.csl.json
 ```
 
+The picker, CLI and MCP use the same query. Combine words and quoted phrases
+with `a:` (author), `t:` (title), `j:` (journal or container), `k:` (key), or
+`#tag`. Use `y:2021`, `y:2019..2021` (inclusive), or `y:>2018` for years.
+`type:book|article` accepts either type. `in:"Field Work"` matches the name
+or key of a collection. `lib:` searches library names or IDs. `has:pdf`,
+`has:doi`, and `has:notes` check for those holdings. Put `-` before a filter
+to exclude what it matches.
+
+`sort:year` puts oldest first, `sort:-year` puts newest first, and
+`sort:author` and `sort:title` sort alphabetically. `sort:added` puts most
+recently added first. The default is relevance. Paste a DOI, URL, ISBN or
+citation key to jump to its record. `--explain` prints the parsed query.
+Unknown prefixes are reported and searched as words.
+
+```sh
+ibis search 'a:garcia t:"Amber Lantern" y:2019..2021 sort:-year' --file refs.bib --explain
+ibis search '-a:smith type:article has:doi' --file refs.bib
+```
+
 Search Zotero by tag with `--tag` or by collection name or key with
 `--collection`. Use either filter on its own or combine them with search
 words. A repeated collection name searches every match and shows each
@@ -210,8 +229,9 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
+| `--explain` | Print how the query was parsed to stderr |
 | `--keys` | Print only citation keys, one per line in rank order |
-| `WORDS` | Words from the author, title, year or citation key; quote several words |
+| `QUERY` | Words, quoted phrases, or filters such as a:, #tag, in:, y: and sort: |
 | `--tag NAME` | Search references with this Zotero tag |
 | `--collection NAME_OR_KEY` | Search references in this Zotero collection |
 | `--limit N` | Return at most N results, from 1 to 1000 |

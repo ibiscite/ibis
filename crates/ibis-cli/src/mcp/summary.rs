@@ -128,6 +128,11 @@ fn search(data: &Map<String, Value>) -> Vec<String> {
         (count, true) => format!("{count} references match."),
         (count, false) => format!("{count} references shown; more match, so use more distinctive words."),
     }];
+    for issue in array(data, "ignored") {
+        if let Ok(issue) = serde_json::from_value::<ibis_core::search::query::QueryIssue>(issue.clone()) {
+            lines.push(format!("{} {}", issue.message(), line(&issue.token)));
+        }
+    }
     for found in array(data, "collections") {
         if let Ok(found) = serde_json::from_value(found.clone()) {
             lines.push(crate::human::collection_match(&found));

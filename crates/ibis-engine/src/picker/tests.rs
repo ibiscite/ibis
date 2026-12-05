@@ -1213,3 +1213,170 @@ fn a_format_owner_is_named_by_its_app_never_its_id() {
         );
     }
 }
+
+#[test]
+fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
+    use crate::request::SearchRequest;
+    use ibis_core::contract::{Attachment, Availability, Collection, Note, Tag};
+    use std::sync::Arc;
+
+    let library = LibraryId::new("invented").unwrap();
+    let item = |key: &str| ItemRef {
+        library: library.clone(),
+        key: key.into(),
+    };
+    let records: Vec<_> = (2015..=2024)
+        .map(|year| {
+            let key = format!("lantern{year}");
+            let early = year < 2020;
+            let mut csl = json!({
+                "type": if early { "book" } else { "article-journal" },
+                "title": if early { "Amber Lantern" } else { "Blue Lantern" },
+                "author": [{"family":if early { "García" } else { "Åström" },"given":"Ari"}],
+                "container-title": if early { "Bright Review" } else { "Dark Review" },
+                "issued":{"date-parts":[[year]]},
+            });
+            if year == 2019 {
+                csl["ISBN"] = json!("978-0-306-40615-7");
+                csl["URL"] = json!("https://example.net/invented");
+            }
+            if year == 2021 {
+                csl["DOI"] = json!("10.5555/invented.2021");
+            }
+            LibraryObject::Record(
+                serde_json::from_value(json!({
+                    "id":item(&key), "added_at":format!("2030-02-{:02}", 25 - year % 100),
+                    "csl":csl, "citation_keys":[{"value":key,"source":"bibtex"}]
+                }))
+                .unwrap(),
+            )
+        })
+        .collect();
+    let objects = records
+        .into_iter()
+        .chain([
+            LibraryObject::Attachment(Attachment {
+                id: item("invented-pdf"),
+                parent: Some(item("lantern2020")),
+                title: "Invented PDF".into(),
+                media_type: "application/pdf".into(),
+                availability: Availability::Online,
+                content_hash: None,
+            }),
+            LibraryObject::Note(Note {
+                id: item("invented-note"),
+                parent: Some(item("lantern2022")),
+                text: "Invented note".into(),
+            }),
+            LibraryObject::Collection(Collection {
+                id: item("collection:TEST0001"),
+                parent: None,
+                name: "Field Work".into(),
+                items: vec![item("lantern2019"), item("lantern2020")],
+            }),
+            LibraryObject::Tag(Tag {
+                id: item("tag:invented"),
+                name: "Night Shift".into(),
+                items: vec![item("lantern2020"), item("lantern2021")],
+            }),
+        ])
+        .collect();
+    let engine = Engine::from_snapshot(Arc::new(Snapshot::new(objects).unwrap()));
+    let search = |query: &str, limit| {
+        engine
+            .search(
+                &SearchRequest {
+                    query: query.into(),
+                    limit,
+                    libraries: None,
+                    tag: None,
+                    collection: None,
+                    interpret_locator: false,
+                },
+                &Cancellation::default(),
+            )
+            .unwrap()
+    };
+    let keys = |result: &crate::SearchResult| {
+        result
+            .hits
+            .iter()
+            .map(|hit| hit.item.object.id().key.clone())
+            .collect::<Vec<_>>()
+    };
+    for (query, expected) in [
+        ("a:garcia t:\"amber lantern\" y:2019..2021", vec!["lantern2019"]),
+        (
+            "journal:\"Dark Review\" y:>2022 sort:year",
+            vec!["lantern2023", "lantern2024"],
+        ),
+        ("in:\"Field Work\" -a:garcia", vec!["lantern2020"]),
+        (
+            "#\"Night Shift\" type:article sort:-year",
+            vec!["lantern2021", "lantern2020"],
+        ),
+        (
+            "lib:invented in:TEST0001 sort:author",
+            vec!["lantern2020", "lantern2019"],
+        ),
+        ("type:book|chapter k:lantern2015", vec!["lantern2015"]),
+        ("type:article has:pdf", vec!["lantern2020"]),
+        ("has:notes -has:pdf", vec!["lantern2022"]),
+        ("has:doi", vec!["lantern2021"]),
+        ("y:2019..2020 sort:title", vec!["lantern2019", "lantern2020"]),
+        ("y:2019..2020 sort:added", vec!["lantern2019", "lantern2020"]),
+        ("https://doi.org/10.5555/invented.2021", vec!["lantern2021"]),
+        ("https://example.net/invented", vec!["lantern2019"]),
+        ("978-0-306-40615-7", vec!["lantern2019"]),
+        ("lantern2015", vec!["lantern2015"]),
+    ] {
+        assert_eq!(keys(&search(query, 50)), expected, "{query}");
+        let found = find(&engine, query, &[], Language::English);
+        let picker_keys = found
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .map(|row| row.id.key.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(picker_keys, expected, "{query}");
+    }
+    assert_eq!(keys(&search("sort:year", 1)), ["lantern2015"]);
+    assert!(!search("sort:year", 1).complete);
+    let malformed = search("blue:lantern sort:sideways y:soon", 50);
+    assert_eq!(malformed.ignored.len(), 3);
+    assert_eq!(malformed.hits.len(), 5, "unknown prefix is searched as words");
+    assert!(keys(&search("-y:2015..2023", 50)).contains(&"lantern2024".into()));
+    assert_eq!(search("-#\"Night Shift\"", 50).hits.len(), 8);
+
+    for (query, expected) in [
+        ("a:", "Ari García (5)"),
+        ("j:", "Dark Review (5)"),
+        ("#", "Night Shift (2)"),
+        ("in:", "Field Work (2)"),
+        ("y:", "y:2019..2021"),
+        ("y:2021 a:", "Ari Åström (1)"),
+    ] {
+        let found = find(&engine, query, &[], Language::English);
+        assert!(found.hint.unwrap_or_default().contains(expected), "{query}");
+    }
+
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lantern2019"}));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
+    let command = state.palette.unwrap();
+    assert_eq!(command.action, Some(PickerActionId::OpenReference));
+    assert_eq!(command.uri.as_deref(), Some("https://example.net/invented"));
+    assert_eq!(state.citation[0].row.id, item("lantern2019"));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":">details"}));
+    assert!(state.sections[0].rows.iter().any(|row| row.title.contains("Peek")));
+    let state = act(&mut picker, &engine, json!({"intent":"run-palette"}));
+    assert!(state.reads_as.unwrap_or_default().contains("Amber Lantern"));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
+    assert_eq!(state.palette.unwrap().action, Some(PickerActionId::Settings));
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":">nothing matches this"}),
+    );
+    assert!(state.palette.unwrap().action.is_none());
+}

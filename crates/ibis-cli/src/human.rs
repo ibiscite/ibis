@@ -1073,6 +1073,9 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
         collections: vec![],
         shorthand: None,
         kept_words: false,
+        parsed_query: Default::default(),
+        ignored: Vec::new(),
+        hint: None,
         source_health: SourceHealth::of(std::iter::empty()),
     })))
 }

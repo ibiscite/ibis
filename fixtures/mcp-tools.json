@@ -45,7 +45,7 @@
           "type": "integer"
         },
         "query": {
-          "description": "An author surname, title words, a year or a key.",
+          "description": "Words, quoted phrases, or filters. Use a:author, t:title, j:journal, k:key, #tag, y:2019..2021, y:>2018, type:book|article, in:collection, has:pdf, lib:library, -a:smith or sort:-year. A DOI, URL, ISBN or key can select a record directly.",
           "minLength": 1,
           "type": "string"
         },
@@ -133,6 +133,24 @@
                   "ref",
                   "partial",
                   "typo"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "ignored": {
+              "items": {
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  },
+                  "token": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token",
+                  "reason"
                 ],
                 "type": "object"
               },
