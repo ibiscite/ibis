@@ -32,7 +32,7 @@ final class PickerStore: ObservableObject {
         case operation(Error)
         case libraryChoice(LibrarySources)
         case copy
-        case screenRecording
+        case screenRecording(offersCopiedScreenshot: Bool)
 
         @MainActor var text: String? {
             switch self {
@@ -46,8 +46,10 @@ final class PickerStore: ObservableObject {
 
     @Published private var failure: Failure?
     @Published private var copiedScreenshot = false
-    private let screenSnip = ScreenSnip()
+    @Published private var readingScreen = false
+    private var screenSnip: ScreenSnip?
     private var screenSearch: Task<Void, Never>?
+    private var screenTextFromClipboard = false
     private var shownPrompt: (UInt64, NoticePrompt)?
     private var availableNoticeOffers: [NoticePrompt] = []
     /// A staged update the next picker may offer to restart into.
@@ -221,12 +223,16 @@ final class PickerStore: ObservableObject {
 
     /// Native failures that cannot be included in an engine reply.
     var clientProblem: String? { failure?.text }
-    var screenRecordingFix: String? {
-        if case .screenRecording? = failure { return PickerWords.text(.allowScreenRecording) }
-        return nil
+    var screenRecordingFixes: [PickerFix] {
+        guard case .screenRecording(let offersCopiedScreenshot)? = failure else { return [] }
+        return offersCopiedScreenshot ? [.allowScreenRecording, .useCopiedScreenshot] : [.allowScreenRecording]
     }
-    var readsAs: String? { copiedScreenshot ? PickerWords.text(.copiedScreenshot) : state?.readsAs }
+    var readsAs: String? {
+        if readingScreen { return PickerWords.text(.readingScreenText) }
+        return copiedScreenshot ? PickerWords.text(.copiedScreenshot) : state?.readsAs
+    }
     var isSearchingScreen: Bool { screenSearch != nil }
+    var isCapturingScreen: Bool { screenSnip != nil }
 
     var engineNotice: PickerNotice? {
         guard clientProblem == nil, let notice = state?.notice else { return nil }
@@ -457,9 +463,7 @@ final class PickerStore: ObservableObject {
 
     func dismiss(forDelivery: Bool = false) {
         announcer.cancel()
-        screenSearch?.cancel()
-        screenSearch = nil
-        screenSnip.cancel()
+        cancelScreenSearch(dismissing: panel)
         copiedScreenshot = false
         openingGeneration &+= 1
         let wasOpen = opening != nil
@@ -690,6 +694,7 @@ final class PickerStore: ObservableObject {
 
     func type(_ text: String, selectionSeed: Bool = false) {
         guard text != query else { return }
+        if readingScreen { cancelScreenSearch() }
         if isOpening { editedDuringOpen = true }
         self.selectionSeed = selectionSeed
         query = text
@@ -699,49 +704,85 @@ final class PickerStore: ObservableObject {
     }
 
     func searchFromScreen() {
-        guard !isSearchingScreen, let panel, panel.pickerIsOpen else { return }
-        let draw = ScreenSnip.canCapture
-        guard draw || ScreenText.hasCopiedImage else {
-            failure = .screenRecording
+        guard !isSearchingScreen, panel?.pickerIsOpen == true else { return }
+        if ScreenSnip.canCapture {
+            startScreenSearch(copied: false)
+        } else {
+            showScreenRecordingChoices()
             ScreenSnip.requestAccessOnce()
-            return
         }
+    }
+
+    func useCopiedScreenshot() {
+        guard screenRecordingFixes.contains(.useCopiedScreenshot), canRun(.searchFromScreen) else { return }
+        startScreenSearch(copied: true)
+    }
+
+    private func showScreenRecordingChoices() {
+        failure = .screenRecording(offersCopiedScreenshot: ScreenText.hasCopiedImage)
+    }
+
+    private func startScreenSearch(copied: Bool) {
+        guard !isSearchingScreen, let panel, panel.pickerIsOpen else { return }
         pendingReturn = nil
         closeEditing(refocus: false)
+        let snip = copied ? nil : ScreenSnip()
+        screenSnip = snip
+        readingScreen = copied
+        failure = nil
         screenSearch = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
-            panel.suspendForScreenSearch()
             defer {
                 if !Task.isCancelled {
                     screenSearch = nil
-                    panel.focusSearch()
+                    readingScreen = false
                 }
             }
             do {
                 let lines: [String]
-                if draw {
-                    guard let image = try await screenSnip.capture() else { return }
+                if let snip {
+                    panel.prepareForScreenCapture()
+                    let image: CGImage?
+                    do {
+                        defer {
+                            if !Task.isCancelled {
+                                screenSnip = nil
+                                panel.fitHeight()
+                                panel.focusSearch()
+                            }
+                        }
+                        image = try await snip.capture()
+                        try Task.checkCancellation()
+                        readingScreen = image != nil
+                    }
+                    guard let image else { return }
                     lines = try await ScreenText.read(image)
                 } else {
-                    guard let copied = try await ScreenText.readCopiedImage() else {
-                        guard !Task.isCancelled else { return }
-                        failure = .screenRecording
-                        ScreenSnip.requestAccessOnce()
+                    panel.focusSearch()
+                    guard let recognized = try await ScreenText.readCopiedImage() else {
+                        if !Task.isCancelled { showScreenRecordingChoices() }
                         return
                     }
-                    lines = copied
+                    lines = recognized
                 }
                 try Task.checkCancellation()
-                failure = nil
+                readingScreen = false
+                screenTextFromClipboard = copied
                 send(.screenText(lines: lines))
                 await pump?.value
-                if !Task.isCancelled, failure == nil, state?.status.contains(where: { $0.cause == .noScreenText }) == false {
-                    copiedScreenshot = !draw
-                }
             } catch {
                 if !Task.isCancelled { failure = .operation(error) }
             }
         }
+    }
+
+    private func cancelScreenSearch(dismissing picker: PickerPanel? = nil) {
+        guard let screenSearch else { return }
+        screenSearch.cancel()
+        self.screenSearch = nil
+        screenSnip?.cancel(dismissing: picker)
+        screenSnip = nil
+        readingScreen = false
     }
 
     /// Intents go to the engine one at a time, in order. Typing coalesces:
@@ -834,9 +875,11 @@ final class PickerStore: ObservableObject {
 
     private func apply(_ next: PickerState, after intent: PickerIntent? = nil) {
         let previous = state
-        if case .screenText? = intent, !next.status.contains(where: { $0.cause == .noScreenText }) {
+        if case .screenText? = intent, query == previous?.query,
+           !next.status.contains(where: { $0.cause == .noScreenText }) {
             selectionSeed = false
             query = next.query
+            copiedScreenshot = screenTextFromClipboard
         }
         state = next
         if !showsList { resetResultsScroll() }
@@ -862,7 +905,7 @@ final class PickerStore: ObservableObject {
 
     /// ⇧↩ in search: what is typed and highlighted joins the citation; the field clears.
     func add() {
-        guard !practicing, !rows.isEmpty, editing == nil,
+        guard !isSearchingScreen, !practicing, !rows.isEmpty, editing == nil,
               !query.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(">") else { return }
         // A row already added stays as it is, and so does the search.
         if settled, let highlight, isAdded(highlight) { return }
@@ -959,6 +1002,7 @@ final class PickerStore: ObservableObject {
 
     /// Escape closes an open detail first, then returns to search or clears it.
     func escape(returningToSearch: Bool = false) -> Bool {
+        if readingScreen { cancelScreenSearch(); return true }
         if editing != nil { closeEditing(); return true }
         if peek != nil { peek = nil; return true }
         if returningToSearch, searchField != nil { focusSearch(); return true }
@@ -1014,7 +1058,7 @@ final class PickerStore: ObservableObject {
     }
 
     private func deliver(copyOnly: Bool, shown: IbisDelivery?, runAction: Bool = false) {
-        guard opening != nil, !isDelivering else { return }
+        guard opening != nil, !isDelivering, !isSearchingScreen else { return }
         if !settled {
             if pump == nil, !isOpening { send(.type(query: query)) }
             pendingReturn = (copyOnly, query, shown, state?.query == query && !isOpening ? highlight : nil, runAction)

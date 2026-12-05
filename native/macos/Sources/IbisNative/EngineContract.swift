@@ -622,6 +622,7 @@ enum PickerFix: String, Codable, Hashable, Sendable {
     case editLocator = "edit-locator"
     case editCitation = "edit-citation"
     case allowScreenRecording = "allow-screen-recording"
+    case useCopiedScreenshot = "use-copied-screenshot"
     case openZotero = "open-zotero"
     case allowPaste = "allow-paste"
 }

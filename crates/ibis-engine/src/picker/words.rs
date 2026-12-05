@@ -141,6 +141,11 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ),
         ("copiedScreenshot", "picker-native-copied-screenshot"),
         (
+            "useCopiedScreenshot",
+            ibis_core::contract::picker::PickerFix::UseCopiedScreenshot.label_id(),
+        ),
+        ("readingScreenText", "picker-native-reading-screen-text"),
+        (
             "pasteAccessibilityRequired",
             "picker-native-paste-accessibility-required",
         ),

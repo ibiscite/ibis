@@ -81,7 +81,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
                 PickerFix::EditLocator | PickerFix::EditCitation => PickerActionId::Page,
                 PickerFix::OpenZotero => PickerActionId::OpenSource,
                 PickerFix::AllowPaste => PickerActionId::AllowPaste,
-                PickerFix::AllowScreenRecording => return None,
+                PickerFix::AllowScreenRecording | PickerFix::UseCopiedScreenshot => return None,
             })
         }),
         None => None,
@@ -427,8 +427,10 @@ mod tests {
 
     #[test]
     fn skips_retired_prompts_and_tips_during_search() {
-        let mut memory = NoticeMemory::default();
-        memory.openings = 4;
+        let mut memory = NoticeMemory {
+            openings: 4,
+            ..NoticeMemory::default()
+        };
         memory.retired.insert(OpenAtLogin);
         let mut opening = NoticeOpening::begin(&mut memory);
         let candidates = || NoticeCandidates {

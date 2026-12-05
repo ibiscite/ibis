@@ -6,11 +6,12 @@ yourself in the app. It has no account or crash-upload service. This page descri
 
 ## What Ibis reads and writes
 
-**Search from Screen** reads only the area you draw or, on macOS while Screen
-Recording access is unavailable, a screenshot you copied. Ibis recognizes the
-text on your device and releases the image as soon as it has read it. Neither
-the image nor the text is saved to disk or sent off the device. Ibis uses
-Screen Recording only to capture the box you draw.
+**Search from Screen** reads only the area you draw or, on macOS, a screenshot
+you explicitly choose to read with **Use Copied Screenshot**. Ibis hides its
+windows before you draw so you can see the area that will be captured. It
+recognizes text on your device and releases the image when reading finishes or
+is cancelled. Neither the image nor the text is saved to disk or sent off the
+device. Ibis uses Screen Recording only to capture the box you draw.
 
 - **Libraries:** chosen files or selected Zotero personal/group libraries.
   Setup can inspect Zotero configuration and its local API greeting. When

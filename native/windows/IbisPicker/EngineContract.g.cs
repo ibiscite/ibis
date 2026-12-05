@@ -1144,7 +1144,7 @@ public sealed partial record PickerEntry(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(PickerFixConverter))]
-public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation, AllowScreenRecording, OpenZotero, AllowPaste }
+public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation, AllowScreenRecording, UseCopiedScreenshot, OpenZotero, AllowPaste }
 
 internal sealed class PickerFixConverter : JsonConverter<PickerFix>
 {
@@ -1158,6 +1158,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         "edit-locator" => PickerFix.EditLocator,
         "edit-citation" => PickerFix.EditCitation,
         "allow-screen-recording" => PickerFix.AllowScreenRecording,
+        "use-copied-screenshot" => PickerFix.UseCopiedScreenshot,
         "open-zotero" => PickerFix.OpenZotero,
         "allow-paste" => PickerFix.AllowPaste,
         _ => null,
@@ -1173,6 +1174,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         PickerFix.EditLocator => "edit-locator",
         PickerFix.EditCitation => "edit-citation",
         PickerFix.AllowScreenRecording => "allow-screen-recording",
+        PickerFix.UseCopiedScreenshot => "use-copied-screenshot",
         PickerFix.OpenZotero => "open-zotero",
         PickerFix.AllowPaste => "allow-paste",
         _ => throw new JsonException($"Unknown PickerFix {value}"),
