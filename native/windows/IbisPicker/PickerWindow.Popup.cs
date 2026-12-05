@@ -341,6 +341,7 @@ public sealed partial class PickerWindow
         CancelResultAnnouncement();
         bool shown = AppWindow.IsVisible;
         openFlyout?.Hide();
+        ClosePeek();
         if (shown && !forDelivery && !keepCapture)
         {
             pendingSearch = null;
