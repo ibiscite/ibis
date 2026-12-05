@@ -538,7 +538,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
+public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -573,8 +573,12 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "duplicate-record" => ErrorReason.DuplicateRecord,
         "rejected-record" => ErrorReason.RejectedRecord,
         "no-attachment-text" => ErrorReason.NoAttachmentText,
+        "no-pdf-text" => ErrorReason.NoPdfText,
         "attachment-outside-library" => ErrorReason.AttachmentOutsideLibrary,
         "no-such-pages" => ErrorReason.NoSuchPages,
+        "quote-not-found" => ErrorReason.QuoteNotFound,
+        "quote-needs-pdf" => ErrorReason.QuoteNeedsPdf,
+        "quote-multiple-pages" => ErrorReason.QuoteMultiplePages,
         "destination-exists" => ErrorReason.DestinationExists,
         "destination-unwritable" => ErrorReason.DestinationUnwritable,
         "source-not-found" => ErrorReason.SourceNotFound,
@@ -617,8 +621,12 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.DuplicateRecord => "duplicate-record",
         ErrorReason.RejectedRecord => "rejected-record",
         ErrorReason.NoAttachmentText => "no-attachment-text",
+        ErrorReason.NoPdfText => "no-pdf-text",
         ErrorReason.AttachmentOutsideLibrary => "attachment-outside-library",
         ErrorReason.NoSuchPages => "no-such-pages",
+        ErrorReason.QuoteNotFound => "quote-not-found",
+        ErrorReason.QuoteNeedsPdf => "quote-needs-pdf",
+        ErrorReason.QuoteMultiplePages => "quote-multiple-pages",
         ErrorReason.DestinationExists => "destination-exists",
         ErrorReason.DestinationUnwritable => "destination-unwritable",
         ErrorReason.SourceNotFound => "source-not-found",

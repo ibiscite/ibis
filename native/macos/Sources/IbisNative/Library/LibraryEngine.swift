@@ -24,6 +24,7 @@ enum LibraryAttachmentText: String, Hashable, Sendable {
     case notLocal = "not-local"
     case notPdf = "not-pdf"
     case damaged
+    case noText = "no-text"
     case timedOut = "timed-out"
     case unknown
 
@@ -40,6 +41,7 @@ enum LibraryAttachmentText: String, Hashable, Sendable {
         case .notLocal: "PDF can’t be read as a local file"
         case .notPdf: "File isn’t a PDF"
         case .damaged: "PDF is damaged"
+        case .noText: "This PDF has no text to search; it may be a scan that needs OCR."
         case .timedOut: "Reading PDF text timed out"
         }
     }
@@ -49,11 +51,12 @@ struct LibraryPassage: Decodable, Equatable, Sendable {
     let pdfPage: UInt32?
     let citePage: String?
     let text: String
+    let quote: String
 
     enum CodingKeys: String, CodingKey {
         case pdfPage = "pdf_page"
         case citePage = "cite_page"
-        case text
+        case text, quote
     }
 }
 
@@ -85,14 +88,18 @@ struct LibraryPagePreview: Decodable, Sendable {
     }
 }
 
+struct LibraryQuote: Decodable, Sendable {
+    let text: String?
+    let notice: String
+}
+
 enum LibraryEvidenceError: LocalizedError {
-    case changed, referenceChanged, noPrintedPage, noPhysicalPage
+    case changed, referenceChanged, noPhysicalPage
 
     var errorDescription: String? {
         switch self {
         case .changed: "This PDF or passage has changed. Search again to find it."
         case .referenceChanged: "This reference has changed. Find it in the picker and open Library again."
-        case .noPrintedPage: "Ibis couldn’t verify a printed page for this passage."
         case .noPhysicalPage: "Ibis couldn’t determine where this passage is in the PDF."
         }
     }
@@ -197,49 +204,29 @@ final class LibraryEngine: @unchecked Sendable {
         }
     }
 
-    func cite(_ match: LibraryMatch) async throws -> String {
-        struct Cite: Encodable {
-            struct Item: Encodable {
-                let item: ItemRef
-                let expectedCite: String
-                let locator: Locator
+    func quote(_ match: LibraryMatch, page: String? = nil) async throws -> LibraryQuote {
+        struct Quote: Encodable {
+            let attachment: String
+            let quote: String
+            let pdfPage: UInt32
+            let page: String?
+            let expectedCite: String
 
-                enum CodingKeys: String, CodingKey {
-                    case item, locator
-                    case expectedCite = "expected_cite"
-                }
+            enum CodingKeys: String, CodingKey {
+                case attachment, quote, page
+                case pdfPage = "pdf_page"
+                case expectedCite = "expected_cite"
             }
-
-            struct Output: Encodable {
-                let kind = "csl"
-                let style = "apa"
-            }
-
-            let items: [Item]
-            let output = Output()
-            let strict = true
-        }
-        struct Citation: Decodable {
-            let text: String
         }
 
-        guard let printedPage = match.passage.citePage else { throw LibraryEvidenceError.noPrintedPage }
-        try await confirm(match)
-        let source = match.search.attachment.source
-        let item = Cite.Item(item: source.item, expectedCite: source.citeFingerprint,
-                             locator: Locator(term: .page, value: printedPage))
+        guard let pdfPage = match.passage.pdfPage else { throw LibraryEvidenceError.noPhysicalPage }
+        let attachment = match.search.attachment
         do {
-            let citation: Citation = try await call("cite", Cite(items: [item]))
-            return citation.text
+            return try await call("quote", Quote(attachment: attachment.id, quote: match.passage.quote,
+                                                pdfPage: pdfPage, page: page, expectedCite: attachment.source.citeFingerprint))
         } catch let rejection as Rejected where rejection.data?.strictCause?.error == "changed-item" {
             throw LibraryEvidenceError.referenceChanged
-        }
-    }
-
-    private func confirm(_ match: LibraryMatch) async throws {
-        // find-in checks the attachment's identity against the current content.
-        let current = try await find(match.search)
-        guard current.matches.contains(where: { $0.passage == match.passage }) else {
+        } catch let rejection as Rejected where rejection.attachmentChanged {
             throw LibraryEvidenceError.changed
         }
     }

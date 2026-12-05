@@ -367,6 +367,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -374,6 +379,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -1869,6 +1889,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -1876,6 +1901,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -3552,6 +3592,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -3559,6 +3604,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -5714,6 +5774,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -5721,6 +5786,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -7894,6 +7974,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -7901,6 +7986,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -9250,6 +9350,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -9257,6 +9362,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -10314,6 +10434,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -10321,6 +10446,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -11551,6 +11691,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -11558,6 +11703,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -12341,7 +12501,7 @@
                 "type": "boolean"
               },
               "id": {
-                "description": "Pass to `read` or `find-in` while the library's content, attachment\nrevision and indexed text remain unchanged.",
+                "description": "Pass to `read`, `find-in` or `quote` while the library's content, attachment\nrevision and indexed text remain unchanged.",
                 "type": "string"
               },
               "media_type": {
@@ -12560,6 +12720,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -12567,6 +12732,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -13245,6 +13425,11 @@
                 "type": "string"
               },
               {
+                "const": "no-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "timed-out",
                 "description": "Reading the PDF took longer than ten seconds.",
                 "type": "string"
@@ -13498,6 +13683,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -13505,6 +13695,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -14429,6 +14634,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -14436,6 +14646,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -14570,13 +14795,18 @@
                   "null"
                 ]
               },
+              "quote": {
+                "description": "The words that matched, normalized for quoting, without the surrounding text.",
+                "type": "string"
+              },
               "text": {
                 "description": "About 400 characters around the words, on one line.",
                 "type": "string"
               }
             },
             "required": [
-              "text"
+              "text",
+              "quote"
             ],
             "type": "object"
           },
@@ -15131,6 +15361,951 @@
     },
     {
       "contract": 1,
+      "method": "quote",
+      "needs": "attachment-text",
+      "network": "offline",
+      "palette": [
+        "attachment"
+      ],
+      "params": {
+        "$defs": {
+          "Fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "Copyable quotation and citation from one reference's PDF attachment.",
+        "properties": {
+          "attachment": {
+            "description": "The attachment id from `outline`. It identifies both the reference and the PDF.",
+            "type": "string"
+          },
+          "expected_cite": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The citation fingerprint of a reference already selected by the caller."
+          },
+          "page": {
+            "description": "A printed page supplied by the reader when the PDF's label is unknown.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pdf_page": {
+            "description": "The physical PDF page, from 1, to choose a match when it occurs more than once.",
+            "format": "uint32",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "quote": {
+            "description": "The words to quote, or `quote` from a `find-in` passage.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "style": {
+            "description": "The CSL style for the citation. Omitted uses APA.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "attachment",
+          "quote"
+        ],
+        "title": "QuoteRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "CitationSurface": {
+            "description": "Wording context only; operations choose their recovery before presentation.",
+            "enum": [
+              "bibliography"
+            ],
+            "type": "string"
+          },
+          "ErrorCode": {
+            "enum": [
+              "usage",
+              "bad-input",
+              "not-found",
+              "source-unavailable",
+              "resource-limit",
+              "newer-format",
+              "internal",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "ErrorReason": {
+            "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
+            "oneOf": [
+              {
+                "const": "strict-citation",
+                "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
+                "type": "string"
+              },
+              {
+                "const": "unknown-style",
+                "description": "No style has the requested id; `styles` lists them.",
+                "type": "string"
+              },
+              {
+                "const": "unknown-output",
+                "description": "No output has the requested id; `outputs` lists them.",
+                "type": "string"
+              },
+              {
+                "const": "unknown-locale",
+                "description": "The requested locale is not bundled; `styles` lists the locales.",
+                "type": "string"
+              },
+              {
+                "const": "duplicate-key",
+                "description": "The key is repeated in a library, so every entry under it is skipped.",
+                "type": "string"
+              },
+              {
+                "const": "damaged-entry",
+                "description": "The entry with this key is damaged, so it is skipped; the library's\nwarnings say where and why.",
+                "type": "string"
+              },
+              {
+                "const": "ambiguous-key",
+                "description": "Several references share the key.",
+                "type": "string"
+              },
+              {
+                "const": "missing-key",
+                "description": "A key output needs a citation key this reference does not have.",
+                "type": "string"
+              },
+              {
+                "const": "missing-file",
+                "description": "The selected library file was moved, renamed or removed.",
+                "type": "string"
+              },
+              {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
+                "const": "app-missing",
+                "description": "The program started as the Ibis app does not exist.",
+                "type": "string"
+              },
+              {
+                "const": "not-ibis",
+                "description": "The program started as the Ibis app is not Ibis.",
+                "type": "string"
+              },
+              {
+                "const": "no-answer",
+                "description": "The Ibis app started but did not confirm the request in time.",
+                "type": "string"
+              },
+              {
+                "const": "settings-read-timeout",
+                "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-sharing-off",
+                "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-profile-needed",
+                "description": "Zotero is closed and which profile to read is not settled; name one.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-needs-opening",
+                "description": "A closed read is unsafe or impossible here; opening Zotero is the fix.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-not-found",
+                "description": "No Zotero library is on this computer.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-no-space",
+                "description": "A closed read needs a private copy and there is no room for it.",
+                "type": "string"
+              },
+              {
+                "const": "csv-template",
+                "description": "A CSV file's first row does not name the columns of Ibis's template.",
+                "type": "string"
+              },
+              {
+                "const": "library-cut-short",
+                "description": "Nothing has the key in what was read, and a library was too large to read whole.",
+                "type": "string"
+              },
+              {
+                "const": "unknown-format",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
+                "type": "string"
+              },
+              {
+                "const": "duplicate-record",
+                "description": "Two records a request sends share an `id`, `1` and `\"1\"` included.",
+                "type": "string"
+              },
+              {
+                "const": "rejected-record",
+                "description": "A record a request sends was not valid CSL-JSON, so none is cited.",
+                "type": "string"
+              },
+              {
+                "const": "no-attachment-text",
+                "description": "The attachment has no text Ibis can read: Zotero has not indexed it,\nit is a link, or its file is missing, damaged or one Ibis cannot read.",
+                "type": "string"
+              },
+              {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
+                "const": "attachment-outside-library",
+                "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
+                "type": "string"
+              },
+              {
+                "const": "no-such-pages",
+                "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "destination-exists",
+                "description": "Something is already where a pack of references was to be written;\nIbis never replaces it.",
+                "type": "string"
+              },
+              {
+                "const": "destination-unwritable",
+                "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
+                "type": "string"
+              },
+              {
+                "const": "source-not-found",
+                "description": "No built-in or explicitly configured adapter could be started.",
+                "type": "string"
+              },
+              {
+                "const": "source-manager-closed",
+                "description": "The reference manager must be open to be read.",
+                "type": "string"
+              },
+              {
+                "const": "source-library-needed",
+                "description": "Several of the manager's libraries could be meant; name one.",
+                "type": "string"
+              },
+              {
+                "const": "source-library-not-found",
+                "description": "None of the manager's libraries has the name given.",
+                "type": "string"
+              },
+              {
+                "const": "source-permission",
+                "description": "The operating system did not let Ibis ask the reference manager.",
+                "type": "string"
+              },
+              {
+                "const": "source-failed",
+                "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+                "type": "string"
+              }
+            ]
+          },
+          "FocusTarget": {
+            "enum": [
+              "format-picker",
+              "library-picker",
+              "source-file",
+              "zotero-sharing-help",
+              "search",
+              "results",
+              "locator",
+              "citation",
+              "citation-form",
+              "session-references",
+              "language",
+              "recovery-action",
+              "project-name",
+              "project-menu",
+              "settings",
+              "request"
+            ],
+            "type": "string"
+          },
+          "HealthStatus": {
+            "oneOf": [
+              {
+                "enum": [
+                  "ok",
+                  "findings"
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "LibraryId": {
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "Message": {
+            "properties": {
+              "args": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "context": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CitationSurface"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "args"
+            ],
+            "type": "object"
+          },
+          "NoRecoveryReason": {
+            "enum": [
+              "cancelled",
+              "in-progress"
+            ],
+            "type": "string"
+          },
+          "Recovery": {
+            "description": "Exactly one next action; absence must have an explicit, machine-readable reason.",
+            "oneOf": [
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-output",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-style",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-form",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "locate-file",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-library",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "open-zotero-sharing-help",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "open-zotero",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "retry",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-project",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "rename-project",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "remove-project",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "reopen-project-menu",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "finish-editor-request",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "review-settings",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "edit-citation",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "edit-locator",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "edit-input",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "search-references",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "select-references",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "reduce-selection",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "remove-references",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "close",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-locale",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "review-library",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "free-disk-space",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "upgrade-ibis",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-backup",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "download-file",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose-shortcut",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "open-ibis",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "restart-session",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "list-proposals",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "propose-again",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "none",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "$ref": "#/$defs/NoRecoveryReason"
+                  }
+                },
+                "required": [
+                  "action",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "SourceFinding": {
+            "description": "A problem with one library a result consulted. Codes only: no source text.",
+            "oneOf": [
+              {
+                "description": "The library changed and could not be read again; the result used the\nreferences from its last successful read.",
+                "properties": {
+                  "code": {
+                    "const": "refresh-failed",
+                    "type": "string"
+                  },
+                  "error": {
+                    "$ref": "#/$defs/ErrorCode"
+                  },
+                  "focus": {
+                    "$ref": "#/$defs/FocusTarget"
+                  },
+                  "last_successful_read_ms": {
+                    "format": "uint64",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "library": {
+                    "$ref": "#/$defs/LibraryId"
+                  },
+                  "message": {
+                    "$ref": "#/$defs/Message"
+                  },
+                  "reason": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/ErrorReason"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recovery": {
+                    "$ref": "#/$defs/Recovery"
+                  }
+                },
+                "required": [
+                  "code",
+                  "library",
+                  "error",
+                  "message",
+                  "recovery",
+                  "focus",
+                  "last_successful_read_ms"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Entries were skipped or read with problems; `ibis libraries` lists them.",
+                "properties": {
+                  "code": {
+                    "const": "source-warnings",
+                    "type": "string"
+                  },
+                  "count": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "library": {
+                    "$ref": "#/$defs/LibraryId"
+                  }
+                },
+                "required": [
+                  "code",
+                  "library",
+                  "count"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "SourceHealth": {
+            "description": "Whether the sources behind one result were healthy, read from the same\nlibrary state the result came from: a later refresh never changes it.",
+            "properties": {
+              "findings": {
+                "description": "One entry per problem, in library order; empty when `status` is `ok`.",
+                "items": {
+                  "$ref": "#/$defs/SourceFinding"
+                },
+                "type": "array"
+              },
+              "status": {
+                "$ref": "#/$defs/HealthStatus"
+              }
+            },
+            "required": [
+              "status",
+              "findings"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A result with the health of the sources it consulted.",
+        "properties": {
+          "cite_page": {
+            "description": "The PDF's verified printed label, if available.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notice": {
+            "description": "Where the quotation was found and whether the printed page needs checking.",
+            "type": "string"
+          },
+          "pdf_page": {
+            "description": "The physical page, from 1.",
+            "format": "uint32",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "quote": {
+            "description": "The PDF's wording and case, with whitespace, ligatures and line-end hyphenation normalized.",
+            "type": "string"
+          },
+          "source_health": {
+            "$ref": "#/$defs/SourceHealth"
+          },
+          "text": {
+            "description": "The quotation and formatted citation, ready to paste. Null without a printed page to cite.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "quote",
+          "pdf_page",
+          "notice",
+          "source_health"
+        ],
+        "title": "Checked",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
       "method": "share",
       "needs": "records",
       "network": "offline",
@@ -15429,6 +16604,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -15436,6 +16616,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -17341,6 +18536,7 @@
               "outline",
               "read",
               "find-in",
+              "quote",
               "share",
               "fields",
               "styles",
@@ -17384,6 +18580,7 @@
               "outline",
               "read",
               "find-in",
+              "quote",
               "share",
               "fields",
               "styles",
@@ -17542,6 +18739,7 @@
               "outline",
               "read",
               "find-in",
+              "quote",
               "share",
               "fields",
               "styles",
@@ -17679,7 +18877,7 @@
                 "type": "boolean"
               },
               "id": {
-                "description": "Pass to `read` or `find-in` while the library's content, attachment\nrevision and indexed text remain unchanged.",
+                "description": "Pass to `read`, `find-in` or `quote` while the library's content, attachment\nrevision and indexed text remain unchanged.",
                 "type": "string"
               },
               "media_type": {
@@ -17820,6 +19018,49 @@
             "type": "object"
           },
           "Checked11": {
+            "description": "A result with the health of the sources it consulted.",
+            "properties": {
+              "cite_page": {
+                "description": "The PDF's verified printed label, if available.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "notice": {
+                "description": "Where the quotation was found and whether the printed page needs checking.",
+                "type": "string"
+              },
+              "pdf_page": {
+                "description": "The physical page, from 1.",
+                "format": "uint32",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "quote": {
+                "description": "The PDF's wording and case, with whitespace, ligatures and line-end hyphenation normalized.",
+                "type": "string"
+              },
+              "source_health": {
+                "$ref": "#/$defs/SourceHealth"
+              },
+              "text": {
+                "description": "The quotation and formatted citation, ready to paste. Null without a printed page to cite.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "quote",
+              "pdf_page",
+              "notice",
+              "source_health"
+            ],
+            "type": "object"
+          },
+          "Checked12": {
             "description": "A result with the health of the sources it consulted.",
             "properties": {
               "files": {
@@ -19112,6 +20353,11 @@
                 "type": "string"
               },
               {
+                "const": "no-pdf-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "attachment-outside-library",
                 "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
                 "type": "string"
@@ -19119,6 +20365,21 @@
               {
                 "const": "no-such-pages",
                 "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The words were not found together on a PDF page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-needs-pdf",
+                "description": "Only PDFs can supply a quotation with a verified physical page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-multiple-pages",
+                "description": "The words occur on more than one PDF page.",
                 "type": "string"
               },
               {
@@ -20337,6 +21598,7 @@
               "outline",
               "read",
               "find-in",
+              "quote",
               "share",
               "fields",
               "styles",
@@ -20700,13 +21962,18 @@
                   "null"
                 ]
               },
+              "quote": {
+                "description": "The words that matched, normalized for quoting, without the surrounding text.",
+                "type": "string"
+              },
               "text": {
                 "description": "About 400 characters around the words, on one line.",
                 "type": "string"
               }
             },
             "required": [
-              "text"
+              "text",
+              "quote"
             ],
             "type": "object"
           },
@@ -22016,6 +23283,11 @@
                 "type": "string"
               },
               {
+                "const": "no-text",
+                "description": "The PDF has no searchable text.",
+                "type": "string"
+              },
+              {
                 "const": "timed-out",
                 "description": "Reading the PDF took longer than ten seconds.",
                 "type": "string"
@@ -22364,6 +23636,9 @@
           },
           {
             "$ref": "#/$defs/Checked11"
+          },
+          {
+            "$ref": "#/$defs/Checked12"
           },
           {
             "$ref": "#/$defs/FieldsResult"

@@ -21,6 +21,7 @@ fn every_method_refuses_a_field_it_does_not_know() {
         Method::Outline => json!({"item":{"by":"key","value":"one"}}),
         Method::Read => json!({"attachment":"att:invented"}),
         Method::FindIn => json!({"attachment":"att:invented","query":"lantern"}),
+        Method::Quote => json!({"attachment":"att:invented","quote":"lantern"}),
         Method::Share => json!({"items":[{"by":"key","value":"one"}]}),
         Method::Fields => json!({"app":"word","style":"apa","fields":[]}),
         Method::Styles | Method::Outputs => json!({}),

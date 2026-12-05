@@ -4,8 +4,8 @@ use crate::outputs::OutputsResult;
 use crate::request::*;
 use crate::service::{
     Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FieldsRequest, FieldsResult,
-    FindInResult, LibrariesResult, OutlineResult, ProjectResult, ReadResult, Reply, SearchResult, ShareResult,
-    StylesResult, answers, parameters,
+    FindInResult, LibrariesResult, OutlineResult, ProjectResult, QuoteResult, ReadResult, Reply, SearchResult,
+    ShareResult, StylesResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
@@ -370,6 +370,14 @@ rows! {
             network: Offline,
             palette: [Attachment],
         }
+        /// Words from a PDF, their page, and text ready to paste with a citation when the printed page is known.
+        Quote "quote": QuoteRequest => Checked<QuoteResult> {
+            answer: answers::quote,
+            reply: Reply::Quote,
+            needs: AttachmentText,
+            network: Offline,
+            palette: [Attachment],
+        }
         /// A pack of references to hand to someone: a reading list, a `.bib` and, when asked, their PDFs.
         Share "share": ShareRequest => Checked<ShareResult> {
             answer: answers::share,
@@ -531,6 +539,7 @@ mod tests {
         }
         check::<methods::Libraries>();
         check::<methods::FindIn>();
+        check::<methods::Quote>();
         check::<methods::Call>();
     }
 
