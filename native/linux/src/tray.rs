@@ -6,6 +6,8 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue, Str, Value},
 };
 
+use crate::icons;
+
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const ITEM: &str = "/StatusNotifierItem";
 const MENU: &str = "/MenuBar";
@@ -25,7 +27,13 @@ impl Action {
     ];
 }
 
-struct Item(mpsc::UnboundedSender<Action>);
+type IconPixmap = (i32, i32, Vec<u8>);
+
+struct Item {
+    actions: mpsc::UnboundedSender<Action>,
+    theme_path: String,
+    pixmaps: Vec<IconPixmap>,
+}
 
 #[zbus::interface(name = "org.kde.StatusNotifierItem")]
 impl Item {
@@ -51,7 +59,21 @@ impl Item {
 
     #[zbus(property)]
     fn icon_name(&self) -> &str {
-        crate::application_id()
+        if self.theme_path.is_empty() {
+            ""
+        } else {
+            icons::SYMBOLIC_NAME
+        }
+    }
+
+    #[zbus(property)]
+    fn icon_theme_path(&self) -> &str {
+        &self.theme_path
+    }
+
+    #[zbus(property)]
+    fn icon_pixmap(&self) -> Vec<IconPixmap> {
+        self.pixmaps.clone()
     }
 
     #[zbus(property)]
@@ -65,7 +87,7 @@ impl Item {
     }
 
     fn activate(&self, _x: i32, _y: i32) {
-        let _ = self.0.send(Action::Open);
+        let _ = self.actions.send(Action::Open);
     }
 
     fn secondary_activate(&self, _x: i32, _y: i32) {
@@ -182,17 +204,23 @@ impl Menu {
     }
 }
 
-pub async fn start() -> zbus::Result<Option<(Connection, mpsc::UnboundedReceiver<Action>)>> {
+pub async fn start() -> zbus::Result<Option<(Connection, mpsc::UnboundedReceiver<Action>, Option<icons::PanelTheme>)>> {
     let connection = Connection::session().await?;
     let watcher = Proxy::new(&connection, WATCHER, "/StatusNotifierWatcher", WATCHER).await?;
     if !watcher.get_property::<bool>("IsStatusNotifierHostRegistered").await? {
         return Ok(None);
     }
     let (send, receive) = mpsc::unbounded_channel();
-    connection.object_server().at(ITEM, Item(send.clone())).await?;
+    let panel = icons::PanelTheme::export();
+    let item = Item {
+        actions: send.clone(),
+        theme_path: panel.as_ref().map_or("", icons::PanelTheme::path).to_owned(),
+        pixmaps: icons::tray_pixmaps(),
+    };
+    connection.object_server().at(ITEM, item).await?;
     connection.object_server().at(MENU, Menu(send)).await?;
     watcher.call::<_, _, ()>("RegisterStatusNotifierItem", &(ITEM,)).await?;
-    Ok(Some((connection, receive)))
+    Ok(Some((connection, receive, panel)))
 }
 
 #[cfg(test)]
@@ -216,6 +244,7 @@ mod tests {
     #[gtk::test]
     #[ignore = "requires a disposable session bus"]
     fn tray_host_reads_and_runs_the_picker_actions() {
+        icons::register();
         gtk::glib::MainContext::default().block_on(async {
             let host = zbus::connection::Builder::session()
                 .unwrap()
@@ -226,11 +255,31 @@ mod tests {
                 .build()
                 .await
                 .unwrap();
-            let (item, mut actions) = start().await.unwrap().unwrap();
+            let (item, mut actions, theme) = start().await.unwrap().unwrap();
+            let theme = theme.unwrap();
             let owner = item.unique_name().unwrap().as_str();
             let item_proxy = Proxy::new(&host, owner, ITEM, "org.kde.StatusNotifierItem")
                 .await
                 .unwrap();
+            let name: String = item_proxy.get_property("IconName").await.unwrap();
+            let path: String = item_proxy.get_property("IconThemePath").await.unwrap();
+            assert_eq!(name, icons::SYMBOLIC_NAME);
+            assert_eq!(path, theme.path());
+            let pixmaps: Vec<IconPixmap> = item_proxy.get_property("IconPixmap").await.unwrap();
+            assert_eq!(pixmaps.len(), 5);
+            for ((width, height, argb), size) in pixmaps.into_iter().zip([16, 22, 24, 32, 48]) {
+                assert_eq!(
+                    (width, height, argb.len()),
+                    (size, size, size as usize * size as usize * 4)
+                );
+                assert_eq!(argb[0], 0);
+                assert!(
+                    argb.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|pixel| pixel[0] == 255 && pixel[1] > pixel[2])
+                );
+            }
             let menu: OwnedObjectPath = item_proxy.get_property("Menu").await.unwrap();
             let menu_proxy = Proxy::new(&host, owner, menu.as_str(), "com.canonical.dbusmenu")
                 .await

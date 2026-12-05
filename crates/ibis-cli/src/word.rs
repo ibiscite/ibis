@@ -308,7 +308,7 @@ fn response(reader: &mut impl io::BufRead, port: u16, engine: &Engine) -> Result
     let call = protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))?;
     if !matches!(
         call.get("method").and_then(serde_json::Value::as_str),
-        Some("fields" | "clues" | "search")
+        Some("fields" | "clues" | "search" | "styles")
     ) {
         return Err(refuse(FORBIDDEN, "rpc-method"));
     }
@@ -346,6 +346,30 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/client.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/client.mjs"),
+        ),
+        "/vendor/web-components.min.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../plugins/word/vendor/web-components.min.js"),
+        ),
+        "/vendor/fluent-themes.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../plugins/word/vendor/fluent-themes.mjs"),
+        ),
+        "/vendor/LICENSE-fluent-web-components.txt" => (
+            "text/plain; charset=utf-8",
+            include_bytes!("../../../plugins/word/vendor/LICENSE-fluent-web-components.txt"),
+        ),
+        "/vendor/NOTICE-fluent-web-components.txt" => (
+            "text/plain; charset=utf-8",
+            include_bytes!("../../../plugins/word/vendor/NOTICE-fluent-web-components.txt"),
+        ),
+        "/vendor/LICENSE-fluent-tokens.txt" => (
+            "text/plain; charset=utf-8",
+            include_bytes!("../../../plugins/word/vendor/LICENSE-fluent-tokens.txt"),
+        ),
+        "/vendor/LICENSE-fluent-system-icons.txt" => (
+            "text/plain; charset=utf-8",
+            include_bytes!("../../../plugins/word/vendor/LICENSE-fluent-system-icons.txt"),
         ),
         "/favicon-16.png" => ("image/png", include_bytes!("../../../brand/exports/png/favicon-16.png")),
         "/favicon-32.png" => ("image/png", include_bytes!("../../../brand/exports/png/favicon-32.png")),
