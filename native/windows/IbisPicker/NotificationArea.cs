@@ -11,7 +11,7 @@ internal sealed class NotificationArea : IDisposable
     private const uint Add = 0, Modify = 1, Delete = 2, SetFocus = 3, SetVersion = 4;
     private const uint ContextMenu = 0x007B, Select = 0x0400, KeySelect = 0x0401;
     private readonly nint window;
-    private readonly bool shortcutRegistered;
+    private readonly Func<string?> openingLabel;
     private readonly Action<Command, nint> invoke;
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private nint icon;
@@ -22,10 +22,10 @@ internal sealed class NotificationArea : IDisposable
     internal bool IsRegistered { get; private set; }
     internal string? FindLibraryLabel { get; set; }
 
-    internal NotificationArea(nint window, bool shortcutRegistered, Action<Command, nint> invoke)
+    internal NotificationArea(nint window, Func<string?> openingLabel, Action<Command, nint> invoke)
     {
         this.window = window;
-        this.shortcutRegistered = shortcutRegistered;
+        this.openingLabel = openingLabel;
         this.invoke = invoke;
         Register();
     }
@@ -108,7 +108,7 @@ internal sealed class NotificationArea : IDisposable
             if (FindLibraryLabel is { } find)
                 AppendMenu(menu, 0, (nuint)Command.LocateLibrary, find.Replace("&", "&&"));
             string open = SettingsDeclaration.Text("open");
-            AppendMenu(menu, 0, (nuint)Command.Open, shortcutRegistered ? open + "\t" + PickerWindow.OpeningShortcut : open);
+            AppendMenu(menu, 0, (nuint)Command.Open, openingLabel() is { } shortcut ? open + "\t" + shortcut : open);
             AppendMenu(menu, 0, (nuint)Command.ScreenSearch, SettingsDeclaration.Text("searchFromScreen"));
             if (FindLibraryLabel is null)
                 AppendMenu(menu, 0, (nuint)Command.ChooseLibrary, SettingsDeclaration.Text("choose"));

@@ -563,7 +563,7 @@ public sealed partial class PickerWindow : Window
         // An app running as administrator refuses the paste; name it and its key.
         if (outcome == Delivery.ElevatedApp && !string.IsNullOrWhiteSpace(targetName))
             return SettingsDeclaration.Text("copiedElevatedApp").Replace("{IBIS_VALUE}", targetName);
-        string confirmation = copyConfirmation ?? SettingsDeclaration.Text("copied");
+        string confirmation = copyConfirmation ?? SettingsDeclaration.Text("copiedCtrlV");
         string? reason = outcome switch
         {
             Delivery.Copied => null,
@@ -583,8 +583,8 @@ public sealed partial class PickerWindow : Window
         // The shared words name the Mac's paste key; the copy confirmation
         // carries the engine's Windows key in the same place.
         const string macKey = "⌘V";
-        string copied = SettingsDeclaration.Text("copied");
-        string withReason = SettingsDeclaration.Text("copiedWithReason").Replace("{IBIS_VALUE}", SettingsDeclaration.Text(reason));
+        string copied = SettingsDeclaration.Text("copiedCtrlV");
+        string withReason = SettingsDeclaration.Text("copiedWithReasonCtrlV").Replace("{IBIS_VALUE}", SettingsDeclaration.Text(reason));
         int at = copied.IndexOf(macKey, StringComparison.Ordinal);
         if (at >= 0 && confirmation.Length >= copied.Length - macKey.Length &&
             confirmation.StartsWith(copied[..at], StringComparison.Ordinal) &&

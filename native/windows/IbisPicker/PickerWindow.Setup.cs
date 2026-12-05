@@ -103,7 +103,7 @@ public sealed partial class PickerWindow
             return;
         }
 
-        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, shortcutRegistered, () =>
+        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, () =>
         {
             welcomeWindow?.Close();
             ShowPopup(forceForeground: true);
@@ -128,7 +128,7 @@ public sealed partial class PickerWindow
         }
 
         Control? returnFocus = AppWindow.IsVisible ? origin : null;
-        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, shortcutRegistered, SearchSettings, OpenSettingsFile);
+        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, SearchSettings, OpenSettingsFile);
         settingsWindow = window;
         ApplyAppearance(window);
         window.Activated += (_, args) =>
@@ -283,6 +283,7 @@ public sealed partial class PickerWindow
             return;
         savedSettings = state;
         SetAppearance(state.Preferences.Appearance);
+        UseOpeningShortcut(state.Shortcut ?? OpeningShortcut.Default);
         if (settingsReadProblem is not null)
         {
             settingsReadProblem = null;
@@ -329,6 +330,49 @@ public sealed partial class PickerWindow
             finally
             {
                 origin.Complete(request, problem);
+            }
+        });
+    }
+
+    /// <summary>Registers the new opening shortcut beside the old one, then keeps whichever the engine saved.</summary>
+    private void ChangeOpeningShortcut(SettingsRows origin, string? binding)
+    {
+        string wanted = binding ?? OpeningShortcut.Default;
+        if (OpeningShortcut.Refusal(wanted, savedSettings?.Keys.SelectMany(key => key.Keys) ?? []) is { } refusal)
+        {
+            origin.CompleteOpening(SettingsDeclaration.Text(refusal));
+            return;
+        }
+        bool same = OpeningShortcut.Same(wanted, openingBinding);
+        if (changingOpening || (!same && !ReserveOpening(wanted)))
+        {
+            origin.CompleteOpening(SettingsDeclaration.Text("shortcutInUse"));
+            return;
+        }
+
+        changingOpening = true;
+        string? saveAs = OpeningShortcut.Same(wanted, OpeningShortcut.Default) ? null : wanted;
+        Enqueue(async client =>
+        {
+            string? problem = null;
+            bool saved = false;
+            try
+            {
+                problem = await ApplySettingsChange(client, new SettingsChangeRequestSetShortcut(saveAs));
+                saved = problem is null && savedSettings?.Shortcut == saveAs;
+            }
+            finally
+            {
+                changingOpening = false;
+                if (!same && saved)
+                    CommitOpening(wanted);
+                else if (!same)
+                    DiscardOpening();
+                openingTried = null;
+                if (!saved)
+                    problem ??= SettingsDeclaration.Text("shortcutNotSaved");
+                origin.CompleteOpening(problem);
+                UpdateSettingsRows();
             }
         });
     }
@@ -417,8 +461,8 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetKey or SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset ||
-            closing.IsCancellationRequested)
+        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetKey or SettingsChangeRequestSetShortcut or
+            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset || closing.IsCancellationRequested)
             return null;
 
         if (showPicker && !AppWindow.IsVisible)
