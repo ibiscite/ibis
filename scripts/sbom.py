@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Write the CycloneDX SBOMs for one target's packages (#50).
 
-    python3 scripts/sbom.py OUT TARGET VERSION
+    python3 scripts/sbom.py OUT TARGET VERSION [EXTRACTED_WINDOWS_PACKAGE]
     python3 scripts/sbom.py --check VERSION FILE...
 
-The Mac app and its standalone command line each have a CycloneDX SBOM.
-The build uses Cargo's normal and build dependency graph for TARGET, plus
-the vendored citation resources. The Nightly app also includes Sparkle.
+The Mac app and standalone command line each have a CycloneDX SBOM. The
+Windows zip has one SBOM covering the picker and its bundled command line.
+Both use Cargo's normal and build dependency graph and the vendored citation
+resources. The Mac Nightly app includes Sparkle. The Windows zip includes
+the NuGet dependencies recorded in the extracted package's notices.
 The workflow attests the final package bytes with their SBOMs.
 """
 
@@ -14,13 +16,15 @@ import json
 import subprocess
 import sys
 import uuid
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# app target: (download name, the command line's target)
+# app target: (download platform, standalone command line package)
 PLATFORMS = {
-    "aarch64-apple-darwin": ("macOS-Apple-silicon", "aarch64-apple-darwin"),
-    "x86_64-apple-darwin": ("macOS-Intel", "x86_64-apple-darwin"),
+    "aarch64-apple-darwin": ("macOS-Apple-silicon", True),
+    "x86_64-apple-darwin": ("macOS-Intel", True),
+    "x86_64-pc-windows-msvc": ("Windows", False),
 }
 # A fixed namespace, so the same inputs always give the same serial number.
 NAMESPACE = uuid.UUID("5f1b9c3e-7a51-4d1e-9a39-6b0b3c2f8e10")
@@ -121,6 +125,26 @@ def vendored():
     return components
 
 
+def nuget(package):
+    manifests = sorted((package / "notices/nuget").glob("*/*/*.nuspec"))
+    if not manifests:
+        fail(f"no NuGet manifests found in {package}")
+    components = []
+    for manifest in manifests:
+        root = ET.parse(manifest).getroot()
+        name = root.findtext("{*}metadata/{*}id")
+        version = root.findtext("{*}metadata/{*}version")
+        if not name or not version:
+            fail(f"missing NuGet package identity in {manifest}")
+        component = {"type": "library", "name": name, "version": version,
+                     "purl": f"pkg:nuget/{name}@{version}"}
+        expression = root.findtext("{*}metadata/{*}license[@type='expression']")
+        if expression:
+            component["licenses"] = [{"expression": expression.strip()}]
+        components.append(component)
+    return components
+
+
 def bom(name, version, description, components):
     unique = {component["purl"]: component for component in components}
     ordered = [unique[purl] | {"bom-ref": purl} for purl in sorted(unique)]
@@ -168,24 +192,32 @@ def main():
     if len(args) >= 2 and args[0] == "--check":
         check(args[1], args[2:])
         return
-    if len(args) != 3:
+    if len(args) not in (3, 4):
         print(__doc__.strip(), file=sys.stderr)
         sys.exit(2)
-    out, target, version = Path(args[0]), *args[1:]
-    platform = PLATFORMS.get(target, (None,))[0] or fail(f"no packages are known for {target}")
+    out, target, version = Path(args[0]), *args[1:3]
+    if target not in PLATFORMS:
+        fail(f"no packages are known for {target}")
+    platform, standalone_cli = PLATFORMS[target]
+    windows_package = Path(args[3]) if len(args) == 4 else None
+    if platform == "Windows" and windows_package is None:
+        fail("pass the extracted Windows package to include its NuGet dependencies")
+    if platform != "Windows" and windows_package is not None:
+        fail("only Windows takes an extracted package path")
     WORKSPACE.update(workspace_crates())
     out.mkdir(parents=True, exist_ok=True)
     cli = crates("ibis", target) + vendored()
     # The app bundles the same command line.
     app = crates("ibis-native-ffi", target) + cli
-    if "-nightly." in version:
+    if windows_package is not None:
+        app += nuget(windows_package)
+    if platform.startswith("macOS-") and "-nightly." in version:
         app.append({"type": "library", "name": "Sparkle", "version": "2.10.1",
                     "purl": "pkg:github/sparkle-project/sparkle@2.10.1",
                     "licenses": [{"license": {"id": "MIT"}}]})
-    files = {
-        f"Ibis-{platform}.cdx.json": bom("Ibis", version, f"The Ibis app for {platform}", app),
-        f"ibis-{platform}-cli.cdx.json": bom("ibis", version, f"The ibis command line for {platform}", cli),
-    }
+    files = {f"Ibis-{platform}.cdx.json": bom("Ibis", version, f"The Ibis app for {platform}", app)}
+    if standalone_cli:
+        files[f"ibis-{platform}-cli.cdx.json"] = bom("ibis", version, f"The ibis command line for {platform}", cli)
     for name, document in files.items():
         (out / name).write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
         print(f"{name}: {len(document['components'])} components")

@@ -16,12 +16,13 @@ requests a milestone version. Do not edit versions manually.
 | Ibis X.Y.Z | `vX.Y.Z` | Numbered release; highest version is Latest. |
 | Ibis Nightly | `nightly` | Rolling pre-release. |
 
-Numbered releases and Nightly build the native Mac app for Apple silicon and
-Intel. Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+Numbered releases and Nightly ship the native Mac app for Apple silicon and
+Intel. Nightly also ships the [unsigned Windows x64 zip](native/windows/package/README.md).
+Linux users can install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).
 
 Each app and standalone CLI archive carries LICENSE, NOTICE.md and
 THIRD-PARTY-NOTICES.txt. The notices job generates them from Cargo.lock.
-Package verification compares them byte for byte. Published packages include
+Mac package verification compares them byte for byte. Published packages include
 checksums, build provenance and SBOM attestations.
 
 ## The note people read
@@ -43,22 +44,23 @@ like any other branch. Merge updates versions/changelog and tags through the
 release app token, starting
 [Preview](.github/workflows/preview.yml).
 
-1. Build the Apple silicon and Intel Mac packages. Compare CSL
+1. Build the Apple silicon and Intel Mac packages and the Windows x64 zip. Compare CSL
    output with the preceding release; new failures block numbered publication.
    Jobs that build or test never hold an OIDC identity: `attest-builds`,
    which only downloads and attests, records the build's provenance.
 2. Apply configured [macOS signing](docs/code-signing.md) and verify provenance.
-   The verify job then opens every package on its own system
+   The Mac verify jobs open the packages
    (`scripts/verify-packages.py`): checksums, notices, the version from the tag
    or commit in the package's metadata and executables, the processor, the
    macOS signature (by the pinned certificate) and identity, and the command
    line's `--version`. It first plants bad copies (cut in half, a wrong
    version, notices removed) and fails unless each is refused. Install, publish
-   and nightly jobs require it. Packages are then installed and started.
+   and nightly jobs require it. The Apple silicon package is then installed and started.
    Intel macOS is verified but not run, and its release-notes row says so.
 3. The sbom job attests each final package's provenance and binds it to its CycloneDX SBOM
    (`scripts/sbom.py`, written by the build on its own system: the Rust
-   crates that target links, the embedded citeproc-js, CSL and Zotero files).
+   crates that target links, the embedded citation resources and the platform's
+   bundled dependencies).
 4. Stable publishing waits in `updates` for approval. It verifies exact-tag
    checksums, provenance and SBOM attestations (`scripts/verify-sboms.sh`),
    attaches packages and SBOMs to the draft, then publishes it. Numbered publishing is serialized and never changes a
@@ -116,15 +118,20 @@ packages and checksum file after `--journey` to test a downloaded build.
 Enable `macos_installed_journey` in a publication-disabled branch Preview
 to exercise the same checks on the hosted Apple silicon runner.
 
-The daily installed-update check uses the previous Windows and Linux Nightly,
-so it pauses with them.
+The daily installed-update check for Windows and Linux remains paused.
 See [testing](docs/testing.md#native-journeys-and-installed-updates).
+
+## Windows
+
+Preview verifies the Windows Nightly zip after extraction, runs a citation
+with the bundled command line, and checks that the picker starts. When the
+runner can bring the picker to the foreground, it runs the qualification journey.
 
 ## The Microsoft Store
 
-The [WinUI packaging instructions](native/windows/package/README.md) build an
-unsigned MSIX from the native Windows zip. Partner Center signs the package
-submitted to the Store.
+The [WinUI packaging instructions](native/windows/package/README.md) also
+describe building an unsigned MSIX for the Store. Partner Center signs that
+package.
 
 ## Verifying a download
 

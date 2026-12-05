@@ -14,17 +14,19 @@ if [ "$decision" != publish ]; then exit 0; fi
 built=$(date -u '+%Y-%m-%d %H:%M UTC')
 version=$(node scripts/release-version.mjs version)
 cat > notes.md <<EOF
-**Ibis Nightly $version**, built from \`${SHA:0:12}\` on main at $built. This development build is replaced after changes to main and may be unfinished or broken. The Nightly is native Mac only for now. On Windows and Linux, use the [0.3.13 release](https://github.com/$REPO/releases/tag/v0.3.13) until native Nightlies are available.
+**Ibis Nightly $version**, built from \`${SHA:0:12}\` on main at $built. This development build is replaced after changes to main and may be unfinished or broken. On Linux, use the [0.3.13 release](https://github.com/$REPO/releases/tag/v0.3.13).
 
-**Which file:** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 26 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. Ibis Nightly installs as a separate app.
+**macOS.** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 26 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. Ibis Nightly installs as a separate app.
 
-**Command line:** \`ibis-<system>.tar.gz\` holds the \`ibis\` command for people, scripts and AI agents. Unpack it and put \`ibis\` on your PATH.
+**Windows x64.** Extract the unsigned \`Ibis-Windows-x64.zip\` and open \`IbisPicker.exe\` from the extracted folder. Keep the folder together. To update, quit the picker and extract the latest zip.
+
+**Command line.** On macOS, unpack \`ibis-<system>.tar.gz\` and put \`ibis\` on your PATH. On Windows, run \`ibis.exe\` from the extracted folder.
 
 **AI assistants:** \`ibis-mcp-macOS.mcpb\` installs Ibis Nightly's command line in Claude Desktop with a double-click. For every other assistant, see https://ibiscite.org/setup.
 
 **First launch.** macOS may say the app cannot be checked for malicious software: open System Settings → Privacy & Security and choose Open Anyway.
 
-Verify a download: compare \`shasum -a 256 <file>\` with the \`SHA256SUMS-*.txt\` files below, and check provenance with \`gh attestation verify <file> --repo $REPO --source-ref refs/heads/main --signer-workflow $REPO/.github/workflows/preview.yml\`; add \`--predicate-type https://cyclonedx.org/bom\` for the SBOM attached as \`*.cdx.json\`.
+Compare the \`SHA256SUMS-*.txt\` files below with \`shasum -a 256 <file>\` on macOS or \`Get-FileHash <file>\` in PowerShell. Check provenance with \`gh attestation verify <file> --repo $REPO --source-ref refs/heads/main --signer-workflow $REPO/.github/workflows/preview.yml\`. Add \`--predicate-type https://cyclonedx.org/bom\` to verify the SBOM attached as \`*.cdx.json\`.
 EOF
 # GitHub was seen to refuse the workflow token a tag at a commit unless a
 # branch holds all of that commit's workflow files (otherwise it needs the

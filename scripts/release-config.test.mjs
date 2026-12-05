@@ -250,6 +250,11 @@ test("nightly keeps exactly the current build assets", { skip }, (t) => {
     "unknown.txt": "earlier file",
   };
   const f = fixture(t, { currentSha: "b".repeat(40), releases: { nightly: { isDraft: false, assets: stale } } });
+  const windowsZip = "Ibis-Windows-x64.zip";
+  writeFileSync(join(f.dir, "dist", windowsZip), "invented Windows package");
+  const hash = createHash("sha256").update("invented Windows package").digest("hex");
+  writeFileSync(join(f.dir, "dist/SHA256SUMS-Windows.txt"), `${hash}  ${windowsZip}\n`);
+  writeFileSync(join(f.dir, "sbom/Ibis-Windows.cdx.json"), JSON.stringify({ bomFormat: "CycloneDX" }));
   const result = f.run("nightly", { TAG: "nightly" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const { assets } = f.state().releases.nightly;
@@ -298,7 +303,7 @@ test("nightly has a fixed title, never Latest, and links to the numbered release
     assert.equal(state.latest, "v0.2.2", "the nightly never becomes Latest");
     assert.ok(state.calls.filter((args) => args[1] === "edit").every((args) => args.includes("--latest=false")));
     assert.match(nightly.body, /^\*\*Ibis Nightly 0\.2\.4-nightly\.20261031000000\*\*, built from `aaaaaaaaaaaa` on main/);
-    assert.match(nightly.body, /The Nightly is native Mac only for now\. On Windows and Linux/);
+    assert.match(nightly.body, /Extract the unsigned `Ibis-Windows-x64.zip` and open `IbisPicker.exe`/);
     assert.ok(nightly.body.includes("[0.3.13 release](https://github.com/example/ibis/releases/tag/v0.3.13)"));
   }
 });
