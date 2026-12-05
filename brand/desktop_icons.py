@@ -80,6 +80,15 @@ def main(mac_icon, assets):
     assets.mkdir(parents=True, exist_ok=True)
     for name, size, source in store_assets():
         (assets / name).write_bytes(render(art[source], size))
+    # The unpackaged app's own icon (exe, title bars, Alt+Tab), drawn as the taskbar's unplated art.
+    images = [(size, render(art["windows-small.svg" if size < 48 else "windows.svg"], size))
+              for size in (16, 20, 24, 32, 40, 48, 64, 256)]
+    entries, payload = bytearray(), bytearray()
+    for size, data in images:
+        entries += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(data),
+                               6 + len(images) * 16 + len(payload))
+        payload += data
+    (assets / "Ibis.ico").write_bytes(struct.pack("<HHH", 0, 1, len(images)) + entries + payload)
 
     payload = bytearray()
     for kind, size in [("icp4", 16), ("icp5", 32), ("icp6", 64), ("ic07", 128),

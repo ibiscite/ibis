@@ -34,7 +34,7 @@ public sealed partial class SettingsWindow : Window
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
         BuildPages();
         SystemBackdrop = new MicaBackdrop();
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Tray.ico"));
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Ibis.ico"));
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
         Activated += (_, args) =>
