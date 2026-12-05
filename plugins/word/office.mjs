@@ -6,7 +6,7 @@
 //
 // A field is `b<n>` (the nth field of the main text), `n<note>.<n>` (in a
 // footnote) or `e<note>.<n>` (in an endnote), counted from 1 as Word counts.
-import { editText, joinPrefs, PLACEHOLDER, PREF, prefPieces } from "./client.mjs";
+import { checkUnchanged, editText, joinPrefs, PLACEHOLDER, PREF, prefPieces } from "./client.mjs";
 
 const HANGING = 36;
 
@@ -188,9 +188,10 @@ function write(field, edit) {
 }
 
 /** Store the answer, writing each edit only into a field that still has the code it was read with. */
-export async function apply(context, snapshot, answer) {
+export async function apply(context, original, answer) {
   const found = await locate(context);
-  return writeAll(context, found, snapshot, answer, []);
+  checkUnchanged(snapshot(found), original);
+  return writeAll(context, found, original, answer, []);
 }
 
 async function writeAll(context, found, snapshot, answer, replacements) {
@@ -284,7 +285,7 @@ export async function remove(context, made) {
   made.field.result.load("text");
   made.note?.body.load("text");
   await context.sync();
-  if (made.field.code !== made.code) return;
+  if (made.field.code !== made.code || made.field.result.text !== "") return;
   // A note's text starts with its reference mark.
   const alone = made.note && made.note.body.text.replace(/^[\s\u0002]+/, "").trim() === made.field.result.text.trim();
   (alone ? made.note : made.field).delete();

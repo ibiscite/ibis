@@ -1303,9 +1303,9 @@ as markup. Every other client gets the same answers as text and
 
 With **Online actions** enabled, MCP offers `lookup`, `retraction_check`,
 `dead_link_check`, and `archive_link`. Use them when the person requests
-the action. The tool schemas use the same arguments and results as the
-engine methods. Saving a public snapshot, `add_lookup`, and `undo_lookup`
-also require the server to be started with `--allow-writes`. See
+the action. `archive_link` looks for an existing snapshot. To create one,
+run `ibis archive-link URL --save` in the terminal. With `--allow-writes`, use
+`propose_add` to send a looked-up record for confirmation in Ibis. See
 [Privacy](../PRIVACY.md#network-and-diagnostics) for what leaves the computer.
 
 ### MCP Bundle and Registry listing

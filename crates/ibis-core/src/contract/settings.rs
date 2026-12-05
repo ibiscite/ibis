@@ -233,6 +233,8 @@ pub struct SettingsResult {
     pub previous_nightly_zotero: Option<PreviousNightlyZotero>,
     pub file: SettingsFile,
     pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build_commit: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

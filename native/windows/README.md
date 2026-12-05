@@ -36,8 +36,8 @@ library button. The chosen source reopens on the next launch. If it moves,
 use **Find…** to choose a replacement. Settings keeps the last known source
 readable when the engine disconnects and offers **Reconnect engine**.
 Appearance saves the search field symbol. General shows the opening shortcut
-when registered and the bundled engine version. Press Escape to close Settings and return to the control that
-opened it.
+when registered and the bundled engine version. **Copy Version** includes the
+build commit when available. Press Escape to close Settings and return focus.
 
 ## Build and open
 

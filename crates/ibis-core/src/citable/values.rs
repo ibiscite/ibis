@@ -53,8 +53,8 @@ fn public_host(url: &url::Url) -> bool {
         return false;
     }
     match url.host() {
-        Some(url::Host::Ipv4(address)) => global_address(address.into()),
-        Some(url::Host::Ipv6(address)) => global_address(address.into()),
+        Some(url::Host::Ipv4(address)) => is_global_address(address.into()),
+        Some(url::Host::Ipv6(address)) => is_global_address(address.into()),
         Some(url::Host::Domain(host)) => {
             let host = host.trim_end_matches('.');
             host.contains('.')
@@ -69,10 +69,9 @@ fn public_host(url: &url::Url) -> bool {
     }
 }
 
-// RFC 6890 special-purpose ranges, including multicast and reserved space.
-// IPv6 output is restricted to native global unicast: transition addresses
-// must not smuggle a private IPv4 address through a globally shaped prefix.
-fn global_address(address: IpAddr) -> bool {
+/// Exclude RFC 6890 special-purpose ranges, multicast and reserved space.
+/// IPv6 is restricted to native global unicast, excluding transition addresses.
+pub fn is_global_address(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(address) => {
             let [a, b, c, d] = address.octets();

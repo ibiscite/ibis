@@ -66,6 +66,10 @@ pub mod outputs;
 pub mod delivered;
 pub mod diagnostics;
 pub mod about {
+    pub const BUILD_COMMIT: Option<&str> = {
+        let commit = env!("IBIS_BUILD_COMMIT");
+        if commit.is_empty() { None } else { Some(commit) }
+    };
     pub const SOURCE: &str = env!("CARGO_PKG_REPOSITORY");
     pub const PROBLEMS: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
     pub const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");

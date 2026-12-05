@@ -2041,6 +2041,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
     [property: JsonPropertyName("version"), JsonRequired] string Version,
+    [property: JsonPropertyName("build_commit")] string? BuildCommit = null,
     [property: JsonPropertyName("key_refusal")] string? KeyRefusal = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
     [property: JsonPropertyName("reset_undo")] SettingsUndo? ResetUndo = null,

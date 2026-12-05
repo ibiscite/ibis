@@ -1,6 +1,7 @@
 //! The online actions' transport. No redirect, proxy, cookie or referrer is
 //! implicit. Only the connector route can connect to loopback in production.
 use super::{input, service};
+use ibis_core::citable::{PublicUrl, is_global_address};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -13,7 +14,7 @@ use ureq::unversioned::{
     transport::{DefaultConnector, NextTimeout},
 };
 use ureq::{Agent, Body, config::Config};
-use url::{Host, Url};
+use url::Url;
 
 const ZOTERO: &str = "http://127.0.0.1:23119/connector/saveItems";
 const MAX_BODY: u64 = 1024 * 1024;
@@ -80,13 +81,7 @@ impl Http {
         if self.local.as_ref().is_some_and(|local| url.origin() == local.origin()) {
             return Ok(url);
         }
-        match url.host() {
-            Some(Host::Domain(host)) if host.contains('.') && !host.trim_end_matches('.').ends_with(".localhost") => {}
-            Some(Host::Ipv4(ip)) if public_ip(ip.into()) => {}
-            Some(Host::Ipv6(ip)) if public_ip(ip.into()) => {}
-            _ => return Err(input()),
-        }
-        Ok(url)
+        PublicUrl::new(value).map(|_| url).ok_or_else(input)
     }
 
     pub(super) fn get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
@@ -183,7 +178,7 @@ impl Resolver for PublicResolver {
             });
         let mut allowed = self.empty();
         for &address in &resolved {
-            if public_ip(address.ip()) || loopback && address.ip() == IpAddr::V4(Ipv4Addr::LOCALHOST) {
+            if is_global_address(address.ip()) || loopback && address.ip() == IpAddr::V4(Ipv4Addr::LOCALHOST) {
                 allowed.push(address);
             }
         }
@@ -191,26 +186,5 @@ impl Resolver for PublicResolver {
             return Err(ureq::Error::HostNotFound);
         }
         Ok(allowed)
-    }
-}
-
-fn public_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => {
-            let [a, b, c, _] = ip.octets();
-            !(ip.is_private()
-                || ip.is_loopback()
-                || ip.is_link_local()
-                || ip.is_documentation()
-                || !(1..224).contains(&a)
-                || a == 100 && (64..128).contains(&b)
-                || a == 192 && b == 0 && matches!(c, 0 | 2)
-                || a == 198 && matches!(b, 18 | 19))
-        }
-        IpAddr::V6(ip) => {
-            let [a, b, ..] = ip.segments();
-            // Global unicast only; exclude transition, documentation and special-use ranges.
-            (0x2000..0x4000).contains(&a) && a != 0x2002 && a != 0x3fff && !(a == 0x2001 && (b < 0x200 || b == 0xdb8))
-        }
     }
 }

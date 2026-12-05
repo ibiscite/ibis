@@ -285,6 +285,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
             note: unknown_note(settings),
         },
         version: ibis_core::VERSION.to_owned(),
+        build_commit: crate::about::BUILD_COMMIT.map(str::to_owned),
         key_refusal: None,
         reset_undo: None,
     }

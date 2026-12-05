@@ -205,10 +205,14 @@ function unchanged(now, snapshot) {
   return shape(now) === shape(snapshot);
 }
 
+export function checkUnchanged(now, snapshot) {
+  if (!unchanged(now, snapshot)) throw new Error("The document changed while Ibis worked. Run it again.");
+}
+
 // An answer covers the whole document as read, so it is written only into
 // that document: a change anywhere meanwhile leaves everything as it is.
 async function store(doc, snapshot, answer) {
-  if (!unchanged(await doc.read(), snapshot)) throw new Error("The document changed while Ibis worked; nothing was written. Run it again.");
+  checkUnchanged(await doc.read(), snapshot);
   return doc.apply(snapshot, answer);
 }
 
@@ -262,7 +266,17 @@ export async function run(command, values, doc, ibis) {
     const notes = command === "insert" && (await ask(ibis, request(app, snapshot, style))).notes;
     const id = await doc.placeholder(command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY, notes);
     try {
-      snapshot = await doc.read();
+      const next = await doc.read();
+      const existing = next.fields.filter((field) => field.id !== id);
+      // Inserting a field can renumber fields and notes. Removing the new
+      // field from the snapshot must leave the previous contents in order.
+      if (next.prefs !== snapshot.prefs || existing.length !== snapshot.fields.length
+          || next.fields.length !== existing.length + 1
+          || existing.some((field, index) => field.code !== snapshot.fields[index].code
+            || field.text !== snapshot.fields[index].text)) {
+        throw new Error("The document changed after placing the new field. Run it again.");
+      }
+      snapshot = next;
       set = { [id]: cites ? { citation: cites } : "bibliography" };
       return await store(doc, snapshot, await ask(ibis, request(app, snapshot, style, set)));
     } catch (failure) {

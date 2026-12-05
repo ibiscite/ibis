@@ -405,6 +405,61 @@ test("a document changed while Ibis works is left as it is", async () => {
   assert.deepEqual(word.texts(), ["(Vale, as I put it)"]);
 });
 
+test("a field changed during the final Word read prevents every style edit", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await apa(word, "insert", { key: "vale2024" });
+  await apa(word, "insert", { key: "fen2023" });
+  const original = await doc.read();
+  const manual = "An invented manual citation";
+  const edited = {
+    ...doc,
+    apply(snapshot, answer) {
+      word.main[1].result.insertText(manual, "Replace");
+      return doc.apply(snapshot, answer);
+    },
+  };
+  await assert.rejects(run("refresh", { style: "ieee" }, edited, ibis), /changed/);
+  const now = await doc.read();
+  assert.equal(now.prefs, original.prefs);
+  assert.deepEqual(now.fields, [original.fields[0], { ...original.fields[1], text: manual }]);
+});
+
+test("a shifted bibliography placeholder cannot overwrite a citation", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await apa(word, "insert", { key: "vale2024" });
+  const [citation] = (await doc.read()).fields;
+  const shifted = {
+    ...doc,
+    async placeholder(code, footnote) {
+      const id = await doc.placeholder(code, footnote);
+      word.caret = 0;
+      const added = word.context.document.getSelection().insertOoxml(FIELD_XML, "End").fields.getFirst();
+      added.code = " PRINTDATE ";
+      return id;
+    },
+  };
+  await assert.rejects(run("bibliography", {}, shifted, ibis), /changed/);
+  assert.deepEqual((await doc.read()).fields, [{ ...citation, id: "b2" }]);
+});
+
+test("a refused citation leaves text added to its placeholder", async () => {
+  for (const style of ["apa", "chicago-notes-bibliography"]) {
+    const word = new Word();
+    const text = "An invented edit";
+    const busy = async (params) => {
+      if (params.fields.some((field) => field.set)) {
+        const placeholder = word.main[0].notes?.[0] ?? word.main[0];
+        placeholder.result.insertText(text, "Replace");
+      }
+      return ibis(params);
+    };
+    await assert.rejects(run("insert", { style, key: "absent" }, document(word.context), busy), /refused/);
+    assert.deepEqual(word.texts(), [style === "apa" ? text : `[1] ${text}`]);
+  }
+});
+
 test("a refused footnote takes away only its own note, wherever the notes moved", async () => {
   const word = new Word();
   const notes = (values, ask = ibis) => run("insert", { style: "chicago-notes-bibliography", ...values }, document(word.context), ask);

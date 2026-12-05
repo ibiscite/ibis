@@ -206,7 +206,7 @@ impl PickerApplication {
             #[weak]
             app,
             move |_, _| {
-                about::show(&app, ibis_core::VERSION);
+                about::show(&app, ibis_core::VERSION, ibis_engine::about::BUILD_COMMIT);
             }
         ));
         app.add_action(&about);

@@ -1435,6 +1435,7 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
 }
 
 struct SettingsResult: Codable, Hashable, Sendable {
+    let buildCommit: String?
     let file: SettingsFile
     let keyRefusal: String?
     let keys: [SettingsKey]
@@ -1448,6 +1449,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
+        case buildCommit = "build_commit"
         case file = "file"
         case keyRefusal = "key_refusal"
         case keys = "keys"

@@ -226,14 +226,16 @@ public sealed partial class SettingsWindow : Window
     }
 
     private string? version;
+    private string? buildCommit;
 
     internal void ShowVersion(SettingsResult state)
     {
         string? shown = string.IsNullOrWhiteSpace(state.Version) ? null : state.Version;
         // Settings rereads often; a fresh "Version copied." stays until the version changes.
-        if (shown == version && Version.Text.Length > 0)
+        if (shown == version && state.BuildCommit == buildCommit && Version.Text.Length > 0)
             return;
         version = shown;
+        buildCommit = state.BuildCommit;
         Version.Text = version is null ? "" : $"Engine version {version}";
         Version.Visibility = CopyVersionButton.Visibility = version is null ? Visibility.Collapsed : Visibility.Visible;
         CopyVersionButton.Content = SettingsDeclaration.Text("copyVersion");
@@ -248,7 +250,9 @@ public sealed partial class SettingsWindow : Window
         try
         {
             var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            data.SetText(version);
+            string suffix = $"+{buildCommit}";
+            string text = version.EndsWith(suffix, StringComparison.Ordinal) ? version[..^suffix.Length] : version;
+            data.SetText(buildCommit is null ? version : $"{text} ({buildCommit})");
             Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
             copied = true;
         }

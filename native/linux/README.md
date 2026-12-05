@@ -36,8 +36,8 @@ file. **Turn On Pasting…** reopens the permission session after restarting
 Ibis. The desktop may ask again if the token has expired or been revoked.
 
 The header menu opens **About Ibis**, with the version, licence, source,
-releases, issue link and **Copy Version** action. Builds whose engine version
-includes a commit copy it as `version (commit)` on one line. **Start on login** in
+releases, issue link and **Copy Version** action. Builds made from a Git checkout
+copy `version (commit)` on one line. **Start on login** in
 Settings asks the Background portal to manage autostart. Ibis offers **Open
 Ibis**, **Settings** and **Quit Ibis** from its status item if the desktop has a
 StatusNotifierItem tray host.

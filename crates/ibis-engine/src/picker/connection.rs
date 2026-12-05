@@ -565,7 +565,7 @@ impl<'a> Connection<'a> {
         self.target_identity = request.identity.clone();
         let source = super::open_library_setting(&request, &self.settings)?;
         let fresh = request.summoned.unwrap_or(!request.resume);
-        let resume = if self.session.scope().is_some() {
+        let resume = if self.source.is_some() {
             self.session.take_resume(request.resume)
         } else if request.resume && self.history().enabled(&self.settings) {
             self.drafts.load().map(|(draft, age)| PickerResume {

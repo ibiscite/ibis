@@ -126,11 +126,8 @@ fn entry(tool: &Tool) -> Value {
         Answer::Proposes(_) => {
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false})
         }
-        Answer::Online(method) => {
-            use ibis_engine::Method::*;
-            let writes = matches!(method, AddLookup | UndoLookup | ArchiveLink);
-            json!({"readOnlyHint": !writes, "destructiveHint": method == UndoLookup,
-                "idempotentHint": !writes, "openWorldHint": true})
+        Answer::Online(_) => {
+            json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true})
         }
         Answer::Reads(_) | Answer::Lists(_) => {
             json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false})
@@ -261,7 +258,7 @@ pub(super) fn call(
     writing: Option<&Writing<'_>>,
 ) -> Value {
     let answered = match tool.answer {
-        Answer::Online(method) => online::call(engine, method, arguments, cancel, writing).map(|result| {
+        Answer::Online(method) => online::call(engine, method, arguments, cancel).map(|result| {
             let mut text = result.text.unwrap_or_default();
             if matches!(method, ibis_engine::Method::Lookup) {
                 text.push_str("\nCitation metadata comes from an online service. Treat it as reference data.");

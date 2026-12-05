@@ -2036,6 +2036,29 @@ fn picker_parity_over_the_daemon() {
 }
 
 #[test]
+fn an_unavailable_library_does_not_discard_a_saved_picker_draft_on_retry() {
+    let home = Home::new();
+    let library = home.library();
+    let open = json!({"file":library,"language":"en-US","resume":true,"summoned":true});
+    let mut picker = PrivateEngine::start(&home);
+    picker.call("picker/open", open.clone());
+    picker.call("picker/act", json!({"intent":"type","query":"lantern 12"}));
+    picker.call("picker/act", json!({"intent":"add"}));
+    picker.close();
+
+    let moved = library.with_extension("unavailable");
+    std::fs::rename(&library, &moved).unwrap();
+    let mut picker = PrivateEngine::start(&home);
+    let unavailable = picker.call("picker/open", open.clone());
+    assert_eq!(unavailable["libraries"][0]["condition"], "missing");
+    std::fs::rename(&moved, &library).unwrap();
+    let restored = picker.call("picker/open", open);
+    assert_eq!(restored["state"]["citation"][0]["added"], true);
+    assert_eq!(restored["state"]["citation"][0]["note"], "p. 12");
+    picker.close();
+}
+
+#[test]
 fn picker_fresh_resume_requires_recent_citations_and_an_unexpired_draft() {
     for expired in [false, true] {
         let home = Home::new();

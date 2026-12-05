@@ -15,7 +15,7 @@ pub(crate) mod text;
 mod values;
 use text::Projection;
 pub use text::TextPart;
-pub use values::{DoiLink, ExportName, PublicUrl, Verbatim};
+pub use values::{DoiLink, ExportName, PublicUrl, Verbatim, is_global_address};
 
 /// Projects the bibliographic fields for a particular output.
 pub type FieldProjection = fn(Map<String, Value>) -> CitableFields;

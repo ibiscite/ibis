@@ -76,11 +76,7 @@ pub(in crate::mcp) fn offered_list(engine: &Engine, formats: &Formats, writes: b
     let tools = TOOLS
         .iter()
         .chain(READING_TOOLS.iter().filter(|_| reading))
-        .chain(
-            online::TOOLS
-                .iter()
-                .filter(|tool| enabled && (writes || !online::writes(tool))),
-        )
+        .chain(online::TOOLS.iter().filter(|_| enabled))
         .chain(super::writing::WRITING_TOOLS.iter().filter(|_| writes));
     Value::Array(tools.map(entry).collect())
 }

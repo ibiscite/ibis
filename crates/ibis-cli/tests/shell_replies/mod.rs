@@ -208,6 +208,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
             .is_some_and(|file| file.ends_with("invented.bib"))
     );
     assert_eq!(settings.version, ibis_core::VERSION);
+    assert_eq!(settings.build_commit.as_deref(), ibis_engine::about::BUILD_COMMIT);
     let opened: PickerOpenResult = serde_json::from_value(reply("picker-open")).unwrap();
     assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready));
     let lantern = typed("picker-act");

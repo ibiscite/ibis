@@ -337,6 +337,18 @@ fn checks_local_batches_and_archives_only_on_request() {
 }
 
 #[test]
+fn a_wayback_check_never_sends_private_hostnames() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    for url in ["https://invented.home.arpa/draft", "https://invented.local/draft"] {
+        let reply = engine.dispatch(Method::ArchiveLink, &json!({"url":url}), &Cancellation::default());
+        assert_eq!(reply.unwrap_err().reason, Some(ErrorReason::OnlineInput));
+    }
+    assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn refuses_local_links_and_stops_sending_dois_when_crossref_rate_limits() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();

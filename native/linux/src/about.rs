@@ -3,7 +3,7 @@ use ibis_engine::about;
 
 const COPY_VERSION: &str = "ibis:copy-version";
 
-pub fn show(app: &adw::Application, version: &str) -> adw::AboutDialog {
+pub fn show(app: &adw::Application, version: &str, commit: Option<&str>) -> adw::AboutDialog {
     let dialog = adw::AboutDialog::builder()
         .application_name(crate::word("picker-native-app"))
         .application_icon(crate::application_id())
@@ -18,9 +18,12 @@ pub fn show(app: &adw::Application, version: &str) -> adw::AboutDialog {
     dialog.add_link(&crate::word("about-source"), about::SOURCE);
     dialog.add_link(&crate::word("app-tray-whats-new"), about::RELEASES);
     dialog.add_link(&crate::word("about-copy-version"), COPY_VERSION);
-    let line = version.split_once('+').map_or_else(
+    let line = commit.map_or_else(
         || version.to_owned(),
-        |(version, commit)| format!("{version} ({commit})"),
+        |commit| {
+            let version = version.strip_suffix(&format!("+{commit}")).unwrap_or(version);
+            format!("{version} ({commit})")
+        },
     );
     dialog.connect_activate_link(move |dialog, uri| {
         if uri != COPY_VERSION {
@@ -51,7 +54,7 @@ mod tests {
         app.register(gtk::gio::Cancellable::NONE).unwrap();
         let picker = adw::ApplicationWindow::builder().application(&app).build();
         picker.present();
-        let dialog = show(&app, "0.0.0-invented+abc1234");
+        let dialog = show(&app, "0.0.0-invented+abc1234", Some("abc1234"));
         let window = dialog.root().and_downcast::<gtk::Window>().unwrap();
         assert_eq!(window.application().as_ref(), Some(app.upcast_ref()));
         assert_ne!(&window, picker.upcast_ref::<gtk::Window>());
