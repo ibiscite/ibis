@@ -1021,8 +1021,10 @@ read attachment text from an open library, and they answer only for such a
 library. The choice is per library, off by default, and kept in the app's
 settings as `"attachment_text": ["lib_example_library"]`, using complete
 library ids from `ibis libraries --json`, including the Zotero profile;
-it stays on this computer and is not part of a settings backup. While they
-are listed, `tools/list` answers with `cacheScope: private`. The `ibis outline`,
+it stays on this computer and is not part of a settings backup. The modern
+`tools/list` result is private and expires immediately so a fresh listing
+reflects the current choice. A call to a disabled attachment tool points to
+the permission in Ibis settings. The `ibis outline`,
 `ibis read`, `ibis find-in` and `ibis quote` commands do not need this choice.
 
 Two prompts start the common jobs from a client's prompt list or slash menu:
@@ -1052,6 +1054,11 @@ The newest uses per-request metadata and `server/discover`; older clients use
 `initialize`. Unsupported explicit revisions are refused; initialize negotiates
 an available legacy revision. Claude Code 2.1 speaks the newest and Codex 0.172
 opens with `2025-06-18`; both were checked searching and citing.
+
+Run [`scripts/mcp-smoke.py`](../scripts/mcp-smoke.py) against a local build on
+macOS or Linux for a pass/fail table using an invented library and PDF.
+The optional `--clients` runs use temporary profiles and API keys from the
+environment for installed Claude Code and Codex CLIs.
 
 A `cite` item marked `quotation` with no locator is refused, telling the agent
 to ask the person for the page, and so is a quotation whose format or style

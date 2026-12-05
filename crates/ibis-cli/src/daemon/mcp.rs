@@ -3,10 +3,10 @@
 //! on both Unix streams and Windows pipes.
 use super::{Framed, HELLO_TIMEOUT, Stream, WRITE_TIMEOUT};
 use crate::headless::{Intent, Remote};
-use crate::{mcp, rpc};
-use ibis_core::contract::{EngineError, ErrorCode};
+use crate::mcp;
+use ibis_core::contract::EngineError;
 use ibis_engine::{Engine, protocol};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::sync::Mutex;
@@ -112,7 +112,7 @@ pub(super) fn serve(
     Ok(())
 }
 
-type Pending = Mutex<Option<BTreeMap<String, rpc::RequestId>>>;
+type Pending = Mutex<Option<BTreeMap<String, Value>>>;
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -187,7 +187,10 @@ impl<'scope> Relay<'scope> {
                 let unfinished = locked(pending).take().unwrap_or_default();
                 if result.is_err() {
                     for id in unfinished.into_values() {
-                        let error = rpc::failure(Some(&id), EngineError::new(ErrorCode::SourceUnavailable));
+                        let error = json!({"jsonrpc":"2.0", "id":id, "error":{
+                            "code":-32603,
+                            "message":"Lost the connection to the Ibis engine before it replied. Retry a read-only call. Check the outcome before retrying a write."
+                        }});
                         let mut output = locked(output);
                         serde_json::to_writer(&mut *output, &error).map_err(io::Error::other)?;
                         output.write_all(b"\n")?;
@@ -214,14 +217,13 @@ impl<'scope> Relay<'scope> {
                 return Ok(false);
             };
             if let Some(message) = message {
-                if message["method"] == "notifications/cancelled"
-                    && let Some(id) = message.pointer("/params/requestId")
-                {
-                    pending.remove(&id.to_string());
-                } else if let Some(id) = message.get("id").and_then(rpc::RequestId::parse)
+                if let Some(key) = mcp::cancelled_request(message) {
+                    pending.remove(&key);
+                } else if let Some(id) = message.get("id")
+                    && let Some(key) = mcp::request_key(id)
                     && pending.len() < 128
                 {
-                    pending.insert(id.value().to_string(), id);
+                    pending.insert(key, id.clone());
                 }
             }
         }

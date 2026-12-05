@@ -114,7 +114,10 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
 
     settings(root, json!([]));
     let refused = call(&engine, &mut session, "quote", arguments);
-    assert_eq!(refused["error"]["message"], "Unknown tool", "{refused}");
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    let error = &refused["result"]["structuredContent"]["error"];
+    assert_eq!(error["code"], "invalid-attachment-text");
+    assert_eq!(error["recovery"]["action"], "review-settings");
     assert!(!refused.to_string().contains("brass lantern"));
 }
 
@@ -162,6 +165,7 @@ fn outside_library_permission_is_checked_on_every_attachment_tool_call() {
     for (tool, arguments) in [
         ("read", json!({"attachment":attachment})),
         ("find_in", json!({"attachment":attachment, "query":"lantern"})),
+        ("quote", json!({"attachment":attachment, "quote":"lantern"})),
     ] {
         assert_eq!(call(&engine, &mut session, tool, arguments)["result"]["isError"], false);
     }
@@ -170,6 +174,7 @@ fn outside_library_permission_is_checked_on_every_attachment_tool_call() {
         ("outline", json!({"ref":"atlas2026"})),
         ("read", json!({"attachment":attachment})),
         ("find_in", json!({"attachment":attachment, "query":"lantern"})),
+        ("quote", json!({"attachment":attachment, "quote":"lantern"})),
     ] {
         let refused = call(&engine, &mut session, tool, arguments);
         assert_eq!(refused["result"]["isError"], true, "{refused}");
