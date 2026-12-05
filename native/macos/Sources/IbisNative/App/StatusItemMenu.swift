@@ -113,11 +113,6 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             confirmedPaste = result.pasteEnabled
         }
 
-        mutating func choseLibrary(_ saved: SettingsResult) {
-            libraries.confirmReplacement(saved.libraries.first)
-            appliedSettings(saved)
-        }
-
         mutating func appliedSettings(_ saved: SettingsResult) { confirmedPaste = saved.preferences.paste }
 
         func library(selection: LibrarySelection?) -> Library {
