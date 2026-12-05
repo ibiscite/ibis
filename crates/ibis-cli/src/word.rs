@@ -51,7 +51,8 @@ pub(super) fn command() -> Command {
                         .long("test-certificate")
                         .hide(true)
                         .value_parser(clap::value_parser!(PathBuf))
-                        .value_name("CERTIFICATE_DIRECTORY"),
+                        .value_name("CERTIFICATE_DIRECTORY")
+                        .help("Use a test certificate from this directory"),
                 ),
         )
 }
