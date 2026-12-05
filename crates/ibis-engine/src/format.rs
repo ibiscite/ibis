@@ -17,7 +17,7 @@
 //! with the app: an address never selects one.
 use crate::outputs;
 use crate::settings::Settings;
-use ibis_core::contract::{KeySyntax, OutputSpec};
+use ibis_core::contract::OutputSpec;
 use ibis_core::destination::{AppId, OutputClass, System, is_browser, lookup};
 pub use ibis_core::destination::{FormatChoice, FormatFrom, FormatKind, WritingName};
 
@@ -32,18 +32,13 @@ fn kind(app: Option<&AppId>) -> (FormatKind, &'static str, bool) {
         return (FormatKind::Documents, outputs::DEFAULT_STYLE, false);
     };
     match lookup(app).map(|entry| entry.output) {
-        Some(Some(OutputClass::Key(syntax))) => (FormatKind::Keys, key_id(syntax), true),
+        Some(Some(OutputClass::Key(id))) => (FormatKind::Keys, id, true),
         Some(Some(OutputClass::Formatted)) => (FormatKind::Documents, outputs::DEFAULT_STYLE, true),
         Some(None) => (FormatKind::Documents, outputs::DEFAULT_STYLE, false),
         // A website Ibis does not list is a page in a browser.
         None if app.system == System::Web => (FormatKind::Documents, outputs::DEFAULT_STYLE, false),
         None => (FormatKind::Keys, outputs::DEFAULT, false),
     }
-}
-
-fn key_id(syntax: KeySyntax) -> &'static str {
-    let output = OutputSpec::Key { syntax, command: None };
-    outputs::named(&output).map_or(outputs::DEFAULT, |entry| entry.id.as_str())
 }
 
 /// A listed output of the right kind, by id; anything else reads as no choice.
@@ -191,7 +186,7 @@ pub fn choose_with(settings: &Settings, app: Option<&AppId>, yours: Option<&Outp
     match yours {
         Some(output)
             if matches!(chosen.from, FormatFrom::Yours | FormatFrom::Suggestion)
-                && (!known || kind_of(output) == chosen.kind) =>
+                && (!known || matches!(output, OutputSpec::Template { .. }) || kind_of(output) == chosen.kind) =>
         {
             FormatChoice {
                 id: outputs::named(output).map(|entry| entry.id.clone()),

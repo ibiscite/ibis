@@ -2105,77 +2105,21 @@
             ]
           },
           "Identifier": {
+            "additionalProperties": false,
             "description": "A recognized identifier in canonical form.",
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "doi",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+            "properties": {
+              "kind": {
+                "type": "string"
               },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "isbn",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "arxiv",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "pmid",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+              "value": {
+                "type": "string"
               }
-            ]
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "type": "object"
           },
           "ItemRef": {
             "additionalProperties": false,
@@ -2453,9 +2397,16 @@
             "type": "object"
           },
           "PastedList": {
-            "description": "Missing explicit citation keys in a recognized pasted list.",
+            "description": "Unmatched citation keys and identifiers in a recognized paste.",
             "properties": {
               "missing": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "public_links": {
+                "description": "Public resolver addresses for unmatched identifiers.",
                 "items": {
                   "type": "string"
                 },
@@ -3919,77 +3870,21 @@
             ]
           },
           "Identifier": {
+            "additionalProperties": false,
             "description": "A recognized identifier in canonical form.",
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "doi",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+            "properties": {
+              "kind": {
+                "type": "string"
               },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "isbn",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "arxiv",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "pmid",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+              "value": {
+                "type": "string"
               }
-            ]
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "type": "object"
           },
           "ItemRef": {
             "additionalProperties": false,
@@ -5984,29 +5879,6 @@
             ],
             "type": "object"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -6082,12 +5954,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -6110,7 +5999,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -7232,29 +7121,6 @@
             ],
             "type": "object"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -7429,12 +7295,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -7457,7 +7340,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -8177,29 +8060,6 @@
             ],
             "type": "string"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "Locator": {
             "additionalProperties": false,
             "properties": {
@@ -8270,12 +8130,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -8298,7 +8175,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -9457,29 +9334,6 @@
             ],
             "type": "object"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -9654,12 +9508,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -9682,7 +9553,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -19817,29 +19688,6 @@
             ],
             "type": "string"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "OutputInfo": {
             "description": "One output, as the `outputs` method lists it.",
             "properties": {
@@ -19915,12 +19763,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -19943,7 +19808,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -22403,77 +22268,21 @@
             ]
           },
           "Identifier": {
+            "additionalProperties": false,
             "description": "A recognized identifier in canonical form.",
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "doi",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+            "properties": {
+              "kind": {
+                "type": "string"
               },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "isbn",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "arxiv",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "pmid",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+              "value": {
+                "type": "string"
               }
-            ]
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "type": "object"
           },
           "ItemOutcome": {
             "oneOf": [
@@ -22672,29 +22481,6 @@
                 "type": "object"
               }
             ]
-          },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
           },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
@@ -23379,12 +23165,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -23407,7 +23210,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -23533,9 +23336,16 @@
             "type": "object"
           },
           "PastedList": {
-            "description": "Missing explicit citation keys in a recognized pasted list.",
+            "description": "Unmatched citation keys and identifiers in a recognized paste.",
             "properties": {
               "missing": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "public_links": {
+                "description": "Public resolver addresses for unmatched identifiers.",
                 "items": {
                   "type": "string"
                 },

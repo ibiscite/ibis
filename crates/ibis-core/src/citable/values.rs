@@ -101,50 +101,10 @@ pub struct DoiLink {
 
 impl DoiLink {
     pub fn new(value: &str) -> Option<Self> {
-        let mut doi = value.trim();
-        while let Some(bare) = [
-            "https://doi.org/",
-            "http://doi.org/",
-            "https://dx.doi.org/",
-            "http://dx.doi.org/",
-            "doi.org/",
-            "dx.doi.org/",
-            "doi:",
-        ]
-        .iter()
-        .find_map(|prefix| {
-            doi.get(..prefix.len())
-                .filter(|head| head.eq_ignore_ascii_case(prefix))
-                .map(|_| doi[prefix.len()..].trim())
-        }) {
-            doi = bare;
-        }
-        let (prefix, suffix) = doi.split_once('/')?;
-        let registrant = prefix.strip_prefix("10.")?;
-        let suffix = super::text::decode_for_privacy(suffix)?;
-        if doi.len() > 64 * 1024
-            || registrant.len() < 4
-            || !registrant
-                .split('.')
-                .all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
-            || suffix.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
-            || suffix.split('/').any(|segment| matches!(segment, "" | "." | ".."))
-            || super::points_to_device(&suffix)
-        {
-            return None;
-        }
-        let mut link = String::from("https://doi.org/");
-        for byte in doi.bytes() {
-            if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
-                link.push(char::from(byte));
-            } else {
-                use std::fmt::Write;
-                let _ = write!(link, "%{byte:02X}");
-            }
-        }
+        let doi = crate::identifier::doi_body(value)?;
         Some(Self {
             identifier: doi.into(),
-            link,
+            link: crate::identifier::doi_link(doi),
         })
     }
 

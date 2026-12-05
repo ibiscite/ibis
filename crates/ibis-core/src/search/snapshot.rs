@@ -28,6 +28,7 @@ pub struct RecordHit<'a> {
 pub struct PastedList<'a> {
     pub hits: Vec<RecordHit<'a>>,
     pub missing: Vec<String>,
+    pub public_links: Vec<String>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -268,6 +269,13 @@ impl SnapshotIndex {
             return Some(None);
         }
         let mut work = Work::new(query.len(), stop);
+        if let Some(value) = identifier::parse_query(query) {
+            let entry = pasted::Entry::Identifier {
+                text: query.trim(),
+                value,
+            };
+            return self.resolve_list(pasted::Entries { entries: vec![entry] }, scope, stop, false);
+        }
         let parsed = (|| {
             let known = |key: &str| self.snapshot.has_key(key);
             if let Some(raw) = pasted::raw_entries(query, &mut work, &known)?
@@ -330,7 +338,7 @@ impl SnapshotIndex {
                 for &entry in identifiers.get(id).into_iter().flatten() {
                     mark(
                         entry,
-                        if matches!(id, identifier::Identifier::Doi(_)) {
+                        if id.kind == "doi" {
                             MatchField::Doi
                         } else {
                             MatchField::Identifier
@@ -369,6 +377,7 @@ impl SnapshotIndex {
         }
         let mut hits = Vec::new();
         let mut missing = Vec::new();
+        let mut public_links = Vec::new();
         let mut missing_keys = BTreeSet::new();
         let mut missing_identifiers = BTreeSet::new();
         for (position, (entry, found)) in parsed.entries.iter().zip(matches).enumerate() {
@@ -387,6 +396,11 @@ impl SnapshotIndex {
                 };
                 if first {
                     missing.push(entry.text().to_owned());
+                    if let pasted::Entry::Identifier { value, .. } = entry
+                        && let Some(link) = value.public_link()
+                    {
+                        public_links.push(link);
+                    }
                 }
             }
             for (n, field) in found {
@@ -399,7 +413,11 @@ impl SnapshotIndex {
                 });
             }
         }
-        Some(Some(PastedList { hits, missing }))
+        Some(Some(PastedList {
+            hits,
+            missing,
+            public_links,
+        }))
     }
     /// Scope and identifiers are applied before limits; cancelled searches return no partial list.
     pub fn search(

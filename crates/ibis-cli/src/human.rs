@@ -101,6 +101,9 @@ fn summary_reply(
             let summary = search_summary(&rows, holdings, out)?;
             let mut lines = data.collections.iter().map(collection_match).collect::<Vec<_>>();
             lines.push(format!("{}{summary}", read.unwrap_or_default()));
+            if let Some(list) = &data.list {
+                lines.extend(list.public_links.iter().map(|link| field(link)));
+            }
             Some(lines.join("\n"))
         }
         Reply::Libraries(data) => {

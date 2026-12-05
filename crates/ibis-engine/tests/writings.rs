@@ -28,7 +28,7 @@ fn a_writing_without_a_bibliography_cites_without_requesting_setup() {
         &mut Settings::default(),
         "Atlas".into(),
         OutputSpec::Key {
-            syntax: KeySyntax::Pandoc,
+            syntax: "pandoc".into(),
             command: None,
         },
         None,
@@ -72,7 +72,7 @@ fn one_explicit_writing_controls_output_and_checks_its_bibliography() {
         &mut settings,
         "Atlas".into(),
         OutputSpec::Key {
-            syntax: KeySyntax::Latex,
+            syntax: "latex".into(),
             command: Some("cite".into()),
         },
         Some(path),

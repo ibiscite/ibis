@@ -27,42 +27,16 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use ibis_core::contract::Fingerprint;
-use ibis_core::contract::adapter::{
-    ADAPTER_PROTOCOL, AdapterRead, AdapterRefusal, AdapterRequest, AdapterResponse, AdapterSkip, AdapterSkipCause,
-};
+use ibis_core::contract::adapter::{AdapterRead, AdapterRefusal, AdapterSkip, AdapterSkipCause};
 use serde_json::{Map, Value, json};
 
-/// The largest request read.
-const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 /// The largest live export: the bound on library files.
 #[cfg(target_os = "macos")]
 const MAX_FILE_BYTES: u64 = crate::MAX_LIBRARY_BYTES;
 
 /// Answer one request from `input` on `output`; the exit status.
-pub fn serve(input: impl Read, mut output: impl Write) -> u8 {
-    let answer = match crate::child::read_bounded(input, MAX_REQUEST_BYTES) {
-        Ok(request) => match serde_json::from_slice::<AdapterRequest>(&request) {
-            Ok(request) if request.ibis == ADAPTER_PROTOCOL => answer(request.library.as_deref()),
-            _ => Err(AdapterRefusal::Unsupported),
-        },
-        _ => Err(AdapterRefusal::Unsupported),
-    };
-    let response = match answer {
-        Ok(read) => AdapterResponse {
-            ibis: ADAPTER_PROTOCOL,
-            read: Some(read),
-            refused: None,
-        },
-        Err(refusal) => AdapterResponse {
-            ibis: ADAPTER_PROTOCOL,
-            read: None,
-            refused: Some(refusal),
-        },
-    };
-    match serde_json::to_writer(&mut output, &response).map(|()| output.flush()) {
-        Ok(Ok(())) => 0,
-        _ => 1,
-    }
+pub fn serve(input: impl Read, output: impl Write) -> u8 {
+    crate::adapter::serve(input, output, answer)
 }
 
 fn answer(library: Option<&str>) -> Result<AdapterRead, AdapterRefusal> {
