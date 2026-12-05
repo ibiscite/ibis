@@ -114,6 +114,8 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         new PickerChangeFormatRequestRemember(
             Expected: sent["expected"].Deserialize(EngineContractJson.Default.PickerFormatScope)!,
             Format: (string)sent["format"]!)),
+    ["picker-format-preview.json turn 0"] = (id, sent) => Request(EngineMethods.PickerFormatPreview, id,
+        new PickerFormatPreviewRequest((string)sent["id"]!, (ulong)sent["revision"]!)),
     ["picker-forms.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: lanternPreview.Ticket)),
     ["picker-forms.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
