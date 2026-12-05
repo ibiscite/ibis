@@ -194,7 +194,7 @@ test("Swift-only additions, edits and deletions run only the native Mac picker l
 });
 
 test("the FFI, bundled host and app icon select the Mac build", () => {
-  assert.deepEqual(selected(["crates/ibis-native-ffi/src/bridge.rs"]), { ...none, rust: true, macos: true });
+  assert.deepEqual(selected(["crates/ibis-native-ffi/src/bridge.rs"]), { ...none, rust: true, macos: true, winui: true });
   for (const path of ["crates/ibis-cli/src/daemon.rs", "crates/ibis-os/src/lib.rs"]) {
     assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
   }
@@ -208,7 +208,7 @@ test("native shell and packaging changes select their platform's build", () => {
   for (const path of ["native/windows/IbisPicker/App.xaml", "native/windows/package/package.py"]) {
     assert.deepEqual(selected([path]), { ...none, rust: true, winui: true }, path);
   }
-  assert.deepEqual(selected(["crates/ibis-native/src/lib.rs"]), { ...none, rust: true, workspace: true, gtk: true, macos: true });
+  assert.deepEqual(selected(["crates/ibis-native/src/lib.rs"]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true });
   for (const path of [
     "native/linux/Cargo.lock", "crates/ibis-engine/src/picker.rs", "crates/ibis-core/src/protocol.rs",
     "fixtures/engine-contract.schema.json", "locales/en-US/picker.ftl",

@@ -9,8 +9,8 @@ use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::PickerOpening;
 use super::actions::ScreenInput;
+use super::{PickerChoices, PickerOpening};
 
 mod notice;
 pub use notice::NoticeMemory;
@@ -65,16 +65,16 @@ pub struct PickerSession {
     notice_generation: u64,
     notice_prompt: Option<NoticePrompt>,
     removal_notice: Option<(Instant, String)>,
-    /// Each command's keys from settings; a command missing here has its default keys.
-    keys: std::collections::BTreeMap<PickerActionId, Vec<String>>,
+    choices: PickerChoices,
 }
 
 impl PickerSession {
-    pub(super) fn open_practice(engine: &Engine, language: Language) -> (Self, PickerState) {
+    pub(super) fn open_practice(engine: &Engine, language: Language, choices: PickerChoices) -> (Self, PickerState) {
         // Practice has no format scope, so the normal preview cannot publish a ticket.
         let mut session = Self {
             language,
             practice: true,
+            choices,
             ..Self::default()
         };
         let state = session.refresh(engine);
@@ -111,16 +111,12 @@ impl PickerSession {
         });
         let revision = self.revision;
         let notice_memory = std::mem::take(&mut self.notice_memory);
-        let keys = std::mem::take(&mut self.keys);
+        let choices = std::mem::take(&mut self.choices);
         let notice_opening = std::mem::take(&mut self.notice_opening);
         let notice_generation = self.notice_generation;
         let ready = opening.ready();
         *self = Self {
             language,
-            presentation: PickerPresentation {
-                text_percent: opening.text_percent,
-                ..PickerPresentation::default()
-            },
             opening,
             recent,
             scope: Some(scope),
@@ -132,7 +128,7 @@ impl PickerSession {
             notice_memory,
             notice_generation,
             revision,
-            keys,
+            choices,
             ..Self::default()
         };
         if ready {
@@ -141,9 +137,19 @@ impl PickerSession {
         self.refresh(engine)
     }
 
-    /// The keys settings give each picker command on this system.
-    pub fn set_keys(&mut self, keys: std::collections::BTreeMap<PickerActionId, Vec<String>>) {
-        self.keys = keys;
+    /// What settings choose for this picker. Rows already found take other
+    /// details at once; the preview and its ticket stay as they are.
+    pub fn set_choices(&mut self, engine: &Engine, choices: PickerChoices) {
+        let rows_changed = self.choices.details != choices.details;
+        self.choices = choices;
+        if rows_changed && self.found.is_some() {
+            // A failed search keeps the old rows until the next one.
+            let _ = self.search(engine);
+        }
+    }
+
+    pub(super) fn choices(&self) -> &PickerChoices {
+        &self.choices
     }
 
     /// What this opening remembers of answered notices.
@@ -434,6 +440,7 @@ impl PickerSession {
             &self.query,
             &self.recent,
             self.language,
+            self.choices.details,
             &Cancellation::default(),
         )?;
         let rows: Vec<_> = found.sections.iter().flat_map(|section| &section.rows).collect();
@@ -806,6 +813,12 @@ impl PickerSession {
             target_app: self.opening.target_app.as_deref(),
             query: &self.query,
             has_rows: self.rows().next().is_some(),
+            library_empty: engine.snapshot().is_ok_and(|snapshot| {
+                !snapshot
+                    .objects()
+                    .iter()
+                    .any(|object| matches!(object.object, ibis_core::contract::LibraryObject::Record(_)))
+            }),
             highlight: self.highlight.as_ref(),
             entries: &entries,
             can_keep_order: self.can_keep_order(),
@@ -817,7 +830,8 @@ impl PickerSession {
             can_deliver,
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),
-            keys: &self.keys,
+            keys: &self.choices.keys,
+            text_size: self.choices.text_size,
         }
         .screen();
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);

@@ -220,6 +220,8 @@ pub enum WarningCause {
     UnknownField,
     /// A value that could not be read as its field expects.
     Value,
+    /// Better BibTeX has not yet moved its keys into Zotero's own field.
+    KeysNotMoved,
 }
 
 /// What a library offers, declared by the reader that loaded it. Zotero's two

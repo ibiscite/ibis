@@ -1344,6 +1344,11 @@
                 "const": "value",
                 "description": "A value that could not be read as its field expects.",
                 "type": "string"
+              },
+              {
+                "const": "keys-not-moved",
+                "description": "Better BibTeX has not yet moved its keys into Zotero's own field.",
+                "type": "string"
               }
             ]
           },
@@ -22210,6 +22215,11 @@
               {
                 "const": "value",
                 "description": "A value that could not be read as its field expects.",
+                "type": "string"
+              },
+              {
+                "const": "keys-not-moved",
+                "description": "Better BibTeX has not yet moved its keys into Zotero's own field.",
                 "type": "string"
               }
             ]

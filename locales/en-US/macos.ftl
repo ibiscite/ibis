@@ -39,7 +39,7 @@ picker-native-settings-read-failed = Ibis could not read your settings.
 picker-native-settings-replace-library = Replace Library…
 picker-native-settings-paste-ready = Allowed
 picker-native-settings-paste-access-needed = Not allowed · Ibis copies instead
-picker-native-library-missing = { $name } can’t be found
+picker-native-library-missing = { $name } was moved or deleted. Choose it again.
 picker-native-library-unreadable = Ibis couldn’t read { $name }
 picker-native-locate-file = Find File…
 # $reason is a complete explanation without its final period.
@@ -56,7 +56,6 @@ picker-native-text-limit = The picker is at its text size limit.
 picker-native-no-notice = There’s no notice to act on.
 picker-native-no-search = The search is already clear.
 picker-native-citation-unavailable = Ibis couldn’t prepare this citation. Check the selected references and format.
-picker-native-missing-hint = It may have moved or been renamed.
 picker-native-find-library = Find { $name }…
 picker-native-zotero = Zotero
 picker-native-untitled = Untitled
@@ -82,6 +81,11 @@ picker-native-paste-target-changed = The target app or window changed.
 picker-native-paste-secure-field = This field hides what you type.
 picker-native-paste-secure-input = Secure Keyboard Entry is on.
 picker-native-paste-unavailable = Ibis couldn’t confirm where the text would go.
+# Windows: the paste reached the app, but a key Ibis pressed stayed down.
+# Each names the keys still down and never asks for a second paste.
+picker-native-paste-ctrl-held = Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.
+picker-native-paste-v-held = Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.
+picker-native-paste-ctrl-and-v-held = Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.
 picker-native-paste-no-permission = Ibis needs your OK to paste.
 picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
 picker-allow-paste = Turn On Pasting…

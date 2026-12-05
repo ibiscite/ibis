@@ -590,6 +590,11 @@ impl Snapshot {
         Some(self.objects[position].object.id())
     }
 
+    /// Whether any record answers to this exact key or alias.
+    pub fn has_key(&self, key: &str) -> bool {
+        self.key_owners.contains_key(key)
+    }
+
     /// The sole record that answers to this exact key or alias in the snapshot.
     pub fn unique_key_owner(&self, key: &str) -> Option<&ItemRef> {
         let position = self.key_owners.get(key).copied().flatten()?;
