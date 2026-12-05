@@ -203,7 +203,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("formatForget", "picker-native-forget-format", "app", VALUE),
     ];
     // Windows writes Ctrl+V where the Mac writes ⌘V.
-    let windows: [(&str, &str, &[(&str, &str)]); 2] = [
+    type Row<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+    let windows: [Row; 2] = [
         ("copiedCtrlV", COPIED, &[("platform", "windows")]),
         (
             "copiedWithReasonCtrlV",

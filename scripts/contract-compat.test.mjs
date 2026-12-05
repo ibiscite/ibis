@@ -79,14 +79,14 @@ test("reports Clap library flags, short aliases, positional arity and requiredne
   command.subcommands.agents.subcommands.setup.arguments.yes.short = "a";
   const query = command.subcommands.search.arguments.query;
   query.arity.max = 2;
-  query.required = false;
+  query.required = true;
   command.subcommands.search.arguments.extra = { arity: { min: 1, max: 1 }, index: 2, required: true };
   const text = compare(before, after);
   assert.match(text, /\*\*Added\*\*[\s\S]*CLI \/command\/subcommands\/search\/arguments\/extra  \{"arity":\{"min":1,"max":1\},"index":2,"required":true\}/);
   assert.match(text, /\*\*Removed\*\*[\s\S]*CLI \/command\/arguments\/file  .*"long":"file"/);
   assert.match(text, /\*\*Changed\*\*[\s\S]*CLI \/command\/subcommands\/agents\/subcommands\/setup\/arguments\/yes\/short  "y" → "a"/);
   assert.match(text, /CLI \/command\/subcommands\/search\/arguments\/query\/arity\/max  1 → 2/);
-  assert.match(text, /CLI \/command\/subcommands\/search\/arguments\/query\/required  true → false/);
+  assert.match(text, /CLI \/command\/subcommands\/search\/arguments\/query\/required  false → true/);
 });
 
 test("reports MCP approval hints alongside schema changes", () => {
