@@ -1,6 +1,7 @@
 //! One native shell's picker connection: the engine answers each turn of the
 //! shell method table. The transport frames requests and replies, holds the
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
+use super::editors::{Attached, Editors};
 use super::{Drafts, PickerDraft, PickerPractice, PickerSession};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
@@ -17,7 +18,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -91,11 +92,12 @@ pub enum Access<'a> {
     /// The warm daemon. A delivery turn holds `turn`, so a drain waits for
     /// the shell's acknowledgement. A delivery may paste only when `unfenced`
     /// is given and says the shell holds the delivery fence; with no fence
-    /// the connection copies only.
+    /// the connection copies only. Only the daemon serves editors.
     Warm {
         turn: &'a Mutex<()>,
         draining: &'a AtomicBool,
         unfenced: Option<&'a (dyn Fn() -> io::Result<bool> + Sync)>,
+        editors: &'a OnceLock<Arc<Editors>>,
     },
 }
 
@@ -210,11 +212,17 @@ pub struct Connection<'a> {
     owed: bool,
     /// What the last check found, not yet taken up.
     found: Arc<Mutex<Option<Found>>>,
+    /// The editor request this opening answers.
+    editor: Option<u64>,
+    /// This connection waits for editor requests: the endpoint may listen.
+    waiting: Option<Attached>,
 }
 
 impl Drop for Connection<'_> {
     fn drop(&mut self) {
         self.stop_check();
+        // A closed picker answers nobody: its editor hears that it was cancelled.
+        self.leave_editor();
     }
 }
 
@@ -241,6 +249,8 @@ impl<'a> Connection<'a> {
             check: None,
             owed: false,
             found: Arc::default(),
+            editor: None,
+            waiting: None,
         })
     }
 
@@ -453,6 +463,13 @@ impl<'a> Connection<'a> {
             ShellMethod::PracticeOpen => {
                 answer::<shell_methods::PracticeOpen>(params, |request| self.open_practice(request))
             }
+            ShellMethod::EditorWait => answer::<shell_methods::EditorWait>(params, |request| {
+                let editors = self.editors().ok_or(ErrorCode::Usage)?;
+                if self.waiting.is_none() {
+                    self.waiting = Some(editors.attach());
+                }
+                Ok(editors.wait(request.after))
+            }),
             ShellMethod::Practice => answer::<shell_methods::Practice>(params, |request| {
                 self.practice.as_mut().ok_or(ErrorCode::BadInput)?.act(request)
             }),
@@ -469,12 +486,16 @@ impl<'a> Connection<'a> {
                 })
             }),
             ShellMethod::SettingsRead => answer::<shell_methods::SettingsRead>(params, |request| {
-                settings::native::read_settings(request, &self.owner(), self.opened().as_ref())
+                let mut saved = settings::native::read_settings(request, &self.owner(), self.opened().as_ref())?;
+                if let Some(editors) = self.editors() {
+                    saved.editor_endpoint = editors.status(saved.editor_endpoint);
+                }
+                Ok(saved)
             }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
                 let engine = self.services.engine;
                 let mut checked = None;
-                let saved = {
+                let mut saved = {
                     let opened = self.opened();
                     settings::native::change_settings(request, &self.owner(), opened.as_ref(), |library| {
                         // Validate a replacement off to the side so the current picker ticket stays usable.
@@ -495,6 +516,11 @@ impl<'a> Connection<'a> {
                 if let Ok(settings) = self.owner().read().cites() {
                     self.session
                         .set_choices(&self.engine, settings.portable.picker_choices());
+                }
+                if let Some(editors) = self.editors() {
+                    // The listener follows the switch before Settings hears back.
+                    editors.apply();
+                    saved.editor_endpoint = editors.status(saved.editor_endpoint);
                 }
                 Ok(saved)
             }),
@@ -519,6 +545,24 @@ impl<'a> Connection<'a> {
 
     fn owner(&self) -> Arc<Owner> {
         (self.services.settings)(self.settings.clone())
+    }
+
+    /// The daemon's editor endpoint; a shell's own engine has none.
+    fn editors(&self) -> Option<Arc<Editors>> {
+        match &self.access {
+            Access::Warm { editors, .. } => Some(editors.get_or_init(|| Editors::new(self.owner())).clone()),
+            Access::Private { .. } => None,
+        }
+    }
+
+    /// Leave the editor request this opening answered, ending it.
+    fn leave_editor(&mut self) {
+        if let Some(id) = self.editor.take()
+            && let Access::Warm { editors, .. } = &self.access
+            && let Some(editors) = editors.get()
+        {
+            editors.cancel(id);
+        }
     }
 
     fn history(&self) -> Arc<History> {
@@ -553,6 +597,24 @@ impl<'a> Connection<'a> {
 
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
         self.session.clear_zotero_highlight();
+        // A new opening answers only the request it names; any other ends.
+        let editor = match request.editor {
+            Some(id) => {
+                let waiting = self
+                    .editors()
+                    .and_then(|editors| editors.request(id))
+                    .ok_or(ErrorCode::NotFound)?;
+                if self.editor != Some(id) {
+                    self.leave_editor();
+                }
+                self.editor = Some(id);
+                Some(waiting)
+            }
+            None => {
+                self.leave_editor();
+                None
+            }
+        };
         self.language = request.language;
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
@@ -561,7 +623,9 @@ impl<'a> Connection<'a> {
         self.target = super::open_destination(&request);
         self.target_identity = request.identity.clone();
         let source = super::open_library_setting(&request, &self.settings)?;
-        let resume = if self.session.scope().is_some() {
+        let resume = if editor.is_some() {
+            None
+        } else if self.session.scope().is_some() {
             self.session.take_resume(request.resume)
         } else if request.resume && self.history().enabled(&self.settings) {
             self.drafts.load().map(Into::into)
@@ -629,8 +693,13 @@ impl<'a> Connection<'a> {
         let (session, engine) = (&mut self.session, &self.engine);
         let mut result = super::open_result(
             &self.settings,
-            self.target.as_ref(),
-            self.site.as_ref(),
+            editor.as_ref().map_or(
+                super::Opening::Destination {
+                    app: self.target.as_ref(),
+                    site: self.site.as_ref(),
+                },
+                super::Opening::Editor,
+            ),
             source.as_ref(),
             error,
             request.language,
@@ -720,18 +789,30 @@ impl<'a> Connection<'a> {
         {
             self.session.refresh(&self.engine);
         }
+        let dismissed = matches!(intent, PickerIntent::Dismiss);
         let state = self.session.act(&self.engine, intent)?;
+        // Closing the picker is how a person says no to an editor.
+        if dismissed {
+            self.leave_editor();
+        }
         self.keep();
         Ok(state)
     }
 
     fn read_format(&mut self) -> Result<PickerState, EngineError> {
+        if self.editor.is_some() {
+            // An editor's format stays the one it asked for.
+            return Ok(self.session.refresh(&self.engine));
+        }
         let owner = self.owner();
         let scope = super::read_format(&owner, self.target.as_ref(), self.site.as_ref())?;
         Ok(self.set_scope(scope))
     }
 
     fn change_format(&mut self, request: PickerChangeFormatRequest) -> Result<PickerState, EngineError> {
+        if self.editor.is_some() {
+            return Err(ErrorCode::Usage.into());
+        }
         let owner = self.owner();
         let scope = super::change_format(request, &owner, self.target.as_ref(), self.site.as_ref())?;
         Ok(self.set_scope(scope))
@@ -783,6 +864,7 @@ impl<'a> Connection<'a> {
                 turn,
                 draining,
                 unfenced,
+                ..
             } => {
                 let held = turn.lock().map_err(|_| io::Error::other("delivery unavailable"))?;
                 if draining.load(Ordering::Acquire) {
@@ -802,6 +884,13 @@ impl<'a> Connection<'a> {
             return refuse(self, ErrorCode::BadInput.into());
         };
         let mut pasting = false;
+        // An editor's opening sends the citation there, never pastes.
+        let editor = self.editor.and_then(|id| match &self.access {
+            Access::Warm { editors, .. } => Some((id, editors.get()?.clone())),
+            Access::Private { .. } => None,
+        });
+        // The editor's request ended before the grant: nothing was sent.
+        let mut ended = false;
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
         let delivered = super::deliver(
             &self.engine,
@@ -810,17 +899,48 @@ impl<'a> Connection<'a> {
             // A copy-only connection is never granted a paste, whatever it asks.
             self.paste_at_opening && may_paste,
             target.map(|app| (app, self.target_identity.as_deref())),
-            |saved| {
-                session
+            |saved| match &editor {
+                Some((request, editors)) => editors
+                    .request(*request)
+                    .is_some_and(|waiting| session.answers_editor(&waiting)),
+                None => session
                     .scope()
-                    .is_some_and(|scope| super::scope_is_current(scope, saved, target, site))
+                    .is_some_and(|scope| super::scope_is_current(scope, saved, target, site)),
             },
-            |result: PickerDeliverResult| {
+            |mut result: PickerDeliverResult| {
+                if let Some((request, editors)) = &editor {
+                    let Some(waiting) = editors.request(*request) else {
+                        // It ended as the person chose: nothing is sent or written.
+                        ended = true;
+                        return Ok(false);
+                    };
+                    result.paste = false;
+                    result.give_back = false;
+                    result.editor = Some(PickerEditorAnswer {
+                        copy: waiting.clipboard,
+                    });
+                    // The editor hears once the shell's own copy is done, so
+                    // nothing the answer sets off can interrupt that copy. The
+                    // person chose: it hears even when the shell has gone.
+                    let written = grant(&result);
+                    editors.answer(*request, &result.text);
+                    return written;
+                }
                 pasting = result.paste;
                 // The shell keeps the restart fence until its last native effect.
                 grant(&result)
             },
         );
+        // An answered or ended request leaves the opening; a refused
+        // delivery keeps it bound, so the next Return still answers it.
+        if editor.is_some() && (ended || delivered.is_ok()) {
+            self.editor = None;
+        }
+        if ended {
+            // Its ticket was spent: render again.
+            self.session.forget_preview();
+            return Ok(Turned::Reply(Err(self.refusal(ErrorCode::Cancelled.into()))));
+        }
         match delivered {
             Ok((copied, items)) => {
                 // A paste granted but never acknowledged may have happened:

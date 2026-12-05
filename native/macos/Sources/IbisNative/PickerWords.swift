@@ -160,6 +160,16 @@ enum PickerWord {
     case zoteroLibraryHint
     case zoteroPresenceUnknown
     case appTraySettings
+    case citationsEditor
+    case citationsEditorAddress
+    case citationsEditorAddressDescription
+    case citationsEditorBadSetting
+    case citationsEditorCopied
+    case citationsEditorCopy
+    case citationsEditorDescription
+    case citationsEditorLine
+    case citationsEditorPortInUse
+    case citationsEditorWords
     case generalDensityComfortable
     case generalDensityCompact
     case generalLoginDescription
@@ -460,6 +470,16 @@ enum PickerWords {
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
             .appTraySettings: "Settings…",
+            .citationsEditor: "Cite from your editor",
+            .citationsEditorAddress: "Address for your editor",
+            .citationsEditorAddressDescription: "Paste this into the editor’s Cite as You Write URL setting. Anyone with it can open the picker on this computer; switching off and on makes a new one.",
+            .citationsEditorBadSetting: "The saved endpoint can’t be used. Switch it off and on to make a new address.",
+            .citationsEditorCopied: "Copied",
+            .citationsEditorCopy: "Copy Address",
+            .citationsEditorDescription: "Lets an editor on this computer open the picker and receive the citation you choose, through Better BibTeX’s Cite as You Write. Web pages can’t use it, and nothing leaves this computer.",
+            .citationsEditorLine: "Lets an editor such as VS Code open the picker and get your citation.",
+            .citationsEditorPortInUse: "Another program is using the endpoint’s port, so it is off.",
+            .citationsEditorWords: "cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
             .generalLoginDescription: "Keeps the shortcut ready after a restart.",

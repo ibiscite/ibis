@@ -405,7 +405,7 @@
         },
         {
           "outcome": "Answer a Cite as You Write request from a configured editor with the citation you choose.",
-          "macos": {"state": "open"},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/EditorRequests.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         }

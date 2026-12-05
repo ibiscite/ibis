@@ -148,6 +148,23 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
     }
 
+    /// Shows the picker for an editor's request, in place of any opening.
+    func summonForEditor(_ request: UInt64) {
+        guard store.editorRequest != request || !shown else { return }
+        opening?.cancel()
+        opening = nil
+        if shown { dismiss() }
+        place(on: NSScreen.main)
+        store.presentForEditor(request)
+        show()
+    }
+
+    /// The editor gave up or was answered elsewhere: close the picker it opened.
+    /// A delivery under way closes it itself, after any copy the editor asked for.
+    func editorRequestEnded(_ request: UInt64) {
+        if shown, store.editorRequest == request, !store.isDelivering { dismiss() }
+    }
+
     private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?) {
         place(on: PickerPlacement.targetScreen(for: app))
         let appID = app?.bundleIdentifier

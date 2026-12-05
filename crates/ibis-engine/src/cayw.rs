@@ -29,6 +29,8 @@ pub enum Refusal {
     TooLarge,
     Format,
     Option,
+    /// No picker can show the request now.
+    Unavailable,
 }
 
 impl Refusal {
@@ -39,6 +41,7 @@ impl Refusal {
             Self::NotFound => (404, "Not Found"),
             Self::Method => (405, "Method Not Allowed"),
             Self::TooLarge => (431, "Request Header Fields Too Large"),
+            Self::Unavailable => (503, "Service Unavailable"),
         }
     }
     pub const fn message(self) -> &'static str {
@@ -51,6 +54,7 @@ impl Refusal {
             Self::TooLarge => "This request is too large.",
             Self::Format => "Ibis cannot write this format.",
             Self::Option => "Ibis does not support this option.",
+            Self::Unavailable => "Open Ibis to choose a citation.",
         }
     }
 }

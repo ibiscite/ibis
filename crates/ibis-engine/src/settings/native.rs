@@ -3,8 +3,8 @@ use crate::{Cancellation, discovery, health::InspectionPolicy, settings_backup::
 use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
     Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero,
-    SettingsChangeRequest, SettingsFile, SettingsFix, SettingsKey, SettingsLibrary, SettingsReadRequest,
-    SettingsResult, TextSize,
+    SettingsChangeRequest, SettingsEditorEndpoint, SettingsFile, SettingsFix, SettingsKey, SettingsLibrary,
+    SettingsReadRequest, SettingsResult, TextSize,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use std::path::{Path, PathBuf};
@@ -77,6 +77,20 @@ pub fn change_settings(
                 Ok(())
             });
         }
+        SettingsChangeRequest::SetEditorEndpoint { on } => {
+            let endpoint = if on {
+                Some(crate::editors::new_endpoint().ok_or(ErrorCode::Internal)?)
+            } else {
+                None
+            };
+            let (saved, ()) = owner
+                .change(|settings| {
+                    settings.device.editor_endpoint = endpoint;
+                    Ok::<_, SettingsError>(())
+                })
+                .map_err(|problem| settings_code(&problem))?;
+            return Ok(result(&saved, owner.path(), opened));
+        }
         SettingsChangeRequest::SetKey { command, binding } => {
             if !crate::keys::rebindable(command) {
                 return Err(ErrorCode::BadInput.into());
@@ -123,6 +137,7 @@ pub fn change_settings(
                         ..super::Portable::default()
                     };
                     settings.device.picker_windows.clear();
+                    settings.device.editor_endpoint = None;
                     settings.unknown.clear();
                     Ok::<_, SettingsError>(())
                 })
@@ -279,6 +294,12 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         zotero_presence: None,
         previous_nightly_zotero: None,
+        // Only the program that listens knows the address works; it says so.
+        editor_endpoint: SettingsEditorEndpoint {
+            on: settings.device.editor_endpoint.is_some(),
+            address: None,
+            problem: None,
+        },
         file: SettingsFile {
             path: file.to_string_lossy().into_owned(),
             note: unknown_note(settings),
@@ -462,7 +483,10 @@ mod tests {
                 .is_some_and(|note| note.contains("invented_setting"))
         );
 
+        let enabled = change(SettingsChangeRequest::SetEditorEndpoint { on: true });
+        assert!(enabled.editor_endpoint.on);
         let reset = change(SettingsChangeRequest::ResetAll {});
+        assert!(!reset.editor_endpoint.on);
         assert!(reset.file.note.is_none());
         assert!(reset.preferences.paste);
         assert_eq!(reset.preferences.text_size, TextSize::DEFAULT);
@@ -650,6 +674,7 @@ mod tests {
             let expected_library = match &request {
                 SettingsChangeRequest::Set { .. }
                 | SettingsChangeRequest::SetShortcut { .. }
+                | SettingsChangeRequest::SetEditorEndpoint { .. }
                 | SettingsChangeRequest::SetKey { .. }
                 | SettingsChangeRequest::ResetAll {} => None,
                 SettingsChangeRequest::ChooseFile { .. } => Some(LibrarySetting::Bibtex(file.clone())),
@@ -677,6 +702,31 @@ mod tests {
             }
             assert_eq!(mutations.load(Ordering::Relaxed), 1);
         }
+    }
+
+    #[test]
+    fn each_switch_on_makes_a_new_editor_address_and_off_forgets_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let switch =
+            |on| change_settings(SettingsChangeRequest::SetEditorEndpoint { on }, &owner, None, |_| Ok(0)).unwrap();
+        let token = || {
+            owner
+                .read()
+                .settings
+                .device
+                .editor_endpoint
+                .map(|endpoint| endpoint.token)
+        };
+        let on = switch(true);
+        let first = token();
+        assert!(on.editor_endpoint.on && first.is_some());
+        // Only the listener says the address works; the engine never shows the token.
+        assert_eq!(on.editor_endpoint.address, None);
+        switch(true);
+        assert_ne!(token(), first);
+        assert!(!switch(false).editor_endpoint.on);
+        assert_eq!(token(), None);
     }
 
     #[test]

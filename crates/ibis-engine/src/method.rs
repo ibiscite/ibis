@@ -438,6 +438,9 @@ rows! {
         Forms "picker/forms": PickerFormsRequest => FormDetails { turn: Read }
         /// Copy or paste the previewed citation; held open until the shell's native write ends.
         Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { turn: Held }
+        /// Wait for an editor's Cite as You Write request to begin or end; the
+        /// editor endpoint listens while a shell waits.
+        EditorWait "picker/editor-wait": PickerEditorWaitRequest => PickerEditorWaitResult { turn: Read }
         /// The settings, or the libraries Ibis can find.
         SettingsRead "settings/read": SettingsReadRequest => SettingsResult { turn: Read }
         /// Change one setting or the library.

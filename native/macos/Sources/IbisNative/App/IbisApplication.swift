@@ -72,6 +72,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return panel
     }()
     private var settingsWindow: NativeSettingsWindow?
+    private lazy var editorRequests = EditorRequests(engine: engine.editorConnection(), open: { [weak self] request in
+        guard let self, !updates.restarting else { return }
+        panel.summonForEditor(request)
+    }, ended: { [weak self] request in self?.panel.editorRequestEnded(request) })
 
     private var settings: NativeSettingsWindow {
         if let settingsWindow { return settingsWindow }
@@ -209,6 +213,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         requests.forEach { _ = answerToggle($0) }
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         updates.start()
+        if ReviewState.requested == nil { editorRequests.start() }
     }
 
     /// The menus follow the updater, and a staged update offers one picker notice.

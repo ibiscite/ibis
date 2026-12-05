@@ -83,6 +83,8 @@ pub enum Control {
     Action {
         button: &'static str,
     },
+    /// A switch, and while it is on the address to copy or why it is off.
+    EditorEndpoint,
 }
 
 /// One state of a status row. `{IBIS_VALUE}` in its text stands for a value
@@ -245,6 +247,7 @@ pub enum RowId {
     SettingsFile,
     ResetSettings,
     OpenPicker,
+    EditorEndpoint,
     // One row per picker command whose key a person may change.
     KeyPage,
     KeyPeek,
@@ -311,6 +314,8 @@ pub enum Capability {
     LoginItem,
     PickerAppearance,
     Updates,
+    // A shell that shows the picker for a waiting editor.
+    EditorEndpoint,
     // A shell that opens the settings file and asks before resetting it.
     SettingsFile,
 }
@@ -337,6 +342,8 @@ pub enum Action {
     CheckForUpdates,
     InstallUpdate,
     RestartToUpdate,
+    // `settings/change` with `set-editor-endpoint`.
+    SetEditorEndpoint,
     // Open the settings file in its editor, named by `settings/file`.
     OpenSettingsFile,
     // Ask, then `reset-all`.
@@ -666,6 +673,23 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     .into(),
                 ],
             ),
+            group(
+                "editors",
+                None,
+                vec![Row {
+                    id: RowId::EditorEndpoint,
+                    label: "citations-editor",
+                    help_line: "citations-editor-line",
+                    help: "citations-editor-description",
+                    search_words: &["citations-editor-words"],
+                    control: Control::EditorEndpoint,
+                    binding: Binding::Action {
+                        key: Action::SetEditorEndpoint,
+                    },
+                    enabled_when: None,
+                    capability: Capability::EditorEndpoint,
+                }],
+            ),
         ],
         PageId::Libraries => vec![group("source", None, vec![library_row()])],
         PageId::Shortcuts => {
@@ -895,7 +919,11 @@ impl Platform {
     fn supports(self, capability: Capability) -> bool {
         match capability {
             Capability::Always => true,
-            Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance | Capability::Updates => {
+            Capability::NativePaste
+            | Capability::LoginItem
+            | Capability::PickerAppearance
+            | Capability::Updates
+            | Capability::EditorEndpoint => {
                 matches!(self, Self::MacOS)
             }
             Capability::SettingsFile => matches!(self, Self::MacOS | Self::Linux),
@@ -938,6 +966,16 @@ pub struct Declaration {
     pub words: BTreeMap<&'static str, String>,
 }
 
+/// The words the editor endpoint's row shows beside its switch.
+const EDITOR_ENDPOINT_WORDS: &[&str] = &[
+    "citations-editor-address",
+    "citations-editor-address-description",
+    "citations-editor-copy",
+    "citations-editor-copied",
+    "citations-editor-port-in-use",
+    "citations-editor-bad-setting",
+];
+
 impl Control {
     /// The words a control shows besides its row's label and help.
     fn words(&self) -> Vec<&'static str> {
@@ -950,6 +988,7 @@ impl Control {
             Self::Shortcut { unavailable, .. } => unavailable.iter().copied().collect(),
             Self::Text { placeholder } => placeholder.iter().copied().collect(),
             Self::Action { button } => vec![button],
+            Self::EditorEndpoint => EDITOR_ENDPOINT_WORDS.to_vec(),
             Self::Toggle { .. } | Self::Library => Vec::new(),
         }
     }
@@ -1171,7 +1210,7 @@ mod tests {
                                 }
                             )
                     }
-                    Control::Status { .. } | Control::Text { .. } => false,
+                    Control::Status { .. } | Control::Text { .. } | Control::EditorEndpoint => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
                 // Neither window dims a row by another switch yet.

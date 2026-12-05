@@ -267,6 +267,12 @@ struct SettingsRowView: View {
         case .text:
             // No Mac row declares free text yet; it draws once one does.
             EmptyView()
+        case .editorEndpoint:
+            if let saved = model.saved {
+                Toggle(isOn: Binding(get: { saved.editorEndpoint.on }, set: model.setEditorEndpoint)) { label }
+                    .toggleStyle(.switch)
+                EditorEndpointDetail(endpoint: saved.editorEndpoint)
+            }
         }
     }
 
@@ -380,6 +386,8 @@ struct SettingsRowView: View {
         case .resetSettings: confirmingReset = true
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         case .openPicker: openPicker()
+        // The editor row's own switch sends it.
+        case .setEditorEndpoint: model.setEditorEndpoint(!(model.saved?.editorEndpoint.on ?? false))
         }
     }
 }

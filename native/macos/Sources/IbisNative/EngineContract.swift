@@ -72,6 +72,13 @@ enum PickerDeliverMethod: PickerRPC {
     typealias Reply = PickerDeliverResult
 }
 
+/// Wait for an editor's Cite as You Write request to begin or end; the editor endpoint listens while a shell waits.
+enum PickerEditorWaitMethod: ReconnectableRPC {
+    static let name = "picker/editor-wait"
+    typealias Parameters = PickerEditorWaitRequest
+    typealias Reply = PickerEditorWaitResult
+}
+
 /// The settings, or the libraries Ibis can find.
 enum SettingsReadMethod: ReconnectableRPC {
     static let name = "settings/read"
@@ -282,6 +289,11 @@ struct DisplayRun: Codable, Hashable, Sendable {
 
 struct DisplayTree: Codable, Hashable, Sendable {
     let nodes: [DisplayNode]
+}
+
+enum EditorEndpointProblem: String, Codable, Hashable, Sendable {
+    case portInUse = "port-in-use"
+    case badSetting = "bad-setting"
 }
 
 enum ErrorCode: String, Codable, Hashable, Sendable {
@@ -522,6 +534,7 @@ struct PickerDeliverRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerDeliverResult: Codable, Hashable, Sendable {
+    let editor: PickerEditorAnswer?
     let giveBack: Bool
     let html: String?
     let paste: Bool
@@ -529,6 +542,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
     let text: String
 
     enum CodingKeys: String, CodingKey {
+        case editor = "editor"
         case giveBack = "give_back"
         case html = "html"
         case paste = "paste"
@@ -542,6 +556,23 @@ struct PickerDetails: Codable, Hashable, Sendable {
     let locator: Locator?
     let prefix: String?
     let suffix: String?
+}
+
+struct PickerEditorAnswer: Codable, Hashable, Sendable {
+    let copy: Bool
+}
+
+struct PickerEditorWaitRequest: Codable, Hashable, Sendable {
+    let after: UInt64
+}
+
+struct PickerEditorWaitResult: Codable, Hashable, Sendable {
+    let generation: UInt64
+    let waiting: PickerEditorWaiting?
+}
+
+struct PickerEditorWaiting: Codable, Hashable, Sendable {
+    let request: UInt64
 }
 
 struct PickerEmpty: Codable, Hashable, Sendable {
@@ -607,6 +638,7 @@ struct PickerFormatRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerFormatScope: Codable, Hashable, Sendable {
+    let editor: CitationForm?
     let format: String?
     let from: FormatFrom
     let project: String?
@@ -616,6 +648,7 @@ struct PickerFormatScope: Codable, Hashable, Sendable {
     let usualFormat: String?
 
     enum CodingKeys: String, CodingKey {
+        case editor = "editor"
         case format = "format"
         case from = "from"
         case project = "project"
@@ -838,6 +871,7 @@ enum PickerNoticeSurface: String, Codable, Hashable, Sendable {
 
 struct PickerOpenRequest: Codable, Hashable, Sendable {
     let app: String?
+    let editor: UInt64?
     let file: String?
     let identity: String?
     let language: Language
@@ -1189,6 +1223,7 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     case chooseFile(file: String)
     case chooseZotero
     case restoreNightly
+    case setEditorEndpoint(on: Bool)
     case resetAll
 
     private enum CodingKeys: String, CodingKey {
@@ -1198,6 +1233,7 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
         case binding = "binding"
         case command = "command"
         case file = "file"
+        case on = "on"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1221,10 +1257,19 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
             try container.encode("choose-zotero", forKey: .operation)
         case .restoreNightly:
             try container.encode("restore-nightly", forKey: .operation)
+        case let .setEditorEndpoint(on):
+            try container.encode("set-editor-endpoint", forKey: .operation)
+            try container.encode(on, forKey: .on)
         case .resetAll:
             try container.encode("reset-all", forKey: .operation)
         }
     }
+}
+
+struct SettingsEditorEndpoint: Codable, Hashable, Sendable {
+    let address: String?
+    let on: Bool
+    let problem: EditorEndpointProblem?
 }
 
 struct SettingsFile: Codable, Hashable, Sendable {
@@ -1324,6 +1369,7 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
 }
 
 struct SettingsResult: Codable, Hashable, Sendable {
+    let editorEndpoint: SettingsEditorEndpoint
     let file: SettingsFile
     let keyRefusal: String?
     let keys: [SettingsKey]
@@ -1336,6 +1382,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
+        case editorEndpoint = "editor_endpoint"
         case file = "file"
         case keyRefusal = "key_refusal"
         case keys = "keys"
@@ -1367,6 +1414,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case settingsFile = "settings-file"
     case resetSettings = "reset-settings"
     case openPicker = "open-picker"
+    case editorEndpoint = "editor-endpoint"
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"

@@ -206,6 +206,7 @@ pub(crate) fn serve(
             unfenced: unfenced
                 .as_ref()
                 .map(|check| check as &(dyn Fn() -> io::Result<bool> + Sync)),
+            editors: &host.editors,
         },
     };
     let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;

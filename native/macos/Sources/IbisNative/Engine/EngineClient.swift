@@ -47,12 +47,25 @@ final class EngineClient: @unchecked Sendable {
         EngineClient(binary: binary, configuration: configuration)
     }
 
+    /// The same daemon, on a connection of its own that waits for editor requests.
+    func editorConnection() -> EngineClient {
+        EngineClient(binary: binary, configuration: configuration)
+    }
+
+    /// Answers once an editor request begins or ends, or after a while.
+    func waitForEditor(after generation: UInt64) async throws -> PickerEditorWaitResult {
+        try await onQueue {
+            try self.read(PickerEditorWaitMethod.self, PickerEditorWaitRequest(after: generation), restoring: false)
+        }
+    }
+
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
         try await onQueue { try self.read(PickerCapturePolicyMethod.self, request, restoring: false) }
     }
 
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
-        try await onQueue {
+        // An editor's opening is sent even when cancelled, so the dismissal after it ends the request.
+        try await onQueue(cancellable: request.editor == nil) {
             self.lastOpening = request
             self.practicing = false
             let opened = try self.read(PickerOpenMethod.self, request, restoring: false)
@@ -172,6 +185,10 @@ final class EngineClient: @unchecked Sendable {
         try await changeSettings(.setShortcut(binding: binding), confirming: { $0.shortcut == binding })
     }
 
+    func setEditorEndpoint(_ on: Bool) async throws -> SettingsResult {
+        try await changeSettings(.setEditorEndpoint(on: on), confirming: { $0.editorEndpoint.on == on })
+    }
+
     /// A refused key comes back with `keyRefusal` and changes nothing.
     func setKey(_ command: PickerActionId, _ binding: String?) async throws -> SettingsResult {
         try await changeSettings(.setKey(binding: binding, command: command))
@@ -271,8 +288,8 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func onQueue<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
-        try Task.checkCancellation()
+    private func onQueue<T>(cancellable: Bool = true, _ body: @escaping @Sendable () throws -> T) async throws -> T {
+        if cancellable { try Task.checkCancellation() }
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { continuation.resume(with: Result(catching: body)) }
         }
@@ -315,11 +332,14 @@ final class EngineClient: @unchecked Sendable {
             // bypassed; anything later is retried through the endpoint.
             connected = try PrivateEngine(binary: binary, configuration: configuration)
         }
-        if restoring, let opening = lastOpening {
+        if restoring, let opening = lastOpening, opening.editor != nil {
+            // An editor's request ended with the engine that held it.
+            lastOpening = nil
+        } else if restoring, let opening = lastOpening {
             // The same opening continues, so the new engine takes back the saved citation.
-            let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
-                                              language: opening.language, reload: opening.reload, resume: true,
-                                              site: opening.site)
+            let continued = PickerOpenRequest(app: opening.app, editor: opening.editor, file: opening.file,
+                                              identity: opening.identity, language: opening.language,
+                                              reload: opening.reload, resume: true, site: opening.site)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)
             restoredSession = true
         }

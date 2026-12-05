@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 mod actions;
 pub mod connection;
 mod draft;
+pub mod editors;
 mod format_scope;
 mod practice;
 mod session;
@@ -92,10 +93,21 @@ pub fn open_library(
     }
 }
 
+/// Whom a picker opens for.
+#[derive(Clone, Copy)]
+pub enum Opening<'a> {
+    /// The app in front, and the site when it is a browser.
+    Destination {
+        app: Option<&'a AppId>,
+        site: Option<&'a AppId>,
+    },
+    /// An editor's waiting request.
+    Editor(&'a crate::editors::EditorRequest),
+}
+
 pub fn open_result(
     path: &Path,
-    app: Option<&AppId>,
-    site: Option<&AppId>,
+    opening: Opening<'_>,
     source: Option<&settings::LibrarySetting>,
     error: Option<EngineError>,
     language: Language,
@@ -184,7 +196,11 @@ pub fn open_result(
             &[("reason", sentence.trim_end_matches('.'))],
         ))
     });
-    let format_scope = format_scope::for_destination(settings, app, site);
+    let (format_scope, app) = match opening {
+        Opening::Destination { app, site } => (format_scope::for_destination(settings, app, site), app),
+        Opening::Editor(request) => (format_scope::for_editor(request), None),
+    };
+    let editor = matches!(opening, Opening::Editor(_));
     let state = session(
         &format_scope,
         PickerOpening {
@@ -236,7 +252,8 @@ pub fn open_result(
                 short_name: word(language, &catalogue::id("locator-short", term), &[]),
             })
             .collect(),
-        paste_enabled: loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        // An editor receives its citation; nothing is pasted.
+        paste_enabled: !editor && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
         copy_confirmation: word(language, words::COPIED, &[]).replace(
             "⌘V",
             &word(language, "general-paste-key", &[("platform", std::env::consts::OS)]),
@@ -784,6 +801,7 @@ pub(crate) fn preview(
     engine: &Engine,
     entries: &[PickerEntry],
     format: &str,
+    form: CitationForm,
     keep_order: bool,
     language: Language,
 ) -> PickerPreviewResult {
@@ -807,7 +825,7 @@ pub(crate) fn preview(
                 output: OutputSpec::Preset {
                     name: format.to_owned(),
                 },
-                form: CitationForm::Normal,
+                form,
                 keep_order,
                 input_language: None,
                 output_locale: None,
@@ -937,6 +955,7 @@ pub fn deliver<T>(
             rtf: content.rtf.map(str::to_owned),
             paste,
             give_back: paste && give_back,
+            editor: None,
         });
         drop(guard);
         engine.citations().invalidate(SessionId::PICKER);

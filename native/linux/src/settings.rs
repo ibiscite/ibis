@@ -156,7 +156,7 @@ impl Settings {
                                 file = Some((shown, text(row.help_line).to_owned()));
                             }
                         }
-                        Control::Status { .. } | Control::Text { .. } => (),
+                        Control::Status { .. } | Control::Text { .. } | Control::EditorEndpoint => (),
                     }
                 }
                 shown.add(&section);
@@ -579,7 +579,8 @@ impl PreferenceRow {
             | Control::Library
             | Control::Status { .. }
             | Control::Text { .. }
-            | Control::Action { .. } => return None,
+            | Control::Action { .. }
+            | Control::EditorEndpoint => return None,
         };
         let preference = Rc::new(Self {
             key,

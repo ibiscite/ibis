@@ -207,9 +207,14 @@ browser is one app.
 
 ## Editors (Cite as You Write)
 
-The editor endpoint is planned for the daemon. The
-[0.3.13 guide](https://github.com/ibiscite/ibis/blob/v0.3.13/docs/compatibility.md#editors-cite-as-you-write)
-describes setup for the previous release.
+Editors that speak Better BibTeX's Cite as You Write, such as VS Code
+citation extensions, LaTeX editors and Pandoc tools, can open Ibis's picker
+and receive the citation you choose. On the Mac, switch on **Settings ›
+General › Cite from your editor**, copy the address and paste it into the
+editor's Cite as You Write URL setting. The address answers only while Ibis
+runs. Switching off and on makes a new address. Windows and Linux follow the
+native apps. [The protocol](parity.md#better-bibtex-cite-as-you-write) lists
+the formats.
 
 ## Pandoc, Quarto and Obsidian
 

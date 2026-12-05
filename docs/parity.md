@@ -43,13 +43,13 @@ citation tool tests.
 
 ## Better BibTeX Cite as You Write
 
-The optional endpoint listens on `127.0.0.1:23124`. Settings shows an address
-with a token. Missing/wrong tokens, browser headers and other host names are
+The optional endpoint listens on `127.0.0.1:23124` while the Ibis app runs.
+Settings shows an address with a token. Missing/wrong tokens, browser headers and other host names are
 refused. It is off by default. See [editor setup](compatibility.md#editors-cite-as-you-write).
 
 | Request | Behaviour |
 | --- | --- |
-| `probe` | `ready` with a library, otherwise `No`; does not open the picker. |
+| `probe` | `ready` while the app can show the picker, otherwise `No`; does not open the picker. |
 | Citation request | Opens the picker in the requested output; returns the chosen citation. Hiding/cancelling or a disconnected editor ends the request. |
 | `biblatex` | `command`: `autocite` (default), `parencite`, `textcite`, `cite`. |
 | `natbib`, `latex`, `cite`, `citep`, `citet` | Natbib/LaTeX command handling. |
@@ -64,6 +64,7 @@ unsupported options, including `selected`, `translate`, `eta` and label
 overrides, are refused. `minimize`, `select`, `texstudio` and `application`
 are accepted without effect.
 
-`cayw.rs` checks request parsing and syntax; `editor_endpoint.rs` checks picker
-ownership, cancellation and formatted output; `cayw_clients.rs` replays recorded
+`cayw.rs` checks request parsing and syntax; `editors_tests.rs` checks
+the request lifecycle, cancellation and formatted output; the daemon tests check
+that the native picker answers; `cayw_clients.rs` replays recorded
 client requests. Interactive editor coverage remains narrower than the protocol.

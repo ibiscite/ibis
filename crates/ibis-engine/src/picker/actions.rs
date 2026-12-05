@@ -66,9 +66,15 @@ impl ScreenInput<'_> {
             .as_deref()
             .filter(|_| self.can_deliver && self.paste_allowed);
         let copy = w("picker-native-copy-citation");
-        let bar_title =
-            paste_target.map_or_else(|| copy.clone(), |app| word(lang, "picker-bar-paste", &[("app", app)]));
-        let bar_short_title = w(if paste_target.is_some() {
+        let editor = self.scope.is_some_and(|scope| scope.editor.is_some());
+        let bar_title = if editor {
+            w("picker-bar-send")
+        } else {
+            paste_target.map_or_else(|| copy.clone(), |app| word(lang, "picker-bar-paste", &[("app", app)]))
+        };
+        let bar_short_title = w(if editor {
+            "picker-delivery-editor"
+        } else if paste_target.is_some() {
             "picker-native-paste-short"
         } else {
             "key-copy"
@@ -78,7 +84,11 @@ impl ScreenInput<'_> {
         let opens_zotero = self
             .library_problem
             .is_some_and(|problem| problem.fix == Some(PickerFix::OpenZotero));
-        let can_format = ready && self.scope.is_some_and(|scope| !scope.requires_bibliography);
+        // An editor chose the format; a project's bibliography cannot be proved here.
+        let can_format = ready
+            && self
+                .scope
+                .is_some_and(|scope| !scope.requires_bibliography && scope.editor.is_none());
         let (larger, smaller, reset) = (
             self.text_size != Size::Larger,
             self.text_size != Size::Smaller,
@@ -305,6 +315,9 @@ impl ScreenInput<'_> {
     fn format_context(&self, name: &str, owner: Option<&str>, remembered_owner: Option<&str>) -> Option<String> {
         let scope = self.scope?;
         let w = |id, args: &[(&str, &str)]| word(self.language, id, args);
+        if scope.editor.is_some() {
+            return Some(w("picker-editor-waiting", &[("format", name)]));
+        }
         if self.held {
             return Some(w("picker-format-held", &[("format", name)]));
         }

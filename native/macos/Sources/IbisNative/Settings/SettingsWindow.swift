@@ -251,6 +251,11 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    func setEditorEndpoint(_ on: Bool) {
+        guard saved != nil else { return }
+        send(confirming: { $0.editorEndpoint.on == on }) { [engine] in try await engine.setEditorEndpoint(on) }
+    }
+
     /// The picker command whose new key is being recorded.
     @Published private(set) var recordingKey: PickerActionId?
     /// The command whose key was asked for last, where its refusal shows.

@@ -83,7 +83,8 @@ public sealed partial class SettingsWindow : Window
                     },
                     onStatus: _ => { },
                     onText: _ => { },
-                    onAction: _ => { });
+                    onAction: _ => { },
+                    onEditorEndpoint: _ => { });
             }
         }
     }

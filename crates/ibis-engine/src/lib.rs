@@ -54,6 +54,7 @@ pub use method::{Method, Needs, Network, Row, Selection, methods};
 pub use method::{ShellMethod, ShellRow, Turn, shell_methods};
 
 pub mod cayw;
+pub mod editors;
 
 pub mod catalogue;
 
