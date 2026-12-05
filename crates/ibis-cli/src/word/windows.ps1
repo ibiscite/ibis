@@ -198,6 +198,60 @@ function Write-Edits($doc, $edits) {
   }
 }
 
+# The whole field, from its begin mark to its end mark, in its own story.
+function Field-Range($field) {
+  $range = $field.Code.Duplicate
+  $range.SetRange($field.Code.Start - 1, $field.Result.End + 1)
+  $range
+}
+
+# A restyle between note and in-text styles moves every citation, as Zotero
+# does: into a new footnote at its place, or out of its note to the note's
+# reference, deleting a note left with nothing else in it. Last first, so the
+# places still to visit do not move.
+function Convert-Notes($doc, $notes) {
+  if ($notes) {
+    for ($i = $doc.Fields.Count; $i -ge 1; $i--) {
+      $field = $doc.Fields.Item($i)
+      if (!([string]$field.Code.Text).Contains('ZOTERO_ITEM')) { continue }
+      $end = $field.Result.End + 1
+      $note = $doc.Footnotes.Add($doc.Range($end, $end))
+      $whole = Field-Range $field
+      $note.Range.FormattedText = $whole.FormattedText
+      # "text (Vale, 2024)." becomes "text.1", not "text 1."
+      if ($whole.Start -gt 0 -and $doc.Range($whole.Start - 1, $whole.Start).Text -ceq ' ') {
+        $whole.SetRange($whole.Start - 1, $whole.End)
+      }
+      $whole.Delete()
+    }
+    return
+  }
+  foreach ($kind in 'n', 'e') {
+    if ($kind -eq 'n') { $list = $doc.Footnotes } else { $list = $doc.Endnotes }
+    for ($j = $list.Count; $j -ge 1; $j--) {
+      $note = $list.Item($j)
+      $cites = @(for ($i = 1; $i -le $note.Range.Fields.Count; $i++) {
+        $field = $note.Range.Fields.Item($i)
+        if (([string]$field.Code.Text).Contains('ZOTERO_ITEM')) { $field }
+      })
+      if (!$cites.Count) { continue }
+      $rest = [string]$note.Range.Text
+      foreach ($field in $cites) { $rest = $rest.Replace([string]$field.Result.Text, '') }
+      $start = $note.Reference.Start
+      for ($k = $cites.Count - 1; $k -ge 0; $k--) {
+        $target = $doc.Range($start, $start)
+        $target.FormattedText = (Field-Range $cites[$k]).FormattedText
+        $doc.Range($start, $start).InsertBefore(' ')
+      }
+      if (!($rest -replace '[\s\x02.,;]')) {
+        $note.Delete()
+      } else {
+        for ($k = $cites.Count - 1; $k -ge 0; $k--) { (Field-Range $cites[$k]).Delete() }
+      }
+    }
+  }
+}
+
 # One request per line on standard input, one JSON answer per line on
 # standard output, so a citation costs one PowerShell start.
 $identity = $null
@@ -220,6 +274,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       }
       'placeholder' { $data = Add-Placeholder $doc $request }
       'remove' { Remove-Placeholder $doc $request }
+      'convert' { Convert-Notes $doc $request.notes }
       'write' {
         if ($null -ne $request.pieces) {
           Write-Preferences $doc $request.pref $request.pieces

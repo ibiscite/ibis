@@ -5,12 +5,15 @@ use ibis_engine::request::ItemSelector;
 use ibis_engine::{Cancellation, Engine};
 use std::path::Path;
 
-/// A stand-in for Word: fields in the text only, written in place.
+/// A stand-in for Word: fields written in place, each in the text or alone in
+/// a footnote at its place.
 #[derive(Default)]
 struct Paper {
     name: String,
     pieces: Vec<(String, String)>,
     fields: Vec<(String, String)>,
+    /// Which fields sit in a footnote, by position.
+    noted: Vec<bool>,
     /// Something changes the document after this many reads.
     meddle_after: Option<usize>,
     reads: usize,
@@ -23,6 +26,21 @@ impl Paper {
             ..Self::default()
         }
     }
+
+    /// The id Word gives the field at `index`: `b<n>` in the text, `n<note>.1` in a footnote.
+    fn id(&self, index: usize) -> String {
+        let noted = self.noted[index];
+        let count = (0..=index).filter(|i| self.noted[*i] == noted).count();
+        if noted {
+            format!("n{count}.1")
+        } else {
+            format!("b{count}")
+        }
+    }
+
+    fn index(&self, id: &str) -> usize {
+        (0..self.fields.len()).find(|index| self.id(*index) == id).unwrap()
+    }
 }
 
 impl Document for Paper {
@@ -31,6 +49,7 @@ impl Document for Paper {
         if self.meddle_after.is_some_and(|after| self.reads > after) {
             self.fields
                 .push((" ADDIN ZOTERO_ITEM CSL_CITATION {} ".to_owned(), "typed".to_owned()));
+            self.noted.push(false);
             self.meddle_after = None;
         }
         let fields = self
@@ -38,9 +57,13 @@ impl Document for Paper {
             .iter()
             .enumerate()
             .map(|(index, (code, text))| DocField {
-                id: format!("b{}", index + 1),
+                id: self.id(index),
                 at: index as i64,
-                note: 0,
+                note: if self.noted[index] {
+                    self.id(index)[1..].split('.').next().unwrap().parse().unwrap()
+                } else {
+                    0
+                },
                 code: code.clone(),
                 text: text.clone(),
             })
@@ -49,19 +72,20 @@ impl Document for Paper {
     }
 
     fn placeholder(&mut self, code: &str, footnote: bool) -> Result<String, Problem> {
-        assert!(!footnote, "APA writes in the text");
         self.fields.push((code.to_owned(), String::new()));
-        Ok(format!("b{}", self.fields.len()))
+        self.noted.push(footnote);
+        Ok(self.id(self.fields.len() - 1))
     }
 
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem> {
-        let index: usize = id[1..].parse::<usize>().unwrap() - 1;
+        let index = self.index(id);
         if self
             .fields
             .get(index)
             .is_some_and(|(now, text)| now == code && text.is_empty())
         {
             self.fields.remove(index);
+            self.noted.remove(index);
         }
         Ok(())
     }
@@ -72,7 +96,7 @@ impl Document for Paper {
         }
         let mut changed = Vec::new();
         for edit in edits {
-            let index: usize = edit.id[1..].parse::<usize>().unwrap() - 1;
+            let index = self.index(&edit.id);
             match self.fields.get_mut(index) {
                 Some((code, text)) if *code == edit.expect && *text == edit.old_text => {
                     *code = edit.code.clone();
@@ -84,6 +108,15 @@ impl Document for Paper {
             }
         }
         Ok(changed)
+    }
+
+    fn convert(&mut self, notes: bool) -> Result<(), Problem> {
+        for (index, (code, _)) in self.fields.iter().enumerate() {
+            if code.contains("ZOTERO_ITEM") {
+                self.noted[index] = notes;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -176,6 +209,50 @@ fn a_bibliography_lists_what_the_document_cites() {
             kept: 0,
             changed: 0
         }
+    );
+}
+
+#[test]
+fn a_restyle_moves_citations_between_the_text_and_footnotes() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap();
+    run(&mut paper, Command::Bibliography, None, false, &mut ask(&engine)).unwrap();
+    let notes = Some("chicago-notes-bibliography");
+    run(&mut paper, Command::Refresh, notes, true, &mut ask(&engine)).unwrap();
+    assert_eq!(
+        paper.noted,
+        [true, false],
+        "the citation moves into a footnote, the bibliography stays"
+    );
+    assert!(
+        paper.fields[0].1.contains("Lanterns at the Edge"),
+        "{}",
+        paper.fields[0].1
+    );
+    // A new citation in a note style goes into a footnote of its own.
+    run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        None,
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap();
+    assert_eq!(paper.noted.iter().filter(|noted| **noted).count(), 2);
+    run(&mut paper, Command::Refresh, Some("apa"), true, &mut ask(&engine)).unwrap();
+    assert!(paper.noted.iter().all(|noted| !noted), "{:?}", paper.noted);
+    assert!(
+        paper.fields[0].1.contains("(Vale & Øster, 2024)"),
+        "{}",
+        paper.fields[0].1
     );
 }
 

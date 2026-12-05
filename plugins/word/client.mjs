@@ -309,7 +309,20 @@ export async function run(command, values, doc, ibis) {
   } else if (command !== "refresh") {
     throw new Error(`unknown command: ${command}`);
   }
-  return store(doc, snapshot, await ask(ibis, request(app, snapshot, style, set)));
+  const answer = await ask(ibis, request(app, snapshot, style, set));
+  if (command !== "refresh" || !misplaced(snapshot, answer.notes)) return store(doc, snapshot, answer);
+  // A restyle between note and in-text styles: move the citations, as Zotero
+  // does, then ask again, since note numbers and places changed.
+  if (!doc.convert) throw new Error("Choose a style that keeps citations in the same place, in the text or in notes.");
+  checkUnchanged(await doc.read(), snapshot);
+  await doc.convert(answer.notes);
+  const moved = await doc.read();
+  return store(doc, moved, await ask(ibis, request(app, moved, style)));
+}
+
+/** Whether a citation sits on the other side of the text/notes line from where the style puts it. */
+export function misplaced(snapshot, notes) {
+  return snapshot.fields.some(({ code, note }) => code.includes("ZOTERO_ITEM") && Boolean(note) !== Boolean(notes));
 }
 
 /** Read typed clues before asking the engine. The Word revision stays in the pane. */

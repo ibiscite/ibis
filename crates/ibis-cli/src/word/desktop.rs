@@ -382,6 +382,11 @@ end run"#
             }
             Ok(changed)
         }
+
+        // Not yet tried in Word for Mac, so it is refused there for now.
+        fn convert(&mut self, _notes: bool) -> Result<(), Problem> {
+            Err(Problem::Refused("notes-change".to_owned()))
+        }
     }
 }
 
@@ -562,6 +567,10 @@ mod windows {
             });
             let changed = self.ask("write", json!({ "pieces": pieces, "edits": edits }))?;
             Ok(list(&changed).iter().map(text).collect())
+        }
+
+        fn convert(&mut self, notes: bool) -> Result<(), Problem> {
+            self.ask("convert", json!({ "notes": notes })).map(|_| ())
         }
     }
 
