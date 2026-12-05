@@ -768,6 +768,7 @@ mod tests {
     }
 
     /// The next edit the watch reports, within a bound so a lost event fails.
+    #[cfg(unix)]
     fn next(edits: &mpsc::Receiver<Loaded>) -> Loaded {
         edits
             .recv_timeout(CHANNEL_LIMIT)
@@ -775,6 +776,7 @@ mod tests {
     }
 
     // Publish one complete editor save, without fs::write's transient truncation.
+    #[cfg(unix)]
     fn replace(path: &Path, bytes: &[u8]) {
         let replacement = path.with_extension("replacement");
         std::fs::write(&replacement, bytes).unwrap_or_else(|error| panic!("{error}"));
