@@ -65,6 +65,11 @@ impl List {
             .find(|(id, _)| Some(id.as_str()) == app)
             .map_or(&[], |(_, items)| items)
     }
+
+    /// Apps ordered by the latest delivery recorded for each.
+    pub(crate) fn apps(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|(app, _)| app.as_str())
+    }
     /// What this app's reference list holds: the references cited into it since
     /// Ibis opened, in the order first cited there, that are still in the list
     /// (Remove, Reset List and Undo apply to it too).

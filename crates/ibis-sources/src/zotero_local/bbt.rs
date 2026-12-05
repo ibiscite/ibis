@@ -31,7 +31,9 @@ use std::time::{Duration, Instant};
 use crate::zotero_local::api::TransportError;
 use serde_json::{Value, json};
 
-use crate::zotero_local::{CONNECT_TIMEOUT, DEADLINE, DEFAULT_PORT, Deadline, IO_TIMEOUT, io_error, read_response};
+use crate::zotero_local::{
+    CONNECT_TIMEOUT, DEADLINE, DEFAULT_PORT, IO_TIMEOUT, ResponseReader, io_error, read_response,
+};
 
 /// As many records as the closed reader reads items.
 pub const MAX_RECORDS: usize = 1_000_000;
@@ -268,9 +270,10 @@ impl LiveBbt {
             body.len()
         );
         stream.write_all(request.as_bytes()).map_err(io_error)?;
-        let response = read_response(Deadline {
+        let response = read_response(ResponseReader {
             stream,
             until: until.min(Instant::now() + DEADLINE),
+            bytes_left: None,
         })?;
         // Zotero answers 404 when Better BibTeX is not installed. Anything but
         // 200 (including a redirect, which is never followed) is not an answer.

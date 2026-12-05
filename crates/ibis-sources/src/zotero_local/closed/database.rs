@@ -3,10 +3,12 @@ use super::{
     ClosedAttachment, ClosedError, ClosedItem, ClosedLibrary, ClosedSnapshot, ClosedWarning, Control, IndexedCounts,
     RawCreator, RawItem, SourceMetadata, StoredValue, ZoteroTable,
 };
+use crate::zotero_local::{Highlight, live::timestamp};
 use ibis_core::source::IdentityClaims;
+use ibis_core::zotero::Library;
 use rusqlite::config::DbConfig;
 use rusqlite::limits::Limit;
-use rusqlite::{Connection, OpenFlags, Row};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
@@ -35,45 +37,7 @@ pub(super) fn read(
     copy: &super::private_copy::Copy,
     control: &Control,
 ) -> Result<(ClosedSnapshot, Option<u32>), ClosedError> {
-    control.check()?;
-    let path = copy.database_path();
-    super::database_bounds::check(&path, control)?;
-    let dir = path.parent().ok_or(ClosedError::PrivateStorage)?;
-    // A hot rollback journal may name an external super-journal. A zeroed
-    // PERSIST journal is not hot (SQLite pager.c hasHotJournal); leave a cold
-    // journal in the cache. Never let SQLite recover a hot journal.
-    match std::fs::File::open(dir.join("zotero.sqlite-journal")) {
-        Ok(mut journal) => {
-            use std::io::Read;
-            let mut first = [0];
-            let count = journal.read(&mut first).map_err(|_| ClosedError::PrivateStorage)?;
-            if count != 0 && first[0] != 0 {
-                return Err(ClosedError::NeedsRecovery);
-            }
-            drop(journal);
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-        Err(_) => return Err(ClosedError::PrivateStorage),
-    }
-    let mut db = Connection::open_with_flags(
-        &path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(failure)?;
-    configure(&mut db, control)?;
-    let check: String = db
-        .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
-        .map_err(failure)?;
-    if check != "ok" {
-        return Err(ClosedError::Damaged);
-    }
-    validate_table(&db, "version", &["schema", "version"])?;
-    let version: i64 = db
-        .query_row("SELECT version FROM version WHERE schema='userdata'", [], |r| r.get(0))
-        .map_err(failure)?;
-    if version < 123 {
-        return Err(ClosedError::TooOld);
-    }
+    let (db, version) = database(copy, control)?;
     for &(table, fields) in TABLES {
         validate_table(&db, table.name(), fields).map_err(|error| match error {
             ClosedError::Damaged if version > TESTED_SCHEMA => ClosedError::TooNew { table },
@@ -328,6 +292,122 @@ pub(super) fn read(
         },
         zotero,
     ))
+}
+
+fn database(copy: &super::private_copy::Copy, control: &Control) -> Result<(Connection, i64), ClosedError> {
+    control.check()?;
+    let path = copy.database_path();
+    super::database_bounds::check(&path, control)?;
+    let dir = path.parent().ok_or(ClosedError::PrivateStorage)?;
+    // A hot rollback journal may name an external super-journal. A zeroed
+    // PERSIST journal is not hot (SQLite pager.c hasHotJournal); leave a cold
+    // journal in the cache. Never let SQLite recover a hot journal.
+    match std::fs::File::open(dir.join("zotero.sqlite-journal")) {
+        Ok(mut journal) => {
+            use std::io::Read;
+            let mut first = [0];
+            let count = journal.read(&mut first).map_err(|_| ClosedError::PrivateStorage)?;
+            if count != 0 && first[0] != 0 {
+                return Err(ClosedError::NeedsRecovery);
+            }
+            drop(journal);
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(_) => return Err(ClosedError::PrivateStorage),
+    }
+    let mut db = Connection::open_with_flags(
+        &path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(failure)?;
+    configure(&mut db, control)?;
+    let check: String = db
+        .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
+        .map_err(failure)?;
+    if check != "ok" {
+        return Err(ClosedError::Damaged);
+    }
+    validate_table(&db, "version", &["schema", "version"])?;
+    let version: i64 = db
+        .query_row("SELECT version FROM version WHERE schema='userdata'", [], |r| r.get(0))
+        .map_err(failure)?;
+    if version < 123 {
+        return Err(ClosedError::TooOld);
+    }
+    Ok((db, version))
+}
+
+pub(super) fn newest_highlight(
+    copy: &super::private_copy::Copy,
+    libraries: &[Library],
+    control: &Control,
+) -> Result<Option<(Library, Highlight)>, ClosedError> {
+    let ids: Vec<_> = libraries
+        .iter()
+        .filter_map(|library| match library {
+            Library::User => Some(0),
+            Library::Group(id) => i64::try_from(*id).ok().filter(|id| *id > 0),
+        })
+        .collect();
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let placeholders = vec!["?"; ids.len()].join(",");
+    let (db, _) = database(copy, control)?;
+    for (table, columns) in [
+        (
+            "itemAnnotations",
+            &["itemID", "parentItemID", "type", "text", "pageLabel"][..],
+        ),
+        ("itemAttachments", &["itemID", "parentItemID", "contentType"][..]),
+        ("items", &["itemID", "libraryID", "key", "dateModified"][..]),
+        ("libraries", &["libraryID", "type"][..]),
+        ("groups", &["libraryID", "groupID"][..]),
+        ("deletedItems", &["itemID"][..]),
+    ] {
+        validate_table(&db, table, columns)?;
+    }
+    // Zotero's integer annotation types are highlight (1) and underline (5).
+    db.query_row(
+        &format!(
+            "SELECT L.type,G.groupID,P.key,
+                CASE WHEN octet_length(N.pageLabel)<=255 THEN N.pageLabel END,
+                N.text, I.dateModified
+         FROM itemAnnotations N
+         JOIN items I ON I.itemID=N.itemID
+         JOIN itemAttachments A ON A.itemID=N.parentItemID
+         JOIN items P ON P.itemID=A.parentItemID AND P.libraryID=I.libraryID
+         JOIN libraries L ON L.libraryID=I.libraryID
+         LEFT JOIN groups G ON G.libraryID=L.libraryID
+         WHERE typeof(N.type)='integer' AND N.type IN (1,5) AND A.contentType='application/pdf'
+           AND (CASE WHEN L.type='user' AND G.groupID IS NULL THEN 0
+                     WHEN L.type='group' AND G.groupID>0 THEN G.groupID END) IN ({placeholders})
+           AND octet_length(P.key)=8 AND octet_length(I.dateModified)=19
+           AND NOT EXISTS(SELECT 1 FROM deletedItems D WHERE D.itemID IN (I.itemID,A.itemID,P.itemID))
+         ORDER BY I.dateModified DESC, I.itemID DESC LIMIT 1"
+        ),
+        rusqlite::params_from_iter(ids),
+        |row| {
+            let library = match (row.get::<_, String>(0)?.as_str(), row.get::<_, Option<i64>>(1)?) {
+                ("user", None) => Library::User,
+                ("group", Some(id)) if id > 0 => Library::Group(id as u64),
+                _ => return Ok(None),
+            };
+            let key: String = row.get(2)?;
+            let page: Option<String> = row.get(3)?;
+            let text: Option<String> = row.get(4)?;
+            let date: String = row.get(5)?;
+            Ok((|| {
+                let (day, time) = date.split_once(' ')?;
+                let modified = timestamp(&format!("{day}T{time}Z"))?;
+                let highlight = Highlight::new(&key, page.as_deref(), text.as_deref()?, modified)?;
+                Some((library, highlight))
+            })())
+        },
+    )
+    .optional()
+    .map(Option::flatten)
+    .map_err(failure)
 }
 
 /// Attachments and Zotero's record of what it indexed (decision 0055). They
@@ -586,13 +666,14 @@ fn column_shape(table: &str, column: &str, declared: &str) -> bool {
         "numeric"
     };
     match column {
+        "type" if table == "itemAnnotations" => affinity == "integer",
         // These are intentionally untyped in Zotero. Values are checked
         // again while reading; itemDataValues preserves numeric storage.
         "value" => affinity == "blob",
         "valueID" if table == "itemData" => matches!(affinity, "integer" | "blob"),
         "dateAdded" | "dateModified" => matches!(affinity, "text" | "numeric"),
         "schema" | "type" | "name" | "key" | "typeName" | "fieldName" | "firstName" | "lastName" | "creatorType"
-        | "setting" | "contentType" | "path" => affinity == "text",
+        | "setting" | "contentType" | "path" | "text" | "pageLabel" => affinity == "text",
         _ => affinity == "integer",
     }
 }
