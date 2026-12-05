@@ -56,7 +56,8 @@ const words = {
   writeResult: (count) => count ? `${count} ${count === 1 ? "update" : "updates"} made in Word.` : "No updates needed.",
   kept: (count) => `${count} kept as edited.`,
   changed: "Some citations changed in Word. Refresh the list and try again.",
-  unavailable: "Ibis could not answer. Check that ibis word serve is running.",
+  unavailable: "Ibis could not answer. Open Ibis, then try again.",
+  noLibrary: "Choose a library in Ibis, then try again.",
   wordError: "Word could not finish this action.",
   didNotFinish: "Ibis could not update the citations.",
   emptyLeft: " An empty citation or bibliography may still be in the document.",
@@ -78,6 +79,7 @@ const savedView = "ibis-word-view";
 const searchDelay = 150;
 
 async function rpc(method, params) {
+  let failure = words.unavailable;
   try {
     const response = await fetch("/rpc", {
       method: "POST",
@@ -86,10 +88,11 @@ async function rpc(method, params) {
     });
     const answer = await response.json();
     if (response.ok && answer.ok) return answer.data;
+    if (answer.error === "library") failure = words.noLibrary;
   } catch {
     // A stopped server can fail before it sends a response.
   }
-  throw new Error(words.unavailable);
+  throw new Error(failure);
 }
 
 async function search(query) {

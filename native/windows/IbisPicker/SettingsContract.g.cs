@@ -6,7 +6,7 @@ namespace IbisPicker;
 internal sealed record Onboarding(string Back, string Done, string Next, string Progress, OnboardingStep[] Steps, string Title);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, SettingsRow[] Rows, string Title);
 internal enum OnboardingStepId { Library, Paste, Shortcut, Try }
-internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker }
+internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker, SetUpWord, RemoveWord }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -22,7 +22,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, Updates, SettingsFile }
+internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, Updates, SettingsFile, WordPane }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -55,7 +55,7 @@ internal abstract record SettingsControl {
     }
 }
 internal sealed record SettingsGroup(string? Footer, string Id, SettingsRow[] Rows, string? Title);
-internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem, Updates, AutomaticUpdates }
+internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem, Updates, AutomaticUpdates, WordPane }
 internal sealed record SettingsOption(string Id, string Label);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
@@ -428,6 +428,46 @@ internal static partial class SettingsDeclaration {
             [
                 new SettingsGroup(
                     null,
+                    "word",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.WordPane),
+                            SettingsCapability.WordPane,
+                            new SettingsControl.Status(
+                                [
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.RemoveWord, "settings-word-remove"),
+                                        "ready",
+                                        "settings-word-ready"
+                                    ),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-set-up"),
+                                        "needed",
+                                        "settings-word-needed"
+                                    ),
+                                    new SettingsStatusState(null, "working", "settings-word-working"),
+                                    new SettingsStatusState(null, "no-word", "settings-word-missing")
+                                ]
+                            ),
+                            null,
+                            "settings-word-help",
+                            "settings-word-line",
+                            SettingsRowId.WordPane,
+                            "settings-word",
+                            ["settings-word-words"]
+                        )
+                    ],
+                    "settings-word-title"
+                )
+            ],
+            SettingsPageId.Ai,
+            "World",
+            "settings-ai"
+        ),
+        new SettingsPage(
+            [
+                new SettingsGroup(
+                    null,
                     "picker",
                     [
                         new SettingsRow(
@@ -678,6 +718,7 @@ internal static partial class SettingsDeclaration {
             ["picker-reload-library"] = "Reload Library",
             ["picker-undo"] = "Undo",
             ["settings-advanced-title"] = "Advanced",
+            ["settings-ai"] = "AI & Integrations",
             ["settings-density-words"] = "rows spacing compact comfortable list size",
             ["settings-file"] = "Settings file",
             ["settings-file-line"] = "Every setting lives in one text file you can edit.",
@@ -714,6 +755,17 @@ internal static partial class SettingsDeclaration {
             ["settings-startup"] = "Startup",
             ["settings-startup-words"] = "startup launch restart login",
             ["settings-surprises-words"] = "delight easter egg fun",
+            ["settings-word"] = "Ibis in Word",
+            ["settings-word-help"] = "Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.",
+            ["settings-word-line"] = "Cite from the Ibis pane in Word, with citations and a bibliography that update.",
+            ["settings-word-missing"] = "Word isn’t on this computer",
+            ["settings-word-needed"] = "Not set up",
+            ["settings-word-ready"] = "Ready · Choose Ibis on Word’s Home tab",
+            ["settings-word-remove"] = "Remove",
+            ["settings-word-set-up"] = "Set Up Word…",
+            ["settings-word-title"] = "Microsoft Word",
+            ["settings-word-words"] = "word microsoft office add-in addin pane plugin bibliography fields zotero docx",
+            ["settings-word-working"] = "Setting up…",
             ["setup-samples"] = "Try Sample References",
             ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             ["setup-sources-title"] = "Where do your references live?",

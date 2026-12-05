@@ -11663,7 +11663,7 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "Serve the Ibis task pane for desktop Word",
+        "description": "Cite in desktop Word with the Ibis pane",
         "groups": {},
         "hidden": false,
         "longFlag": null,
@@ -11672,6 +11672,51 @@
         "shortFlagAliases": [],
         "subcommandRequired": true,
         "subcommands": {
+          "remove": {
+            "aliases": [],
+            "arguments": {
+              "help": {
+                "action": "Help",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Print help",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "help",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": "h",
+                "shortAliases": [],
+                "spelling": "--help",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              }
+            },
+            "argumentsRequiredElseHelp": false,
+            "description": "Remove the Ibis pane from Word, with its certificate",
+            "groups": {},
+            "hidden": false,
+            "longFlag": null,
+            "longFlagAliases": [],
+            "shortFlag": null,
+            "shortFlagAliases": [],
+            "subcommandRequired": false,
+            "subcommands": {}
+          },
           "serve": {
             "aliases": [],
             "arguments": {
@@ -11688,7 +11733,7 @@
                 "delimiter": null,
                 "exclusive": false,
                 "global": false,
-                "help": "Open a local library file; repeat for several",
+                "help": "Open a BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file, or a folder of PDFs Ibis has kept; repeat for several libraries",
                 "hidden": false,
                 "ignoreCase": false,
                 "index": null,
@@ -11737,6 +11782,38 @@
                 "trailingVarArg": false,
                 "valueNames": []
               },
+              "source": {
+                "action": "Append",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 1,
+                  "min": 1
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "source",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--source NAME[=LIBRARY]",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": [
+                  "NAME[=LIBRARY]"
+                ]
+              },
               "test-certificate": {
                 "action": "Set",
                 "allowHyphenValues": false,
@@ -11768,10 +11845,106 @@
                 "valueNames": [
                   "CERTIFICATE_DIRECTORY"
                 ]
+              },
+              "with-app": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Started by the app: wait for the port, and stop when standard input closes",
+                "hidden": true,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "with-app",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--with-app",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
+              "zotero-group": {
+                "action": "Append",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 1,
+                  "min": 1
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Read a local Zotero group library by its group ID; repeat for several",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "zotero-group",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--zotero-group GROUP_ID",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": [
+                  "GROUP_ID"
+                ]
+              },
+              "zotero-profile": {
+                "action": "Set",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 1,
+                  "min": 1
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Which Zotero profile to read while Zotero is closed, when there are several",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "zotero-profile",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--zotero-profile NAME",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": [
+                  "NAME"
+                ]
               }
             },
             "argumentsRequiredElseHelp": false,
-            "description": "Serve the task pane over HTTPS on 127.0.0.1:37477",
+            "description": "Serve the Ibis pane on 127.0.0.1:37477; the Ibis app runs this for you",
             "groups": {},
             "hidden": false,
             "longFlag": null,
@@ -11813,9 +11986,24 @@
                 "terminator": null,
                 "trailingVarArg": false,
                 "valueNames": []
-              },
-              "trust": {
-                "action": "SetTrue",
+              }
+            },
+            "argumentsRequiredElseHelp": false,
+            "description": "Set up the Ibis pane in Word: a localhost certificate this account trusts, and the add-in",
+            "groups": {},
+            "hidden": false,
+            "longFlag": null,
+            "longFlagAliases": [],
+            "shortFlag": null,
+            "shortFlagAliases": [],
+            "subcommandRequired": false,
+            "subcommands": {}
+          },
+          "status": {
+            "aliases": [],
+            "arguments": {
+              "help": {
+                "action": "Help",
                 "allowHyphenValues": false,
                 "allowNegativeNumbers": false,
                 "arity": {
@@ -11823,32 +12011,30 @@
                   "min": 0
                 },
                 "conflicts": [],
-                "default": [
-                  "false"
-                ],
+                "default": [],
                 "delimiter": null,
                 "exclusive": false,
                 "global": false,
-                "help": "Trust the certificate for this user",
+                "help": "Print help",
                 "hidden": false,
                 "ignoreCase": false,
                 "index": null,
                 "last": false,
-                "long": "trust",
+                "long": "help",
                 "longAliases": [],
                 "possibleValues": {},
                 "requireEquals": false,
                 "required": false,
-                "short": null,
+                "short": "h",
                 "shortAliases": [],
-                "spelling": "--trust",
+                "spelling": "--help",
                 "terminator": null,
                 "trailingVarArg": false,
                 "valueNames": []
               }
             },
             "argumentsRequiredElseHelp": false,
-            "description": "Create the localhost certificate and sideload manifest",
+            "description": "Show whether the Ibis pane is set up in Word and running",
             "groups": {},
             "hidden": false,
             "longFlag": null,

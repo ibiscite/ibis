@@ -247,6 +247,7 @@ pub enum RowId {
     SettingsFile,
     ResetSettings,
     OpenPicker,
+    WordPane,
     // One row per picker command whose key a person may change.
     KeyPage,
     KeyPeek,
@@ -324,6 +325,8 @@ pub enum Capability {
     Updates,
     // A shell that opens the settings file and offers Undo after resetting it.
     SettingsFile,
+    // The Ibis pane in desktop Word, which the app sets up and serves.
+    WordPane,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -337,6 +340,8 @@ pub enum Native {
     Updates,
     // Whether the updater installs new versions by itself.
     AutomaticUpdates,
+    // The Ibis pane in Word, as `ibis word status --json` reports it.
+    WordPane,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -354,6 +359,10 @@ pub enum Action {
     ResetSettings,
     // Opens the picker, as the shortcut does.
     OpenPicker,
+    // Runs `ibis word setup --json`, then starts the pane's server.
+    SetUpWord,
+    // Runs `ibis word remove --json`.
+    RemoveWord,
 }
 
 /// The paste permission as the shell finds it: allowed, needed, or not asked because Ibis copies.
@@ -374,6 +383,37 @@ const PASTE_ACCESS: &[StatusState] = &[
     StatusState {
         id: "copying",
         text: "picker-native-paste-copy-mode",
+        action: None,
+    },
+];
+
+/// The Ibis pane in Word, from `ibis word status --json`: `ready` when setup
+/// is complete, `no-word` without desktop Word, and `needed` otherwise.
+const WORD_PANE: &[StatusState] = &[
+    StatusState {
+        id: "ready",
+        text: "settings-word-ready",
+        action: Some(StatusAction {
+            id: Action::RemoveWord,
+            label: "settings-word-remove",
+        }),
+    },
+    StatusState {
+        id: "needed",
+        text: "settings-word-needed",
+        action: Some(StatusAction {
+            id: Action::SetUpWord,
+            label: "settings-word-set-up",
+        }),
+    },
+    StatusState {
+        id: "working",
+        text: "settings-word-working",
+        action: None,
+    },
+    StatusState {
+        id: "no-word",
+        text: "settings-word-missing",
         action: None,
     },
 ];
@@ -843,7 +883,24 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 },
             ],
         )],
-        PageId::Citations | PageId::Ai => Vec::new(),
+        PageId::Ai => vec![group(
+            "word",
+            Some("settings-word-title"),
+            vec![
+                Fact {
+                    id: RowId::WordPane,
+                    label: "settings-word",
+                    help_line: "settings-word-line",
+                    help: "settings-word-help",
+                    search_words: &["settings-word-words"],
+                    control: Control::Status { states: WORD_PANE },
+                    key: Native::WordPane,
+                    capability: Capability::WordPane,
+                }
+                .into(),
+            ],
+        )],
+        PageId::Citations => Vec::new(),
     }
 }
 
@@ -984,6 +1041,7 @@ impl Platform {
                 matches!(self, Self::MacOS)
             }
             Capability::SettingsFile => true,
+            Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
         }
     }
 
@@ -1273,7 +1331,7 @@ mod tests {
                     Control::Status { .. } => matches!(
                         row.binding,
                         Binding::Native {
-                            key: Native::PasteAccess
+                            key: Native::PasteAccess | Native::WordPane
                         }
                     ),
                     Control::Text { .. } => false,
@@ -1431,6 +1489,7 @@ mod tests {
                 PageId::Libraries,
                 PageId::Shortcuts,
                 PageId::Permissions,
+                PageId::Ai,
                 PageId::Updates,
                 PageId::Appearance,
                 PageId::Advanced
@@ -1443,6 +1502,7 @@ mod tests {
                 PageId::Libraries,
                 PageId::Shortcuts,
                 PageId::Permissions,
+                PageId::Ai,
                 PageId::Appearance,
                 PageId::Advanced
             ]

@@ -67,6 +67,7 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        WordPane.StartServer();
         var window = new PickerWindow();
         var dispatcher = window.DispatcherQueue;
         var listener = ThreadPool.RegisterWaitForSingleObject(summon,

@@ -579,19 +579,15 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--expect FILE` | CSL-JSON records the library should hold exactly, without their ids, in any order |
 | `--changed-from REVISION` | A revision an earlier check printed: check that the library changed since |
 
-**`ibis word`**: Serve the Ibis task pane for desktop Word
+**`ibis word`**: Cite in desktop Word with the Ibis pane
 
-**`ibis word setup`**: Create the localhost certificate and sideload manifest
+**`ibis word setup`**: Set up the Ibis pane in Word: a localhost certificate this account trusts, and the add-in
 
-| Option | Does |
-| --- | --- |
-| `--trust` | Trust the certificate for this user |
+**`ibis word status`**: Show whether the Ibis pane is set up in Word and running
 
-**`ibis word serve`**: Serve the task pane over HTTPS on 127.0.0.1:37477
+**`ibis word remove`**: Remove the Ibis pane from Word, with its certificate
 
-| Option | Does |
-| --- | --- |
-| `--file PATH` | Open a local library file; repeat for several |
+**`ibis word serve`**: Serve the Ibis pane on 127.0.0.1:37477; the Ibis app runs this for you
 
 **`ibis completions`**: Print shell completions
 

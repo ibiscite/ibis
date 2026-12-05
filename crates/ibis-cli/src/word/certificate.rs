@@ -16,23 +16,31 @@ pub(super) fn generate() -> Result<(String, String), Box<dyn std::error::Error>>
     Ok((params.self_signed(&key)?.pem(), key.serialize_pem()))
 }
 
+/// The common name setup gives the certificate, so removal finds every copy.
 #[cfg(any(target_os = "macos", windows))]
-pub(super) fn setup(
-    directory: &std::path::Path,
-    trust: bool,
-    output: &mut impl std::io::Write,
-) -> Result<(), crate::Failure> {
+pub(super) const NAME: &str = "Ibis Word localhost";
+
+/// Makes the certificate, its private key and the manifest in `directory`
+/// when they are missing, and returns the manifest's path. A repeat keeps
+/// the certificate, so its trust stays.
+#[cfg(any(target_os = "macos", windows))]
+pub(super) fn ensure(directory: &std::path::Path) -> Result<std::path::PathBuf, crate::Failure> {
     use super::{CERT, KEY, PORT, tls, unavailable};
     use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
-    use std::{fs, process::Command, time::Duration};
+    use std::{fs, time::Duration};
 
     let trouble = || unavailable("Ibis could not save its Word certificate, key and manifest.");
     let parent = directory.parent().ok_or_else(trouble)?;
     fs::create_dir_all(parent).map_err(|_| trouble())?;
     let lock = open_private(&parent.join("word-setup.lock")).map_err(|_| trouble())?;
     lock_within(&lock, Duration::from_secs(3)).map_err(|_| trouble())?;
-    let cert = directory.join(CERT);
-    if !cert.exists() {
+    if tls(directory).is_err() {
+        if directory.exists() {
+            // An unreadable or half-made set is replaced whole.
+            let aside = parent.join(format!("word-unusable-{}", std::process::id()));
+            fs::rename(directory, &aside).map_err(|_| trouble())?;
+            let _ = fs::remove_dir_all(&aside);
+        }
         let stage = tempfile::tempdir_in(parent).map_err(|_| trouble())?;
         let (cert_pem, key_pem) = generate().map_err(|_| trouble())?;
         let key_path = stage.path().join(KEY);
@@ -46,7 +54,7 @@ pub(super) fn setup(
             .map_err(|_| trouble())?;
         drop(key);
         fs::write(stage.path().join(CERT), cert_pem).map_err(|_| trouble())?;
-        fs::rename(stage.path(), directory).map_err(|_| trouble())?;
+        fs::rename(stage.keep(), directory).map_err(|_| trouble())?;
     }
     tls(directory).map_err(|_| trouble())?;
     let manifest = directory.join("manifest.xml");
@@ -55,42 +63,6 @@ pub(super) fn setup(
     AtomicFile::new(&manifest, xml.as_bytes())
         .and_then(AtomicFile::replace)
         .map_err(|_| trouble())?;
-    writeln!(output, "Sideload this manifest in Word: {}", manifest.display()).map_err(|_| trouble())?;
-
-    #[cfg(target_os = "macos")]
-    let (mut command, printed) = {
-        let login = std::env::var_os("HOME")
-            .map(std::path::PathBuf::from)
-            .ok_or_else(|| unavailable("Ibis could not find your login keychain."))?
-            .join("Library/Keychains/login.keychain-db");
-        let mut command = Command::new("/usr/bin/security");
-        command
-            .args(["add-trusted-cert", "-r", "trustRoot", "-k"])
-            .arg(login)
-            .arg(&cert);
-        let printed = format!(
-            "security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db {}",
-            crate::human::quoted(&cert.to_string_lossy())
-        );
-        (command, printed)
-    };
-    #[cfg(windows)]
-    let (mut command, printed) = {
-        let system = std::env::var_os("SystemRoot")
-            .map(std::path::PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .ok_or_else(|| unavailable("Ibis could not find the Windows system folder."))?;
-        let mut command = Command::new(system.join("System32/certutil.exe"));
-        command.args(["-user", "-addstore", "Root"]).arg(&cert);
-        let printed = format!("certutil -user -addstore Root \"{}\"", cert.display());
-        (command, printed)
-    };
-    writeln!(output, "{printed}")
-        .and_then(|()| output.flush())
-        .map_err(|_| trouble())?;
     drop(lock);
-    if trust && !command.status().is_ok_and(|status| status.success()) {
-        return Err(unavailable("The system did not trust the Ibis Word certificate."));
-    }
-    Ok(())
+    Ok(manifest)
 }

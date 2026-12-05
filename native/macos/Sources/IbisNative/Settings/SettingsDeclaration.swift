@@ -29,6 +29,8 @@ enum SettingsAction: String, Hashable, Sendable {
     case openSettingsFile = "open-settings-file"
     case resetSettings = "reset-settings"
     case openPicker = "open-picker"
+    case setUpWord = "set-up-word"
+    case removeWord = "remove-word"
 }
 enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
@@ -45,6 +47,7 @@ enum SettingsCapability: String, Hashable, Sendable {
     case pickerAppearance = "picker-appearance"
     case updates = "updates"
     case settingsFile = "settings-file"
+    case wordPane = "word-pane"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
     case menu = "menu"
@@ -74,6 +77,7 @@ enum SettingsNative: String, Hashable, Sendable {
     case loginItem = "login-item"
     case updates = "updates"
     case automaticUpdates = "automatic-updates"
+    case wordPane = "word-pane"
 }
 struct SettingsOption: Hashable, Sendable {
     let id: String
@@ -511,6 +515,46 @@ enum SettingsDeclaration {
             groups: [
                 SettingsGroup(
                     footer: nil,
+                    id: "word",
+                    rows: [
+                        SettingsRow(
+                            binding: .native(key: .wordPane),
+                            capability: .wordPane,
+                            control: .status(
+                                states: [
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .removeWord, label: "settings-word-remove"),
+                                        id: "ready",
+                                        text: "settings-word-ready"
+                                    ),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .setUpWord, label: "settings-word-set-up"),
+                                        id: "needed",
+                                        text: "settings-word-needed"
+                                    ),
+                                    SettingsStatusState(action: nil, id: "working", text: "settings-word-working"),
+                                    SettingsStatusState(action: nil, id: "no-word", text: "settings-word-missing")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "settings-word-help",
+                            helpLine: "settings-word-line",
+                            id: .wordPane,
+                            label: "settings-word",
+                            searchWords: ["settings-word-words"]
+                        )
+                    ],
+                    title: "settings-word-title"
+                )
+            ],
+            id: .ai,
+            symbol: "sparkles",
+            title: "settings-ai"
+        ),
+        SettingsPage(
+            groups: [
+                SettingsGroup(
+                    footer: nil,
                     id: "updates",
                     rows: [
                         SettingsRow(
@@ -756,20 +800,22 @@ enum SettingsDeclaration {
     static let permissionsPage = pages[3]
     static let pasteAccess = pages[3].groups[0].rows[0]
     static let onlineActions = pages[3].groups[1].rows[0]
-    static let updatesPage = pages[4]
-    static let updates = pages[4].groups[0].rows[0]
-    static let automaticUpdates = pages[4].groups[0].rows[1]
-    static let appearancePage = pages[5]
-    static let appearance = pages[5].groups[0].rows[0]
-    static let density = pages[5].groups[0].rows[1]
-    static let textSize = pages[5].groups[0].rows[2]
-    static let rowAuthors = pages[5].groups[0].rows[3]
-    static let rowYear = pages[5].groups[0].rows[4]
-    static let rowVenue = pages[5].groups[0].rows[5]
-    static let smallSurprises = pages[5].groups[0].rows[6]
-    static let advancedPage = pages[6]
-    static let settingsFile = pages[6].groups[0].rows[0]
-    static let resetSettings = pages[6].groups[0].rows[1]
+    static let aiPage = pages[4]
+    static let wordPane = pages[4].groups[0].rows[0]
+    static let updatesPage = pages[5]
+    static let updates = pages[5].groups[0].rows[0]
+    static let automaticUpdates = pages[5].groups[0].rows[1]
+    static let appearancePage = pages[6]
+    static let appearance = pages[6].groups[0].rows[0]
+    static let density = pages[6].groups[0].rows[1]
+    static let textSize = pages[6].groups[0].rows[2]
+    static let rowAuthors = pages[6].groups[0].rows[3]
+    static let rowYear = pages[6].groups[0].rows[4]
+    static let rowVenue = pages[6].groups[0].rows[5]
+    static let smallSurprises = pages[6].groups[0].rows[6]
+    static let advancedPage = pages[7]
+    static let settingsFile = pages[7].groups[0].rows[0]
+    static let resetSettings = pages[7].groups[0].rows[1]
 
     static let onboarding = Onboarding(
         back: "onboarding-back",
@@ -956,6 +1002,7 @@ enum SettingsDeclaration {
         "picker-reload-library": .pickerReloadLibrary,
         "picker-undo": .pickerUndo,
         "settings-advanced-title": .settingsAdvancedTitle,
+        "settings-ai": .settingsAi,
         "settings-appearance-words": .settingsAppearanceWords,
         "settings-density-words": .settingsDensityWords,
         "settings-file": .settingsFile,
@@ -1012,6 +1059,17 @@ enum SettingsDeclaration {
         "settings-updates-ready": .settingsUpdatesReady,
         "settings-updates-restart": .settingsUpdatesRestart,
         "settings-updates-words": .settingsUpdatesWords,
+        "settings-word": .settingsWord,
+        "settings-word-help": .settingsWordHelp,
+        "settings-word-line": .settingsWordLine,
+        "settings-word-missing": .settingsWordMissing,
+        "settings-word-needed": .settingsWordNeeded,
+        "settings-word-ready": .settingsWordReady,
+        "settings-word-remove": .settingsWordRemove,
+        "settings-word-set-up": .settingsWordSetUp,
+        "settings-word-title": .settingsWordTitle,
+        "settings-word-words": .settingsWordWords,
+        "settings-word-working": .settingsWordWorking,
         "setup-samples": .setupSamples,
         "setup-sources-line": .setupSourcesLine,
         "setup-sources-title": .setupSourcesTitle,

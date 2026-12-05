@@ -203,6 +203,7 @@ struct SettingsRowView: View {
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
+    @ObservedObject var word = WordPane.shared
     let fixLibrary: (PickerFix) -> Void
     @Environment(\.openPicker) private var openPicker
 
@@ -259,7 +260,9 @@ struct SettingsRowView: View {
         case .library:
             library
         case let .status(states):
-            if let state = statusState(states) { status(state) }
+            if let state = statusState(states) {
+                status(state).onAppear { if row.binding == .native(key: .wordPane) { word.refresh() } }
+            }
         case let .action(button):
             if case let .action(key) = row.binding {
                 LabeledContent {
@@ -370,6 +373,7 @@ struct SettingsRowView: View {
         let id: String? = switch row.binding {
         case .native(.pasteAccess):
             model.saved?.preferences.paste != true ? "copying" : model.pasteGranted ? "allowed" : "needed"
+        case .native(.wordPane): word.state
         default: nil
         }
         return states.first { $0.id == id }
@@ -387,6 +391,8 @@ struct SettingsRowView: View {
         case .resetSettings: model.resetAll()
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         case .openPicker: openPicker()
+        case .setUpWord: word.setUp()
+        case .removeWord: word.remove()
         }
     }
 }

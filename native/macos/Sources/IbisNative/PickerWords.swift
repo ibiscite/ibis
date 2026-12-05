@@ -250,6 +250,7 @@ enum PickerWord {
     case pickerReloadLibrary
     case pickerUndo
     case settingsAdvancedTitle
+    case settingsAi
     case settingsAppearanceWords
     case settingsDensityWords
     case settingsFile
@@ -306,6 +307,17 @@ enum PickerWord {
     case settingsUpdatesReady
     case settingsUpdatesRestart
     case settingsUpdatesWords
+    case settingsWord
+    case settingsWordHelp
+    case settingsWordLine
+    case settingsWordMissing
+    case settingsWordNeeded
+    case settingsWordReady
+    case settingsWordRemove
+    case settingsWordSetUp
+    case settingsWordTitle
+    case settingsWordWords
+    case settingsWordWorking
     case setupSamples
     case setupSourcesLine
     case setupSourcesTitle
@@ -575,6 +587,7 @@ enum PickerWords {
             .pickerReloadLibrary: "Reload Library",
             .pickerUndo: "Undo",
             .settingsAdvancedTitle: "Advanced",
+            .settingsAi: "AI & Integrations",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsDensityWords: "rows spacing compact comfortable list size",
             .settingsFile: "Settings file",
@@ -631,6 +644,17 @@ enum PickerWords {
             .settingsUpdatesReady: "Ibis {IBIS_VALUE} is ready",
             .settingsUpdatesRestart: "Restart to Update",
             .settingsUpdatesWords: "update upgrade version new release nightly",
+            .settingsWord: "Ibis in Word",
+            .settingsWordHelp: "Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.",
+            .settingsWordLine: "Cite from the Ibis pane in Word, with citations and a bibliography that update.",
+            .settingsWordMissing: "Word isn’t on this computer",
+            .settingsWordNeeded: "Not set up",
+            .settingsWordReady: "Ready · Choose Ibis on Word’s Home tab",
+            .settingsWordRemove: "Remove",
+            .settingsWordSetUp: "Set Up Word…",
+            .settingsWordTitle: "Microsoft Word",
+            .settingsWordWords: "word microsoft office add-in addin pane plugin bibliography fields zotero docx",
+            .settingsWordWorking: "Setting up…",
             .setupSamples: "Try Sample References",
             .setupSourcesLine: "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             .setupSourcesTitle: "Where do your references live?",

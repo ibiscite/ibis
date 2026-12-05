@@ -128,7 +128,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 focus = OpeningControls(card, label, helpLine);
             },
             onLibrary: _ => card.Content = focus = LibraryButton(card),
-            onStatus: _ => { },
+            onStatus: status =>
+            {
+                if (row.Binding is SettingsBinding.Native { Key: SettingsNative.WordPane })
+                    focus = WordPaneControls(card, label, helpLine, status.States);
+            },
             onText: _ => { },
             onAction: action =>
             {
@@ -157,6 +161,38 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (warning is not null)
             parent.Children.Add(warning);
         return new RenderedRow(card, focus);
+    }
+
+    /// <summary>The Word pane's state in the engine's words, with its one action while one is due.</summary>
+    private Button WordPaneControls(SettingsCard card, string label, string helpLine, SettingsStatusState[] states)
+    {
+        var state = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        var action = new Button();
+        AutomationProperties.SetName(action, label);
+        SettingsAction? actionKey = null;
+        action.Click += async (_, _) =>
+        {
+            if (actionKey == SettingsAction.SetUpWord)
+                await WordPane.SetUpAsync();
+            else if (actionKey == SettingsAction.RemoveWord)
+                await WordPane.RemoveAsync();
+        };
+        void Show()
+        {
+            var shown = states.FirstOrDefault(candidate => candidate.Id == WordPane.State) ?? states[0];
+            state.Text = Text(shown.Text);
+            card.Description = WordPane.Problem ?? helpLine;
+            actionKey = shown.Action?.Id;
+            action.Content = shown.Action is { } due ? Text(due.Label) : null;
+            action.Visibility = shown.Action is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+        void Changed() => window.DispatcherQueue.TryEnqueue(Show);
+        WordPane.Changed += Changed;
+        window.Closed += (_, _) => WordPane.Changed -= Changed;
+        Show();
+        _ = WordPane.RefreshAsync();
+        card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { state, action } };
+        return action;
     }
 
     private static Button Button(string label, Action run)

@@ -36,7 +36,10 @@ fn word_serves_fluent_modules_and_licences_from_the_pane_origin() {
     ];
     for (name, expected_type) in assets {
         let request = format!("GET /vendor/{name} HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n");
-        let (content_type, body) = response(&mut request.as_bytes(), PORT, &engine).ok().flatten().unwrap();
+        let (content_type, body) = response(&mut request.as_bytes(), PORT, &Libraries::local(&engine))
+            .ok()
+            .flatten()
+            .unwrap();
         assert_eq!(content_type, expected_type, "{name}");
         assert!(!body.is_empty(), "{name}");
     }
@@ -148,11 +151,12 @@ fn word_https_checks_requests_before_calling_the_engine() {
             "refreshed",
         ),
     ];
+    let libraries = Libraries::local(&engine);
     std::thread::scope(|scope| {
         scope.spawn(|| {
             for _ in &setup {
                 let socket = listener.accept().unwrap().0;
-                connection(socket, port, &engine, &server).unwrap();
+                connection(socket, port, &libraries, &server).unwrap();
             }
         });
         for (method, host, origin, content_type, body, length, status, outcome) in &setup {

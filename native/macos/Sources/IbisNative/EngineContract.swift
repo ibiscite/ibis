@@ -1484,6 +1484,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case settingsFile = "settings-file"
     case resetSettings = "reset-settings"
     case openPicker = "open-picker"
+    case wordPane = "word-pane"
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"

@@ -1,0 +1,127 @@
+import AppKit
+import Foundation
+
+/// The Ibis pane in Word: Settings sets it up with the bundled `ibis word setup`,
+/// and the app runs `ibis word serve` for as long as it runs, so nobody needs a
+/// terminal. The server stops when its standard input closes, so it ends with the
+/// app even after a crash.
+@MainActor
+final class WordPane: ObservableObject {
+    static let shared = WordPane()
+
+    /// The Settings row's state id: ready, needed, working or no-word.
+    @Published private(set) var state = "needed"
+    private var binary: URL?
+    private var server: Process?
+    private var serverInput: Pipe?
+
+    func start(binary: URL) {
+        self.binary = binary
+        startServer()
+        refresh()
+    }
+
+    func stop() {
+        try? serverInput?.fileHandleForWriting.close()
+        server?.terminate()
+        server = nil
+        serverInput = nil
+    }
+
+    func refresh() {
+        guard state != "working" else { return }
+        run(["word", "status", "--json"]) { [weak self] result in
+            guard let self, self.state != "working" else { return }
+            self.state = Self.state(from: result.output)
+        }
+    }
+
+    /// macOS asks for the account's password or Touch ID before it trusts the certificate.
+    func setUp() {
+        perform(["word", "setup"]) { [weak self] in self?.startServer() }
+    }
+
+    func remove() {
+        perform(["word", "remove"]) { [weak self] in self?.stop() }
+    }
+
+    private func perform(_ arguments: [String], then done: @escaping () -> Void) {
+        guard state != "working" else { return }
+        state = "working"
+        run(arguments) { [weak self] result in
+            guard let self else { return }
+            self.state = "needed"
+            if result.status == 0 {
+                done()
+            } else {
+                Self.explain(result.errors)
+            }
+            self.refresh()
+        }
+    }
+
+    private static func state(from output: Data) -> String {
+        guard let status = try? JSONSerialization.jsonObject(with: output) as? [String: Any] else { return "needed" }
+        if status["ready"] as? Bool == true { return "ready" }
+        return status["word"] as? Bool == false ? "no-word" : "needed"
+    }
+
+    /// The command's own sentence, without the program's name in front.
+    private static func explain(_ errors: Data) {
+        let lines = String(decoding: errors, as: UTF8.self).split(whereSeparator: \.isNewline)
+        guard let last = lines.last else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(last.hasPrefix("ibis: ") ? last.dropFirst(6) : last)
+        alert.runModal()
+    }
+
+    private func startServer() {
+        guard let binary, server?.isRunning != true else { return }
+        let process = Process()
+        let input = Pipe()
+        process.executableURL = binary
+        process.arguments = ["word", "serve", "--with-app"]
+        process.standardInput = input
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            server = process
+            serverInput = input
+        } catch {
+            server = nil
+            serverInput = nil
+        }
+    }
+
+    private struct Outcome: Sendable {
+        let status: Int32
+        let output: Data
+        let errors: Data
+    }
+
+    /// Runs the bundled command off the main thread and answers on it.
+    private func run(_ arguments: [String], answer: @escaping @MainActor (Outcome) -> Void) {
+        guard let binary else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let process = Process()
+            let output = Pipe()
+            let errors = Pipe()
+            process.executableURL = binary
+            process.arguments = arguments
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = output
+            process.standardError = errors
+            var result = Outcome(status: -1, output: Data(), errors: Data())
+            if (try? process.run()) != nil {
+                let written = output.fileHandleForReading.readDataToEndOfFile()
+                let said = errors.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                result = Outcome(status: process.terminationStatus, output: written, errors: said)
+            }
+            let finished = result
+            Task { @MainActor in answer(finished) }
+        }
+    }
+}

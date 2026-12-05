@@ -212,6 +212,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         requests.forEach { _ = answerToggle($0) }
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         updates.start()
+        WordPane.shared.start(binary: engineBinary)
     }
 
     /// The menus follow the updater, and a staged update offers one picker notice.
@@ -309,6 +310,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        WordPane.shared.stop()
         if let layoutObserver { DistributedNotificationCenter.default().removeObserver(layoutObserver) }
         if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }
     }

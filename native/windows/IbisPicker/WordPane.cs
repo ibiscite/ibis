@@ -1,0 +1,160 @@
+using System.Diagnostics;
+using System.Text.Json;
+
+namespace IbisPicker;
+
+/// <summary>
+/// The Ibis pane in Word: Settings sets it up with the bundled <c>ibis word setup</c>,
+/// and the app runs <c>ibis word serve</c> for as long as it runs, so nobody needs a
+/// terminal. The server stops when its standard input closes, so it ends with the
+/// app even after a crash.
+/// </summary>
+internal static class WordPane
+{
+    private static readonly string Program = Path.Combine(AppContext.BaseDirectory, "ibis.exe");
+    private static readonly object Gate = new();
+    private static Process? server;
+
+    /// <summary>The Settings row's state id: ready, needed, working or no-word.</summary>
+    internal static string State { get; private set; } = "needed";
+
+    /// <summary>The last problem setup or removal reported, in the command's own words.</summary>
+    internal static string? Problem { get; private set; }
+
+    /// <summary>Raised on a thread-pool thread whenever <see cref="State"/> or <see cref="Problem"/> changes.</summary>
+    internal static event Action? Changed;
+
+    internal static void StartServer()
+    {
+        lock (Gate)
+        {
+            if (server is { HasExited: false })
+                return;
+            try
+            {
+                var start = new ProcessStartInfo(Program)
+                {
+                    RedirectStandardInput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                start.ArgumentList.Add("word");
+                start.ArgumentList.Add("serve");
+                start.ArgumentList.Add("--with-app");
+                // The redirected input stays open while the app runs.
+                server = Process.Start(start);
+            }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException)
+            {
+                server = null;
+            }
+        }
+    }
+
+    private static void StopServer()
+    {
+        lock (Gate)
+        {
+            try
+            {
+                server?.StandardInput.Close();
+                if (server is { HasExited: false })
+                    server.Kill();
+            }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // It already stopped.
+            }
+            server = null;
+        }
+    }
+
+    internal static async Task RefreshAsync()
+    {
+        if (State == "working")
+            return;
+        var (_, output, _) = await RunAsync("word", "status", "--json");
+        if (State == "working")
+            return;
+        Set(StateFrom(output), Problem);
+    }
+
+    /// <summary>Windows shows its own security warning before it trusts the certificate.</summary>
+    internal static Task SetUpAsync() => PerformAsync(StartServer, "word", "setup");
+
+    internal static Task RemoveAsync() => PerformAsync(StopServer, "word", "remove");
+
+    private static async Task PerformAsync(Action done, params string[] arguments)
+    {
+        if (State == "working")
+            return;
+        Set("working", null);
+        var (status, _, errors) = await RunAsync(arguments);
+        string? problem = null;
+        if (status == 0)
+            done();
+        else
+            problem = Explain(errors);
+        Set("needed", problem);
+        await RefreshAsync();
+    }
+
+    private static void Set(string state, string? problem)
+    {
+        State = state;
+        Problem = problem;
+        Changed?.Invoke();
+    }
+
+    private static string StateFrom(string output)
+    {
+        try
+        {
+            using var status = JsonDocument.Parse(output);
+            var root = status.RootElement;
+            if (root.TryGetProperty("ready", out var ready) && ready.ValueKind == JsonValueKind.True)
+                return "ready";
+            return root.TryGetProperty("word", out var word) && word.ValueKind == JsonValueKind.False ? "no-word" : "needed";
+        }
+        catch (JsonException)
+        {
+            return "needed";
+        }
+    }
+
+    /// <summary>The command's own sentence, without the program's name in front.</summary>
+    private static string? Explain(string errors)
+    {
+        string? last = errors.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
+        return last is null ? null : last.StartsWith("ibis: ", StringComparison.Ordinal) ? last[6..] : last;
+    }
+
+    private static async Task<(int Status, string Output, string Errors)> RunAsync(params string[] arguments)
+    {
+        try
+        {
+            var start = new ProcessStartInfo(Program)
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (string argument in arguments)
+                start.ArgumentList.Add(argument);
+            using var process = Process.Start(start);
+            if (process is null)
+                return (-1, "", "");
+            process.StandardInput.Close();
+            var output = process.StandardOutput.ReadToEndAsync();
+            var errors = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            return (process.ExitCode, await output, await errors);
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException)
+        {
+            return (-1, "", "");
+        }
+    }
+}

@@ -776,7 +776,7 @@ pub fn command() -> Command {
         .subcommand(writings::command())
         .subcommand(proposals::command())
         .subcommand(sources::command())
-        .subcommand(word::command())
+        .subcommand(word::command([&file, &group, &source, &profile]))
         .subcommand(
             Command::new("completions").about("Print shell completions").arg(
                 Arg::new("shell")
@@ -1193,8 +1193,11 @@ pub(crate) fn split_source(value: &str) -> (&str, Option<&str>) {
 
 fn source_values<T: Clone + Eq + Send + Sync + 'static>(matches: &ArgMatches, id: &str) -> Vec<T> {
     let mut values = Vec::new();
-    for scope in std::iter::once(matches).chain(matches.subcommand().map(|(_, args)| args)) {
-        for value in scope.get_many::<T>(id).into_iter().flatten() {
+    // Nested commands such as `word serve` take library options too.
+    let scopes = std::iter::successors(Some(matches), |scope| scope.subcommand().map(|(_, args)| args));
+    for scope in scopes {
+        // A nested command without library options has none to give.
+        for value in scope.try_get_many::<T>(id).ok().flatten().into_iter().flatten() {
             if !values.contains(value) {
                 values.push(value.clone());
             }
@@ -1638,7 +1641,17 @@ fn open_libraries(
         .and_then(|call| call.get_one::<String>("method"));
     let reads_app = matches!(
         name,
-        "search" | "show" | "cite" | "entry" | "libraries" | "outline" | "read" | "find-in" | "quote" | "share"
+        "search"
+            | "show"
+            | "cite"
+            | "entry"
+            | "libraries"
+            | "outline"
+            | "read"
+            | "find-in"
+            | "quote"
+            | "share"
+            | "word"
     ) || called.is_some_and(|called| {
         matches!(
             called.as_str(),
