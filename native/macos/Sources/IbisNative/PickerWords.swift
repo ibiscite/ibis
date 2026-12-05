@@ -317,6 +317,7 @@ enum PickerWord {
     case settingsWordNeeded
     case settingsWordReady
     case settingsWordRemove
+    case settingsWordRemoving
     case settingsWordSetUp
     case settingsWordTitle
     case settingsWordWords
@@ -655,12 +656,13 @@ enum PickerWords {
             .settingsWordLine: "Optional: a panel beside your document that lists its citations.",
             .settingsWordMissing: "Word isn’t on this computer",
             .settingsWordNeeded: "Not set up",
-            .settingsWordReady: "Ready · Choose Ibis on Word’s Home tab",
+            .settingsWordReady: "Ready · In Word, find Ibis under Add-ins on the Home tab",
             .settingsWordRemove: "Remove",
+            .settingsWordRemoving: "Removing · Confirm the security prompt, which may be behind this window",
             .settingsWordSetUp: "Set Up Word…",
             .settingsWordTitle: "Microsoft Word",
             .settingsWordWords: "word microsoft office add-in addin pane plugin bibliography fields zotero docx",
-            .settingsWordWorking: "Setting up…",
+            .settingsWordWorking: "Setting up · Confirm the security prompt, which may be behind this window",
             .setupSamples: "Try Sample References",
             .setupSourcesLine: "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             .setupSourcesTitle: "Where do your references live?",

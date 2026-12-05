@@ -122,6 +122,7 @@ pub(super) fn run(
     matches: &ArgMatches,
     args: &ArgMatches,
     defaults: Defaults,
+    input: &mut impl BufRead,
     output: &mut impl Write,
 ) -> Result<ExitCode, Failure> {
     let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
@@ -155,7 +156,7 @@ pub(super) fn run(
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
-        "insert" | "bibliography" | "refresh" => edit(engine, matches, name, action, defaults, json, output),
+        "insert" | "bibliography" | "refresh" => edit(engine, matches, args, defaults, json, input, output),
         "serve" => {
             let directory = match test_certificate {
                 Some(directory) => directory.clone(),
@@ -167,6 +168,7 @@ pub(super) fn run(
                 action.get_flag("with-app"),
                 defaults,
                 &directory,
+                input,
                 output,
             )
         }
@@ -181,24 +183,25 @@ pub(super) fn run(
 fn edit(
     engine: &Engine,
     matches: &ArgMatches,
-    name: &str,
-    action: &ArgMatches,
+    args: &ArgMatches,
     defaults: Defaults,
     json: bool,
+    input: &mut impl BufRead,
     output: &mut impl Write,
 ) -> Result<ExitCode, Failure> {
     use document::{Command, Outcome};
+    let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
     use ibis_engine::{FieldCite, FieldsResult, request::ItemSelector};
     let mut style = action.get_one::<String>("style").cloned();
     let with_app = name == "insert" && action.get_flag("with-app");
     let command = match name {
         "insert" if with_app => {
-            let mut input = String::new();
-            io::stdin()
-                .read_to_string(&mut input)
+            let mut text = String::new();
+            input
+                .read_to_string(&mut text)
                 .map_err(|_| EngineError::new(ErrorCode::Usage))?;
             let citation: ibis_core::contract::picker::PickerWordCitation =
-                serde_json::from_str(&input).map_err(|_| EngineError::new(ErrorCode::Usage))?;
+                serde_json::from_str(&text).map_err(|_| EngineError::new(ErrorCode::Usage))?;
             style = Some(citation.style);
             Command::Insert(
                 citation
@@ -321,7 +324,10 @@ fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Fa
             yes(status.serving),
         )
         .and_then(|()| match (status.ready(), status.word) {
-            (true, _) => writeln!(output, "Restart Word if it is open, then choose Ibis on the Home tab."),
+            (true, _) => writeln!(
+                output,
+                "Restart Word if it is open, then find Ibis under Add-ins on the Home tab."
+            ),
             (false, false) => writeln!(output, "Install Word, open it once, then run ibis word setup."),
             (false, true) => writeln!(output, "Run ibis word setup to finish."),
         })
@@ -473,6 +479,7 @@ fn serve(
     with_app: bool,
     defaults: Defaults,
     directory: &Path,
+    input: &mut impl BufRead,
     output: &mut impl Write,
 ) -> Result<ExitCode, Failure> {
     let tls = match tls(directory) {
@@ -506,13 +513,7 @@ fn serve(
             }
         }
     };
-    if with_app {
-        // The app holds this pipe open while it runs; the server stops with it.
-        std::thread::spawn(|| {
-            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
-            std::process::exit(0);
-        });
-    } else {
+    if !with_app {
         writeln!(
             output,
             "Ibis for Word is serving https://localhost:{PORT}/taskpane.html"
@@ -527,10 +528,16 @@ fn serve(
                 libraries.release_idle();
             }
         });
-        for _ in 0..3 {
+        for _ in 0..4 {
             scope.spawn(|| listen(&listener, &libraries, &tls));
         }
-        listen(&listener, &libraries, &tls);
+        if with_app {
+            // The app holds this pipe open while it runs; the server stops with
+            // it. The caller already holds standard input's lock, so this reads
+            // the reader it was given rather than locking it again.
+            let _ = io::copy(input, &mut io::sink());
+            std::process::exit(0);
+        }
     });
     Ok(ExitCode::Ok)
 }

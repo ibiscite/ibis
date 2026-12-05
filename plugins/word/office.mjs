@@ -267,7 +267,15 @@ function plan(found, clues, selected, notes) {
  * objects made, which `remove` takes away by identity, not by number.
  */
 export async function placeholder(context, code, footnote) {
-  const selection = context.document.getSelection();
+  let selection = context.document.getSelection();
+  if (!footnote && code.includes("ZOTERO_BIBL")) {
+    // The bibliography's hanging indent formats its whole paragraph, so it
+    // gets a paragraph of its own after the one holding the cursor.
+    const paragraph = selection.paragraphs.getFirst();
+    paragraph.load("text");
+    await context.sync();
+    if (paragraph.text.trim()) selection = paragraph.insertParagraph("", "After").getRange("Start");
+  }
   const note = footnote ? selection.insertFootnote("") : null;
   const field = note ? newField(note.body.getRange("Start"), "Start", code) : newField(selection, "End", code);
   await context.sync();
@@ -298,7 +306,18 @@ export function document(context) {
   return {
     app: "word",
     read: () => read(context),
-    apply: (snapshot, answer) => apply(context, snapshot, answer),
+    async apply(snapshot, answer) {
+      const written = await apply(context, snapshot, answer);
+      // Typing goes on after a new citation, as in Zotero: after its field in
+      // the text, or after its note's reference mark.
+      const made = [...placed].find(([id]) => answer.edits.some((edit) => edit.id === id))?.[1];
+      if (made) {
+        if (made.note) made.note.reference.select("End");
+        else made.field.select("End");
+        await context.sync();
+      }
+      return written;
+    },
     async clues() {
       const { clues, revision } = await locateClues(context);
       return { clues: clues.map(({ query, text }) => ({ query, text })), revision };

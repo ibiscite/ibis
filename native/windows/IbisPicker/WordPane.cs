@@ -15,7 +15,7 @@ internal static class WordPane
     private static readonly object Gate = new();
     private static Process? server;
 
-    /// <summary>The Settings row's state id: ready, needed, working or no-word.</summary>
+    /// <summary>The Settings row's state id: ready, needed, working, removing or no-word.</summary>
     internal static string State { get; private set; } = "needed";
 
     /// <summary>The last problem setup or removal reported, in the command's own words.</summary>
@@ -71,10 +71,10 @@ internal static class WordPane
 
     internal static async Task RefreshAsync()
     {
-        if (State == "working")
+        if (Busy)
             return;
         var (_, output, _) = await RunAsync("word", "status", "--json");
-        if (State == "working")
+        if (Busy)
             return;
         Set(StateFrom(output), Problem);
     }
@@ -115,15 +115,17 @@ internal static class WordPane
     }
 
     /// <summary>Windows shows its own security warning before it trusts the certificate.</summary>
-    internal static Task SetUpAsync() => PerformAsync(StartServer, "word", "setup");
+    internal static Task SetUpAsync() => PerformAsync(StartServer, "working", "word", "setup");
 
-    internal static Task RemoveAsync() => PerformAsync(StopServer, "word", "remove");
+    internal static Task RemoveAsync() => PerformAsync(StopServer, "removing", "word", "remove");
 
-    private static async Task PerformAsync(Action done, params string[] arguments)
+    private static bool Busy => State is "working" or "removing";
+
+    private static async Task PerformAsync(Action done, string phase, params string[] arguments)
     {
-        if (State == "working")
+        if (Busy)
             return;
-        Set("working", null);
+        Set(phase, null);
         var (status, _, errors) = await RunAsync(arguments);
         string? problem = null;
         if (status == 0)

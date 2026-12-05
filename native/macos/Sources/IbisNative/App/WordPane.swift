@@ -9,7 +9,7 @@ import Foundation
 final class WordPane: ObservableObject {
     static let shared = WordPane()
 
-    /// The Settings row's state id: ready, needed, working or no-word.
+    /// The Settings row's state id: ready, needed, working, removing or no-word.
     @Published private(set) var state = "needed"
     private var binary: URL?
     private var server: Process?
@@ -38,25 +38,27 @@ final class WordPane: ObservableObject {
     }
 
     func refresh() {
-        guard state != "working" else { return }
+        guard !busy else { return }
         run(["word", "status", "--json"]) { [weak self] result in
-            guard let self, self.state != "working" else { return }
+            guard let self, !self.busy else { return }
             self.state = Self.state(from: result.output)
         }
     }
 
     /// macOS asks for the account's password or Touch ID before it trusts the certificate.
     func setUp() {
-        perform(["word", "setup"]) { [weak self] in self?.startServer() }
+        perform(["word", "setup"], as: "working") { [weak self] in self?.startServer() }
     }
 
     func remove() {
-        perform(["word", "remove"]) { [weak self] in self?.stop() }
+        perform(["word", "remove"], as: "removing") { [weak self] in self?.stop() }
     }
 
-    private func perform(_ arguments: [String], then done: @escaping () -> Void) {
-        guard state != "working" else { return }
-        state = "working"
+    private var busy: Bool { state == "working" || state == "removing" }
+
+    private func perform(_ arguments: [String], as phase: String, then done: @escaping () -> Void) {
+        guard !busy else { return }
+        state = phase
         run(arguments) { [weak self] result in
             guard let self else { return }
             self.state = "needed"

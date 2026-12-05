@@ -544,6 +544,7 @@ enum SettingsDeclaration {
                                         text: "settings-word-needed"
                                     ),
                                     SettingsStatusState(action: nil, id: "working", text: "settings-word-working"),
+                                    SettingsStatusState(action: nil, id: "removing", text: "settings-word-removing"),
                                     SettingsStatusState(action: nil, id: "no-word", text: "settings-word-missing")
                                 ]
                             ),
@@ -1081,6 +1082,7 @@ enum SettingsDeclaration {
         "settings-word-needed": .settingsWordNeeded,
         "settings-word-ready": .settingsWordReady,
         "settings-word-remove": .settingsWordRemove,
+        "settings-word-removing": .settingsWordRemoving,
         "settings-word-set-up": .settingsWordSetUp,
         "settings-word-title": .settingsWordTitle,
         "settings-word-words": .settingsWordWords,

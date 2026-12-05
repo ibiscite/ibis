@@ -414,6 +414,11 @@ const WORD_PANE: &[StatusState] = &[
         action: None,
     },
     StatusState {
+        id: "removing",
+        text: "settings-word-removing",
+        action: None,
+    },
+    StatusState {
         id: "no-word",
         text: "settings-word-missing",
         action: None,

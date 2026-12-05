@@ -1424,7 +1424,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
 ) -> Result<Execution, Failure> {
     let (name, args) = matches.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
     if name == "word" {
-        return word::run(engine, matches, args, defaults, output).map(Execution::Stdio);
+        return word::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
     }
     let keep_folder = name == "sources" && args.get_one::<String>("action").map(String::as_str) == Some("keep");
     let shared = Method::parse(name).is_ok()

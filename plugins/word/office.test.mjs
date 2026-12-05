@@ -177,23 +177,35 @@ class Word {
           footnotes: { load() {}, get items() { return notes(); } },
           endnotes: { load() {}, items: [] },
         },
+        // As in Word, a field or note made at the selection leaves the caret
+        // in front of it until Ibis selects past it.
         getSelection: () => ({
+          paragraphs: { getFirst: () => ({ load() {}, text: "" }) },
           insertOoxml: (xml, where) => {
             assert.equal(where, "End");
-            return inserted(this.place(made(this.main, xml)));
+            const field = made(this.main, xml);
+            this.main.splice(this.caret, 0, field);
+            field.select = (mode) => {
+              assert.equal(mode, "End");
+              this.caret = this.main.indexOf(field) + 1;
+            };
+            return inserted(field);
           },
-          insertFootnote: () => {
-            const spot = this.caret;
-            this.caret += 1;
-            return this.noteAt(spot);
-          },
+          insertFootnote: () => this.noteAt(this.caret),
         }),
       },
     };
   }
   noteAt(index) {
     const note = { notes: [], delete: () => this.main.splice(this.main.indexOf(note), 1) };
-    note.reference = { owner: note, compareLocationWith: (range) => relation(this.main, note, range.owner) };
+    note.reference = {
+      owner: note,
+      compareLocationWith: (range) => relation(this.main, note, range.owner),
+      select: (mode) => {
+        assert.equal(mode, "End");
+        this.caret = this.main.indexOf(note) + 1;
+      },
+    };
     // A note's text starts with its reference mark, as in Word.
     note.body = { ...storyBody(note.notes), get text() { return `\u0002 ${storyBody(note.notes).text}`; } };
     this.main.splice(index, 0, note);

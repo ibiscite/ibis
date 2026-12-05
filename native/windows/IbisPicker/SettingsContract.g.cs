@@ -457,6 +457,7 @@ internal static partial class SettingsDeclaration {
                                         "settings-word-needed"
                                     ),
                                     new SettingsStatusState(null, "working", "settings-word-working"),
+                                    new SettingsStatusState(null, "removing", "settings-word-removing"),
                                     new SettingsStatusState(null, "no-word", "settings-word-missing")
                                 ]
                             ),
@@ -774,12 +775,13 @@ internal static partial class SettingsDeclaration {
             ["settings-word-line"] = "Optional: a panel beside your document that lists its citations.",
             ["settings-word-missing"] = "Word isn’t on this computer",
             ["settings-word-needed"] = "Not set up",
-            ["settings-word-ready"] = "Ready · Choose Ibis on Word’s Home tab",
+            ["settings-word-ready"] = "Ready · In Word, find Ibis under Add-ins on the Home tab",
             ["settings-word-remove"] = "Remove",
+            ["settings-word-removing"] = "Removing · Confirm the security prompt, which may be behind this window",
             ["settings-word-set-up"] = "Set Up Word…",
             ["settings-word-title"] = "Microsoft Word",
             ["settings-word-words"] = "word microsoft office add-in addin pane plugin bibliography fields zotero docx",
-            ["settings-word-working"] = "Setting up…",
+            ["settings-word-working"] = "Setting up · Confirm the security prompt, which may be behind this window",
             ["setup-samples"] = "Try Sample References",
             ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             ["setup-sources-title"] = "Where do your references live?",
