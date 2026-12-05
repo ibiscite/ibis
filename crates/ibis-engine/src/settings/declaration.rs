@@ -307,7 +307,12 @@ impl RowId {
 #[schemars(rename = "SettingsCapability")]
 pub enum Capability {
     Always,
+    // Ibis presses the paste key in the app it opened from.
     NativePaste,
+    // The system asks the person to allow that paste, as macOS does.
+    PastePermission,
+    // Ibis puts back what the clipboard held before a paste.
+    ClipboardRestore,
     LoginItem,
     PickerAppearance,
     Updates,
@@ -526,7 +531,7 @@ const fn row(preference: Preference) -> Row {
             },
             // Ibis puts the clipboard back only after it pastes.
             Some(Condition::On { key: Preference::Paste }),
-            Capability::NativePaste,
+            Capability::ClipboardRestore,
         ),
     };
     Row {
@@ -635,7 +640,7 @@ fn paste_access_row() -> Row {
         search_words: &["settings-paste-words", "settings-permission-words"],
         control: Control::Status { states: PASTE_ACCESS },
         key: Native::PasteAccess,
-        capability: Capability::NativePaste,
+        capability: Capability::PastePermission,
     }
     .into()
 }
@@ -895,9 +900,11 @@ impl Platform {
     fn supports(self, capability: Capability) -> bool {
         match capability {
             Capability::Always => true,
-            Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance | Capability::Updates => {
-                matches!(self, Self::MacOS)
-            }
+            Capability::NativePaste | Capability::LoginItem => matches!(self, Self::MacOS | Self::Windows),
+            Capability::PastePermission
+            | Capability::ClipboardRestore
+            | Capability::PickerAppearance
+            | Capability::Updates => matches!(self, Self::MacOS),
             Capability::SettingsFile => matches!(self, Self::MacOS | Self::Linux),
         }
     }
@@ -1133,19 +1140,34 @@ mod tests {
     }
 
     #[test]
-    fn native_paste_rows_are_only_declared_on_mac() {
+    fn paste_rows_follow_what_each_system_can_do() {
+        let paste = [
+            Capability::NativePaste,
+            Capability::PastePermission,
+            Capability::ClipboardRestore,
+        ];
         for platform in Platform::ALL {
             let declaration = compile(platform, Language::English).unwrap();
             let paste_rows: Vec<_> = rows(&declaration)
-                .filter_map(|row| (row.capability == Capability::NativePaste).then_some(row.id))
+                .filter_map(|row| paste.contains(&row.capability).then_some(row.id))
                 .collect();
-            if matches!(platform, Platform::MacOS) {
-                assert_eq!(paste_rows, [RowId::Paste, RowId::GiveBackClipboard, RowId::PasteAccess]);
-                assert!(declaration.words["general-paste-description"].contains("⌘V"));
-            } else {
-                assert!(paste_rows.is_empty());
-                assert!(!declaration.words.contains_key("general-paste-title"));
-                assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
+            match platform {
+                Platform::MacOS => {
+                    assert_eq!(paste_rows, [RowId::Paste, RowId::GiveBackClipboard, RowId::PasteAccess]);
+                    assert!(declaration.words["general-paste-description"].contains("⌘V"));
+                }
+                // Windows pastes without a permission to ask for, and does
+                // not yet put the clipboard back.
+                Platform::Windows => {
+                    assert_eq!(paste_rows, [RowId::Paste]);
+                    assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
+                    assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
+                }
+                Platform::Linux => {
+                    assert!(paste_rows.is_empty());
+                    assert!(!declaration.words.contains_key("general-paste-title"));
+                    assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
+                }
             }
         }
     }
@@ -1159,8 +1181,12 @@ mod tests {
                 let preference = matches!(row.binding, Binding::Preference { .. });
                 let drawn = match &row.control {
                     Control::Shortcut { .. } | Control::Library => true,
-                    // Both draw a switch or a menu for any saved preference.
-                    Control::Toggle { .. } | Control::Choice { .. } => preference,
+                    Control::Toggle { .. } => {
+                        preference
+                            || (matches!(platform, Platform::Windows)
+                                && matches!(row.binding, Binding::Native { key: Native::LoginItem }))
+                    }
+                    Control::Choice { .. } => preference,
                     // Linux opens and resets the settings file.
                     Control::Action { .. } => {
                         matches!(platform, Platform::Linux)
@@ -1215,11 +1241,9 @@ mod tests {
 
     #[test]
     fn catalogue_selectors_use_the_requested_platform() {
-        // Login is currently a Mac-only row. Exercise the same word resolver for
-        // the other platforms before they provide a native login control.
         for (platform, label) in [
             (Platform::MacOS, "Open at login"),
-            (Platform::Windows, "Start when you sign in"),
+            (Platform::Windows, "Start Ibis when you sign in"),
             (Platform::Linux, "Start on login"),
         ] {
             assert_eq!(platform.text(Language::English, "general-login-label").unwrap(), label);
@@ -1335,7 +1359,12 @@ mod tests {
         );
         assert_eq!(
             panes(Platform::Windows),
-            [PageId::Libraries, PageId::Shortcuts, PageId::Appearance]
+            [
+                PageId::General,
+                PageId::Libraries,
+                PageId::Shortcuts,
+                PageId::Appearance
+            ]
         );
         assert_eq!(
             panes(Platform::Linux),
@@ -1348,6 +1377,14 @@ mod tests {
         );
         let mac = compile(Platform::MacOS, Language::English).unwrap();
         assert_eq!(mac.words["settings-updates-checked"], "Last checked {IBIS_VALUE}");
+
+        let windows = compile(Platform::Windows, Language::English).unwrap();
+        let general: Vec<_> = windows.pages[0].groups.iter().flat_map(|group| &group.rows).collect();
+        assert_eq!(
+            general.iter().map(|row| row.id).collect::<Vec<_>>(),
+            [RowId::Paste, RowId::LoginItem]
+        );
+        assert!(matches!(general[1].control, Control::Toggle { default: false }));
     }
 
     #[test]
@@ -1371,7 +1408,10 @@ mod tests {
                     assert!(paste.contains("⌘V"));
                 }
                 // Windows pastes with Return; Alt+Return copies.
-                Platform::Windows => assert!(paste.contains("Alt+Return") && paste.contains("pastes")),
+                Platform::Windows => {
+                    assert_eq!(rows(StepId::Paste), [RowId::Paste]);
+                    assert!(paste.contains("Alt+Return") && paste.contains("pastes"));
+                }
                 // Where Ibis cannot paste, the step explains copying and has nothing to set.
                 Platform::Linux => {
                     assert!(rows(StepId::Paste).is_empty());

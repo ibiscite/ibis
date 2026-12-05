@@ -10,7 +10,7 @@ function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   writeFileSync(join(folder, "picker-schema.json"), "[]");
   const pickerWords = Object.fromEntries(WINDOWS_PICKER_WORDS.map((id) => [id, `Word ${id}`]));
   writeFileSync(join(folder, "picker-words.json"),
-    JSON.stringify({ "en-US": { ...pickerWords, requestFailed: "The request could not finish.", open: "Open Ibis" } }));
+    JSON.stringify({ "en-US": { ...pickerWords, busy: "Ibis is busy.", open: "Open Ibis" } }));
   for (const schema of ["settings-schema.json"]) {
     writeFileSync(join(folder, schema), '{"title":"SettingsPage","type":"object","properties":{}}');
   }
@@ -190,7 +190,7 @@ test("generation includes the native Settings words and CLI files", () => {
     assert.equal(files["fixtures/engine-contract.schema.json"], "{}\n");
     assert.match(files["native/macos/Sources/IbisNative/PickerWords.swift"], /\.testSettingLabel: "Mac label"/);
     assert.match(files["native/windows/IbisPicker/SettingsContract.g.cs"], /\["test-setting-label"\] = "Windows label"/);
-    assert.doesNotMatch(files["native/windows/IbisPicker/SettingsContract.g.cs"], /requestFailed/);
+    assert.doesNotMatch(files["native/windows/IbisPicker/SettingsContract.g.cs"], /Ibis is busy/);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

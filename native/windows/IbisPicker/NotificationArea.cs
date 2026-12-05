@@ -5,7 +5,7 @@ namespace IbisPicker;
 // Explorer owns the icon and the native menu handles mouse and keyboard input.
 internal sealed class NotificationArea : IDisposable
 {
-    internal enum Command : uint { Open = 1, ScreenSearch, ChooseLibrary, Settings, Quit }
+    internal enum Command : uint { Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch }
 
     private const uint Callback = 0x8001;
     private const uint Add = 0, Modify = 1, Delete = 2, SetFocus = 3, SetVersion = 4;
@@ -20,6 +20,7 @@ internal sealed class NotificationArea : IDisposable
     private bool version4;
 
     internal bool IsRegistered { get; private set; }
+    internal string? FindLibraryLabel { get; set; }
 
     internal NotificationArea(nint window, bool shortcutRegistered, Action<Command, nint> invoke)
     {
@@ -104,10 +105,13 @@ internal sealed class NotificationArea : IDisposable
         nint previous = GetForegroundWindow();
         try
         {
+            if (FindLibraryLabel is { } find)
+                AppendMenu(menu, 0, (nuint)Command.LocateLibrary, find.Replace("&", "&&"));
             string open = SettingsDeclaration.Text("open");
-            AppendMenu(menu, 0, (nuint)Command.Open, shortcutRegistered ? open + "\tCtrl+Shift+Y" : open);
+            AppendMenu(menu, 0, (nuint)Command.Open, shortcutRegistered ? open + "\t" + PickerWindow.OpeningShortcut : open);
             AppendMenu(menu, 0, (nuint)Command.ScreenSearch, SettingsDeclaration.Text("searchFromScreen"));
-            AppendMenu(menu, 0, (nuint)Command.ChooseLibrary, SettingsDeclaration.Text("choose"));
+            if (FindLibraryLabel is null)
+                AppendMenu(menu, 0, (nuint)Command.ChooseLibrary, SettingsDeclaration.Text("choose"));
             AppendMenu(menu, 0, (nuint)Command.Settings, SettingsDeclaration.Text("settings"));
             AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
             AppendMenu(menu, 0, (nuint)Command.Quit, SettingsDeclaration.Text("quit"));

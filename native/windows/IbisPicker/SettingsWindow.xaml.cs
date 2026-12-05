@@ -1,37 +1,37 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.Windows.Storage.Pickers;
-using System.Runtime.InteropServices;
 using Windows.Graphics;
 using Windows.System;
 
 namespace IbisPicker;
 
+/// <summary>
+/// Settings as Windows draws them: a page per engine pane, a card per row,
+/// and a search over every row's words. The engine declares the panes, rows
+/// and words; this window only lays them out and sends what the person changes.
+/// </summary>
 public sealed partial class SettingsWindow : Window
 {
-    private readonly Action<SettingsWindow, string> saveLibrary;
-    private readonly Action reloadLibrary;
-    private PickerLibrary? library;
-    private string[] libraryExtensions = [];
-    private string? sourceProblem;
-    private string? choiceProblem;
-    private string? settingsProblem;
-    private bool canEdit;
-    private bool connected;
-    private bool opening;
-    private bool choosing;
-    private bool closed;
-    private bool chooseLibraryWhenReady;
-    internal SettingsWindow(Action<SettingsWindow, string> saveLibrary, Action reloadLibrary, bool shortcutRegistered)
+    private readonly Dictionary<SettingsPageId, (NavigationViewItem Item, StackPanel Content)> pages = [];
+    private readonly Dictionary<SettingsRowId, SearchHit> rows = [];
+    private readonly Func<string, Task<SettingsHit[]?>> search;
+    private long searchRevision;
+    internal SettingsRows Rows { get; }
+
+    internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
+        Action reloadLibrary, bool shortcutRegistered, Func<string, Task<SettingsHit[]?>> search)
     {
-        this.saveLibrary = saveLibrary;
-        this.reloadLibrary = reloadLibrary;
         InitializeComponent();
-        BuildPanes(shortcutRegistered);
+        this.search = search;
+        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, shortcutRegistered);
+        SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
+        AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
+        BuildPages();
         SystemBackdrop = new MicaBackdrop();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Tray.ico"));
         if (AppWindowTitleBar.IsCustomizationSupported())
@@ -39,219 +39,192 @@ public sealed partial class SettingsWindow : Window
         Activated += (_, args) =>
         {
             if (args.WindowActivationState != WindowActivationState.Deactivated)
-                FocusScrollWhenReadOnly();
+                FocusLayoutWhenNothingIs();
         };
-        Closed += (_, _) =>
-        {
-            closed = true;
-            chooseLibraryWhenReady = false;
-        };
+        Closed += (_, _) => Rows.Close();
     }
 
-    private void BuildPanes(bool shortcutRegistered)
+    /// <summary>A row the search finds, and what it brings into view.</summary>
+    private sealed record SearchHit(SettingsPageId Page, string Label, FrameworkElement Card, Control? Focus)
     {
-        Panes.Children.Clear();
+        public override string ToString() => Label;
+    }
+
+    private static string Text(string id) => SettingsDeclaration.Text(id);
+
+    private static Style Style(string key) => (Style)Application.Current.Resources[key];
+
+    private void BuildPages()
+    {
         foreach (var page in SettingsDeclaration.Pages)
         {
-            var title = SettingsDeclaration.Text(page.Title);
-            foreach (var row in page.Groups.SelectMany(group => group.Rows))
+            string title = Text(page.Title);
+            var content = new StackPanel { Padding = new Thickness(24, 12, 24, 24), Spacing = 4, MaxWidth = 1000 };
+            var heading = new TextBlock { Text = title, Style = Style("TitleTextBlockStyle"), Margin = new Thickness(0, 0, 0, 12) };
+            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level1);
+            content.Children.Add(heading);
+            foreach (var group in page.Groups)
             {
-                var label = SettingsDeclaration.Text(row.Label);
-                var help = SettingsDeclaration.Text(row.Help);
-                // One renderer per kind; the engine declares here only the kinds this window draws.
-                row.Control.Match(
-                    onToggle: _ => { },
-                    onChoice: _ => { },
-                    onShortcut: shortcut =>
+                if (group.Title is { } groupTitle)
+                {
+                    var subheading = new TextBlock
                     {
-                        // Picker key rows wait for a key recorder; this pane draws the opening shortcut.
-                        if (row.Binding is SettingsBinding.PickerKey) return;
-                        GeneralHeading.Text = title;
-                        ShortcutLabel.Text = label;
-                        ToolTipService.SetToolTip(ShortcutLabel, help);
-                        Shortcut.Text = shortcutRegistered || shortcut.Unavailable is not { } refusal
-                            ? "Ctrl+Shift+Y"
-                            : SettingsDeclaration.Text(refusal);
-                        Panes.Children.Add(GeneralPane);
-                    },
-                    onLibrary: _ =>
+                        Text = Text(groupTitle),
+                        Style = Style("BodyStrongTextBlockStyle"),
+                        Margin = new Thickness(1, 12, 0, 4),
+                    };
+                    AutomationProperties.SetHeadingLevel(subheading, AutomationHeadingLevel.Level2);
+                    content.Children.Add(subheading);
+                }
+                foreach (var row in group.Rows)
+                {
+                    if (Rows.Add(row, content) is not { } rendered)
+                        continue;
+
+                    rows[row.Id] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus);
+                }
+                if (group.Footer is { } footer)
+                {
+                    content.Children.Add(new TextBlock
                     {
-                        LibraryHeading.Text = title;
-                        AutomationProperties.SetName(LibraryPane, label);
-                        ToolTipService.SetToolTip(LibraryPane, help);
-                        Panes.Children.Add(LibraryPane);
-                    },
-                    onStatus: _ => { },
-                    onText: _ => { },
-                    onAction: _ => { });
+                        Text = Text(footer),
+                        TextWrapping = TextWrapping.Wrap,
+                        Style = Style("CaptionTextBlockStyle"),
+                        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                        Margin = new Thickness(1, 4, 0, 0),
+                    });
+                }
             }
+
+            var item = new NavigationViewItem
+            {
+                Content = title,
+                Tag = page.Id,
+                Icon = new SymbolIcon(Enum.TryParse<Symbol>(page.Symbol, out var symbol) ? symbol : Symbol.Setting),
+            };
+            Navigation.MenuItems.Add(item);
+            pages[page.Id] = (item, content);
         }
+        Navigation.SelectedItem = Navigation.MenuItems.FirstOrDefault();
+    }
+
+    private void PageSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (args.SelectedItem is NavigationViewItem { Tag: SettingsPageId id })
+        {
+            Layout.Content = pages[id].Content;
+            Layout.ChangeView(null, 0, null, disableAnimation: true);
+        }
+    }
+
+    private void ShowPage(SettingsPageId id)
+    {
+        if (pages.TryGetValue(id, out var page))
+            Navigation.SelectedItem = page.Item;
+    }
+
+    /// <summary>The engine ranks the rows a search finds, the same way on every system.</summary>
+    private async void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+            return;
+        // Typing moves on from any search submitted before.
+        long revision = ++searchRevision;
+        string query = sender.Text.Trim();
+        if (query.Length == 0)
+        {
+            sender.ItemsSource = null;
+            return;
+        }
+        var hits = await Search(query);
+        // A later search has the list.
+        if (Rows.IsClosed || revision != searchRevision || sender.Text.Trim() != query)
+            return;
+        sender.ItemsSource = hits.Count > 0
+            ? hits
+            : new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query) };
+    }
+
+    private async Task<List<SearchHit>> Search(string query)
+    {
+        var hits = await search(query) ?? [];
+        return hits.Select(hit => rows.GetValueOrDefault(hit.Row)).OfType<SearchHit>().ToList();
+    }
+
+    private void SearchChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
+    {
+        if (args.SelectedItem is not SearchHit)
+            sender.Text = "";
+    }
+
+    private async void SearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        long revision = ++searchRevision;
+        var hit = args.ChosenSuggestion as SearchHit;
+        if (hit is null && args.QueryText.Trim() is { Length: > 0 } query)
+            hit = (await Search(query)).FirstOrDefault();
+        // Only the latest search moves the page and the keyboard.
+        if (hit is null || Rows.IsClosed || revision != searchRevision)
+            return;
+        ShowPage(hit.Page);
+        if (hit.Card.IsLoaded)
+            DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
+        else
+        {
+            // A page just shown lays out its rows first.
+            void Loaded(object sender, RoutedEventArgs loaded)
+            {
+                hit.Card.Loaded -= Loaded;
+                DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
+            }
+            hit.Card.Loaded += Loaded;
+        }
+    }
+
+    private void Reveal(SearchHit hit, long revision)
+    {
+        if (Rows.IsClosed || revision != searchRevision)
+            return;
+        hit.Card.StartBringIntoView();
+        if (hit.Focus is not { IsEnabled: true } control || !control.Focus(FocusState.Programmatic))
+            FocusPage();
     }
 
     private void SizeOnOpen(object sender, RoutedEventArgs args)
     {
-        Layout.Loaded -= SizeOnOpen;
-        double scale = Layout.XamlRoot?.RasterizationScale ?? 1.0;
-        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(480 * scale), (int)Math.Ceiling(402 * scale)));
-        FocusScrollWhenReadOnly();
+        Navigation.Loaded -= SizeOnOpen;
+        double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
+        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(760 * scale), (int)Math.Ceiling(520 * scale)));
+        FocusLayoutWhenNothingIs();
     }
 
     private void SettingsKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Escape)
+        if (args.Key == VirtualKey.Escape && !SearchBox.IsSuggestionListOpen && !Rows.LibraryMenuOpen)
         {
             args.Handled = true;
             Close();
         }
     }
 
+    /// <summary>Escape closes the window only from inside it, so keep the keyboard there.</summary>
+    private void FocusLayoutWhenNothingIs()
+    {
+        if (Navigation.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is null)
+            FocusPage();
+    }
+
+    private void FocusPage() => (Navigation.SelectedItem as Control)?.Focus(FocusState.Programmatic);
+
     internal void ChooseLibraryWhenReady()
     {
-        chooseLibraryWhenReady = !closed && !choosing && (connected || opening);
-        OfferRequestedLibraryChoice();
+        ShowPage(SettingsPageId.Libraries);
+        Rows.ChooseLibraryWhenReady();
     }
 
-    private void OfferRequestedLibraryChoice()
+    internal void ShowVersion(SettingsResult state)
     {
-        if (!chooseLibraryWhenReady || !LibraryAction.IsEnabled || !connected)
-            return;
-        chooseLibraryWhenReady = false;
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!closed && LibraryAction.IsEnabled && connected)
-                _ = ChooseLibraryAsync();
-        });
-    }
-
-    private async void LibraryActionClicked(object sender, RoutedEventArgs args) =>
-        await ChooseLibraryAsync();
-
-    private async Task ChooseLibraryAsync()
-    {
-        if (!connected)
-        {
-            reloadLibrary();
-            return;
-        }
-
-        choosing = true;
-        UpdateLibraryView();
-        bool submitted = false;
-        try
-        {
-            var picker = new FileOpenPicker(AppWindow.Id)
-            {
-                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-            };
-            foreach (string extension in libraryExtensions)
-                picker.FileTypeFilter.Add($".{extension}");
-
-            var result = await picker.PickSingleFileAsync();
-            if (result is not null && connected && canEdit && !closed)
-            {
-                submitted = true;
-                saveLibrary(this, result.Path);
-            }
-        }
-        catch (Exception error) when (error is COMException or UnauthorizedAccessException)
-        {
-            ShowLibraryProblem("The library chooser could not open. Try again.");
-        }
-        finally
-        {
-            if (!submitted)
-                FinishLibraryChoice(restoreFocus: true);
-        }
-    }
-
-    internal void FinishLibraryChoice(bool restoreFocus)
-    {
-        if (closed)
-            return;
-
-        choosing = false;
-        UpdateLibraryView();
-        if (restoreFocus)
-        {
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                if (!closed && LibraryAction.IsEnabled)
-                    LibraryAction.Focus(FocusState.Programmatic);
-            });
-        }
-    }
-
-    internal void ShowLibrary(PickerLibrary? source, string? problem, bool isOpening, bool isConnected)
-    {
-        library = source;
-        sourceProblem = problem;
-        opening = isOpening;
-        connected = isConnected;
-        if (!connected && !opening)
-            chooseLibraryWhenReady = false;
-        UpdateLibraryView();
-    }
-
-    internal void ShowLibraryProblem(string? problem)
-    {
-        choiceProblem = problem;
-        if (!closed)
-            UpdateLibraryView();
-    }
-
-    private void UpdateLibraryView()
-    {
-        bool lastSource = library is not null && (!connected || opening ||
-            (sourceProblem is not null && library.Condition == PickerLibraryCondition.Ready));
-        LibrarySourceLabel.Text = lastSource ? "Last opened library" : "Current library";
-        CurrentLibrary.Text = library?.Name ?? "No library chosen";
-        LibraryMessage.Text = opening ? "Opening library…" :
-            !connected ? "The engine is disconnected. Reconnect to use your library." :
-            choiceProblem ?? sourceProblem ?? settingsProblem ?? "";
-        LibraryMessage.Visibility = LibraryMessage.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        LibraryAction.Content = !connected ? "Reconnect engine" :
-            library?.Condition == PickerLibraryCondition.Missing ? "Find…" : "Choose Library…";
-        LibraryAction.IsEnabled = !opening && !choosing && (!connected || (canEdit && libraryExtensions.Length > 0));
-        FocusScrollWhenReadOnly();
-        OfferRequestedLibraryChoice();
-    }
-
-    private void FocusScrollWhenReadOnly()
-    {
-        if (!LibraryAction.IsEnabled)
-            Layout.Focus(FocusState.Programmatic);
-    }
-
-    internal void Show(SettingsResult state)
-    {
-        settingsProblem = null;
-        libraryExtensions = state.LibraryExtensions;
-        Version.Text = state.Version;
-        VersionRow.Visibility = string.IsNullOrWhiteSpace(state.Version) ? Visibility.Collapsed : Visibility.Visible;
-        ShowSelection("", editable: true);
-    }
-
-    internal void ShowOpening() => ShowSelection("", editable: false);
-
-    internal void ShowFailure(string message)
-    {
-        if (canEdit)
-            ShowSelection(message, editable: true);
-        else
-        {
-            settingsProblem = message;
-            chooseLibraryWhenReady = false;
-            UpdateLibraryView();
-        }
-    }
-
-    internal void ShowConnectionFailure() => ShowSelection("", editable: false);
-
-    private void ShowSelection(string message, bool editable)
-    {
-        canEdit = editable;
-        Status.Text = message;
-        Status.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        UpdateLibraryView();
+        Version.Text = string.IsNullOrWhiteSpace(state.Version) ? "" : $"Engine version {state.Version}";
+        Version.Visibility = Version.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 }

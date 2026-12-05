@@ -10,6 +10,7 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
+    internal const string OpeningShortcut = "Ctrl+Shift+Y";
     private const int OpenPickerHotKey = 1;
     private const uint HotKeyMessage = 0x0312;
     private const uint ControlShiftNoRepeat = 0x4006;
@@ -53,19 +54,10 @@ public sealed partial class PickerWindow
         }
     }
 
-    internal void ShowPopup(bool fromShortcut = false)
+    private void ShowPopup(bool forceForeground = false)
     {
-        if (closing.IsCancellationRequested ||
-            (screenSearch is not null && ScreenSnip.IsSnippingWindow(GetForegroundWindow())))
+        if (closing.IsCancellationRequested)
             return;
-        CancelScreenSearch();
-        if (settingsWindow is { } settings)
-        {
-            settings.Activate();
-            if (fromShortcut)
-                SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(settings));
-            return;
-        }
 
         if (!AppWindow.IsVisible)
         {
@@ -77,7 +69,7 @@ public sealed partial class PickerWindow
         else
             Activate();
 
-        if (fromShortcut)
+        if (forceForeground)
             SetForegroundWindow(Handle);
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
@@ -90,21 +82,16 @@ public sealed partial class PickerWindow
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
         AppWindow.Show();
-        if (engine is not null)
+        if (EnsureEngine())
             OpenForTarget();
-        else if (!opening)
-        {
-            initialFocusPending = true;
-            BeginLibraryOpen();
-            ConnectLibrary(initial: true);
-        }
     }
 
     private void ScreenSearchClicked(object sender, RoutedEventArgs args) => SearchFromScreen(Handle);
 
     private async void SearchFromScreen(nint previous)
     {
-        if (settingsWindow is not null || closing.IsCancellationRequested || ScreenSnip.IsSnippingWindow(previous))
+        if (settingsWindow is not null || welcomeWindow is not null || choosingLibraryFile || summonPending ||
+            closing.IsCancellationRequested || ScreenSnip.IsSnippingWindow(previous))
             return;
         CancelScreenSearch();
 
@@ -136,8 +123,8 @@ public sealed partial class PickerWindow
             capture = captured;
             PresentPopup(sourceWindow, query);
             ActivateScreenResult(sourceWindow);
-            if (Search.IsEnabled)
-                Search.Focus(FocusState.Programmatic);
+            if (!opening)
+                FocusPicker();
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
@@ -194,7 +181,7 @@ public sealed partial class PickerWindow
 
     private void HideIfInactive()
     {
-        if (active || formatMenuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
+        if (active || menuOpen || choosingLibraryFile || closing.IsCancellationRequested || !AppWindow.IsVisible)
             return;
 
         nint foreground = GetForegroundWindow();
@@ -215,7 +202,7 @@ public sealed partial class PickerWindow
 
     private void PopupKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key != VirtualKey.Escape || formatMenuOpen)
+        if (args.Key != VirtualKey.Escape || menuOpen)
             return;
 
         args.Handled = true;
@@ -268,7 +255,7 @@ public sealed partial class PickerWindow
         if (message == HotKeyMessage && key == OpenPickerHotKey)
         {
             // Windows grants foreground activation to the registered hotkey handler.
-            ShowPopup(fromShortcut: true);
+            Summon(fromShortcut: true);
             return 0;
         }
 
@@ -277,7 +264,7 @@ public sealed partial class PickerWindow
             bool hadIcon = area.IsRegistered;
             bool handled = area.HandleMessage(message, key, data);
             if (hadIcon && !area.IsRegistered && !shortcutRegistered)
-                ShowPopup();
+                Summon();
             if (handled)
                 return 0;
         }
@@ -293,14 +280,18 @@ public sealed partial class PickerWindow
         switch (command)
         {
             case NotificationArea.Command.Open:
-                ShowPopup(fromShortcut: true);
+                Summon(fromShortcut: true);
+                break;
+            case NotificationArea.Command.LocateLibrary:
+                if (MissingLibrary?.File is { } missing)
+                    ChooseLibraryFile(this, missing: missing);
                 break;
             case NotificationArea.Command.ScreenSearch:
                 SearchFromScreen(previous);
                 break;
             case NotificationArea.Command.ChooseLibrary:
             case NotificationArea.Command.Settings:
-                OpenSettings(OpenSettingsButton);
+                OpenSettings();
                 if (settingsWindow is { } settings)
                 {
                     SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(settings));
