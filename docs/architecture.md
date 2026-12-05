@@ -283,7 +283,10 @@ TeX escaping. Names are normalized once with both particles retained. When
 both occupy one name, BibLaTeX's single prefix holds the dropping particle and
 the protected family includes the non-dropping particle, keeping particles
 out of given-name initialization. This keeps every name word; CSL-JSON is
-required to preserve both explicit particle roles on reimport.
+required to preserve both explicit particle roles on reimport. Reading BibTeX,
+a lowercase von-part is a non-dropping particle, as Zotero and Better BibTeX
+read it ("van der Berg" in APA); only an explicit `useprefix=false` makes it
+drop, which is where Ibis differs from Pandoc's BibLaTeX reading.
 
 `engine.citations()` owns a bounded registry: one picker session and up to 64
 connection sessions. Submission reserves order before workers run. A newer

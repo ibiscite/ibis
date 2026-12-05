@@ -277,7 +277,10 @@ impl NoticeOpening {
     }
 
     pub fn choose<T>(&mut self, candidates: NoticeCandidates<T>, query: &str, memory: &NoticeMemory) -> Option<T> {
-        if let Some(notice) = candidates.problem.or(candidates.remark) {
+        // A resumed draft outranks a small surprise: the person needs to know
+        // their citation is still there.
+        let remark = candidates.remark.filter(|_| candidates.resumed.is_none());
+        if let Some(notice) = candidates.problem.or(remark) {
             return Some(notice);
         }
         if let Some((prompt, notice)) = candidates.tip

@@ -104,6 +104,8 @@ pub fn check_zotero_live(data: &[u8]) {
                     })
                     .collect(),
                 better_bibtex_keys: vec![],
+                tags: vec![],
+                collections: vec![],
             };
             if let Ok(mapped) = map_item(library.clone(), &item) {
                 assert_eq!(mapped.record.id.library, library, "wrong library identity");
