@@ -45,6 +45,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("shortcutNotAssigned", "shortcuts-not-assigned"),
         ("shortcutInvalid", "shortcuts-refusal-invalid"),
         ("shortcutNeedsModifier", "picker-native-shortcut-needs-modifier"),
+        ("shortcutAltGr", "shortcuts-refusal-alt-gr"),
         ("shortcutReserved", "shortcuts-refusal-app-shortcut"),
         ("shortcutInUse", "shortcuts-refusal-in-use"),
         ("shortcutNotSaved", "picker-native-shortcut-not-saved"),
@@ -183,12 +184,22 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("libraryMissing", "picker-native-library-missing", "name", VALUE),
         ("token", "picker-native-token", "citation", VALUE),
         ("settingsNoResults", "settings-no-results", "query", VALUE),
+        ("shortcutNeedsCtrlOrAlt", "picker-native-shortcut-needs-modifier", "platform", "windows"),
         ("loginItem", "general-login-label", "platform", "macos"),
         ("pasteNeedsAccess", "general-paste-guide-why", "platform", "macos"),
         ("formatRememberFor", "picker-native-remember-format", "app", VALUE),
         ("formatHeld", "picker-format-held", "format", VALUE),
         ("formatLibraryUsual", "picker-native-use-usual", "format", VALUE),
         ("formatForget", "picker-native-forget-format", "app", VALUE),
+    ];
+    // Windows writes Ctrl+V where the Mac writes ⌘V.
+    let windows: [(&str, &str, &[(&str, &str)]); 2] = [
+        ("copiedCtrlV", COPIED, &[("platform", "windows")]),
+        (
+            "copiedWithReasonCtrlV",
+            "picker-native-copied-with-reason",
+            &[("reason", VALUE), ("platform", "windows")],
+        ),
     ];
     let login_item = [
         ("loginItemNeedsApproval", "general-login-needs-approval"),
@@ -202,6 +213,11 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
             with_args
                 .into_iter()
                 .map(|(key, id, name, value)| (key, super::word(language, id, &[(name, value)]))),
+        )
+        .chain(
+            windows
+                .into_iter()
+                .map(|(key, id, args)| (key, super::word(language, id, args))),
         )
         .chain(login_item.into_iter().map(|(key, id)| {
             (

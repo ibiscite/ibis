@@ -10,17 +10,22 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    internal const string OpeningShortcut = "Ctrl+Shift+Y";
     private const int OpenPickerHotKey = 1;
+    // A new shortcut is registered beside the old one until the engine saves it.
+    private const int NextOpenPickerHotKey = 2;
     private const uint HotKeyMessage = 0x0312;
-    private const uint ControlShiftNoRepeat = 0x4006;
     private const uint NearestMonitor = 2;
     private const uint WindowCornerPreference = 33;
     private const uint RoundedCorners = 2;
     private const uint ImmersiveDarkMode = 20;
 
     private WindowSubclass? popupSubclass;
-    private bool shortcutRegistered;
+    private int openingId = OpenPickerHotKey;
+    // The registered opening shortcut in the engine's grammar, or null when Windows refused it.
+    private string? openingBinding;
+    private string? openingTried;
+    private bool changingOpening;
+    private int holdingOpening;
     private NotificationArea? notificationArea;
     private CancellationTokenSource? screenSearch;
     private string[]? pendingScreenLines;
@@ -50,15 +55,65 @@ public sealed partial class PickerWindow
         PaintFrame();
         Layout.ActualThemeChanged += (_, _) => PaintFrame();
 
-        // Match the existing Windows default opening shortcut, Ctrl+Shift+Y.
+        // The default until the saved shortcut arrives with the settings.
         WindowSubclass subclass = PopupWindowMessage;
         if (SetWindowSubclass(Handle, subclass, OpenPickerHotKey, 0))
         {
             popupSubclass = subclass;
-            shortcutRegistered = RegisterHotKey(Handle, OpenPickerHotKey, ControlShiftNoRepeat, (uint)VirtualKey.Y);
-            notificationArea = new NotificationArea(Handle, shortcutRegistered, (command, previous) =>
+            UseOpeningShortcut(OpeningShortcut.Default);
+            notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
                 dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous)));
         }
+    }
+
+    private bool ShortcutRegistered => openingBinding is not null;
+
+    /// <summary>The registered opening shortcut as Windows writes it, such as Ctrl+Shift+Y.</summary>
+    internal string? OpeningLabel => openingBinding is { } binding ? PickerKeys.Shown(binding) : null;
+
+    /// <summary>Registers the saved shortcut, keeping the one in use when Windows refuses it.</summary>
+    private void UseOpeningShortcut(string binding)
+    {
+        if (popupSubclass is null || changingOpening || OpeningShortcut.Same(binding, openingBinding) ||
+            OpeningShortcut.Same(binding, openingTried))
+            return;
+        openingTried = binding;
+        if (ReserveOpening(binding))
+            CommitOpening(binding);
+    }
+
+    /// <summary>Registers a shortcut beside the one in use.</summary>
+    private bool ReserveOpening(string binding) =>
+        OpeningShortcut.Hotkey(binding) is { } hotkey &&
+        RegisterHotKey(Handle, SpareOpeningId, hotkey.Modifiers, hotkey.Key);
+
+    private int SpareOpeningId => openingId == OpenPickerHotKey ? NextOpenPickerHotKey : OpenPickerHotKey;
+
+    private void CommitOpening(string binding)
+    {
+        if (openingBinding is not null)
+            UnregisterHotKey(Handle, openingId);
+        openingId = SpareOpeningId;
+        openingBinding = binding;
+    }
+
+    private void DiscardOpening() => UnregisterHotKey(Handle, SpareOpeningId);
+
+    private OpeningShortcutHost OpeningHost => new(() => OpeningLabel, ChangeOpeningShortcut, HoldOpeningShortcut);
+
+    /// <summary>Lets the opening shortcut through to a Settings recorder, then takes it back.</summary>
+    private void HoldOpeningShortcut(bool held)
+    {
+        if (held)
+            holdingOpening++;
+        else
+            holdingOpening = Math.Max(0, holdingOpening - 1);
+        if (openingBinding is not { } binding || OpeningShortcut.Hotkey(binding) is not { } hotkey)
+            return;
+        if (held && holdingOpening == 1)
+            UnregisterHotKey(Handle, openingId);
+        else if (!held && holdingOpening == 0 && !RegisterHotKey(Handle, openingId, hotkey.Modifiers, hotkey.Key))
+            openingBinding = null;
     }
 
     private void PaintFrame()
@@ -271,7 +326,7 @@ public sealed partial class PickerWindow
 
     private void DismissPopup()
     {
-        if (shortcutRegistered || notificationArea?.IsRegistered == true)
+        if (ShortcutRegistered || notificationArea?.IsRegistered == true)
             HidePopup();
         else if (notificationArea?.WasRegistered != true)
         {
@@ -305,15 +360,15 @@ public sealed partial class PickerWindow
     private void ReleasePopupShortcut()
     {
         notificationArea?.Dispose();
-        if (shortcutRegistered)
-            UnregisterHotKey(Handle, OpenPickerHotKey);
+        if (ShortcutRegistered)
+            UnregisterHotKey(Handle, openingId);
         if (popupSubclass is { } subclass)
             RemoveWindowSubclass(Handle, subclass, OpenPickerHotKey);
     }
 
     private nint PopupWindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
     {
-        if (message == HotKeyMessage && key == OpenPickerHotKey)
+        if (message == HotKeyMessage && key == (nuint)openingId)
         {
             // Windows grants foreground activation to the registered hotkey handler.
             Summon(fromShortcut: true);
@@ -324,7 +379,7 @@ public sealed partial class PickerWindow
         {
             bool hadIcon = area.IsRegistered;
             bool handled = area.HandleMessage(message, key, data);
-            if (hadIcon && !area.IsRegistered && !shortcutRegistered)
+            if (hadIcon && !area.IsRegistered && !ShortcutRegistered)
                 Summon();
             if (handled)
                 return 0;

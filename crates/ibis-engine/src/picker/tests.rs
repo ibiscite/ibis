@@ -1231,6 +1231,18 @@ fn an_elevated_app_refusal_names_the_app_and_the_windows_paste_key() {
 }
 
 #[test]
+fn windows_copy_notices_name_ctrl_v_and_the_mac_keeps_command_v() {
+    let words = shell_words(Language::English);
+    assert_eq!(words["copiedCtrlV"], "Copied. Press Ctrl+V to paste.");
+    assert_eq!(words["copied"], "Copied. Press ⌘V to paste.");
+    assert!(words["copiedWithReasonCtrlV"].ends_with("Press Ctrl+V to paste."));
+    assert_eq!(
+        words["shortcutNeedsCtrlOrAlt"],
+        "Include Ctrl or Alt. Shift alone is not enough."
+    );
+}
+
+#[test]
 fn a_format_owner_is_named_by_its_app_never_its_id() {
     let (_dir, engine) = two_books();
     for (id, named) in [

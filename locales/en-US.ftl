@@ -280,7 +280,11 @@ picker-native-window-menu = Window
 picker-native-close-window = Close Window
 picker-native-help-menu = Help
 picker-native-paste-step-return = Return to your document and open Ibis again. Press Return to try again.
-picker-native-shortcut-needs-modifier = Include Control, Option or Command. Shift alone is not enough.
+picker-native-shortcut-needs-modifier =
+    { $platform ->
+        [windows] Include Ctrl or Alt. Shift alone is not enough.
+       *[other] Include Control, Option or Command. Shift alone is not enough.
+    }
 picker-native-copy-diagnostics = Copy Diagnostics
 picker-native-diagnostics-copied = Diagnostics copied. They hold no titles, keys or file paths.
 # Read by screen readers; never the citation.
@@ -2419,7 +2423,11 @@ picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-text-reset = Default Text Size
 picker-native-density = Row density
-picker-native-copied = Copied. Press ⌘V to paste.
+picker-native-copied =
+    { $platform ->
+        [windows] Copied. Press Ctrl+V to paste.
+       *[other] Copied. Press ⌘V to paste.
+    }
 picker-native-paste-off = Pasting is off in Settings.
 picker-native-paste-no-target = There’s no app to paste into.
 picker-native-paste-copy-only = Automatic paste is unavailable in this app.
@@ -2449,7 +2457,11 @@ picker-native-paste-accessibility-required = Ibis needs Accessibility access to 
 picker-allow-paste = Turn On Pasting…
 picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.
 picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
-picker-native-copied-with-reason = Copied. { $reason } Press ⌘V to paste.
+picker-native-copied-with-reason =
+    { $platform ->
+        [windows] Copied. { $reason } Press Ctrl+V to paste.
+       *[other] Copied. { $reason } Press ⌘V to paste.
+    }
 picker-native-access-title = Allow { $app } to paste
 picker-native-access-why = { $app } needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.
 picker-native-access-turn-on = Turn on { $app } in the list
