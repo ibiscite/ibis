@@ -577,11 +577,11 @@ answers `cancelled` without affecting the next request.
 
 ### Citations in Word and LibreOffice
 
-Word and LibreOffice documents keep citations in Zotero's own format: each
-citation a field (a reference mark in LibreOffice) holding the CSL citation JSON
-and its reference data, the bibliography a field of its own, and the style in
-the document's `ZOTERO_PREF_` properties. A document Zotero made refreshes in
-Ibis, and one Ibis made refreshes in Zotero.
+Word and LibreOffice documents keep citations in Zotero's own format. Each
+citation is a Word field or a LibreOffice reference mark holding the CSL citation
+JSON and its reference data. The bibliography is a Word field or LibreOffice
+text section, and the style is stored in the document's `ZOTERO_PREF_` properties.
+A document Zotero made refreshes in Ibis, and one Ibis made refreshes in Zotero.
 
 The `fields` method (`ibis call fields --stdin` or RPC) is what a client calls.
 It takes the document's preferences and its Zotero fields in document order,
@@ -594,8 +594,9 @@ not to update, is kept as it is and named. `notes` says that the style writes
 footnotes, where a client puts a new citation. `ibis schema fields` lists the
 fields.
 
-[`plugins/word`](../plugins/word/README.md) has two clients: one that drives
-Word for Mac through Apple Events, as Zotero does, and an Office add-in.
+The [Word runners and Office add-in](../plugins/word/README.md) drive Word through
+Apple Events, COM or Office.js. The [LibreOffice Writer runner](../plugins/libreoffice/README.md)
+opens and saves an `.odt` in headless Writer through UNO using a temporary profile.
 
 ### Checking a manuscript
 
