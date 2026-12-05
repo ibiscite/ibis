@@ -135,8 +135,12 @@ internal sealed class PickerEngine : IDisposable
     /// nothing was written), and run a granted paste before the acknowledgement: the engine and the relay hold the
     /// delivery until then. True when the citation was written.
     /// </summary>
+    /// <remarks>A paste into Word that can be a live citation is held: <paramref name="write"/> returns
+    /// <see cref="WordPane.Held"/> without touching the clipboard, the engine is told it was written, and then
+    /// <paramref name="wordHeld"/> puts it in the document, or pastes the text. The engine is free by then, so
+    /// the insert can ask it.</remarks>
     public async Task<bool> DeliverAsync(PickerPreviewResult preview, bool paste, Func<PickerDeliverResult, uint> write,
-        Func<uint, Task> pasteWritten, CancellationToken cancellation)
+        Func<uint, Task> pasteWritten, CancellationToken cancellation, Func<PickerDeliverResult, Task>? wordHeld = null)
     {
         long started = Stopwatch.GetTimestamp();
         var grant = await CallAsync(EngineMethods.PickerDeliver, new PickerDeliverRequest(
@@ -148,14 +152,16 @@ internal sealed class PickerEngine : IDisposable
             if (!cancellation.IsCancellationRequested && Stopwatch.GetElapsedTime(started) < CopyGrantBudget &&
                 (paste || !grant.Paste) && !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0'))
                 receipt = write(grant);
-            if (receipt != 0 && grant.Paste)
+            if (receipt != 0 && receipt != WordPane.Held && grant.Paste)
                 await pasteWritten(receipt);
-            return receipt != 0;
         }
         finally
         {
             await WriteFrameAsync(receipt != 0 ? "true"u8.ToArray() : "false"u8.ToArray(), cancellation);
         }
+        if (receipt == WordPane.Held && wordHeld is not null)
+            await wordHeld(grant);
+        return receipt != 0;
     }
 
     private async Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,

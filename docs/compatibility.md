@@ -207,17 +207,16 @@ browser is one app.
 
 ### Word and LibreOffice
 
-Paste gives fixed text that never updates. Insert editable citation keeps
-citations and the bibliography updating.
+Paste gives fixed text that never updates. Editable citations keep the
+citations and the bibliography updating. Ibis writes them in Zotero's own
+format, so Zotero and Ibis can each refresh a document the other wrote.
 
 | What you have | How to insert editable citations |
 | --- | --- |
-| Only a `.bib` file | The Ibis script for Word on Mac writes Zotero fields from your `.bib`. [Script instructions](../plugins/word/README.md) |
-| Zotero | Use Zotero's toolbar in Word or LibreOffice. |
-| Zotero with Better BibTeX | Use the same Zotero toolbar. Better BibTeX supplies keys. Zotero edits the document. |
-
-Zotero's toolbar is the editable route today in Word for Windows and
-LibreOffice. An Ibis client for Word on Windows is in [PR #2649](https://github.com/ibiscite/ibis/pull/2649).
+| Word on Mac or Windows, any library Ibis reads | The Ibis pane in Word. Set it up once from Ibis Settings, AI & Integrations. In a document that already keeps Zotero citations, the picker's Enter also inserts an editable citation. [Details](../plugins/word/README.md) |
+| Zotero | Ibis's pane, or Zotero's own toolbar in Word or LibreOffice. |
+| Zotero with Better BibTeX | The same. Better BibTeX supplies keys. |
+| LibreOffice | Zotero's toolbar today. |
 
 ## Editors (Cite as You Write)
 

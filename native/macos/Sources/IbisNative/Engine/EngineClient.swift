@@ -239,9 +239,16 @@ final class EngineClient: @unchecked Sendable {
 
     /// A nonzero write receipt is reported to the daemon even when paste is
     /// refused. The shell holds the daemon's grant through copy and paste.
+    ///
+    /// A paste into Word that can be a live citation is held: `write` gets the
+    /// grant first and only closes the picker (`WordPane.held`), the daemon is
+    /// told it was written, and then the citation goes into the document. If
+    /// the document takes no live citation, `paste` writes the text and it
+    /// pastes as usual. The daemon is free by then, so the insert can ask it.
     func deliver(
         _ request: PickerDeliverRequest,
-        write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32
+        write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32,
+        paste: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32 = { _ in 0 }
     ) async throws -> IbisDelivery? {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
@@ -250,12 +257,22 @@ final class EngineClient: @unchecked Sendable {
                 let delivered = try socket.withDeliveryFence {
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
                     let receipt = DispatchQueue.main.sync { socket.peerIsOpen ? write(grant) : 0 }
-                    let result: IbisDelivery? = receipt == 0 ? nil : (grant.paste ? Self.paste(receipt, on: socket) : IbisCopied)
+                    let held = receipt == WordPane.held
+                    var result: IbisDelivery? = receipt == 0 || held ? nil
+                        : (grant.paste ? Self.paste(receipt, on: socket) : IbisCopied)
                     do {
                         try socket.send(Data((receipt != 0 ? "true" : "false").utf8))
                     } catch {
                         // The effect already happened. Reconnect on the next read.
                         self.socket = nil
+                    }
+                    if held, let citation = grant.word {
+                        if WordPane.insert(citation) {
+                            result = IbisPasted
+                        } else {
+                            let late = DispatchQueue.main.sync { paste(grant) }
+                            result = late == 0 ? nil : Self.paste(late, on: socket)
+                        }
                     }
                     return result
                 }

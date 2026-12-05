@@ -20,6 +20,8 @@
     <string>26.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Ibis puts citations into your Word document as fields that update, as Zotero does.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>Ibis reads text in the area you draw to search your library on this device.</string>
 </dict>

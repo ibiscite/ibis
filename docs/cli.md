@@ -587,6 +587,25 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 **`ibis word remove`**: Remove the Ibis pane from Word, with its certificate
 
+**`ibis word insert`**: Insert a live citation at the cursor in the front Word document
+
+| Option | Does |
+| --- | --- |
+| `KEY…` | Citation keys of the references to cite |
+| `--style STYLE` | CSL style ID for a document that has none yet, default APA |
+
+**`ibis word bibliography`**: Insert the bibliography at the cursor in the front Word document
+
+| Option | Does |
+| --- | --- |
+| `--style STYLE` | CSL style ID for a document that has none yet, default APA |
+
+**`ibis word refresh`**: Update every citation and the bibliography in the front Word document
+
+| Option | Does |
+| --- | --- |
+| `--style STYLE` | Change the document's style to this CSL style ID |
+
 **`ibis word serve`**: Serve the Ibis pane on 127.0.0.1:37477; the Ibis app runs this for you
 
 **`ibis completions`**: Print shell completions

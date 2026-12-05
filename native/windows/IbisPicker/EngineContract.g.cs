@@ -1092,7 +1092,8 @@ public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("html")] string? Html = null,
-    [property: JsonPropertyName("rtf")] string? Rtf = null);
+    [property: JsonPropertyName("rtf")] string? Rtf = null,
+    [property: JsonPropertyName("word")] PickerWordCitation? Word = null);
 
 public sealed partial record PickerDetails(
     [property: JsonPropertyName("form")] CitationForm? Form = null,
@@ -1793,6 +1794,17 @@ internal sealed class PickerStatusKindConverter : JsonConverter<PickerStatusKind
 public sealed partial record PickerWarning(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("item")] ulong? Item = null);
+
+public sealed partial record PickerWordCitation(
+    [property: JsonPropertyName("references"), JsonRequired] PickerWordReference[] References,
+    [property: JsonPropertyName("style"), JsonRequired] string Style);
+
+public sealed partial record PickerWordReference(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("locator")] Locator? Locator = null,
+    [property: JsonPropertyName("prefix")] string? Prefix = null,
+    [property: JsonPropertyName("suffix")] string? Suffix = null,
+    [property: JsonPropertyName("suppress_author")] bool? SuppressAuthor = null);
 
 [JsonConverter(typeof(PreferenceValueConverter))]
 public abstract partial record PreferenceValue;

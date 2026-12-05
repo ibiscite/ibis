@@ -13,18 +13,26 @@ style's footnotes become Word footnotes.
 
 ## Desktop Word
 
-- `mac.mjs` drives the frontmost document through Apple Events, as Zotero's
-  Mac integration does.
-- `windows.mjs` drives the active document through COM using the Windows
-  PowerShell that comes with Windows. Open Word and a document first, then
-  switch focus to the terminal so Word registers for COM automation.
+Ibis writes into the front Word document itself, through Apple Events on a
+Mac (as Zotero's Mac integration does) and COM on Windows (through the
+Windows PowerShell that comes with Windows):
 
-Both need Node and an `ibis` command. Set `IBIS` to its path if it is not on
-the PATH. Options after `--` name the library, as for any `ibis` command.
-Place the caret in the main text to insert a citation or bibliography.
-Use `refresh --style STYLE` to set or change the style. `read` lists fields
-as `b<n>` in the main text, `n<note>.<n>` in a footnote or `e<note>.<n>` in an
-endnote, counting each story's fields from 1.
+- **The picker.** In a Word document that already keeps Zotero citations,
+  Enter puts the citation in as a live field. In any other document it
+  pastes text, as everywhere else.
+- **The command line**, optional: `ibis word insert KEY...`,
+  `ibis word bibliography` and `ibis word refresh [--style STYLE]` work on the
+  front document with the app's libraries, or those named with `--file`.
+
+`mac.mjs` and `windows.mjs` are the older Node clients, kept for the real
+Word check below and its `edit` and `read` steps. They need Node and an
+`ibis` command. Set `IBIS` to its path if it is not on the PATH. Options after
+`--` name the library, as for any `ibis` command. Place the caret in the main
+text to insert a citation or bibliography. `read` lists fields as `b<n>` in the
+main text, `n<note>.<n>` in a footnote or `e<note>.<n>` in an endnote,
+counting each story's fields from 1. On Windows, open Word and a document
+first, then switch focus to the terminal so Word registers for COM
+automation.
 
 ### Real Word check
 
@@ -71,39 +79,20 @@ fixtures from Word for Mac.
 
 ## The Office add-in
 
-The pane uses WordApi 1.5 on desktop Word for Mac and Windows. Run these commands
-and keep the server open while you use the pane.
-
-```sh
-ibis word setup
-ibis word serve --file refs.bib
-```
-
+The pane uses WordApi 1.5 on desktop Word for Mac and Windows. In the Ibis
+app, open Settings, then **AI & Integrations**, and choose **Set Up Word…**.
 Setup makes a certificate for `localhost` and `127.0.0.1` in the Ibis
-settings folder and prints the path to `manifest.xml` beside it. Run the
-trust command it prints once in your own account, or run
-`ibis word setup --trust` to let the system handle trust. A repeat setup
-reuses the certificate. It expires after about two years. To renew, stop
-the server, remove the old certificate's trust in the system and move
-the Word settings subfolder aside before running setup again.
+settings folder, has this account trust it (macOS asks for your password or
+Touch ID, Windows shows its own warning), and adds the pane to Word. Restart
+Word and choose Ibis on the Home tab. **Remove** undoes all three.
 
-Serve binds to `127.0.0.1:37477`. At startup it loads the local library files named
-with `--file` or the files already chosen in the Ibis app. For a Zotero
-library, pass a locally exported bibliography. Word loads Microsoft's
-Office.js runtime. The pane's [Fluent UI assets](vendor/README.md) are built
-into Ibis. The pane sends searches and document requests to Ibis
-over localhost. Automatic startup with the daemon or app is a follow-up.
+The app serves the pane on `127.0.0.1:37477` while it runs. The pane reads
+the libraries chosen in the app, Zotero included, through the same warm
+engine as the picker. Word loads Microsoft's Office.js runtime. The pane's
+[Fluent UI assets](vendor/README.md) are built into Ibis.
 
-### Sideload the manifest
-
-- On **Mac**, copy the printed `manifest.xml` into
-  `~/Library/Containers/com.microsoft.Word/Data/Documents/wef`. Create
-  `wef` if needed. Reopen Word and add Ibis from the add-ins menu.
-  [Microsoft's Mac steps](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/sideload-an-office-add-in-on-mac)
-- On **Windows**, add a test folder as a trusted add-in catalog in Word, put
-  the manifest there, then reopen Word and select Ibis under Shared Folder
-  in the add-ins dialog.
-  [Microsoft's Windows steps](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/create-a-network-shared-folder-catalog-for-task-pane-and-content-add-ins)
+The same steps without the app: `ibis word setup`, `ibis word status`,
+`ibis word remove`, and `ibis word serve [--file refs.bib]`.
 
 ### Use the pane
 
@@ -134,6 +123,5 @@ preferences in the Zotero-field fixture format. Use invented references
 when making fixtures. The script also accepts `--zotero` for an invented
 Zotero test library.
 
-The Linux smoke checks cover the HTTPS endpoint only. Certificate trust,
-sideloading, real Word range replacement and save/reopen, and Zotero
-round trips using the pane still need live checks on Mac and Windows.
+The Linux smoke checks cover the HTTPS endpoint only. Setup, the pane and
+the picker's live citations need live checks in Word on Mac and Windows.

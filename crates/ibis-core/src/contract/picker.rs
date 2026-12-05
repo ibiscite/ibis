@@ -302,6 +302,36 @@ pub struct PickerDeliverResult {
     pub paste: bool,
     /// A paste puts back what the clipboard held before, once the paste lands.
     pub give_back: bool,
+    /// For a paste into Word: the citation as Word's citation fields hold it,
+    /// so a document that already uses them gets a live citation instead of
+    /// the text (`ibis word insert`). Absent when Ibis copies, outside Word,
+    /// and for keys or a form fields cannot hold; the text pastes then.
+    #[serde(default)]
+    pub word: Option<PickerWordCitation>,
+}
+
+/// A formatted citation as Zotero's Word fields hold it (decision 0073).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerWordCitation {
+    /// The CSL style the picker formatted it in, for a document with no style yet.
+    pub style: String,
+    pub references: Vec<PickerWordReference>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerWordReference {
+    pub item: ItemRef,
+    #[serde(default)]
+    pub locator: Option<Locator>,
+    #[serde(default)]
+    pub prefix: String,
+    #[serde(default)]
+    pub suffix: String,
+    /// Shows only the year, as the Year form does.
+    #[serde(default)]
+    pub suppress_author: bool,
 }
 
 #[derive(Default, Serialize, Deserialize, JsonSchema)]

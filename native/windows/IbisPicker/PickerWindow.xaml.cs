@@ -527,7 +527,8 @@ public sealed partial class PickerWindow : Window
             {
                 if (!active || !IsCurrent(source, input))
                     return 0;
-                uint receipt = NativePaste.Write(request, grant, grant.Paste);
+                // Word may take it as a live citation: the clipboard waits.
+                uint receipt = grant.Paste && grant.Word is not null ? WordPane.Held : NativePaste.Write(request, grant, grant.Paste);
                 if (receipt == 0)
                     return 0;
 
@@ -543,7 +544,18 @@ public sealed partial class PickerWindow : Window
                     HidePopup(returnFocus: true, forDelivery: true);
                 }
                 return receipt;
-            }, async receipt => delivered = await Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token);
+            }, async receipt => delivered = await Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token,
+            async grant =>
+            {
+                if (grant.Word is { } citation && await WordPane.InsertAsync(citation))
+                {
+                    delivered = Delivery.Pasted;
+                    return;
+                }
+                // A fresh write, since the held one's time to paste has run.
+                uint late = NativePaste.Write(NativePaste.Begin(openedFor), grant, true);
+                delivered = late == 0 ? Delivery.Copied : await Task.Run(() => NativePaste.Paste(late, () => engine.Running));
+            });
         }
         catch (PickerRequestException)
         {

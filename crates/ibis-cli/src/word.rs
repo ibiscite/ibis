@@ -21,6 +21,10 @@ use std::{
 #[cfg(any(target_os = "macos", windows, test))]
 mod certificate;
 #[cfg(any(target_os = "macos", windows))]
+mod desktop;
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+mod document;
+#[cfg(any(target_os = "macos", windows))]
 mod install;
 
 const PORT: u16 = 37477;
@@ -44,6 +48,39 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
         .subcommand(Command::new("status").about("Show whether the Ibis pane is set up in Word and running"))
         .subcommand(Command::new("remove").about("Remove the Ibis pane from Word, with its certificate"))
         .subcommand(
+            Command::new("insert")
+                .about("Insert a live citation at the cursor in the front Word document")
+                .args(libraries.map(Arg::clone))
+                .arg(
+                    Arg::new("key")
+                        .value_name("KEY")
+                        .num_args(1..)
+                        .required_unless_present("with-app")
+                        .help("Citation keys of the references to cite"),
+                )
+                .arg(style("CSL style ID for a document that has none yet, default APA"))
+                .arg(
+                    Arg::new("with-app")
+                        .long("with-app")
+                        .hide(true)
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("key")
+                        .help("Started by the picker: read its citation from standard input, and leave a document without citations alone"),
+                ),
+        )
+        .subcommand(
+            Command::new("bibliography")
+                .about("Insert the bibliography at the cursor in the front Word document")
+                .args(libraries.map(Arg::clone))
+                .arg(style("CSL style ID for a document that has none yet, default APA")),
+        )
+        .subcommand(
+            Command::new("refresh")
+                .about("Update every citation and the bibliography in the front Word document")
+                .args(libraries.map(Arg::clone))
+                .arg(style("Change the document's style to this CSL style ID")),
+        )
+        .subcommand(
             Command::new("serve")
                 .about("Serve the Ibis pane on 127.0.0.1:37477; the Ibis app runs this for you")
                 .args(libraries.map(Arg::clone))
@@ -63,6 +100,10 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                         .help("Use a test certificate from this directory"),
                 ),
         )
+}
+
+fn style(help: &'static str) -> Arg {
+    Arg::new("style").long("style").value_name("STYLE").help(help)
 }
 
 /// Where setup keeps the certificate, its key and the manifest.
@@ -109,6 +150,8 @@ pub(super) fn run(
             report(&status, json, output)?;
             Ok(ExitCode::Ok)
         }
+        #[cfg(any(target_os = "macos", windows))]
+        "insert" | "bibliography" | "refresh" => edit(engine, matches, name, action, defaults, json, output),
         "serve" => {
             let directory = match test_certificate {
                 Some(directory) => directory.clone(),
@@ -125,6 +168,108 @@ pub(super) fn run(
         }
         _ => Err(EngineError::new(ErrorCode::Usage).into()),
     }
+}
+
+/// Edits the front Word document: a citation or bibliography at the cursor,
+/// or every field brought up to date. The picker runs `insert --with-app`
+/// with the citation it formatted, and pastes text when nothing was written.
+#[cfg(any(target_os = "macos", windows))]
+fn edit(
+    engine: &Engine,
+    matches: &ArgMatches,
+    name: &str,
+    action: &ArgMatches,
+    defaults: Defaults,
+    json: bool,
+    output: &mut impl Write,
+) -> Result<ExitCode, Failure> {
+    use document::{Command, Outcome};
+    use ibis_engine::{FieldCite, FieldsResult, request::ItemSelector};
+    let mut style = action.get_one::<String>("style").cloned();
+    let with_app = name == "insert" && action.get_flag("with-app");
+    let command = match name {
+        "insert" if with_app => {
+            let mut input = String::new();
+            io::stdin()
+                .read_to_string(&mut input)
+                .map_err(|_| EngineError::new(ErrorCode::Usage))?;
+            let citation: ibis_core::contract::picker::PickerWordCitation =
+                serde_json::from_str(&input).map_err(|_| EngineError::new(ErrorCode::Usage))?;
+            style = Some(citation.style);
+            Command::Insert {
+                references: citation
+                    .references
+                    .into_iter()
+                    .map(|reference| FieldCite {
+                        item: ItemSelector::Id(reference.item),
+                        locator: reference.locator,
+                        prefix: reference.prefix,
+                        suffix: reference.suffix,
+                        suppress_author: reference.suppress_author,
+                    })
+                    .collect(),
+                only_live: true,
+            }
+        }
+        "insert" => Command::Insert {
+            references: action
+                .get_many::<String>("key")
+                .into_iter()
+                .flatten()
+                .map(|key| FieldCite {
+                    item: ItemSelector::Key(key.clone()),
+                    locator: None,
+                    prefix: String::new(),
+                    suffix: String::new(),
+                    suppress_author: false,
+                })
+                .collect(),
+            only_live: false,
+        },
+        "bibliography" => Command::Bibliography,
+        _ => Command::Refresh,
+    };
+    let restyle = name == "refresh" && style.is_some();
+    let libraries = Libraries::new(engine, matches, defaults);
+    let mut fields = |request: &ibis_engine::FieldsRequest| {
+        let data = libraries
+            .call(&json!({ "method": "fields", "params": request }))
+            .map_err(|_| document::Problem::Engine)?;
+        serde_json::from_value::<FieldsResult>(data).map_err(|_| document::Problem::Engine)
+    };
+    let outcome = desktop::Word::front()
+        .and_then(|mut word| document::run(&mut word, command, style.as_deref(), restyle, &mut fields))
+        .map_err(|problem| unavailable(&problem.sentence()))?;
+    let written = if json || with_app {
+        serde_json::to_string(&outcome)
+            .map_err(|_| EngineError::new(ErrorCode::Internal))
+            .map(|line| writeln!(output, "{line}"))?
+    } else {
+        match outcome {
+            Outcome::Plain => writeln!(output, "The document keeps no citations yet; nothing was written."),
+            Outcome::Written { kept, changed, .. } => {
+                let done = match name {
+                    "insert" => "Inserted the citation.",
+                    "bibliography" => "Inserted the bibliography.",
+                    _ => "Updated the document.",
+                };
+                writeln!(output, "{done}").and_then(|()| {
+                    if kept + changed == 0 {
+                        return Ok(());
+                    }
+                    writeln!(
+                        output,
+                        "Left {} field(s) as they were: edited by hand or changed meanwhile.",
+                        kept + changed
+                    )
+                })
+            }
+        }
+    };
+    written
+        .and_then(|()| output.flush())
+        .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
+    Ok(ExitCode::Ok)
 }
 
 /// What setup has done on this computer. The app's Settings row reads it as

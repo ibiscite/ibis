@@ -79,6 +79,30 @@ internal static class WordPane
         Set(StateFrom(output), Problem);
     }
 
+    /// <summary>The receipt the picker gives for a paste held for Word: nothing was written yet, and the citation
+    /// goes in as a live field after delivery.</summary>
+    internal const uint Held = uint.MaxValue;
+
+    /// <summary>Put the picker's citation into the front Word document as a live field, when that document already
+    /// keeps Zotero citations. True only when Word holds it now; otherwise the picker pastes the text.</summary>
+    internal static async Task<bool> InsertAsync(PickerWordCitation citation)
+    {
+        string input = JsonSerializer.Serialize(citation, EngineContractJson.Default.PickerWordCitation);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var (status, output, _) = await RunAsync(input, deadline.Token, "word", "insert", "--with-app");
+        if (status != 0)
+            return false;
+        try
+        {
+            using var outcome = JsonDocument.Parse(output);
+            return outcome.RootElement.TryGetProperty("outcome", out var value) && value.GetString() == "written";
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Windows shows its own security warning before it trusts the certificate.</summary>
     internal static Task SetUpAsync() => PerformAsync(StartServer, "word", "setup");
 
@@ -129,7 +153,11 @@ internal static class WordPane
         return last is null ? null : last.StartsWith("ibis: ", StringComparison.Ordinal) ? last[6..] : last;
     }
 
-    private static async Task<(int Status, string Output, string Errors)> RunAsync(params string[] arguments)
+    private static Task<(int Status, string Output, string Errors)> RunAsync(params string[] arguments) =>
+        RunAsync("", CancellationToken.None, arguments);
+
+    private static async Task<(int Status, string Output, string Errors)> RunAsync(string input, CancellationToken cancellation,
+        params string[] arguments)
     {
         try
         {
@@ -146,13 +174,22 @@ internal static class WordPane
             using var process = Process.Start(start);
             if (process is null)
                 return (-1, "", "");
+            await process.StandardInput.WriteAsync(input);
             process.StandardInput.Close();
             var output = process.StandardOutput.ReadToEndAsync();
             var errors = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
+            try
+            {
+                await process.WaitForExitAsync(cancellation);
+            }
+            catch (OperationCanceledException)
+            {
+                process.Kill(entireProcessTree: true);
+                return (-1, "", "");
+            }
             return (process.ExitCode, await output, await errors);
         }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException)
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
             return (-1, "", "");
         }

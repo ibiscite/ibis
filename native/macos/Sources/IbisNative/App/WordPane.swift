@@ -15,8 +15,17 @@ final class WordPane: ObservableObject {
     private var server: Process?
     private var serverInput: Pipe?
 
+    /// The receipt the picker gives for a paste held for Word: nothing was
+    /// written yet, and the citation goes in as a live field after delivery.
+    nonisolated static let held = UInt32.max
+
+    /// The bundled engine, for the picker's live citations off the main thread.
+    /// Set once at launch, before the picker can deliver.
+    nonisolated(unsafe) private static var engine: URL?
+
     func start(binary: URL) {
         self.binary = binary
+        Self.engine = binary
         startServer()
         refresh()
     }
@@ -58,6 +67,33 @@ final class WordPane: ObservableObject {
             }
             self.refresh()
         }
+    }
+
+    /// Puts the picker's citation into the front Word document as a live field,
+    /// when that document already keeps Zotero citations. True only when Word
+    /// holds it now; otherwise the picker pastes the text. The first time, macOS
+    /// asks whether Ibis may control Word, so the wait is long.
+    nonisolated static func insert(_ citation: PickerWordCitation) -> Bool {
+        guard let binary = engine, let input = try? JSONEncoder().encode(citation) else { return false }
+        let process = Process()
+        let request = Pipe()
+        let answer = Pipe()
+        process.executableURL = binary
+        process.arguments = ["word", "insert", "--with-app"]
+        process.standardInput = request
+        process.standardOutput = answer
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
+        try? request.fileHandleForWriting.write(contentsOf: input)
+        try? request.fileHandleForWriting.close()
+        let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: deadline)
+        let output = answer.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        deadline.cancel()
+        guard process.terminationStatus == 0,
+              let outcome = try? JSONSerialization.jsonObject(with: output) as? [String: Any] else { return false }
+        return outcome["outcome"] as? String == "written"
     }
 
     private static func state(from output: Data) -> String {

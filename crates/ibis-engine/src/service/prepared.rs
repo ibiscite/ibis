@@ -88,6 +88,42 @@ impl PreparedCitation {
     pub fn into_result(self) -> CitationResult {
         self.result
     }
+    /// This citation as Word's citation fields hold it: a formatted style,
+    /// every reference rendered, each in the normal or year form.
+    pub fn word_citation(&self) -> Option<ibis_core::contract::picker::PickerWordCitation> {
+        let OutputSpec::Csl { style } = crate::outputs::resolve(&self.request.output).ok()? else {
+            return None;
+        };
+        if self
+            .result
+            .outcomes
+            .iter()
+            .any(|outcome| !matches!(outcome, ItemOutcome::Rendered { .. }))
+        {
+            return None;
+        }
+        let plain = |text: &RichText| text.iter().map(|run| run.text.as_str()).collect::<String>();
+        let references = self
+            .request
+            .items
+            .iter()
+            .map(|pick| {
+                let year_only = match pick.form.unwrap_or(self.request.form) {
+                    CitationForm::Normal => false,
+                    CitationForm::YearOnly => true,
+                    _ => return None,
+                };
+                Some(ibis_core::contract::picker::PickerWordReference {
+                    item: pick.item.clone(),
+                    locator: pick.locator.clone(),
+                    prefix: plain(&pick.prefix),
+                    suffix: plain(&pick.suffix),
+                    suppress_author: pick.suppress_author || year_only,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        (!references.is_empty()).then_some(ibis_core::contract::picker::PickerWordCitation { style, references })
+    }
     pub fn request_output(&self) -> &OutputSpec {
         &self.request.output
     }

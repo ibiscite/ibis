@@ -569,6 +569,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
     let paste: Bool
     let rtf: String?
     let text: String
+    let word: PickerWordCitation?
 
     enum CodingKeys: String, CodingKey {
         case giveBack = "give_back"
@@ -576,6 +577,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
         case paste = "paste"
         case rtf = "rtf"
         case text = "text"
+        case word = "word"
     }
 }
 
@@ -1238,6 +1240,27 @@ enum PickerStatusKind: String, Codable, Hashable, Sendable {
 struct PickerWarning: Codable, Hashable, Sendable {
     let item: UInt64?
     let text: String
+}
+
+struct PickerWordCitation: Codable, Hashable, Sendable {
+    let references: [PickerWordReference]
+    let style: String
+}
+
+struct PickerWordReference: Codable, Hashable, Sendable {
+    let item: ItemRef
+    let locator: Locator?
+    let prefix: String?
+    let suffix: String?
+    let suppressAuthor: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case item = "item"
+        case locator = "locator"
+        case prefix = "prefix"
+        case suffix = "suffix"
+        case suppressAuthor = "suppress_author"
+    }
 }
 
 enum PreferenceValue: Codable, Hashable, Sendable {

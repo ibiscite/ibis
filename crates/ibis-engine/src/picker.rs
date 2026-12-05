@@ -988,12 +988,16 @@ pub fn deliver<T>(
             && crate::delivered::Deliveries::beside(settings_path)
                 .claim(&request.delivery)
                 .unwrap_or(false);
+        let word = target
+            .filter(|(app, _)| paste && ibis_core::destination::takes_word_fields(app))
+            .and_then(|_| checked.citation().word_citation());
         let result = write(PickerDeliverResult {
             text: content.text.to_owned(),
             html: content.html.map(str::to_owned),
             rtf: content.rtf.map(str::to_owned),
             paste,
             give_back: paste && give_back && !linux_paste,
+            word,
         });
         drop(guard);
         engine.citations().invalidate(SessionId::PICKER);
@@ -1135,4 +1139,49 @@ fn linux_desktop_delivery_requires_opt_in_and_claims_the_delivery_once() {
     assert!(grant.paste);
     assert!(!grant.give_back);
     assert!(!deliver_linux().paste);
+}
+
+#[cfg(test)]
+#[test]
+fn a_paste_into_word_carries_the_citation_for_a_live_field() {
+    use serde_json::json;
+
+    for (system, id, paste, live) in [
+        (System::Macos, "com.microsoft.Word", true, true),
+        (System::Windows, "WINWORD.EXE", true, true),
+        (System::Macos, "com.microsoft.Word", false, false),
+        (System::Macos, "com.apple.TextEdit", true, false),
+    ] {
+        let (dir, engine) = tests::two_books();
+        let settings_path = dir.path().join("settings.json");
+        std::fs::write(&settings_path, json!({ "paste": true }).to_string()).unwrap();
+        let app = AppId { system, id: id.into() };
+        let mut session = tests::session(&engine, "apa");
+        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
+            .preview
+            .unwrap();
+        let request = PickerDeliverRequest {
+            ticket: preview.ticket,
+            content_hash: preview.content_hash,
+            paste,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        };
+        let (grant, _) = deliver(
+            &engine,
+            &settings_path,
+            request,
+            true,
+            Some((&app, None)),
+            |_| true,
+            |grant| grant,
+        )
+        .unwrap();
+        let word = grant.word.filter(|_| grant.paste);
+        assert_eq!(word.is_some(), live, "{system:?}: {id}, paste {paste}");
+        if let Some(word) = word {
+            assert_eq!(word.style, "apa");
+            assert_eq!(word.references.len(), 1);
+            assert!(!word.references[0].suppress_author);
+        }
+    }
 }

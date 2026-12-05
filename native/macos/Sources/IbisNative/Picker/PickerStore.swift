@@ -1109,13 +1109,17 @@ final class PickerStore: ObservableObject {
                                                && targetName != nil, ticket: preview.ticket)
         Task { [self] in
             do {
-                let result = try await engine.deliver(request) { [weak self] grant in
+                let result = try await engine.deliver(request, write: { [weak self] grant in
                     guard let self, self.delivery == attempt, self.opening != nil,
                           self.state?.preview?.ticket == request.ticket else { return 0 }
-                    let receipt = writeCitation(grant)
+                    // Word may take it as a live citation: the clipboard waits.
+                    let receipt = grant.paste && grant.word != nil ? WordPane.held : writeCitation(grant)
                     if receipt != 0 { self.panel?.dismiss(forDelivery: true) }
                     return receipt
-                }
+                }, paste: { [weak self] grant in
+                    // A fresh write, since the held one's time to paste has run.
+                    self?.beginCitationWrite()?(grant) ?? 0
+                })
                 guard delivery == attempt else { return }
                 loginOffer?.recordCitationDelivery(result, copyOnly: copyOnly, shown: shown, decision: decision)
                 switch result {

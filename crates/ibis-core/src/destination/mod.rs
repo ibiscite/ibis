@@ -192,6 +192,14 @@ pub fn lookup(app: &AppId) -> Option<&'static App> {
     APPS.iter().find(|entry| entry.system == app.system && entry.id == id)
 }
 
+/// Desktop Word, whose documents can hold live citation fields.
+pub fn takes_word_fields(app: &AppId) -> bool {
+    matches!(
+        (app.system, app.normalized().as_str()),
+        (System::Macos, "com.microsoft.word") | (System::Windows, "winword.exe")
+    )
+}
+
 /// A browser, whose front tab's site may choose the format.
 pub fn is_browser(app: &AppId) -> bool {
     lookup(app).is_some_and(|entry| entry.browser)
