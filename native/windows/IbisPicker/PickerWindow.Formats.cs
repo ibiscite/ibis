@@ -6,6 +6,9 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private bool changingFormat;
+    // The menu's first row shows how the highlighted style writes this citation.
+    private MenuFlyoutItem? formatPreview;
+    private string? previewedFormat;
 
     private void ConfigureFormats()
     {
@@ -30,6 +33,11 @@ public sealed partial class PickerWindow
         if (shownState is not { FormatScope: { } scope } state || catalog is not { } choices)
             return;
 
+        previewedFormat = null;
+        formatPreview = new MenuFlyoutItem { Text = SettingsDeclaration.Text("formatPreview"), IsEnabled = false };
+        AutomationProperties.SetLiveSetting(formatPreview, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        items.Add(formatPreview);
+        items.Add(new MenuFlyoutSeparator());
         if (state.Screen.FormatContext is { } context)
             items.Add(MenuHeading(context));
         if (state.FormatHeld)
@@ -70,6 +78,9 @@ public sealed partial class PickerWindow
         string? group = null;
         foreach (var choice in choices)
         {
+            // Share presets copy once and are never remembered.
+            if (remembering && choice.OnceOnly)
+                continue;
             if (choice.Group != group)
             {
                 group = choice.Group;
@@ -81,6 +92,8 @@ public sealed partial class PickerWindow
                 GroupName = remembering ? "RememberedFormats" : "OneCitationFormats",
                 IsChecked = choice.Id == state.Format && (remembering ? !state.FormatHeld : state.FormatHeld || state.Screen.FormatOwner is null),
             };
+            item.PointerEntered += (_, _) => PreviewFormat(choice.Id);
+            item.GotFocus += (_, _) => PreviewFormat(choice.Id);
             RunAfterMenu(item, () =>
             {
                 if (remembering)
@@ -90,6 +103,32 @@ public sealed partial class PickerWindow
             });
             items.Add(item);
         }
+    }
+
+    private void PreviewFormat(string id)
+    {
+        if (previewedFormat == id || formatPreview is not { } row || shownState is not { } state)
+            return;
+        previewedFormat = id;
+        row.Text = SettingsDeclaration.Text("formatPreview");
+        ulong revision = state.Revision;
+        Enqueue(async engine =>
+        {
+            string? text;
+            try
+            {
+                text = await engine.PreviewFormatAsync(new PickerFormatPreviewRequest(id, revision), closing.Token);
+            }
+            catch (PickerRequestException)
+            {
+                text = null;
+            }
+            if (previewedFormat == id && formatPreview == row)
+            {
+                row.Text = (text ?? SettingsDeclaration.Text("formatPreviewUnavailable")).Replace('\n', ' ');
+                ToolTipService.SetToolTip(row, row.Text);
+            }
+        });
     }
 
     private void ChangeSavedFormat(PickerChangeFormatRequest request)

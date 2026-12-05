@@ -13,6 +13,7 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | Check for updates on demand and see whether Ibis is current. | Open | Open | Open |
 | Turn off automatic Nightly update checks. | Dropped. Decision 0071 makes Mac Nightly updates automatic. | Open | Open |
 | Find the version, release notes, source, licences and problem-report link. | Open. The menu opens About. The complete set of links still needs an equivalent. | Open. Settings shows the engine version. | [Kept](../native/linux/src/about.rs) |
+| Copy the version and commit on one line from About when the build includes a commit. | [Kept](../native/macos/Sources/IbisNative/App/AboutVersion.swift) | Open | [Kept](../native/linux/src/about.rs) |
 | Open the Share an Idea form in your browser. | Open | Open | Open |
 | Open Ibis at login and keep the shortcut ready. | [Kept](../native/macos/Sources/IbisNative/Settings/LoginItem.swift) | [Kept](../native/windows/IbisPicker/WindowsLoginItem.cs) | [Kept](../native/linux/src/settings/login.rs) |
 | Open Ibis from the application launcher. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | [Kept](../native/windows/IbisPicker/App.xaml.cs) | [Kept](../native/linux/src/main.rs) |
@@ -60,7 +61,9 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | Outcome | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Preview the highlighted citation before copying or pasting. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
-| Choose a key syntax or CSL style just for this citation. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
+| Choose a key syntax or CSL style just for this citation. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/format.rs) |
+| Preview a highlighted format choice in the format menu. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerFormatMenu.swift) | Open | [Kept](../native/linux/src/format.rs) |
+| Choose a one-off Share references preset and copy the references. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | [Kept](../native/linux/src/format.rs) |
 | Copy a key citation for Pandoc, LaTeX, Typst or another supported syntax. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Copy a formatted citation or full reference entry with links and styling where supported. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open. The development picker copies plain text. | Open. The development picker copies plain text. |
 | Copy Zotero markers for the RTF/ODF Scan add-on. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open |
@@ -71,7 +74,8 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | Add text before and after a reference, including a signal typed in search. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/details.rs) |
 | Keep your own reference order in a formatted citation. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | [Kept](../native/linux/src/details.rs) |
 | See why a citation would lose information or cannot be copied in this format. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
-| Resume an unfinished citation and undo draft edits. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open |
+| Resume an unfinished citation and undo draft edits. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/main.rs) |
+| Redo a citation draft edit. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/main.rs) |
 | Choose Change Last Citation to bring back and revise what you just delivered. | Open | Open | Open |
 | Paste the citation directly into the writing field. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/delivery.rs) |
 | See before delivering whether Ibis will paste or copy, and why. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
@@ -92,7 +96,7 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | --- | --- | --- | --- |
 | Find a setting by typing its name and jump directly to it. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsSearch.swift) | Open | Open |
 | Use the picker with keys, including moving to results and delivering without a mouse. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
-| Find picker actions and learn their keys inside Ibis. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | Open |
+| Find picker actions and learn their keys inside Ibis. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | Open. Redo is in the command palette and Settings shows its fixed shortcut. Full command coverage remains open. |
 | Hear the focused reference and new picker notices with a screen reader. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerAnnouncement.swift) | Open | [Kept](../native/linux/src/main.rs) |
 | Follow the system language and use Ibis in English, German or Arabic with right-to-left layout. | Open. English only until the string freeze (decision 0073). | Open | Open |
 | Choose a different interface language in Settings. | Open | Open | Open |

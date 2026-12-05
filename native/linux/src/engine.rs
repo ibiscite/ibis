@@ -2,10 +2,10 @@
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    DeliveryId, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId, PickerDeliverRequest, PickerFormsRequest,
-    PickerIntent, PickerNoticeCopyReason, PickerNoticeSurface, PickerOpenRequest, PickerOpenResult,
-    PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow,
-    PickerScreen, PickerState, ShellError,
+    DeliveryId, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId, PickerDeliverRequest,
+    PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerNoticeCopyReason,
+    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPracticeOpenRequest, PickerPracticeRequest,
+    PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
@@ -76,10 +76,9 @@ pub struct Stream {
 }
 
 pub enum Turn {
-    /// Open the picker; `resume` continues the session a summon left.
+    /// Open the picker, continuing any unfinished citation.
     Open {
         file: Option<String>,
-        resume: bool,
         reload: bool,
         summoned: bool,
         paste_ready: bool,
@@ -103,6 +102,7 @@ pub enum Turn {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
+    FormatPreview(PickerFormatPreviewRequest),
     RunPalette,
     Online(PickerActionId),
     Copy(Preview, String, bool),
@@ -116,6 +116,7 @@ pub enum Reply {
     State(Box<PickerState>),
     Copy(ibis_core::contract::picker::PickerDeliverResult),
     Forms(ibis_core::contract::FormDetails),
+    FormatPreview(PickerFormatPreviewRequest, PickerFormatPreviewResult),
     Practice(Box<PickerPracticeResult>),
 }
 
@@ -141,12 +142,11 @@ impl Stream {
         match turn {
             Turn::Open {
                 file,
-                resume,
                 reload,
                 summoned,
                 paste_ready,
             } => self
-                .open(file, resume, reload, summoned, paste_ready)
+                .open(file, reload, summoned, paste_ready)
                 .map(|opened| Reply::Opened(Box::new(opened), None)),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
@@ -189,7 +189,7 @@ impl Stream {
                     _ => SettingsChangeRequest::ChooseZotero {},
                 };
                 let saved = self.call::<shell_methods::SettingsChange>(&request)?;
-                self.open(None, true, false, false, false)
+                self.open(None, false, false, false)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Edit(intent) => self.act(&intent),
@@ -210,6 +210,9 @@ impl Stream {
             Turn::RunPalette => self.act(&PickerIntent::RunPalette),
             Turn::Online(command) => self.act(&PickerIntent::Online { command }),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
+            Turn::FormatPreview(request) => self
+                .call::<shell_methods::FormatPreview>(&request)
+                .map(|result| Reply::FormatPreview(request, result)),
             Turn::Copy(preview, delivery, paste) => {
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
                     ticket: preview.ticket,
@@ -225,7 +228,6 @@ impl Stream {
     fn open(
         &mut self,
         file: Option<String>,
-        resume: bool,
         reload: bool,
         summoned: bool,
         paste_ready: bool,
@@ -237,7 +239,7 @@ impl Stream {
             site: None,
             language: catalogue::language(),
             reload,
-            resume,
+            resume: true,
             summoned: Some(summoned),
         })?;
         let paste = opened.paste_enabled && paste_ready;
@@ -401,6 +403,7 @@ mod tests {
                 "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
                 "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
+                "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 _ => continue,
             };

@@ -108,6 +108,7 @@ public sealed partial class PickerWindow
             PickerActionId.KeepOrder => Search.IsEnabled && !InputPending && shownState?.CanKeepOrder == true,
             PickerActionId.ClearSearch => Search.IsEnabled && Search.Text.Length != 0,
             PickerActionId.Undo => Search.IsEnabled && shownState?.CanUndo == true,
+            PickerActionId.Redo => Search.IsEnabled && shownState?.CanRedo == true,
             PickerActionId.StartOver => Search.IsEnabled && shownState?.Resumed is not null,
             PickerActionId.SearchFromScreen => Search.IsEnabled && !opening,
             PickerActionId.DismissNotice => notice?.Prompt is not null || notice?.Kind == PickerNoticeKind.OnlineResult,
@@ -179,6 +180,9 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Undo:
                 SubmitAct(new PickerIntentUndo());
+                break;
+            case PickerActionId.Redo:
+                SubmitAct(new PickerIntentRedo());
                 break;
             case PickerActionId.StartOver:
                 SubmitAct(new PickerIntentStartOver(), clearSearch: true);
