@@ -21,12 +21,8 @@ pub struct Group {
 
 /// List the group libraries this Zotero knows, in Zotero's order.
 pub fn groups(transport: &mut impl Transport) -> Result<Vec<Group>, ZoteroError> {
-    groups_in_pages(transport, MAX_GROUP_PAGES)
-}
-
-pub(crate) fn groups_in_pages(transport: &mut impl Transport, pages: usize) -> Result<Vec<Group>, ZoteroError> {
     let mut groups = Vec::new();
-    for page in 0..pages {
+    for page in 0..MAX_GROUP_PAGES {
         let start = page * GROUP_PAGE;
         let response = api::request(
             transport,

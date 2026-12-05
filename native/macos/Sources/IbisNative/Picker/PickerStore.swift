@@ -682,7 +682,7 @@ final class PickerStore: ObservableObject {
 
     func pollHighlight() {
         if waitsForHighlight && settled {
-            send(.presentation(presentation: presentation(textPercent: textPercent)))
+            send(.presentation(presentation: presentation()))
         }
     }
 

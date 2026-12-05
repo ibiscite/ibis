@@ -354,20 +354,16 @@ impl PickerSession {
             }
             Add => self.add_pending(engine, true)?,
             CiteHighlight => {
-                if let Some(card) = self.highlight_card.as_ref().filter(|card| card.fresh()) {
+                if let Some(card) = &self.highlight_card {
                     let row = card.row.clone();
                     let details = PickerDetails {
-                        locator: card.locator.clone(),
+                        locator: Some(card.locator.clone()),
                         ..PickerDetails::default()
                     };
                     let held = card.format.clone().map(|format| self.held.replace(format));
                     self.save_selection_undo(held);
-                    if let Some((_, current)) = self.added.iter_mut().find(|(added, _)| added.id == row.id) {
-                        *current = details;
-                    } else {
-                        self.added.push((row, details));
-                    }
-                    self.retain_supported_forms();
+                    self.added = vec![(row, details)];
+                    self.keep_order = false;
                 }
             }
             Toggle { item } => {
@@ -714,9 +710,6 @@ impl PickerSession {
         if let Some(card) = self.highlight_read.as_ref().and_then(HighlightRead::poll) {
             self.highlight_read = None;
             self.highlight_card = card;
-        }
-        if self.highlight_card.as_ref().is_some_and(|card| !card.fresh()) {
-            self.highlight_card = None;
         }
         self.revision += 1;
         let language = self.language;

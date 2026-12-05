@@ -343,17 +343,22 @@ mod picker {
                 Ok::<_, settings::SettingsError>(())
             })
             .unwrap();
-        let annotate = |minutes_ago: u64| {
+        let annotation = |minutes_ago: u64, page: Option<&str>| {
             let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap()
                 - Duration::from_secs(60 * minutes_ago);
             let minute = ibis_core::contract::utc_minute(time.as_millis().try_into().unwrap());
-            *shared.server.highlight.lock().unwrap() = Some(json!({
+            json!({
                 "itemType":"annotation", "annotationType":"highlight", "parentItem":"PDFA0001",
-                "annotationPageLabel":"42", "annotationText":EXCERPT,
+                "annotationPageLabel":page, "annotationText":EXCERPT,
                 "dateModified":format!("{}:00Z", minute.trim_end_matches('Z')),
-            }));
+            })
         };
-        annotate(0);
+        let annotate = |minutes_ago, page| {
+            *shared.server.highlight.lock().unwrap() = Some(annotation(minutes_ago, page));
+        };
+        annotate(1, Some("42"));
+        *shared.server.group_highlight.lock().unwrap() = Some(annotation(0, Some("99")));
+        *shared.server.added.lock().unwrap() = Some(super::harbour());
 
         shared.connect(|picker| {
             let (_, opened) = picker.open_with(json!({"language":"en-US", "app":editor.id}));
@@ -377,16 +382,43 @@ mod picker {
                 state
             };
 
-            let opened = open_zotero(picker);
-            let state = await_highlight(picker, opened);
+            let _ = open_zotero(picker);
+            picker.act(PickerIntent::Type {
+                query: "harbour".into(),
+            });
+            let draft = picker.act(PickerIntent::Add);
+            let previous = draft.citation[0].row.id.clone();
+            let previous_details = ibis_core::contract::picker::PickerDetails {
+                locator: Some(ibis_core::contract::Locator {
+                    term: ibis_core::contract::LocatorTerm::Page,
+                    value: "17".into(),
+                }),
+                ..Default::default()
+            };
+            picker.act(PickerIntent::Details {
+                item: previous.clone(),
+                details: previous_details.clone(),
+            });
+            picker.act(PickerIntent::UseFormat {
+                id: Some("pandoc".into()),
+            });
+            picker.act(PickerIntent::Dismiss);
+            let (ready, resumed) = picker.open_with(json!({"language":"en-US", "app":zotero, "resume":true}));
+            assert!(ready && resumed.zotero_highlight_pending);
+            assert_eq!(resumed.citation[0].row.id, previous);
+            let state = await_highlight(picker, resumed);
             let card = state.zotero_highlight.unwrap();
             assert_eq!(card.title, "Invented atlas");
             assert_eq!(card.excerpt, EXCERPT);
             assert_eq!(card.page.as_deref(), Some("p. 42"));
             assert_eq!(card.action_label, "Cite This Page");
+            assert!(shared.server.requests.lock().unwrap().iter().all(|request| {
+                !request.contains("/groups/7/items?itemType=annotation") && !request.contains("/users/0/groups?")
+            }));
             let added = picker.act(PickerIntent::CiteHighlight);
             assert_eq!(added.format.as_deref(), Some("apa"));
             assert!(added.format_held && added.can_undo);
+            assert_eq!(added.citation.len(), 1);
             assert!(added.citation[0].added);
             assert_eq!(added.citation[0].row.id, card.item);
             assert_eq!(added.citation[0].details.locator.as_ref().unwrap().value, "42");
@@ -395,7 +427,11 @@ mod picker {
                 card.citation.as_ref()
             );
             let undone = picker.act(PickerIntent::Undo);
-            assert!(!undone.format_held && undone.citation.iter().all(|entry| !entry.added));
+            assert_eq!(undone.format.as_deref(), Some("pandoc"));
+            assert!(undone.format_held);
+            assert_eq!(undone.citation.len(), 1);
+            assert_eq!(undone.citation[0].row.id, previous);
+            assert_eq!(undone.citation[0].details, previous_details);
             let added = picker.act(PickerIntent::CiteHighlight);
             let draft = std::fs::read_to_string(shared.directory.path().join("picker-draft.json")).unwrap();
             assert!(!draft.contains(EXCERPT));
@@ -407,15 +443,28 @@ mod picker {
             let report = picker.call(ShellMethod::Diagnostics, json!({}));
             assert!(!report.to_string().contains(EXCERPT));
 
-            annotate(11);
+            annotate(11, Some("42"));
             let opened = open_zotero(picker);
             assert!(await_highlight(picker, opened).zotero_highlight.is_none());
-            annotate(0);
+            for page in [None, Some("   "), Some("4\n2")] {
+                annotate(0, page);
+                let opened = open_zotero(picker);
+                assert!(await_highlight(picker, opened).zotero_highlight.is_none());
+                assert!(
+                    picker
+                        .act(PickerIntent::CiteHighlight)
+                        .citation
+                        .iter()
+                        .all(|entry| !entry.added)
+                );
+            }
+            annotate(0, Some("42"));
             let _ = open_zotero(picker);
             let typed = picker.act(PickerIntent::Type { query: "atlas".into() });
             assert!(typed.zotero_highlight.is_none() && !typed.zotero_highlight_pending);
             assert!(picker.act(PickerIntent::ClearSearch).zotero_highlight.is_none());
             picker.act(PickerIntent::Dismiss);
+            *shared.server.group_highlight.lock().unwrap() = None;
 
             settings
                 .change(|saved| {
@@ -534,7 +583,10 @@ mod picker {
             let request = json!({"ticket": preview.ticket, "content_hash": preview.content_hash,
                 "paste": false, "delivery": format!("{:032x}", self.deliveries)});
             matches!(
-                self.inner.answer(ShellMethod::Deliver, &request, |_| Ok(true)),
+                self.inner.answer(ShellMethod::Deliver, &request, |grant| {
+                    assert_eq!(grant.text, preview.text);
+                    Ok(true)
+                }),
                 Ok(Turned::Delivered)
             )
         }

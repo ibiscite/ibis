@@ -29,7 +29,6 @@ pub(crate) fn newest_highlight(
     let prefix = LiveReader::new(library).prefix();
     let mut budget = Budget {
         limits: Limits {
-            bytes: 1024 * 1024,
             requests: 16,
             ..Limits::default()
         },

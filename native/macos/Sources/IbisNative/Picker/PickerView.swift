@@ -95,7 +95,7 @@ struct PickerView: View {
         }
         .onAppear { store.panel?.keyboardFocus = $focusedControl }
         .onDisappear { store.panel?.keyboardFocus = nil }
-        .task(id: store.waitsForHighlight) {
+        .task(id: store.waitsForHighlight) { @MainActor in
             while store.waitsForHighlight && !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { break }
                 store.pollHighlight()

@@ -339,8 +339,20 @@ fn database(copy: &super::private_copy::Copy, control: &Control) -> Result<(Conn
 
 pub(super) fn newest_highlight(
     copy: &super::private_copy::Copy,
+    libraries: &[Library],
     control: &Control,
 ) -> Result<Option<(Library, Highlight)>, ClosedError> {
+    let ids: Vec<_> = libraries
+        .iter()
+        .filter_map(|library| match library {
+            Library::User => Some(0),
+            Library::Group(id) => i64::try_from(*id).ok().filter(|id| *id > 0),
+        })
+        .collect();
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let placeholders = vec!["?"; ids.len()].join(",");
     let (db, _) = database(copy, control)?;
     for (table, columns) in [
         (
@@ -357,7 +369,8 @@ pub(super) fn newest_highlight(
     }
     // Zotero's integer annotation types are highlight (1) and underline (5).
     db.query_row(
-        "SELECT L.type,G.groupID,P.key,
+        &format!(
+            "SELECT L.type,G.groupID,P.key,
                 CASE WHEN octet_length(N.pageLabel)<=255 THEN N.pageLabel END,
                 N.text, I.dateModified
          FROM itemAnnotations N
@@ -367,10 +380,13 @@ pub(super) fn newest_highlight(
          JOIN libraries L ON L.libraryID=I.libraryID
          LEFT JOIN groups G ON G.libraryID=L.libraryID
          WHERE typeof(N.type)='integer' AND N.type IN (1,5) AND A.contentType='application/pdf'
-           AND L.type IN ('user','group') AND octet_length(P.key)=8 AND octet_length(I.dateModified)=19
+           AND (CASE WHEN L.type='user' AND G.groupID IS NULL THEN 0
+                     WHEN L.type='group' AND G.groupID>0 THEN G.groupID END) IN ({placeholders})
+           AND octet_length(P.key)=8 AND octet_length(I.dateModified)=19
            AND NOT EXISTS(SELECT 1 FROM deletedItems D WHERE D.itemID IN (I.itemID,A.itemID,P.itemID))
-         ORDER BY I.dateModified DESC, I.itemID DESC LIMIT 1",
-        [],
+         ORDER BY I.dateModified DESC, I.itemID DESC LIMIT 1"
+        ),
+        rusqlite::params_from_iter(ids),
         |row| {
             let library = match (row.get::<_, String>(0)?.as_str(), row.get::<_, Option<i64>>(1)?) {
                 ("user", None) => Library::User,

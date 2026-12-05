@@ -130,6 +130,7 @@ impl Store {
     pub(super) fn newest_highlight(
         cache: &Path,
         data: &Path,
+        libraries: &[ibis_core::zotero::Library],
         control: &Control,
     ) -> Result<Option<(ibis_core::zotero::Library, crate::zotero_local::Highlight)>, ClosedError> {
         platform::closed(control)?;
@@ -143,7 +144,7 @@ impl Store {
         }
         platform::closed(control)?;
         let copy = store.prepare_query(&stamp.capture, control, &[(0, 1)])?;
-        database::newest_highlight(&copy, control)
+        database::newest_highlight(&copy, libraries, control)
     }
 
     pub(super) fn committed_profiles(

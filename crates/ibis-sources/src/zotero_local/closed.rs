@@ -267,12 +267,13 @@ impl ClosedReader {
     pub(crate) fn newest_highlight(
         &self,
         data: &Path,
+        libraries: Vec<ibis_core::zotero::Library>,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<Option<(ibis_core::zotero::Library, super::Highlight)>, ClosedError> {
         let control = Control::within(cancelled, LOCAL_FILE_BUDGET);
         let cache = self.cache.clone();
         let data = data.to_owned();
-        control.io(move |control| private_copy::Store::newest_highlight(&cache, &data, control))
+        control.io(move |control| private_copy::Store::newest_highlight(&cache, &data, &libraries, control))
     }
 
     pub(crate) fn committed_profiles(

@@ -81,6 +81,7 @@ impl Highlight {
 pub struct LocalZotero {
     port: u16,
     deadline: Duration,
+    bytes_left: Option<u64>,
 }
 
 impl Default for LocalZotero {
@@ -95,6 +96,7 @@ impl LocalZotero {
         LocalZotero {
             port,
             deadline: DEADLINE,
+            bytes_left: None,
         }
     }
 
@@ -103,10 +105,19 @@ impl LocalZotero {
         self.deadline = deadline.min(DEADLINE);
         self
     }
+
+    /// Limit the bytes read across all responses, including HTTP framing.
+    pub(crate) fn with_byte_budget(mut self, bytes: u64) -> Self {
+        self.bytes_left = Some(bytes);
+        self
+    }
 }
 
 impl Transport for LocalZotero {
     fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+        if self.bytes_left == Some(0) {
+            return Err(TransportError::TooLarge);
+        }
         // The path is ours, but never let it change the request's shape.
         if !path.bytes().all(|b| b.is_ascii_graphic()) || path.starts_with('/') {
             return Err(TransportError::Malformed);
@@ -130,28 +141,39 @@ impl Transport for LocalZotero {
             env!("CARGO_PKG_VERSION")
         );
         stream.write_all(request.as_bytes()).map_err(io_error)?;
-        read_response(Deadline {
+        read_response(ResponseReader {
             stream,
             until: Instant::now() + self.deadline,
+            bytes_left: self.bytes_left.as_mut(),
         })
     }
 }
 
-/// A stream whose reads give up once the overall deadline has passed, so a
-/// peer sending a byte now and then cannot keep a request open.
-struct Deadline {
+/// Bounds socket reads before buffering or parsing the HTTP response.
+struct ResponseReader<'a> {
     stream: TcpStream,
     until: Instant,
+    bytes_left: Option<&'a mut u64>,
 }
 
-impl Read for Deadline {
+impl Read for ResponseReader<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         let left = self.until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(std::io::ErrorKind::TimedOut.into());
         }
         self.stream.set_read_timeout(Some(left.min(IO_TIMEOUT)))?;
-        self.stream.read(buffer)
+        if let Some(bytes_left) = self.bytes_left.as_deref_mut() {
+            let cap = buffer.len().min(usize::try_from(*bytes_left).unwrap_or(usize::MAX));
+            if cap == 0 && !buffer.is_empty() {
+                return Err(std::io::ErrorKind::FileTooLarge.into());
+            }
+            let count = self.stream.read(&mut buffer[..cap])?;
+            *bytes_left -= count as u64;
+            Ok(count)
+        } else {
+            self.stream.read(buffer)
+        }
     }
 }
 
@@ -159,6 +181,7 @@ fn io_error(error: std::io::Error) -> TransportError {
     match error.kind() {
         std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => TransportError::TimedOut,
         std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof => TransportError::Malformed,
+        std::io::ErrorKind::FileTooLarge => TransportError::TooLarge,
         _ => TransportError::Unreachable,
     }
 }
@@ -378,6 +401,39 @@ mod tests {
     }
 
     #[test]
+    fn newest_highlight_budget_spans_responses_and_stops_during_a_body() {
+        const FIRST: &[u8] = b"HTTP/1.1 200 OK\r\nZotero-API-Version: 3\r\nContent-Length: 2\r\n\r\n[]";
+        const SECOND: &[u8] = b"HTTP/1.1 200 OK\r\nZotero-API-Version: 3\r\nContent-Length: 12\r\n\r\n[";
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (done, wait) = std::sync::mpsc::channel();
+        let server = thread::spawn(move || {
+            for answer in [FIRST, SECOND] {
+                let (stream, _) = listener.accept().unwrap();
+                let mut stream = BufReader::new(stream);
+                let mut request = String::new();
+                while !request.ends_with("\r\n\r\n") {
+                    assert_ne!(stream.read_line(&mut request).unwrap(), 0);
+                }
+                stream.get_mut().write_all(answer).unwrap();
+                if answer == SECOND {
+                    // Keep the response incomplete until the client stops reading it.
+                    wait.recv_timeout(Duration::from_secs(2)).unwrap();
+                }
+            }
+        });
+        let mut zotero = LocalZotero::on_port(port)
+            .with_deadline(Duration::from_secs(1))
+            .with_byte_budget((FIRST.len() + SECOND.len()) as u64);
+        assert_eq!(zotero.get("users/0/items").unwrap().body, b"[]");
+        let second = zotero.get("groups/7/items");
+        done.send(()).unwrap();
+        server.join().unwrap();
+        assert_eq!(second.err(), Some(TransportError::TooLarge));
+        assert_eq!(zotero.get("groups/7/items").err(), Some(TransportError::TooLarge));
+    }
+
+    #[test]
     fn a_trickling_answer_stops_at_the_overall_deadline() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap_or_else(|e| panic!("{e}"));
         let address = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
@@ -393,9 +449,10 @@ mod tests {
         });
         let stream = TcpStream::connect(address).unwrap_or_else(|e| panic!("{e}"));
         let started = Instant::now();
-        let outcome = read_response(Deadline {
+        let outcome = read_response(ResponseReader {
             stream,
             until: Instant::now() + Duration::from_millis(300),
+            bytes_left: None,
         });
         assert_eq!(outcome.err(), Some(TransportError::TimedOut));
         assert!(started.elapsed() < Duration::from_secs(2));

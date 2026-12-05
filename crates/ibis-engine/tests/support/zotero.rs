@@ -43,6 +43,8 @@ pub struct Server {
     #[allow(dead_code)]
     pub highlight: Arc<Mutex<Option<serde_json::Value>>>,
     #[allow(dead_code)]
+    pub group_highlight: Arc<Mutex<Option<serde_json::Value>>>,
+    #[allow(dead_code)]
     pub fulltext: Arc<Mutex<serde_json::Value>>,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
@@ -78,6 +80,8 @@ impl Server {
         let attachment_data = attachment.clone();
         let highlight = Arc::new(Mutex::new(None::<serde_json::Value>));
         let newest_highlight = highlight.clone();
+        let group_highlight = Arc::new(Mutex::new(None::<serde_json::Value>));
+        let newest_group_highlight = group_highlight.clone();
         let fulltext = Arc::new(Mutex::new(
             json!({"content":"Invented page one about maps.\u{c}Invented page two holds a brass lantern.\u{c}Invented page three.","indexedPages":3,"totalPages":3}),
         ));
@@ -131,11 +135,16 @@ impl Server {
                 let mut body = if request.contains("/users/0/groups?") {
                     json!([{"id":7,"data":{"name":"Invented readers"}}])
                 } else if request.contains("itemType=annotation") {
-                    let rows: Vec<_> = newest_highlight
+                    let highlight = if request.contains("/groups/7/") {
+                        &newest_group_highlight
+                    } else {
+                        &newest_highlight
+                    };
+                    let rows: Vec<_> = highlight
                         .lock()
                         .unwrap()
                         .iter()
-                        .filter(|_| request.contains("/users/0/") && request.contains("start=0"))
+                        .filter(|_| request.contains("start=0"))
                         .map(|data| json!({"key":"ANNO0001","data":data}))
                         .collect();
                     json!(rows)
@@ -217,6 +226,7 @@ impl Server {
             requests,
             attachment,
             highlight,
+            group_highlight,
             fulltext,
             stop,
             worker: Some(worker),
