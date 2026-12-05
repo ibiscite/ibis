@@ -23,6 +23,13 @@ enum PickerOpenMethod: ReconnectableRPC {
     typealias Reply = PickerOpenResult
 }
 
+/// Wait on a separate connection for an editor to open or leave the picker.
+enum PickerEditorWaitMethod: ReconnectableRPC {
+    static let name = "picker/editor-wait"
+    typealias Parameters = PickerEditorWaitRequest
+    typealias Reply = PickerEditorWaitResult
+}
+
 /// Open the practice, apart from any library.
 enum PickerPracticeOpenMethod: ReconnectableRPC {
     static let name = "picker/practice-open"
@@ -384,6 +391,7 @@ enum FormUnavailable: String, Codable, Hashable, Sendable {
 }
 
 enum FormatFrom: String, Codable, Hashable, Sendable {
+    case editor = "editor"
     case writing = "writing"
     case app = "app"
     case yours = "yours"
@@ -564,6 +572,7 @@ struct PickerDeliverRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerDeliverResult: Codable, Hashable, Sendable {
+    let editor: PickerEditorDelivery?
     let giveBack: Bool
     let html: String?
     let paste: Bool
@@ -571,6 +580,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
     let text: String
 
     enum CodingKeys: String, CodingKey {
+        case editor = "editor"
         case giveBack = "give_back"
         case html = "html"
         case paste = "paste"
@@ -584,6 +594,19 @@ struct PickerDetails: Codable, Hashable, Sendable {
     let locator: Locator?
     let prefix: String?
     let suffix: String?
+}
+
+struct PickerEditorDelivery: Codable, Hashable, Sendable {
+    let copy: Bool
+}
+
+struct PickerEditorWaitRequest: Codable, Hashable, Sendable {
+    let after: UInt64
+}
+
+struct PickerEditorWaitResult: Codable, Hashable, Sendable {
+    let generation: UInt64
+    let request: UInt64?
 }
 
 struct PickerEmpty: Codable, Hashable, Sendable {
@@ -926,6 +949,7 @@ enum PickerNoticeSurface: String, Codable, Hashable, Sendable {
 
 struct PickerOpenRequest: Codable, Hashable, Sendable {
     let app: String?
+    let editor: UInt64?
     let file: String?
     let identity: String?
     let language: Language
@@ -1285,6 +1309,7 @@ enum Script: String, Codable, Hashable, Sendable {
 enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     case set(key: SettingsPreference, value: PreferenceValue)
     case setShortcut(binding: String?)
+    case setEditorEndpoint(on: Bool)
     case setKey(binding: String?, command: PickerActionId)
     case chooseFile(file: String)
     case chooseZotero
@@ -1297,6 +1322,7 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
         case key = "key"
         case value = "value"
         case binding = "binding"
+        case on = "on"
         case command = "command"
         case file = "file"
         case token = "token"
@@ -1312,6 +1338,9 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
         case let .setShortcut(binding):
             try container.encode("set-shortcut", forKey: .operation)
             try container.encodeIfPresent(binding, forKey: .binding)
+        case let .setEditorEndpoint(on):
+            try container.encode("set-editor-endpoint", forKey: .operation)
+            try container.encode(on, forKey: .on)
         case let .setKey(binding, command):
             try container.encode("set-key", forKey: .operation)
             try container.encodeIfPresent(binding, forKey: .binding)
@@ -1330,6 +1359,12 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
             try container.encode(token, forKey: .token)
         }
     }
+}
+
+struct SettingsEditorEndpoint: Codable, Hashable, Sendable {
+    let address: String?
+    let note: String?
+    let on: Bool
 }
 
 struct SettingsFile: Codable, Hashable, Sendable {
@@ -1436,6 +1471,7 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
 
 struct SettingsResult: Codable, Hashable, Sendable {
     let buildCommit: String?
+    let editorEndpoint: SettingsEditorEndpoint
     let file: SettingsFile
     let keyRefusal: String?
     let keys: [SettingsKey]
@@ -1450,6 +1486,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case buildCommit = "build_commit"
+        case editorEndpoint = "editor_endpoint"
         case file = "file"
         case keyRefusal = "key_refusal"
         case keys = "keys"
@@ -1484,6 +1521,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case settingsFile = "settings-file"
     case resetSettings = "reset-settings"
     case openPicker = "open-picker"
+    case editorEndpoint = "editor-endpoint"
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"

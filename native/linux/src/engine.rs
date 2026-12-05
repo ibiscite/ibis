@@ -3,9 +3,10 @@
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
     DeliveryId, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId, PickerDeliverRequest,
-    PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerNoticeCopyReason,
-    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPracticeOpenRequest, PickerPracticeRequest,
-    PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, ShellError,
+    PickerEditorWaitRequest, PickerEditorWaitResult, PickerFormatPreviewRequest, PickerFormatPreviewResult,
+    PickerFormsRequest, PickerIntent, PickerNoticeCopyReason, PickerNoticeSurface, PickerOpenRequest, PickerOpenResult,
+    PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow,
+    PickerScreen, PickerState, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
@@ -38,6 +39,7 @@ impl Process {
                 input,
                 output,
                 id: 0,
+                editor: None,
                 zotero: None,
                 previous_zotero: false,
             },
@@ -71,6 +73,7 @@ pub struct Stream {
     input: ChildStdin,
     output: BufReader<ChildStdout>,
     id: u64,
+    editor: Option<u64>,
     zotero: Option<ZoteroPresence>,
     previous_zotero: bool,
 }
@@ -78,6 +81,7 @@ pub struct Stream {
 pub enum Turn {
     /// Open the picker, continuing any unfinished citation.
     Open {
+        editor: Option<u64>,
         file: Option<String>,
         reload: bool,
         summoned: bool,
@@ -85,6 +89,7 @@ pub enum Turn {
     },
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
+    SetEditorEndpoint(bool),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
     ResetSettings,
@@ -141,12 +146,13 @@ impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
             Turn::Open {
+                editor,
                 file,
                 reload,
                 summoned,
                 paste_ready,
             } => self
-                .open(file, reload, summoned, paste_ready)
+                .open(editor, file, reload, summoned, paste_ready)
                 .map(|opened| Reply::Opened(Box::new(opened), None)),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
@@ -154,6 +160,10 @@ impl Stream {
                 .map(Reply::Settings),
             Turn::SetPreference(key, value) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::Set { key, value })
+                .map(Box::new)
+                .map(Reply::Settings),
+            Turn::SetEditorEndpoint(on) => self
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetEditorEndpoint { on })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetKey(command, binding) => self
@@ -189,7 +199,7 @@ impl Stream {
                     _ => SettingsChangeRequest::ChooseZotero {},
                 };
                 let saved = self.call::<shell_methods::SettingsChange>(&request)?;
-                self.open(None, false, false, false)
+                self.open(self.editor, None, false, false, false)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Edit(intent) => self.act(&intent),
@@ -227,12 +237,14 @@ impl Stream {
 
     fn open(
         &mut self,
+        editor: Option<u64>,
         file: Option<String>,
         reload: bool,
         summoned: bool,
         paste_ready: bool,
     ) -> io::Result<PickerOpenResult> {
         let mut opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
+            editor,
             file,
             app: None,
             identity: None,
@@ -242,6 +254,10 @@ impl Stream {
             resume: true,
             summoned: Some(summoned),
         })?;
+        self.editor = editor;
+        if editor.is_some() {
+            return Ok(opened);
+        }
         let paste = opened.paste_enabled && paste_ready;
         opened.state = self.call::<shell_methods::Act>(&PickerIntent::Presentation {
             presentation: PickerPresentation {
@@ -260,6 +276,9 @@ impl Stream {
     }
 
     fn act(&mut self, intent: &PickerIntent) -> io::Result<Reply> {
+        if matches!(intent, PickerIntent::Dismiss) {
+            self.editor = None;
+        }
         self.call::<shell_methods::Act>(intent)
             .map(|state| Reply::State(Box::new(state)))
     }
@@ -272,6 +291,10 @@ impl Stream {
             .map_err(io::Error::other)?
             .ok_or(io::ErrorKind::UnexpectedEof)?;
         decode(reply, self.id)
+    }
+
+    pub fn wait_for_editor(&mut self, after: u64) -> io::Result<PickerEditorWaitResult> {
+        self.call::<shell_methods::EditorWait>(&PickerEditorWaitRequest { after })
     }
 
     pub fn acknowledge(&mut self, copied: bool) -> io::Result<()> {
@@ -402,6 +425,7 @@ mod tests {
                 "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
                 "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
                 "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
+                "picker/editor-wait" => decode::<PickerEditorWaitResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),

@@ -79,6 +79,14 @@ hidden window opens again on its connection, so the warm engine checks the
 library and resumes the search; a connection that ended while hidden starts
 again once and resumes there, never replaying a copy or a settings change.
 
+An opt-in editor endpoint lives in the daemon. A shell waits on a separate
+picker connection, so search and delivery keep their ordered stream. A
+tokened loopback request binds the opening to the editor's chosen format
+and form. The same delivery turn checks the citation before returning it
+over HTTP, after the shell acknowledges any requested clipboard write.
+The last waiting shell's departure closes the listener.
+[Decision 0008](decisions/0008-offline-by-default.md).
+
 - Linux uses a `0700` directory at `$XDG_RUNTIME_DIR/ibis`. macOS uses a
   `0700` directory at `$TMPDIR/ibis-<uid>` with a short `/tmp` path when the
   socket name would exceed `sun_path`. Each end checks the peer UID with

@@ -250,6 +250,8 @@ pub fn decide(target: &Target, permission: PastePermission) -> Decision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum FormatFrom {
+    /// The format an editor asked for when opening the picker.
+    Editor,
     /// The project chosen for this app (its id stays `writing`).
     Writing,
     /// The format this app, or this website in a browser, was given when

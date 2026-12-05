@@ -150,6 +150,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
             let decoded = match method {
                 ShellMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
                 ShellMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
+                ShellMethod::EditorWait => decode::<PickerEditorWaitRequest, PickerEditorWaitResult>(turn),
                 ShellMethod::PracticeOpen => decode::<PickerPracticeOpenRequest, PickerPracticeResult>(turn),
                 ShellMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
                 ShellMethod::Act => decode::<PickerIntent, PickerState>(turn),

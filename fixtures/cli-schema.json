@@ -7055,6 +7055,11 @@
             "description": "Which level chose a citation's format (decision 0042); the engine decides.",
             "oneOf": [
               {
+                "const": "editor",
+                "description": "The format an editor asked for when opening the picker.",
+                "type": "string"
+              },
+              {
                 "const": "writing",
                 "description": "The project chosen for this app (its id stays `writing`).",
                 "type": "string"
@@ -9931,6 +9936,11 @@
           "FormatFrom": {
             "description": "Which level chose a citation's format (decision 0042); the engine decides.",
             "oneOf": [
+              {
+                "const": "editor",
+                "description": "The format an editor asked for when opening the picker.",
+                "type": "string"
+              },
               {
                 "const": "writing",
                 "description": "The project chosen for this app (its id stays `writing`).",
@@ -23577,6 +23587,11 @@
           "FormatFrom": {
             "description": "Which level chose a citation's format (decision 0042); the engine decides.",
             "oneOf": [
+              {
+                "const": "editor",
+                "description": "The format an editor asked for when opening the picker.",
+                "type": "string"
+              },
               {
                 "const": "writing",
                 "description": "The project chosen for this app (its id stays `writing`).",

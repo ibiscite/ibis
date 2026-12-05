@@ -1,6 +1,7 @@
 //! One native shell's picker connection: the engine answers each turn of the
 //! shell method table. The transport frames requests and replies, holds the
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
+use super::editors::{self, Attached, Editors};
 use super::{Drafts, PickerDraft, PickerPractice, PickerResume, PickerSession};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
@@ -17,7 +18,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -96,6 +97,7 @@ pub enum Access<'a> {
         turn: &'a Mutex<()>,
         draining: &'a AtomicBool,
         unfenced: Option<&'a (dyn Fn() -> io::Result<bool> + Sync)>,
+        editors: &'a OnceLock<Arc<Editors>>,
     },
 }
 
@@ -210,11 +212,14 @@ pub struct Connection<'a> {
     owed: bool,
     /// What the last check found, not yet taken up.
     found: Arc<Mutex<Option<Found>>>,
+    editor: Option<editors::Request>,
+    waiting_for_editors: Option<Attached>,
 }
 
 impl Drop for Connection<'_> {
     fn drop(&mut self) {
         self.stop_check();
+        self.leave_editor();
     }
 }
 
@@ -241,6 +246,8 @@ impl<'a> Connection<'a> {
             check: None,
             owed: false,
             found: Arc::default(),
+            editor: None,
+            waiting_for_editors: None,
         })
     }
 
@@ -450,6 +457,16 @@ impl<'a> Connection<'a> {
                 super::capture_policy(&request, &self.settings)
             }),
             ShellMethod::Open => answer::<shell_methods::Open>(params, |request| self.open(request)),
+            ShellMethod::EditorWait => answer::<shell_methods::EditorWait>(params, |request| {
+                let Access::Warm { draining, .. } = self.access else {
+                    return Err(ErrorCode::Usage.into());
+                };
+                let editors = self.editors().ok_or(ErrorCode::Usage)?;
+                if self.waiting_for_editors.is_none() {
+                    self.waiting_for_editors = Some(editors.attach());
+                }
+                Ok(editors.wait(request.after, draining))
+            }),
             ShellMethod::PracticeOpen => {
                 answer::<shell_methods::PracticeOpen>(params, |request| self.open_practice(request))
             }
@@ -472,12 +489,25 @@ impl<'a> Connection<'a> {
                 })
             }),
             ShellMethod::SettingsRead => answer::<shell_methods::SettingsRead>(params, |request| {
-                settings::native::read_settings(request, &self.owner(), self.opened().as_ref())
+                let mut saved = settings::native::read_settings(request, &self.owner(), self.opened().as_ref())?;
+                if let Some(editors) = self.editors() {
+                    saved.editor_endpoint = editors.status();
+                }
+                Ok(saved)
             }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
+                let editors = self.editors();
+                if editors.is_none()
+                    && matches!(
+                        request,
+                        ibis_core::contract::settings::SettingsChangeRequest::SetEditorEndpoint { on: true }
+                    )
+                {
+                    return Err(ErrorCode::SourceUnavailable.into());
+                }
                 let engine = self.services.engine;
                 let mut checked = None;
-                let saved = {
+                let mut saved = {
                     let opened = self.opened();
                     settings::native::change_settings(request, &self.owner(), opened.as_ref(), |library| {
                         // Validate a replacement off to the side so the current picker ticket stays usable.
@@ -498,6 +528,9 @@ impl<'a> Connection<'a> {
                 if let Ok(settings) = self.owner().read().cites() {
                     self.session
                         .set_choices(&self.engine, settings.portable.picker_choices());
+                }
+                if let Some(editors) = editors {
+                    saved.editor_endpoint = editors.status();
                 }
                 Ok(saved)
             }),
@@ -522,6 +555,21 @@ impl<'a> Connection<'a> {
 
     fn owner(&self) -> Arc<Owner> {
         (self.services.settings)(self.settings.clone())
+    }
+
+    fn editors(&self) -> Option<Arc<Editors>> {
+        match &self.access {
+            Access::Warm { editors, .. } => Some(editors.get_or_init(|| Editors::new(self.owner())).clone()),
+            Access::Private { .. } => None,
+        }
+    }
+
+    fn leave_editor(&mut self) {
+        if let Some(request) = self.editor.take()
+            && let Some(editors) = self.editors()
+        {
+            editors.cancel(request.id);
+        }
     }
 
     fn history(&self) -> Arc<History> {
@@ -555,17 +603,40 @@ impl<'a> Connection<'a> {
     }
 
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
+        let source = super::open_library_setting(&request, &self.settings)?;
+        let continuing_editor = self.editor.is_some_and(|editor| request.editor == Some(editor.id));
+        let editor = request
+            .editor
+            .map(|id| {
+                self.editors()
+                    .and_then(|editors| editors.claim(id, continuing_editor))
+                    .ok_or(ErrorCode::NotFound)
+            })
+            .transpose()?;
+        if !continuing_editor {
+            self.leave_editor();
+        }
+        self.editor = editor;
         self.session.clear_zotero_highlight();
         self.language = request.language;
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
         self.paste_at_opening = false;
-        self.site = super::open_site(&request);
-        self.target = super::open_destination(&request);
-        self.target_identity = request.identity.clone();
-        let source = super::open_library_setting(&request, &self.settings)?;
-        let fresh = request.summoned.unwrap_or(!request.resume);
-        let resume = if self.source.is_some() {
+        (self.site, self.target, self.target_identity) = if editor.is_some() {
+            (None, None, None)
+        } else {
+            (
+                super::open_site(&request),
+                super::open_destination(&request),
+                request.identity,
+            )
+        };
+        let fresh = editor.is_none() && request.summoned.unwrap_or(!request.resume);
+        let resume = if editor.is_some() {
+            continuing_editor
+                .then(|| self.session.take_resume(request.resume))
+                .flatten()
+        } else if self.source.is_some() && !self.session.is_editor() {
             self.session.take_resume(request.resume)
         } else if request.resume && self.history().enabled(&self.settings) {
             self.drafts.load().map(|(draft, age)| PickerResume {
@@ -620,7 +691,7 @@ impl<'a> Connection<'a> {
         if let Ok(saved) = saved.cites() {
             self.session.set_choices(&self.engine, saved.portable.picker_choices());
         }
-        if resume.is_none() {
+        if editor.is_none() && resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
         }
         if fresh {
@@ -639,8 +710,13 @@ impl<'a> Connection<'a> {
         let (session, engine) = (&mut self.session, &self.engine);
         let mut result = super::open_result(
             &self.settings,
-            self.target.as_ref(),
-            self.site.as_ref(),
+            editor.as_ref().map_or(
+                super::Destination::App {
+                    app: self.target.as_ref(),
+                    site: self.site.as_ref(),
+                },
+                super::Destination::Editor,
+            ),
             source.as_ref(),
             error,
             request.language,
@@ -748,6 +824,7 @@ impl<'a> Connection<'a> {
     }
 
     fn open_practice(&mut self, request: PickerPracticeOpenRequest) -> Result<PickerPracticeResult, EngineError> {
+        self.leave_editor();
         self.session.clear_zotero_highlight();
         self.language = request.language;
         let choices = settings::load(&self.settings)
@@ -761,6 +838,9 @@ impl<'a> Connection<'a> {
     }
 
     fn act(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        if matches!(intent, PickerIntent::Dismiss) {
+            self.leave_editor();
+        }
         let before = matches!(
             intent,
             PickerIntent::Type { .. } | PickerIntent::InputUsed { mouse: false, .. }
@@ -821,12 +901,18 @@ impl<'a> Connection<'a> {
     }
 
     fn read_format(&mut self) -> Result<PickerState, EngineError> {
+        if self.session.is_editor() {
+            return Ok(self.session.refresh(&self.engine));
+        }
         let owner = self.owner();
         let scope = super::read_format(&owner, self.target.as_ref(), self.site.as_ref())?;
         Ok(self.set_scope(scope))
     }
 
     fn change_format(&mut self, request: PickerChangeFormatRequest) -> Result<PickerState, EngineError> {
+        if self.session.is_editor() {
+            return Err(ErrorCode::Usage.into());
+        }
         let owner = self.owner();
         let scope = super::change_format(request, &owner, self.target.as_ref(), self.site.as_ref())?;
         Ok(self.set_scope(scope))
@@ -878,6 +964,7 @@ impl<'a> Connection<'a> {
                 turn,
                 draining,
                 unfenced,
+                ..
             } => {
                 let held = turn.lock().map_err(|_| io::Error::other("delivery unavailable"))?;
                 if draining.load(Ordering::Acquire) {
@@ -896,6 +983,10 @@ impl<'a> Connection<'a> {
         let Ok(request) = decode::<shell_methods::Deliver>(params) else {
             return refuse(self, ErrorCode::BadInput.into());
         };
+        let editor = self
+            .editor
+            .and_then(|request| self.editors().map(|editors| (request, editors)));
+        let mut ended = false;
         let mut pasting = false;
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
         let delivered = super::deliver(
@@ -905,17 +996,35 @@ impl<'a> Connection<'a> {
             // A copy-only connection is never granted a paste, whatever it asks.
             self.paste_at_opening && may_paste && !session.shares_references(),
             target.map(|app| (app, self.target_identity.as_deref())),
-            |saved| {
-                session
+            |saved| match &editor {
+                Some((request, editors)) => session.answers_editor(request) && editors.waiting(request.id),
+                None => session
                     .scope()
-                    .is_some_and(|scope| super::scope_is_current(scope, saved, target, site))
+                    .is_some_and(|scope| super::scope_is_current(scope, saved, target, site)),
             },
-            |result: PickerDeliverResult| {
+            |mut result: PickerDeliverResult| {
+                if let Some((request, editors)) = &editor {
+                    // The request may have ended between checking the ticket and the grant.
+                    if !editors.waiting(request.id) {
+                        ended = true;
+                        return Ok(false);
+                    }
+                    result.editor = Some(PickerEditorDelivery { copy: request.copy });
+                    let acknowledged = grant(&result);
+                    // Deliver the citation the person selected even if the optional copy failed.
+                    // Wait for the shell first so the editor cannot race its clipboard write.
+                    let answered = editors.answer(request.id, result.text);
+                    return acknowledged.map(|_| answered);
+                }
                 pasting = result.paste;
                 // The shell keeps the restart fence until its last native effect.
                 grant(&result)
             },
         );
+        if ended {
+            self.session.forget_preview();
+            return refuse(self, ErrorCode::Cancelled.into());
+        }
         match delivered {
             Ok((copied, items)) => {
                 // A paste granted but never acknowledged may have happened:
@@ -927,15 +1036,17 @@ impl<'a> Connection<'a> {
                 if copied? {
                     let (settings, target) = (self.settings.clone(), self.target.clone());
                     self.history().record(&settings, target.as_ref(), &items);
-                    let _ = self.owner().change(|saved| {
-                        let surprises = saved.portable.small_surprises();
-                        let delights = saved.device.delights.get_or_insert_default();
-                        delights.paste_count = delights.paste_count.saturating_add(1);
-                        if surprises && matches!(delights.paste_count, 1 | 10 | 100 | 1_000 | 10_000) {
-                            delights.citation_milestone = Some(delights.paste_count);
-                        }
-                        Ok::<_, settings::SettingsError>(())
-                    });
+                    if editor.is_none() {
+                        let _ = self.owner().change(|saved| {
+                            let surprises = saved.portable.small_surprises();
+                            let delights = saved.device.delights.get_or_insert_default();
+                            delights.paste_count = delights.paste_count.saturating_add(1);
+                            if surprises && matches!(delights.paste_count, 1 | 10 | 100 | 1_000 | 10_000) {
+                                delights.citation_milestone = Some(delights.paste_count);
+                            }
+                            Ok::<_, settings::SettingsError>(())
+                        });
+                    }
                     self.session.delivered();
                     self.keep();
                 } else {
@@ -955,6 +1066,9 @@ impl<'a> Connection<'a> {
     /// (decision 0065). Nothing is kept while recent citations are off, and a
     /// file that cannot be written costs only that.
     fn keep(&mut self) {
+        if self.session.is_editor() {
+            return;
+        }
         let draft = if self.history().enabled(&self.settings) {
             self.session.draft()
         } else {

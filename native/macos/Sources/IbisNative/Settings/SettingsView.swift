@@ -258,6 +258,14 @@ struct SettingsRowView: View {
             if case let .pickerKey(command) = row.binding { keyRecorder(command) } else { shortcutRecorder }
         case .library:
             library
+        case .editorEndpoint:
+            if let endpoint = model.saved?.editorEndpoint {
+                Toggle(isOn: Binding(get: { model.saved?.editorEndpoint.on == true }, set: model.setEditorEndpoint)) {
+                    label
+                }
+                .toggleStyle(.switch)
+                EditorEndpointDetail(endpoint: endpoint)
+            }
         case let .status(states):
             if let state = statusState(states) { status(state) }
         case let .action(button):
@@ -387,6 +395,7 @@ struct SettingsRowView: View {
         case .resetSettings: model.resetAll()
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         case .openPicker: openPicker()
+        case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
         }
     }
 }

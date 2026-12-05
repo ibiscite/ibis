@@ -42,9 +42,25 @@ final class EngineClient: @unchecked Sendable {
         self.configuration = configuration
     }
 
-    /// The same daemon, with a private picker session for the sample exercise.
-    func practiceConnection() -> EngineClient {
+    /// The same daemon with its own ordered stream.
+    func separateConnection() -> EngineClient {
         EngineClient(binary: binary, configuration: configuration)
+    }
+
+    func waitForEditor(after generation: UInt64) async throws -> PickerEditorWaitResult {
+        try await onQueue {
+            do {
+                return try self.read(PickerEditorWaitMethod.self, PickerEditorWaitRequest(after: generation),
+                                     restoring: false)
+            } catch {
+                self.socket = nil
+                throw error
+            }
+        }
+    }
+
+    func closeEditorWait() async {
+        try? await onQueue(cancellable: false) { self.socket = nil }
     }
 
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
@@ -52,7 +68,8 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
-        try await onQueue {
+        // A dismissal queued behind this opening must reach its request.
+        try await onQueue(cancellable: request.editor == nil) {
             self.lastOpening = request
             self.practicing = false
             let opened = try self.read(PickerOpenMethod.self, request, restoring: false)
@@ -212,6 +229,9 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func resetSettings() async throws -> SettingsResult { try await changeSettings(.resetAll) }
+    func setEditorEndpoint(_ on: Bool) async throws -> SettingsResult {
+        try await changeSettings(.setEditorEndpoint(on: on), confirming: { $0.editorEndpoint.on == on })
+    }
     func undoSettingsReset(_ token: UInt64) async throws -> SettingsResult {
         try await changeSettings(.undoReset(token: token))
     }
@@ -259,7 +279,7 @@ final class EngineClient: @unchecked Sendable {
                     }
                     return result
                 }
-                self.deliveries.record(app: app, result: delivered)
+                if self.lastOpening?.editor == nil { self.deliveries.record(app: app, result: delivered) }
                 return delivered
             } catch is Rejected {
                 self.deliveries.record(app: app, result: nil)
@@ -291,8 +311,8 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func onQueue<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
-        try Task.checkCancellation()
+    private func onQueue<T>(cancellable: Bool = true, _ body: @escaping @Sendable () throws -> T) async throws -> T {
+        if cancellable { try Task.checkCancellation() }
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { continuation.resume(with: Result(catching: body)) }
         }
@@ -335,9 +355,9 @@ final class EngineClient: @unchecked Sendable {
             // bypassed; anything later is retried through the endpoint.
             connected = try PrivateEngine(binary: binary, configuration: configuration)
         }
-        if restoring, let opening = lastOpening {
+        if restoring, let opening = lastOpening, opening.editor == nil {
             // The same opening continues, so the new engine takes back the saved citation.
-            let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
+            let continued = PickerOpenRequest(app: opening.app, editor: nil, file: opening.file, identity: opening.identity,
                                               language: opening.language, reload: opening.reload, resume: true,
                                               site: opening.site, summoned: false)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)

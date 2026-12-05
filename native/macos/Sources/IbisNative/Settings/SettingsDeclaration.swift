@@ -29,6 +29,7 @@ enum SettingsAction: String, Hashable, Sendable {
     case openSettingsFile = "open-settings-file"
     case resetSettings = "reset-settings"
     case openPicker = "open-picker"
+    case setEditorEndpoint = "set-editor-endpoint"
 }
 enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
@@ -61,6 +62,7 @@ enum SettingsControl: Hashable, Sendable {
     case status(states: [SettingsStatusState])
     case text(placeholder: String?)
     case action(button: String)
+    case editorEndpoint
 }
 struct SettingsGroup: Hashable, Sendable {
     let footer: String?
@@ -156,6 +158,24 @@ enum SettingsDeclaration {
                         )
                     ],
                     title: "settings-startup"
+                ),
+                SettingsGroup(
+                    footer: nil,
+                    id: "editor",
+                    rows: [
+                        SettingsRow(
+                            binding: .action(key: .setEditorEndpoint),
+                            capability: .always,
+                            control: .editorEndpoint,
+                            enabledWhen: nil,
+                            help: "citations-editor-description",
+                            helpLine: "citations-editor-line",
+                            id: .editorEndpoint,
+                            label: "citations-editor",
+                            searchWords: ["citations-editor-words"]
+                        )
+                    ],
+                    title: nil
                 )
             ],
             id: .general,
@@ -728,6 +748,7 @@ enum SettingsDeclaration {
     static let paste = pages[0].groups[0].rows[0]
     static let giveBackClipboard = pages[0].groups[0].rows[1]
     static let loginItem = pages[0].groups[1].rows[0]
+    static let editorEndpoint = pages[0].groups[2].rows[0]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let shortcutsPage = pages[2]
@@ -884,6 +905,14 @@ enum SettingsDeclaration {
 
     private static let words: [String: PickerWord] = [
         "app-tray-settings": .appTraySettings,
+        "citations-editor": .citationsEditor,
+        "citations-editor-address": .citationsEditorAddress,
+        "citations-editor-address-description": .citationsEditorAddressDescription,
+        "citations-editor-copied": .citationsEditorCopied,
+        "citations-editor-copy": .citationsEditorCopy,
+        "citations-editor-description": .citationsEditorDescription,
+        "citations-editor-line": .citationsEditorLine,
+        "citations-editor-words": .citationsEditorWords,
         "general-density-comfortable": .generalDensityComfortable,
         "general-density-compact": .generalDensityCompact,
         "general-login-description": .generalLoginDescription,

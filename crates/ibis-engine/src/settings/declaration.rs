@@ -83,6 +83,8 @@ pub enum Control {
     Action {
         button: &'static str,
     },
+    /// The editor switch and its address, or the reason it is unavailable.
+    EditorEndpoint,
 }
 
 /// One state of a status row. `{IBIS_VALUE}` in its text stands for a value
@@ -247,6 +249,7 @@ pub enum RowId {
     SettingsFile,
     ResetSettings,
     OpenPicker,
+    EditorEndpoint,
     // One row per picker command whose key a person may change.
     KeyPage,
     KeyPeek,
@@ -354,6 +357,7 @@ pub enum Action {
     ResetSettings,
     // Opens the picker, as the shortcut does.
     OpenPicker,
+    SetEditorEndpoint,
 }
 
 /// The paste permission as the shell finds it: allowed, needed, or not asked because Ibis copies.
@@ -730,6 +734,23 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     .into(),
                 ],
             ),
+            group(
+                "editor",
+                None,
+                vec![Row {
+                    id: RowId::EditorEndpoint,
+                    label: "citations-editor",
+                    help_line: "citations-editor-line",
+                    help: "citations-editor-description",
+                    search_words: &["citations-editor-words"],
+                    control: Control::EditorEndpoint,
+                    binding: Binding::Action {
+                        key: Action::SetEditorEndpoint,
+                    },
+                    enabled_when: None,
+                    capability: Capability::Always,
+                }],
+            ),
         ],
         PageId::Libraries => vec![group("source", None, vec![library_row()])],
         PageId::Shortcuts => {
@@ -1035,6 +1056,12 @@ impl Control {
             Self::Shortcut { unavailable, .. } => unavailable.iter().copied().collect(),
             Self::Text { placeholder } => placeholder.iter().copied().collect(),
             Self::Action { button } => vec![button],
+            Self::EditorEndpoint => vec![
+                "citations-editor-address",
+                "citations-editor-address-description",
+                "citations-editor-copy",
+                "citations-editor-copied",
+            ],
             Self::Toggle { .. } | Self::Library => Vec::new(),
         }
     }
@@ -1277,6 +1304,12 @@ mod tests {
                         }
                     ),
                     Control::Text { .. } => false,
+                    Control::EditorEndpoint => matches!(
+                        row.binding,
+                        Binding::Action {
+                            key: Action::SetEditorEndpoint
+                        }
+                    ),
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
                 // Neither window dims a row by another switch yet.

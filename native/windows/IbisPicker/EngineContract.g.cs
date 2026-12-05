@@ -24,6 +24,9 @@ internal static class EngineMethods
     /// <summary>Open the picker for a destination, or open it again after a reconnect.</summary>
     internal static EngineMethod<PickerOpenRequest, PickerOpenResult> PickerOpen { get; } =
         new("picker/open", true, EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
+    /// <summary>Wait on a separate connection for an editor to open or leave the picker.</summary>
+    internal static EngineMethod<PickerEditorWaitRequest, PickerEditorWaitResult> PickerEditorWait { get; } =
+        new("picker/editor-wait", true, EngineContractJson.Default.PickerEditorWaitRequest, EngineContractJson.Default.PickerEditorWaitResult);
     /// <summary>Open the practice, apart from any library.</summary>
     internal static EngineMethod<PickerPracticeOpenRequest, PickerPracticeResult> PickerPracticeOpen { get; } =
         new("picker/practice-open", true, EngineContractJson.Default.PickerPracticeOpenRequest, EngineContractJson.Default.PickerPracticeResult);
@@ -64,7 +67,7 @@ internal static class EngineMethods
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
         new("diagnostics/report", true, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-preview", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "settings/file", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/editor-wait", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-preview", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "settings/file", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -77,6 +80,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerChangeFormatRequest))]
 [JsonSerializable(typeof(PickerDeliverRequest))]
 [JsonSerializable(typeof(PickerDeliverResult))]
+[JsonSerializable(typeof(PickerEditorWaitRequest))]
+[JsonSerializable(typeof(PickerEditorWaitResult))]
 [JsonSerializable(typeof(PickerFormatPreviewRequest))]
 [JsonSerializable(typeof(PickerFormatPreviewResult))]
 [JsonSerializable(typeof(PickerFormatRequest))]
@@ -714,12 +719,13 @@ internal sealed class FormUnavailableConverter : JsonConverter<FormUnavailable>
 }
 
 [JsonConverter(typeof(FormatFromConverter))]
-public enum FormatFrom { Writing, App, Yours, Suggestion }
+public enum FormatFrom { Editor, Writing, App, Yours, Suggestion }
 
 internal sealed class FormatFromConverter : JsonConverter<FormatFrom>
 {
     internal static FormatFrom? Parse(string? wire) => wire switch
     {
+        "editor" => FormatFrom.Editor,
         "writing" => FormatFrom.Writing,
         "app" => FormatFrom.App,
         "yours" => FormatFrom.Yours,
@@ -729,6 +735,7 @@ internal sealed class FormatFromConverter : JsonConverter<FormatFrom>
 
     internal static string Wire(FormatFrom value) => value switch
     {
+        FormatFrom.Editor => "editor",
         FormatFrom.Writing => "writing",
         FormatFrom.App => "app",
         FormatFrom.Yours => "yours",
@@ -1091,6 +1098,7 @@ public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("give_back"), JsonRequired] bool GiveBack,
     [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("editor")] PickerEditorDelivery? Editor = null,
     [property: JsonPropertyName("html")] string? Html = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null);
 
@@ -1099,6 +1107,16 @@ public sealed partial record PickerDetails(
     [property: JsonPropertyName("locator")] Locator? Locator = null,
     [property: JsonPropertyName("prefix")] string? Prefix = null,
     [property: JsonPropertyName("suffix")] string? Suffix = null);
+
+public sealed partial record PickerEditorDelivery(
+    [property: JsonPropertyName("copy"), JsonRequired] bool Copy);
+
+public sealed partial record PickerEditorWaitRequest(
+    [property: JsonPropertyName("after"), JsonRequired] ulong After);
+
+public sealed partial record PickerEditorWaitResult(
+    [property: JsonPropertyName("generation"), JsonRequired] ulong Generation,
+    [property: JsonPropertyName("request")] ulong? Request = null);
 
 public sealed partial record PickerEmpty(
     [property: JsonPropertyName("kind"), JsonRequired] PickerEmptyKind Kind,
@@ -1495,6 +1513,7 @@ internal sealed class PickerNoticeSurfaceConverter : JsonConverter<PickerNoticeS
 public sealed partial record PickerOpenRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("app")] string? App = null,
+    [property: JsonPropertyName("editor")] ulong? Editor = null,
     [property: JsonPropertyName("file")] string? File = null,
     [property: JsonPropertyName("identity")] string? Identity = null,
     [property: JsonPropertyName("reload")] bool? Reload = null,
@@ -1884,6 +1903,7 @@ internal sealed class ScriptConverter : JsonConverter<Script>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsChangeRequestSet), "set")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetShortcut), "set-shortcut")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetEditorEndpoint), "set-editor-endpoint")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetKey), "set-key")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
@@ -1896,6 +1916,8 @@ public sealed partial record SettingsChangeRequestSet(
     [property: JsonPropertyName("value"), JsonRequired] PreferenceValue Value) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetShortcut(
     [property: JsonPropertyName("binding")] string? Binding = null) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetEditorEndpoint(
+    [property: JsonPropertyName("on"), JsonRequired] bool On) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetKey(
     [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command,
     [property: JsonPropertyName("binding")] string? Binding = null) : SettingsChangeRequest;
@@ -1906,6 +1928,11 @@ public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChang
 public sealed partial record SettingsChangeRequestResetAll : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestUndoReset(
     [property: JsonPropertyName("token"), JsonRequired] ulong Token) : SettingsChangeRequest;
+
+public sealed partial record SettingsEditorEndpoint(
+    [property: JsonPropertyName("on"), JsonRequired] bool On,
+    [property: JsonPropertyName("address")] string? Address = null,
+    [property: JsonPropertyName("note")] string? Note = null);
 
 public sealed partial record SettingsFile(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -2035,6 +2062,7 @@ public sealed partial record SettingsReadRequestRead : SettingsReadRequest;
 public sealed partial record SettingsReadRequestDiscover : SettingsReadRequest;
 
 public sealed partial record SettingsResult(
+    [property: JsonPropertyName("editor_endpoint"), JsonRequired] SettingsEditorEndpoint EditorEndpoint,
     [property: JsonPropertyName("file"), JsonRequired] SettingsFile File,
     [property: JsonPropertyName("keys"), JsonRequired] SettingsKey[] Keys,
     [property: JsonPropertyName("libraries"), JsonRequired] SettingsLibrary[] Libraries,
@@ -2049,7 +2077,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, OnlineActions, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, SettingsFile, ResetSettings, OpenPicker, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, OnlineActions, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, SettingsFile, ResetSettings, OpenPicker, EditorEndpoint, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -2074,6 +2102,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "settings-file" => SettingsRowId.SettingsFile,
         "reset-settings" => SettingsRowId.ResetSettings,
         "open-picker" => SettingsRowId.OpenPicker,
+        "editor-endpoint" => SettingsRowId.EditorEndpoint,
         "key-page" => SettingsRowId.KeyPage,
         "key-peek" => SettingsRowId.KeyPeek,
         "key-format" => SettingsRowId.KeyFormat,
@@ -2119,6 +2148,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.SettingsFile => "settings-file",
         SettingsRowId.ResetSettings => "reset-settings",
         SettingsRowId.OpenPicker => "open-picker",
+        SettingsRowId.EditorEndpoint => "editor-endpoint",
         SettingsRowId.KeyPage => "key-page",
         SettingsRowId.KeyPeek => "key-peek",
         SettingsRowId.KeyFormat => "key-format",

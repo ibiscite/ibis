@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 mod actions;
 pub mod connection;
 mod draft;
+pub mod editors;
 mod format_scope;
 mod practice;
 mod screen_text;
@@ -93,10 +94,19 @@ pub fn open_library(
     }
 }
 
-pub fn open_result(
+/// Where the citation goes for this opening.
+#[derive(Clone, Copy)]
+enum Destination<'a> {
+    App {
+        app: Option<&'a AppId>,
+        site: Option<&'a AppId>,
+    },
+    Editor(&'a editors::Request),
+}
+
+fn open_result(
     path: &Path,
-    app: Option<&AppId>,
-    site: Option<&AppId>,
+    destination: Destination<'_>,
     source: Option<&settings::LibrarySetting>,
     error: Option<EngineError>,
     language: Language,
@@ -185,10 +195,14 @@ pub fn open_result(
             &[("reason", sentence.trim_end_matches('.'))],
         ))
     });
-    let format_scope = format_scope::for_destination(settings, app, site);
+    let (format_scope, app, editor_form) = match destination {
+        Destination::App { app, site } => (format_scope::for_destination(settings, app, site), app, None),
+        Destination::Editor(request) => (format_scope::for_editor(request), None, Some(request.form)),
+    };
     let state = session(
         &format_scope,
         PickerOpening {
+            editor_form,
             library: library.clone(),
             problem: problem.clone(),
             problem_detail,
@@ -220,7 +234,7 @@ pub fn open_result(
                 short_name: word(language, &catalogue::id("locator-short", term), &[]),
             })
             .collect(),
-        paste_enabled: loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        paste_enabled: editor_form.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
         copy_confirmation: word(language, words::COPIED, &[]).replace(
             "⌘V",
             &word(language, "general-paste-key", &[("platform", std::env::consts::OS)]),
@@ -298,6 +312,7 @@ pub struct PickerOpening {
     pub problem: Option<PickerStatus>,
     pub problem_detail: Option<String>,
     pub target_app: Option<String>,
+    editor_form: Option<CitationForm>,
 }
 
 /// What settings choose for the picker, read at each opening and after each
@@ -854,19 +869,20 @@ pub(crate) fn preview(
     entries: &[PickerEntry],
     format: &str,
     keep_order: bool,
+    editor_form: Option<CitationForm>,
     language: Language,
 ) -> PickerPreviewResult {
+    let mut draft = citation_draft(
+        entries.iter().map(|entry| (&entry.row, &entry.details)),
+        format,
+        keep_order,
+    );
+    if let Some(form) = editor_form {
+        draft.form = form;
+    }
     let result = engine
         .citations()
-        .preview(
-            SessionId::PICKER,
-            citation_draft(
-                entries.iter().map(|entry| (&entry.row, &entry.details)),
-                format,
-                keep_order,
-            ),
-            Cancellation::default(),
-        )
+        .preview(SessionId::PICKER, draft, Cancellation::default())
         .and_then(|work| work.run());
     let status = |problem: Problem| {
         use PickerProblemKind as P;
@@ -994,6 +1010,7 @@ pub fn deliver<T>(
             rtf: content.rtf.map(str::to_owned),
             paste,
             give_back: paste && give_back && !linux_paste,
+            editor: None,
         });
         drop(guard);
         engine.citations().invalidate(SessionId::PICKER);

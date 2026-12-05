@@ -12,11 +12,23 @@ pub fn scope_is_current(
     app: Option<&AppId>,
     site: Option<&AppId>,
 ) -> bool {
-    if scope.requires_bibliography {
+    if scope.requires_bibliography || scope.from == FormatFrom::Editor {
         return false;
     }
     let defaults = Settings::default();
     *scope == for_destination(saved.unwrap_or(&defaults), app, site)
+}
+
+pub(super) fn for_editor(request: &super::editors::Request) -> PickerFormatScope {
+    PickerFormatScope {
+        format: Some(request.format.into()),
+        from: FormatFrom::Editor,
+        usual_format: Some(request.format.into()),
+        remembers_for: None,
+        remembered_for: None,
+        project: None,
+        requires_bibliography: false,
+    }
 }
 
 pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> PickerFormatScope {

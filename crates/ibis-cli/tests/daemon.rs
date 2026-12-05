@@ -855,6 +855,149 @@ fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Va
     ]
 }
 
+const INVENTED_EDITOR_TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+fn editor_settings(home: &Home, port: u16) -> PathBuf {
+    let profile = home.config().join(PICKER_PROFILE);
+    std::fs::create_dir_all(&profile).unwrap();
+    let path = profile.join("settings.json");
+    let settings = json!({
+        "schema_version": 2,
+        "library": {"bibtex": home.library()},
+        "editor_endpoint": {"port":port, "token":INVENTED_EDITOR_TOKEN}
+    });
+    std::fs::write(&path, settings.to_string()).unwrap();
+    path
+}
+
+fn editor_http(port: u16, query: &str, headers: &str) -> std::net::TcpStream {
+    let mut socket = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    write!(
+        socket,
+        "GET /{INVENTED_EDITOR_TOKEN}/better-bibtex/cayw?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{headers}\r\n"
+    )
+    .unwrap();
+    socket
+}
+
+fn http_reply(mut socket: std::net::TcpStream) -> String {
+    let mut reply = String::new();
+    socket.read_to_string(&mut reply).unwrap();
+    reply
+}
+
+/// Capture the new wait method while driving the actual HTTP listener and held
+/// picker turn. The editor cannot see a response before the shell's copy.
+fn editor_transcript() -> Vec<Value> {
+    let home = Home::new();
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let settings = editor_settings(&home, port);
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let mut wait = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let idle = wait.call("picker/editor-wait", json!({"after":0}));
+    assert!(idle["request"].is_null());
+    let state = picker.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(state["editor_endpoint"]["on"], true);
+    assert_eq!(
+        state["editor_endpoint"]["address"],
+        format!("http://127.0.0.1:{port}/{INVENTED_EDITOR_TOKEN}/better-bibtex/cayw?format=pandoc")
+    );
+    assert!(http_reply(editor_http(port, "probe=true", "")).ends_with("\r\n\r\nready"));
+    let browser = http_reply(editor_http(
+        port,
+        "format=pandoc",
+        "Origin: https://invented.example\r\n",
+    ));
+    assert!(browser.starts_with("HTTP/1.1 403 "));
+    assert!(!browser.contains(INVENTED_EDITOR_TOKEN));
+
+    let mut editor = editor_http(port, "format=citet&clipboard=1", "");
+    let waiting = shell_turn(&mut wait, "picker/editor-wait", json!({"after":idle["generation"]}));
+    let request = &waiting[1]["engine"]["result"];
+    assert!(request["request"].is_u64(), "{request}");
+    assert!(http_reply(editor_http(port, "format=pandoc", "")).starts_with("HTTP/1.1 409 "));
+    let open = json!({"language":"en-US","editor":request["request"]});
+    let opened = picker.call("picker/open", open.clone());
+    assert_eq!(opened["state"]["screen"]["bar_title"], "Send to Editor");
+    assert_eq!(opened["paste_enabled"], false);
+    let wrong_connection = wait.reply("picker/open", open);
+    assert_eq!(wrong_connection["error"]["data"]["code"], "not-found");
+    let refused = picker.reply("picker/act", json!({"intent":"use-format","id":"apa"}));
+    assert!(refused["error"].is_object());
+
+    let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let preview = &state["preview"];
+    let delivery = json!({
+        "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+        "paste":true, "delivery":"0123456789abcdef0123456789abcdef"
+    });
+    let mut stale = delivery.clone();
+    stale["ticket"] = json!("old-ticket");
+    assert!(picker.reply("picker/deliver", stale)["error"].is_object());
+    let grant = picker.call("picker/deliver", delivery);
+    assert_eq!(grant["text"], r"\citet{lantern}");
+    assert_eq!(grant["editor"]["copy"], true);
+    assert_eq!(grant["paste"], false);
+    editor.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    assert!(editor.read(&mut [0]).is_err_and(|error| matches!(
+        error.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    )));
+    write_frame(&mut picker.input, &json!(true)).unwrap();
+    editor.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert!(http_reply(editor).ends_with("\r\n\r\n\\citet{lantern}"));
+
+    let ended = wait.call("picker/editor-wait", json!({"after":request["generation"]}));
+    assert!(ended["request"].is_null());
+    let cancelled = editor_http(port, "format=pandoc", "");
+    let pending = wait.call("picker/editor-wait", json!({"after":ended["generation"]}));
+    picker.call("picker/open", json!({"language":"en-US", "editor":pending["request"]}));
+    picker.call("picker/act", json!({"intent":"dismiss"}));
+    assert!(http_reply(cancelled).ends_with("\r\n\r\n"));
+
+    let ended = wait.call("picker/editor-wait", json!({"after":pending["generation"]}));
+    let mut revoked = editor_http(port, "format=pandoc", "");
+    let pending = wait.call("picker/editor-wait", json!({"after":ended["generation"]}));
+    assert!(pending["request"].is_u64());
+    let saved = picker.call("settings/change", json!({"operation":"set-editor-endpoint","on":false}));
+    assert_eq!(saved["editor_endpoint"]["on"], false);
+    assert!(saved["editor_endpoint"]["address"].is_null());
+    assert!(
+        !std::fs::read_to_string(settings)
+            .unwrap()
+            .contains(INVENTED_EDITOR_TOKEN)
+    );
+    let mut data = Vec::new();
+    let closed = revoked.read_to_end(&mut data);
+    assert!(matches!(&closed, Ok(0)) || closed.is_err_and(|error| error.kind() == std::io::ErrorKind::ConnectionReset));
+    assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
+    wait.close();
+    picker.close();
+    waiting
+}
+
+#[test]
+fn editor_endpoint_forgets_an_address_when_the_port_is_taken() {
+    let home = Home::new();
+    let occupied = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let path = editor_settings(&home, occupied.local_addr().unwrap().port());
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    picker.call("picker/editor-wait", json!({"after":0}));
+    let state = picker.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(state["editor_endpoint"]["on"], false);
+    assert!(state["editor_endpoint"]["address"].is_null());
+    assert!(state["editor_endpoint"]["note"].as_str().unwrap().contains("port"));
+    assert!(!std::fs::read_to_string(path).unwrap().contains(INVENTED_EDITOR_TOKEN));
+    picker.close();
+}
+
 /// Every shell turn a native app sends, and one refusal per method family,
 /// captured from a private engine on an invented library, checked against the
 /// engine's types and written to `target/shell-replies` for the shells'
@@ -879,6 +1022,7 @@ fn shell_replies_are_captured_for_the_shells() {
         "settings-read",
         shell_turn(engine, "settings/read", json!({"operation":"read"})),
     ));
+    assert_eq!(reply(&transcripts[0].1)["result"]["editor_endpoint"]["on"], false);
     let chosen = json!({"operation":"choose-file","file":library});
     transcripts.push((
         "settings-change.choose-file",
@@ -1108,6 +1252,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_ne!(reply(&page)["result"]["notice"]["kind"], "tip");
     tips.close();
 
+    transcripts.push(("picker-editor-wait", editor_transcript()));
     shell_replies::check_and_write(&transcripts);
 }
 

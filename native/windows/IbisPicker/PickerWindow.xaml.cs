@@ -87,6 +87,7 @@ public sealed partial class PickerWindow : Window
             practiceEngine?.Dispose();
         };
         StartPollingSettings();
+        _ = WaitForEditors();
     }
 
     private void SetInitialSize()
@@ -174,6 +175,7 @@ public sealed partial class PickerWindow : Window
         PickerState? state = null;
         string? problem = null;
         NativeCapture? captured = capture;
+        ulong? editor = editorRequest;
         pasteReady = false;
         try
         {
@@ -183,7 +185,7 @@ public sealed partial class PickerWindow : Window
             if (captured is not null)
                 NativePaste.Choose(captured, choice);
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
-                app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned);
+                app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned, editor: editor);
             if (closing.IsCancellationRequested)
                 return;
 
@@ -195,7 +197,7 @@ public sealed partial class PickerWindow : Window
                 : choice.Preference == AppPaste.CopyOnly ? PickerNoticeCopyReason.CopyOnly
                 : null;
             pasteReady = reason is null;
-            state = opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready
+            state = editor is not null ? opened.State : opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready
                 ? await client.SetCopyPresentationAsync(reason, closing.Token, target?.Name ?? target?.App)
                 : opened.Libraries.Length == 0 ? await PresentWithoutLibrary(client)
                 : opened.State;
@@ -209,6 +211,8 @@ public sealed partial class PickerWindow : Window
             return;
 
         opening = false;
+        if (editor is not null && editor != editorRequest)
+            return;
         bool ready = opened?.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready;
         copyConfirmation = opened?.CopyConfirmation;
 
@@ -515,11 +519,12 @@ public sealed partial class PickerWindow : Window
         InvalidatePreview();
         bool copied;
         bool hidden = false;
+        bool toEditor = editorRequest is not null;
         Delivery? delivered = null;
         // A summon since the engine opened retargets the picker: until it
         // reopens for the new app, Return only copies.
         bool paste = pasteReady && !copyOnly && openedFor is not null && openedFor == capture;
-        uint request = NativePaste.Begin(paste ? openedFor : null);
+        uint request = toEditor ? 0 : NativePaste.Begin(paste ? openedFor : null);
         string? targetName = paste ? openedFor?.Target is { } t ? t.Name ?? t.App : null : null;
         try
         {
@@ -527,8 +532,10 @@ public sealed partial class PickerWindow : Window
             {
                 if (!active || !IsCurrent(source, input))
                     return 0;
-                uint receipt = NativePaste.Write(request, grant, grant.Paste);
-                if (receipt == 0)
+                uint receipt = grant.Editor is { } editor
+                    ? editor.Copy ? NativePaste.Write(NativePaste.Begin(null), grant, paste: false) : 1u
+                    : NativePaste.Write(request, grant, grant.Paste);
+                if (receipt == 0 && grant.Editor is null)
                     return 0;
 
                 // The acknowledgement resets the engine's search. Reset the field
@@ -536,26 +543,26 @@ public sealed partial class PickerWindow : Window
                 input = BeginInput();
                 SetSearchText("");
                 ShowCitation(null);
-                if (grant.Paste)
+                if (grant.Paste || grant.Editor is not null)
                 {
                     // The paste waits for the captured window to come back in front.
                     hidden = true;
-                    HidePopup(returnFocus: true, forDelivery: true);
+                    HidePopup(returnFocus: grant.Paste, forDelivery: true);
                 }
                 return receipt;
             }, async receipt => delivered = await Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token);
         }
-        catch (PickerRequestException)
+        catch (PickerRequestException refusal)
         {
             if (!closing.IsCancellationRequested && input == inputRevision)
             {
                 SetNotice(null);
-                SetStatus("Nothing was copied. Search again.");
+                SetStatus(toEditor ? refusal.Error.Text : "Nothing was copied. Search again.");
             }
             return;
         }
 
-        if (!IsCurrent(source, input))
+        if (toEditor || !IsCurrent(source, input))
             return;
 
         if (!copied)

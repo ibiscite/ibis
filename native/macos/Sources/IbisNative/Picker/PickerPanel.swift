@@ -98,6 +98,11 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     /// Size the picker before placing Peek against it.
     private func followStore() {
+        if let endedEditor, store.editorRequest == endedEditor, !store.isDelivering {
+            self.endedEditor = nil
+            dismiss()
+            return
+        }
         let grid = PickerGrid(s: store.scale)
         fitHeight()
         store.reconcileKeyboardFocus()
@@ -105,6 +110,23 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         peek.appearance = appearance
         peek.show(store.peekRow, beside: frame,
                   grid: grid, visibleFrame: visibleFrame)
+    }
+
+    private var endedEditor: UInt64?
+
+    func summonForEditor(_ request: UInt64) -> Bool {
+        guard !store.isDelivering, !choosingLibrary, !store.isCapturingScreen else { return false }
+        endedEditor = nil
+        dismiss()
+        place(on: NSScreen.main)
+        store.presentForEditor(request)
+        show()
+        return true
+    }
+
+    func editorRequestEnded(_ request: UInt64) {
+        guard shown, store.editorRequest == request else { return }
+        if store.isDelivering { endedEditor = request } else { dismiss() }
     }
 
     deinit {

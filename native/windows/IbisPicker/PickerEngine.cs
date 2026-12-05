@@ -78,9 +78,12 @@ internal sealed class PickerEngine : IDisposable
 
     /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
     public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
-        string? app = null, string? identity = null, string? site = null, bool resume = false, bool? summoned = null) =>
-        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity,
+        string? app = null, string? identity = null, string? site = null, bool resume = false, bool? summoned = null, ulong? editor = null) =>
+        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, Editor: editor, File: file, Identity: identity,
             Reload: reload, Resume: resume, Site: site, Summoned: summoned), cancellation);
+
+    public Task<PickerEditorWaitResult> WaitForEditorAsync(ulong after, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerEditorWait, new PickerEditorWaitRequest(after), cancellation);
 
     /// <summary>Open the practice over the engine's invented sample references, apart from any library.</summary>
     public Task<PickerPracticeResult> PracticeOpenAsync(Language language, CancellationToken cancellation) =>

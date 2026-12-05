@@ -1090,6 +1090,7 @@ name = "ibis-engine"
 version = "0.3.13"
 dependencies = [
  "fluent-bundle",
+ "getrandom 0.4.3",
  "ibis-core",
  "ibis-csl",
  "ibis-os",

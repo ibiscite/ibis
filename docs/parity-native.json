@@ -435,9 +435,9 @@
         },
         {
           "outcome": "Answer a Cite as You Write request from a configured editor with the citation you choose.",
-          "macos": {"state": "open"},
-          "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/EditorRequests.swift"},
+          "windows": {"state": "open", "note": "The native picker uses the editor wait and delivery contract. A Windows run is pending."},
+          "linux": {"state": "open", "note": "The native picker uses the editor wait and delivery contract. A GTK run is pending."}
         }
       ]
     },
