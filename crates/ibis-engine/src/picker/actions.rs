@@ -1,7 +1,7 @@
 use super::{problem_status, word};
 use crate::outputs;
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::ZoteroPresence;
+use ibis_core::contract::settings::{TextSize as Size, ZoteroPresence};
 use ibis_core::contract::{ItemRef, Language};
 use ibis_core::destination::FormatFrom;
 
@@ -16,6 +16,8 @@ pub(super) struct ScreenInput<'a> {
     pub target_app: Option<&'a str>,
     pub query: &'a str,
     pub has_rows: bool,
+    /// The open library holds no references at all.
+    pub library_empty: bool,
     pub highlight: Option<&'a ItemRef>,
     pub entries: &'a [PickerEntry],
     pub can_keep_order: bool,
@@ -28,6 +30,7 @@ pub(super) struct ScreenInput<'a> {
     pub notice: Option<&'a PickerNotice>,
     pub citation_problem: Option<&'a PickerStatus>,
     pub keys: &'a std::collections::BTreeMap<PickerActionId, Vec<String>>,
+    pub text_size: Size,
 }
 
 impl ScreenInput<'_> {
@@ -47,11 +50,11 @@ impl ScreenInput<'_> {
         let format_owner = self
             .scope
             .and_then(|scope| scope.remembers_for.as_deref())
-            .map(|id| self.owner_name(id));
+            .and_then(|id| self.owner_name(id));
         let remembered_format_owner = self
             .scope
             .and_then(|scope| scope.remembered_for.as_deref())
-            .map(|id| self.owner_name(id));
+            .and_then(|id| self.owner_name(id));
         let format_context = self.format_context(
             &format_name,
             format_owner.as_deref(),
@@ -78,12 +81,19 @@ impl ScreenInput<'_> {
         });
         let selected = self.highlight.is_some() && ready;
         let locate = self.library.is_some_and(|library| library.file.is_some() && !ready);
+        let opens_zotero = self
+            .library_problem
+            .is_some_and(|problem| problem.fix == Some(PickerFix::OpenZotero));
         // An editor chose the format; a project's bibliography cannot be proved here.
         let can_format = ready
             && self
                 .scope
                 .is_some_and(|scope| !scope.requires_bibliography && scope.editor.is_none());
-        let text_percent = self.presentation.text_percent.max(100);
+        let (larger, smaller, reset) = (
+            self.text_size != Size::Larger,
+            self.text_size != Size::Smaller,
+            self.text_size != Size::Default,
+        );
         let toggle = self
             .entries
             .iter()
@@ -118,13 +128,13 @@ impl ScreenInput<'_> {
             (DismissNotice, w("picker-native-notice-dismiss"), "palette-citation", dismissible, NoNotice),
             (AllowPaste, w(PickerFix::AllowPaste.label_id()), "", notice_command == Some(AllowPaste), NoNotice),
             (Library, w("picker-library-region"), "palette-library", self.library.is_some(), LibraryRequired),
-            (OpenSource, w("picker-native-open-source"), "palette-library", ready, LibraryRequired),
+            (OpenSource, w("picker-native-open-source"), "palette-library", ready || opens_zotero, LibraryRequired),
             (LocateLibrary, w(PickerFix::LocateLibrary.label_id()), "palette-library", locate, NoMissingFile),
             (ChooseLibrary, w(PickerFix::ChooseLibrary.label_id()), "palette-library", true, LibraryRequired),
             (Reload, w(PickerFix::ReloadLibrary.label_id()), "palette-library", self.library.is_some(), LibraryRequired),
-            (LargerText, w("picker-native-text-larger"), "palette-ibis", text_percent < 200, TextSize),
-            (SmallerText, w("picker-native-text-smaller"), "palette-ibis", text_percent > 100, TextSize),
-            (ResetTextSize, w("picker-native-text-reset"), "palette-ibis", text_percent != 100, TextSize),
+            (LargerText, w("picker-native-text-larger"), "palette-ibis", larger, TextSize),
+            (SmallerText, w("picker-native-text-smaller"), "palette-ibis", smaller, TextSize),
+            (ResetTextSize, w("picker-native-text-reset"), "palette-ibis", reset, TextSize),
             (Settings, w("app-tray-settings"), "palette-ibis", true, LibraryRequired),
             (Actions, w("palette-actions-title"), "", true, LibraryRequired),
             (Copy, copy, "", self.can_deliver, NoCitation),
@@ -189,7 +199,7 @@ impl ScreenInput<'_> {
                 Some(library) if library.condition == PickerLibraryCondition::Missing => (
                     E::Missing,
                     word(lang, "picker-native-library-missing", &[("name", &library.name)]),
-                    Some(w("picker-native-missing-hint")),
+                    None,
                     Some(LocateLibrary),
                     Some(ChooseLibrary),
                     true,
@@ -203,8 +213,12 @@ impl ScreenInput<'_> {
                         self.library_problem_detail
                             .map_or_else(|| w("picker-native-library-unreadable-hint"), str::to_owned),
                     ),
-                    Some(ChooseLibrary),
-                    locate.then_some(LocateLibrary),
+                    Some(if opens_zotero { OpenSource } else { ChooseLibrary }),
+                    if opens_zotero {
+                        Some(ChooseLibrary)
+                    } else {
+                        locate.then_some(LocateLibrary)
+                    },
                     true,
                 ),
                 Some(library) if !self.query.trim().is_empty() => (
@@ -213,6 +227,14 @@ impl ScreenInput<'_> {
                     Some(w("picker-no-matches-hint")),
                     Some(ClearSearch),
                     Some(OpenSource),
+                    false,
+                ),
+                Some(library) if self.library_empty => (
+                    E::NewLibrary,
+                    word(lang, "library-empty-title", &[("name", &library.name)]),
+                    Some(w("setup-empty-line")),
+                    Some(OpenSource),
+                    Some(ChooseLibrary),
                     false,
                 ),
                 Some(_) => (
@@ -227,7 +249,8 @@ impl ScreenInput<'_> {
             let action = |id| {
                 let mut action = actions.iter().find(|action| action.id == id)?.clone();
                 match (kind, id) {
-                    (E::NoMatches, OpenSource) => action.label = w("picker-native-open-library"),
+                    (E::NoMatches | E::NewLibrary, OpenSource) => action.label = w("picker-native-open-library"),
+                    (E::Unreadable, OpenSource) => action.label = w("picker-open-zotero"),
                     (E::PracticeOffer, ChooseLibrary) => action.label = w("setup-own-library"),
                     _ => {}
                 }
@@ -319,13 +342,16 @@ impl ScreenInput<'_> {
         }
     }
 
-    fn owner_name(&self, id: &str) -> String {
+    /// An app's readable name: the shell's for the app in front, else the
+    /// destination table's. An ID alone, such as a bundle ID, is never shown.
+    fn owner_name(&self, id: &str) -> Option<String> {
         if self.target_app.is_some_and(|app| app.eq_ignore_ascii_case(id))
             && let Some(name) = &self.presentation.target_name
         {
-            return name.clone();
+            return Some(name.clone());
         }
-        id.to_owned()
+        ibis_core::destination::lookup(&ibis_core::destination::AppId::named(id, crate::SYSTEM))
+            .map(|app| app.name.to_owned())
     }
 }
 

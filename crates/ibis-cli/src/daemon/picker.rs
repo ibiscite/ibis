@@ -25,7 +25,7 @@ pub(crate) trait Wire {
     fn acknowledgement(&mut self) -> io::Result<bool>;
 }
 
-fn deadline() -> Instant {
+pub(super) fn deadline() -> Instant {
     Instant::now() + Duration::from_millis(PASTE_DEADLINE_MS) + ACK_GRACE
 }
 
@@ -99,6 +99,40 @@ impl Pipes {
         Self {
             frames,
             out: io::stdout(),
+        }
+    }
+}
+
+impl Pipes {
+    /// The shell's word on its clipboard write, waiting at most `slice`:
+    /// `None` while it has not come and `until` has not passed.
+    pub(crate) fn acknowledgement_by(&mut self, until: Instant, slice: Duration) -> io::Result<Option<bool>> {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        match self.frames.recv_timeout(left.min(slice)) {
+            Ok(frame) => serde_json::from_value(frame?.ok_or(io::ErrorKind::UnexpectedEof)?)
+                .map(Some)
+                .map_err(io::Error::other),
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(io::ErrorKind::UnexpectedEof.into()),
+        }
+    }
+
+    /// Send a delivery's grant. The shell must take it before the engine
+    /// stops waiting for its acknowledgement: a shell that stops reading
+    /// cannot keep the relay, and the delivery fence it holds, waiting.
+    pub(crate) fn send_in_time(&mut self, message: &Value) -> io::Result<()> {
+        let (done, written) = mpsc::sync_channel(1);
+        let message = message.clone();
+        std::thread::spawn(move || {
+            let written = protocol::write_frame(&mut io::stdout().lock(), &message).map_err(super::frame_error);
+            let _ = done.send(written);
+        });
+        match written.recv_timeout(deadline().saturating_duration_since(Instant::now())) {
+            Ok(written) => written,
+            Err(_) => Err(io::ErrorKind::TimedOut.into()),
         }
     }
 }

@@ -3,7 +3,10 @@
 
 namespace IbisPicker;
 
-internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, SetEditorEndpoint }
+internal sealed record Onboarding(string Back, string Done, string Next, string Progress, OnboardingStep[] Steps, string Title);
+internal sealed record OnboardingStep(OnboardingStepId Id, string Line, SettingsRow[] Rows, string Title);
+internal enum OnboardingStepId { Library, Paste, Shortcut, Try }
+internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, SetEditorEndpoint, OpenSettingsFile, ResetSettings, OpenPicker }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -19,7 +22,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates, EditorEndpoint }
+internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates, EditorEndpoint, SettingsFile }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -379,6 +382,39 @@ internal static partial class SettingsDeclaration {
                             SettingsRowId.Density,
                             "picker-native-density",
                             ["settings-density-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowAuthors),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-authors-line",
+                            "settings-row-authors-line",
+                            SettingsRowId.RowAuthors,
+                            "settings-row-authors",
+                            ["settings-row-details-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowYear),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-year-line",
+                            "settings-row-year-line",
+                            SettingsRowId.RowYear,
+                            "settings-row-year",
+                            ["settings-row-details-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowVenue),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-venue-line",
+                            "settings-row-venue-line",
+                            SettingsRowId.RowVenue,
+                            "settings-row-venue",
+                            ["settings-row-details-words"]
                         )
                     ],
                     "picker-native-settings-picker"
@@ -390,12 +426,99 @@ internal static partial class SettingsDeclaration {
         ),
     ];
 
+    internal static readonly Onboarding Onboarding = new Onboarding(
+        "onboarding-back",
+        "onboarding-done",
+        "onboarding-next",
+        "onboarding-progress",
+        [
+            new OnboardingStep(
+                OnboardingStepId.Library,
+                "setup-sources-line",
+                [
+                    new SettingsRow(
+                        new SettingsBinding.Action(SettingsAction.ChooseLibrary),
+                        SettingsCapability.Always,
+                        new SettingsControl.Library(),
+                        null,
+                        "picker-native-settings-library-description",
+                        "picker-native-settings-library-description",
+                        SettingsRowId.Library,
+                        "picker-library-region",
+                        [
+                            "picker-find-source-unnamed",
+                            "picker-native-settings-replace-library",
+                            "palette-words-choose-source"
+                        ]
+                    )
+                ],
+                "setup-sources-title"
+            ),
+            new OnboardingStep(
+                OnboardingStepId.Paste,
+                "onboarding-paste-line",
+                [],
+                "onboarding-paste-title"
+            ),
+            new OnboardingStep(
+                OnboardingStepId.Shortcut,
+                "onboarding-shortcut-line",
+                [
+                    new SettingsRow(
+                        new SettingsBinding.Native(SettingsNative.OpeningShortcut),
+                        SettingsCapability.Always,
+                        new SettingsControl.Shortcut(true, null),
+                        null,
+                        "settings-shortcut-edge",
+                        "settings-shortcut-edge-line",
+                        SettingsRowId.Shortcut,
+                        "picker-native-open",
+                        ["settings-shortcut-words", "shortcuts-use-default"]
+                    )
+                ],
+                "onboarding-shortcut-title"
+            ),
+            new OnboardingStep(
+                OnboardingStepId.Try,
+                "onboarding-try-line",
+                [
+                    new SettingsRow(
+                        new SettingsBinding.Action(SettingsAction.OpenPicker),
+                        SettingsCapability.Always,
+                        new SettingsControl.Action("picker-native-open"),
+                        null,
+                        "onboarding-try-help",
+                        "onboarding-try-help",
+                        SettingsRowId.OpenPicker,
+                        "onboarding-try-label",
+                        []
+                    )
+                ],
+                "onboarding-try-title"
+            )
+        ],
+        "onboarding-title"
+    );
+
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
         ["en-US"] = new() {
             ["app-tray-settings"] = "Settings…",
             ["general-density-comfortable"] = "Comfortable",
             ["general-density-compact"] = "Compact",
             ["general-rows-description"] = "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
+            ["onboarding-back"] = "Back",
+            ["onboarding-done"] = "Done",
+            ["onboarding-next"] = "Continue",
+            ["onboarding-paste-line"] = "Return pastes the citation into the app you came from. Alt+Return copies it instead.",
+            ["onboarding-paste-title"] = "Ibis pastes for you",
+            ["onboarding-progress"] = "Step {IBIS_VALUE} of {IBIS_COUNT}",
+            ["onboarding-shortcut-line"] = "Press the shortcut wherever you write. Choose another if an app already uses it.",
+            ["onboarding-shortcut-title"] = "Open Ibis from any app",
+            ["onboarding-title"] = "Welcome to Ibis",
+            ["onboarding-try-help"] = "Opens Ibis, as the shortcut does.",
+            ["onboarding-try-label"] = "Search your library",
+            ["onboarding-try-line"] = "Type a few words of a title or an author, then press Enter.",
+            ["onboarding-try-title"] = "Try it",
             ["palette-actions-title"] = "Actions",
             ["palette-peek"] = "Peek at Reference",
             ["palette-words-choose-source"] = "library file bib zotero open switch change",
@@ -429,16 +552,38 @@ internal static partial class SettingsDeclaration {
             ["settings-key-words"] = "shortcut key keyboard hotkey accelerator binding",
             ["settings-look"] = "Appearance",
             ["settings-picker-keys"] = "In the picker",
+            ["settings-row-authors"] = "Show authors",
+            ["settings-row-authors-line"] = "Each result names who wrote it under its title.",
+            ["settings-row-details-words"] = "row details byline authors year date journal venue website site show hide",
+            ["settings-row-venue"] = "Show journal or site",
+            ["settings-row-venue-line"] = "Each result names where it appeared, such as its journal or website.",
+            ["settings-row-year"] = "Show year",
+            ["settings-row-year-line"] = "Each result shows its date at the end of its row.",
             ["settings-shortcut-edge"] = "Ctrl+Shift+Y also opens Collections in Microsoft Edge; Ibis takes it while running. Change it here if you use Collections.",
             ["settings-shortcut-edge-line"] = "Ctrl+Shift+Y also opens Edge Collections; change it here if you use them.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
             ["settings-shortcuts"] = "Shortcuts",
             ["setup-samples"] = "Try Sample References",
+            ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
+            ["setup-sources-title"] = "Where do your references live?",
             ["shortcuts-use-default"] = "Use Default",
             ["open"] = "Open Ibis",
             ["choose"] = "Choose Library…",
             ["settings"] = "Settings…",
             ["quit"] = "Quit Ibis",
+            ["paste"] = "Paste into {IBIS_VALUE}",
+            ["copied"] = "Copied. Press ⌘V to paste.",
+            ["copiedWithReason"] = "Copied. {IBIS_VALUE} Press ⌘V to paste.",
+            ["copiedClipboardChanged"] = "Copied. The clipboard changed since. Copy the citation again.",
+            ["pasteOff"] = "Pasting is off in Settings.",
+            ["pasteNoTarget"] = "There’s no app to paste into.",
+            ["pasteCopyOnly"] = "Automatic paste is unavailable in this app.",
+            ["pasteTargetChanged"] = "The target app or window changed.",
+            ["pasteSecureField"] = "This field hides what you type.",
+            ["pasteUnavailable"] = "Ibis couldn’t confirm where the text would go.",
+            ["pasteCtrlHeld"] = "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
+            ["pasteVHeld"] = "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
+            ["pasteCtrlAndVHeld"] = "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
         },
     };
 }

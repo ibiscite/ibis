@@ -13,7 +13,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("checkForUpdates", "app-tray-update"),
         ("settingsSaveFailed", "settings-choice-failed"),
         ("settingsReadFailed", "picker-native-settings-read-failed"),
-        ("largerText", "backup-setting-larger-text"),
+        ("settingsResetConfirm", "settings-reset-all-confirm"),
+        ("settingsResetConfirmButton", "settings-reset-all-confirm-button"),
         ("settingsReplaceLibrary", "picker-native-settings-replace-library"),
         ("settingsPasteReady", "picker-native-settings-paste-ready"),
         (
@@ -124,6 +125,9 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("pasteSecureField", "picker-native-paste-secure-field"),
         ("pasteSecureInput", "picker-native-paste-secure-input"),
         ("pasteUnavailable", "picker-native-paste-unavailable"),
+        ("pasteCtrlHeld", "picker-native-paste-ctrl-held"),
+        ("pasteVHeld", "picker-native-paste-v-held"),
+        ("pasteCtrlAndVHeld", "picker-native-paste-ctrl-and-v-held"),
         ("pasteNoPermission", "picker-native-paste-no-permission"),
         (
             "pasteAccessibilityRequired",

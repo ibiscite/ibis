@@ -944,7 +944,7 @@ mod tests {
 
     #[test]
     fn an_outside_edit_during_a_save_is_never_overwritten() {
-        for outside in [br#"{"larger_text":true}"#.as_slice(), b"{ still editing"] {
+        for outside in [br#"{"text_size":"larger"}"#.as_slice(), b"{ still editing"] {
             let (directory, owner) = owner();
             density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
             let path = directory.path().join("settings.json");
@@ -980,12 +980,15 @@ mod tests {
             .unwrap_or_else(|| panic!("watch"));
         assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         // Replacing the inode must keep observing this filename.
-        replace(&first, br#"{"larger_text":true}"#);
-        assert_eq!(next(&edits).settings.portable.larger_text, Some(true));
+        replace(&first, br#"{"text_size":"larger"}"#);
+        assert_eq!(
+            next(&edits).settings.portable.text_size,
+            Some(ibis_core::contract::settings::TextSize::Larger)
+        );
         let replacement = directory.path().join("replacement");
         std::os::unix::fs::symlink(&second, &replacement).unwrap_or_else(|error| panic!("{error}"));
         std::fs::rename(&replacement, &path).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(next(&edits).settings.portable.larger_text, None);
+        assert_eq!(next(&edits).settings.portable.text_size, None);
         replace(&second, br#"{"menu_bar":false}"#);
         assert_eq!(next(&edits).settings.portable.menu_bar, Some(false));
         owner.close();

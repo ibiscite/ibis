@@ -495,7 +495,7 @@ impl<'a> Connection<'a> {
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
                 let engine = self.services.engine;
                 let mut checked = None;
-                let saved = {
+                let mut saved = {
                     let opened = self.opened();
                     settings::native::change_settings(request, &self.owner(), opened.as_ref(), |library| {
                         // Validate a replacement off to the side so the current picker ticket stays usable.
@@ -510,10 +510,13 @@ impl<'a> Connection<'a> {
                 if checked.is_some() {
                     self.checked = checked;
                 }
-                // A changed key reaches the open picker's next reply.
-                self.session
-                    .set_keys(saved.keys.iter().map(|key| (key.command, key.keys.clone())).collect());
-                let mut saved = saved;
+                // A changed key, size or row detail reaches the open picker's next reply.
+                // A changed format does not: the shown preview stops delivering, as for any
+                // format chosen in Settings while the picker is open.
+                if let Ok(settings) = self.owner().read().cites() {
+                    self.session
+                        .set_choices(&self.engine, settings.portable.picker_choices());
+                }
                 if let Some(editors) = self.editors() {
                     // The listener follows the switch before Settings hears back.
                     editors.apply();
@@ -523,6 +526,9 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::SettingsSearch => {
                 answer::<shell_methods::SettingsSearch>(params, |request| Ok(settings::declaration::search(&request)))
+            }
+            ShellMethod::SettingsFile => {
+                answer::<shell_methods::SettingsFile>(params, |_request| settings::native::settings_file(&self.owner()))
             }
             ShellMethod::Diagnostics => {
                 answer::<shell_methods::Diagnostics>(params, |request| self.diagnostics(request))
@@ -664,9 +670,9 @@ impl<'a> Connection<'a> {
             self.start_check(source);
         }
         let recent = self.history().recent(&self.settings, self.target.as_ref());
-        // Each opening reads the keys settings give the picker's commands.
+        // Each opening reads what settings choose for the picker.
         if let Ok(saved) = settings::load(&self.settings).cites() {
-            self.session.set_keys(saved.portable.picker_keys());
+            self.session.set_choices(&self.engine, saved.portable.picker_choices());
         }
         if resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
@@ -723,7 +729,11 @@ impl<'a> Connection<'a> {
 
     fn open_practice(&mut self, request: PickerPracticeOpenRequest) -> Result<PickerPracticeResult, EngineError> {
         self.language = request.language;
-        let (practice, result) = PickerPractice::open(request.language)?;
+        let choices = settings::load(&self.settings)
+            .cites()
+            .map(|saved| saved.portable.picker_choices())
+            .unwrap_or_default();
+        let (practice, result) = PickerPractice::open(request.language, choices)?;
         self.engine.citations().invalidate(SessionId::PICKER);
         self.practice = Some(practice);
         Ok(result)

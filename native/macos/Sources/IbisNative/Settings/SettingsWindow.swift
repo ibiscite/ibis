@@ -18,14 +18,15 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
          chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
          reloadLibrary: @escaping () -> Void = {},
          updates: UpdateStatus? = nil,
-         applied: @escaping (SettingsResult, Bool) -> Void) {
+         openFile: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+         applied: @escaping (SettingsResult) -> Void) {
         let libraries = libraries ?? LibrarySources()
         self.shortcuts = shortcuts
         self.loginItem = loginItem
         let model = SettingsModel(engine: engine, libraries: libraries, pasteAccess: pasteAccess,
-                                  defaults: defaults, updates: updates) { [weak shortcuts] saved, resetText in
+                                  defaults: defaults, updates: updates, openFile: openFile) { [weak shortcuts] saved in
             shortcuts?.restore(saved.shortcut)
-            applied(saved, resetText)
+            applied(saved)
         }
         self.model = model
         let window = SettingsHostWindow(shortcuts: shortcuts)
@@ -86,18 +87,19 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         return reviewTextSize != nil
     }
 
-    var reviewTextSize: Bool? { model.busy ? nil : model.saved?.preferences.largerText }
+    var reviewTextSize: Bool? { model.busy ? nil : model.saved.map { $0.preferences.textSize == .larger } }
 
     var reviewReadFailed: Bool { !model.busy && model.saved == nil && model.problem != nil }
 
-    func useLargerTextForReview() { model.change(.largerText, .boolean(true)) }
+    func useLargerTextForReview() { model.change(.textSize, .string(TextSize.larger.rawValue)) }
 
     func searchForReview(_ query: String) { model.query = query }
 
     var reviewMatches: [SettingsMatch] { model.matches }
 
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
-    func didSelectLibrary(_ saved: SettingsResult) { model.confirmLibrary(saved) }
+    /// Settings saved elsewhere, such as a library chosen or a text size stepped in the picker.
+    func didSave(_ saved: SettingsResult) { model.confirmSaved(saved) }
 }
 
 @MainActor
@@ -160,6 +162,8 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var saved: SettingsResult?
     @Published private(set) var busy = false
     @Published private(set) var problem: String?
+    /// The settings file, named even when it cannot be read so it can be repaired.
+    @Published private(set) var file: SettingsFile?
     @Published private(set) var pasteGranted = false
     @Published var pane: SettingsPane
     @Published var query = "" { didSet { if query != oldValue { highlighted = matches.first?.id } } }
@@ -169,12 +173,14 @@ final class SettingsModel: ObservableObject {
     /// The row a search led to: scrolled into view and tinted for a moment.
     @Published var revealed: SettingsReveal?
     private static let paneKey = "SettingsPane"
-    private var libraryRevision = 0
+    /// Counts saves made outside this window, so an older reply here reads again.
+    private var savedElsewhere = 0
     private let engine: EngineClient
     private let libraries: LibrarySources
     private let pasteAccess: () -> Bool
     private let defaults: PreferenceStore
-    private let applied: (SettingsResult, Bool) -> Void
+    private let openFile: (URL) -> Void
+    private let applied: (SettingsResult) -> Void
     /// The updater, in builds that have one.
     let updates: UpdateStatus?
     var capabilities: SettingsCapabilities { SettingsCapabilities(updates: updates != nil) }
@@ -183,9 +189,11 @@ final class SettingsModel: ObservableObject {
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
          defaults: PreferenceStore = UserDefaults.standard,
          updates: UpdateStatus? = nil,
-         applied: @escaping (SettingsResult, Bool) -> Void) {
+         openFile: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+         applied: @escaping (SettingsResult) -> Void) {
         self.engine = engine
         self.updates = updates
+        self.openFile = openFile
         self.libraries = libraries ?? LibrarySources()
         self.pasteAccess = pasteAccess
         self.defaults = defaults
@@ -238,7 +246,7 @@ final class SettingsModel: ObservableObject {
 
     func change(_ key: SettingsPreference, _ value: PreferenceValue) {
         guard saved != nil else { return }
-        send(resettingText: key == .largerText, confirming: { $0.preferences.value(key) == value }) { [engine] in
+        send(confirming: { $0.preferences.value(key) == value }) { [engine] in
             try await engine.setPreference(key, value)
         }
     }
@@ -279,44 +287,59 @@ final class SettingsModel: ObservableObject {
         send { [engine] in try await engine.setKey(command, binding) }
     }
 
-    func confirmLibrary(_ reply: SettingsResult) {
-        libraryRevision += 1
-        useSaved(reply, resetText: false)
+    /// Opens the one settings file in the app that edits JSON here.
+    func openSettingsFile() {
+        Task {
+            guard let file = try? await engine.settingsFile() else {
+                problem = PickerWords.text(.settingsReadFailed)
+                return
+            }
+            self.file = file
+            openFile(URL(fileURLWithPath: file.path))
+        }
     }
 
-    private func useSaved(_ reply: SettingsResult, resetText: Bool) {
+    /// Puts every setting back; the reply re-registers the opening shortcut.
+    func resetAll() { send { [engine] in try await engine.resetSettings() } }
+
+    func confirmSaved(_ reply: SettingsResult) {
+        savedElsewhere += 1
+        useSaved(reply)
+    }
+
+    private func useSaved(_ reply: SettingsResult) {
         saved = reply
+        file = reply.file
         libraries.read(reply.libraries.first)
-        applied(reply, resetText)
+        applied(reply)
     }
 
-    private func send(resettingText: Bool = false, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil,
+    private func send(confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil,
                       request: @escaping () async throws -> SettingsResult) {
         guard !busy else { return }
         busy = true
         problem = nil
-        let revision = libraryRevision
+        let revision = savedElsewhere
         Task {
             defer { busy = false }
             var reply = try? await request()
-            if matches != nil, reply == nil || revision != libraryRevision {
-                // Resolve a lost reply or refresh after a concurrent library choice.
-                let latestRevision = libraryRevision
+            if (matches != nil && reply == nil) || revision != savedElsewhere {
+                // Resolve a lost reply, or refresh after a library choice or picker save meanwhile.
+                let latestRevision = savedElsewhere
                 let latest = try? await engine.readSettings()
-                guard latestRevision == libraryRevision else { return }
+                guard latestRevision == savedElsewhere else { return }
                 // If the write replied, keep the newer library snapshot when refresh fails.
                 guard latest != nil || reply == nil else { return }
                 reply = latest
-            } else {
-                guard revision == libraryRevision else { return }
             }
 
             if let reply {
                 let confirmed = matches?(reply) ?? true
-                useSaved(reply, resetText: resettingText && confirmed)
+                useSaved(reply)
                 if !confirmed { problem = PickerWords.text(.settingsSaveFailed) }
             } else {
-                if revision == libraryRevision { saved = nil }
+                if revision == savedElsewhere { saved = nil }
+                if saved == nil { file = try? await engine.settingsFile() }
                 let wording: PickerWord = matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed
                 problem = PickerWords.text(wording)
             }

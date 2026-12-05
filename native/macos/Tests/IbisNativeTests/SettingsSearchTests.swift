@@ -35,7 +35,7 @@ final class SettingsSearchTests: XCTestCase {
 
     func testRevealOpensThePaneAndClearsTheSearch() throws {
         let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
-        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _, _ in }
+        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in }
         model.query = SettingsDeclaration.text(SettingsDeclaration.density.label)
         let match = try XCTUnwrap(model.matches.first)
         model.reveal(match)
@@ -46,7 +46,7 @@ final class SettingsSearchTests: XCTestCase {
 
     func testArrowsChooseWhichResultReturnOpens() throws {
         let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
-        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _, _ in }
+        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in }
         model.query = "paste"
         let matches = model.matches
         XCTAssertGreaterThan(Set(matches.map(\.pane)).count, 1, "The review query reaches more than one pane")
@@ -70,7 +70,7 @@ final class SettingsSearchTests: XCTestCase {
     func testRemembersThePaneInItsStore() {
         let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
         let defaults = TestDefaults()
-        SettingsModel(engine: engine, defaults: defaults) { _, _ in }.choose(.libraries)
-        XCTAssertEqual(SettingsModel(engine: engine, defaults: defaults) { _, _ in }.pane, .libraries)
+        SettingsModel(engine: engine, defaults: defaults) { _ in }.choose(.libraries)
+        XCTAssertEqual(SettingsModel(engine: engine, defaults: defaults) { _ in }.pane, .libraries)
     }
 }
