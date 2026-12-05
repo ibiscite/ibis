@@ -613,10 +613,13 @@ impl<'a> Connection<'a> {
         if resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
         }
-        if !request.resume {
+        let fresh = request.summoned.unwrap_or(!request.resume);
+        if fresh {
             if let Ok((_, prior)) = self.owner().change(|saved| {
-                let prior = saved.device.picker_notices.clone();
-                saved.device.picker_notices.previous_opening_offered = false;
+                let memory = &mut saved.device.picker_notices;
+                memory.openings = memory.openings.saturating_add(1).min(4);
+                let prior = memory.clone();
+                memory.previous_opening_offered = false;
                 Ok::<_, settings::SettingsError>(prior)
             }) {
                 self.session.begin_notices(prior);
@@ -652,10 +655,61 @@ impl<'a> Connection<'a> {
         // fresh as its opening; one still loading leaves the file alone.
         self.saved = (!ready).then(|| (PickerDraft::default(), Instant::now()));
         if ready {
+            if fresh {
+                self.milestone();
+            }
             self.keep();
         }
         self.paste_at_opening = result.paste_enabled && ready;
+        let mut result = result;
+        if self.session.has_remark() {
+            result.state = self.session.refresh(&self.engine);
+        }
         Ok(result)
+    }
+
+    fn milestone(&mut self) {
+        let references = self.engine.health().ok().map_or(0, |(_, libraries)| {
+            libraries.iter().map(|library| library.objects).sum()
+        });
+        let milestone = [
+            (10_000, "delight-library10000"),
+            (1_000, "delight-library1000"),
+            (100, "delight-library100"),
+        ]
+        .into_iter()
+        .find(|(threshold, _)| references >= *threshold);
+        let Ok((_, remark)) = self.owner().change(|saved| {
+            if !saved.portable.small_surprises() {
+                return Ok::<_, settings::SettingsError>(None);
+            }
+            if let Some(count) = saved
+                .device
+                .delights
+                .as_mut()
+                .and_then(|delights| delights.citation_milestone.take())
+            {
+                return Ok(crate::catalogue::count_in(
+                    self.language,
+                    "delight-citation",
+                    count as usize,
+                ));
+            }
+            let Some((threshold, id)) = milestone else {
+                return Ok(None);
+            };
+            let delights = saved.device.delights.get_or_insert_default();
+            if threshold <= delights.library_milestone {
+                return Ok(None);
+            }
+            delights.library_milestone = threshold;
+            Ok(Some(super::word(self.language, id, &[])))
+        }) else {
+            return;
+        };
+        if let Some(text) = remark {
+            self.session.set_remark(text);
+        }
     }
 
     fn open_practice(&mut self, request: PickerPracticeOpenRequest) -> Result<PickerPracticeResult, EngineError> {
@@ -671,6 +725,11 @@ impl<'a> Connection<'a> {
     }
 
     fn act(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        let before = matches!(
+            intent,
+            PickerIntent::Type { .. } | PickerIntent::InputUsed { mouse: false, .. }
+        )
+        .then(|| self.session.notice_memory().retired.clone());
         if let PickerIntent::NoticeFeedback {
             opening,
             prompt,
@@ -688,15 +747,39 @@ impl<'a> Connection<'a> {
             self.session.suppress_notices();
             return Err(ErrorCode::SourceUnavailable.into());
         }
+        let intent = match intent {
+            PickerIntent::ScreenText { lines } => self.session.screen_text(&lines)?,
+            intent => Some(intent),
+        };
         // Typing replaces the rows, so it takes up what a check found;
         // every other intent acts on the rows the shell last showed.
-        if let PickerIntent::Type { query } = &intent
+        if let Some(PickerIntent::Type { query }) = &intent
             && super::session::accepts_query(query)
             && self.take_found(false)
         {
             self.session.refresh(&self.engine);
         }
-        let state = self.session.act(&self.engine, intent)?;
+        let state = match intent {
+            Some(intent) => self.session.act(&self.engine, intent)?,
+            None => self.session.state(&self.engine),
+        };
+        if let Some(before) = before {
+            let mut learned = self
+                .session
+                .notice_memory()
+                .retired
+                .difference(&before)
+                .copied()
+                .peekable();
+            if learned.peek().is_some() {
+                let _ = self.owner().change(|saved| {
+                    for prompt in learned {
+                        saved.device.picker_notices.retire(prompt);
+                    }
+                    Ok::<_, settings::SettingsError>(())
+                });
+            }
+        }
         self.keep();
         Ok(state)
     }
@@ -808,6 +891,15 @@ impl<'a> Connection<'a> {
                 if copied? {
                     let (settings, target) = (self.settings.clone(), self.target.clone());
                     self.history().record(&settings, target.as_ref(), &items);
+                    let _ = self.owner().change(|saved| {
+                        let surprises = saved.portable.small_surprises();
+                        let delights = saved.device.delights.get_or_insert_default();
+                        delights.paste_count = delights.paste_count.saturating_add(1);
+                        if surprises && matches!(delights.paste_count, 1 | 10 | 100 | 1_000 | 10_000) {
+                            delights.citation_milestone = Some(delights.paste_count);
+                        }
+                        Ok::<_, settings::SettingsError>(())
+                    });
                     self.session.delivered();
                     self.keep();
                 } else {

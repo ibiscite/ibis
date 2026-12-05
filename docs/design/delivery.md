@@ -34,6 +34,12 @@ A remark's eight seconds count only while visible. Hiding it keeps
 the remaining time for that notice identity; a different remark starts fresh.
 Remarks and Undo use the same pauseable timeout in `ui/timers`.
 
+From the fourth picker opening, a mouse action can teach its current key.
+Clicking the search field can teach author and year filters, commands, or page
+shorthand. The engine chooses at most one tip per opening, retires a tip after
+two showings or when the person uses its key or syntax, and clears it on typing.
+Library and citation milestones use the same notice line when Small surprises is on.
+
 - "Pasted" or "Copied" shows after the picker hides, in a window that never takes focus: one card near the top centre on every system, ignoring the pointer. What was copied is the hero: the citation in the text colour at body size, monospaced. Above it a quiet secondary line says what happened ("Copied", "Pasted into Word" or the reason). A green check in a soft green circle, centred on both lines, confirms success. A long reason wraps and is never clipped; the citation stays one line, ending in "…" with "+4 more" in view. The notice follows the chosen appearance.
 - **Plugin note**: the first paste into a word processor (Word, LibreOffice, Pages) adds a line under the citation and stays nine seconds: if this document uses a reference manager's plugin, insert with the plugin. Once per app, remembered in the per-app file, reset by Clear. It depends only on the app ID; Ibis cannot see the document, and browsers are skipped because the note is kept per app and a browser holds every site.
 - A suggested format supplements a copy-only receipt in that same card ("Suggested APA · Change"). The heading always keeps "Copied", the reason and the paste instruction. Copying alone does not accept the suggestion or spend the first-paste explanation.

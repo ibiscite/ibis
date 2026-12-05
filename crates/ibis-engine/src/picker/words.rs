@@ -13,8 +13,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("checkForUpdates", "app-tray-update"),
         ("settingsSaveFailed", "settings-choice-failed"),
         ("settingsReadFailed", "picker-native-settings-read-failed"),
-        ("settingsResetConfirm", "settings-reset-all-confirm"),
-        ("settingsResetConfirmButton", "settings-reset-all-confirm-button"),
         ("settingsReplaceLibrary", "picker-native-settings-replace-library"),
         ("settingsPasteReady", "picker-native-settings-paste-ready"),
         (
@@ -136,6 +134,12 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("pasteNoPermission", "picker-native-paste-no-permission"),
         ("searchFromScreen", "picker-native-search-from-screen"),
         ("snipNoText", "picker-native-snip-no-text"),
+        ("screenRecordingRequired", "picker-native-screen-recording-required"),
+        (
+            "allowScreenRecording",
+            ibis_core::contract::picker::PickerFix::AllowScreenRecording.label_id(),
+        ),
+        ("copiedScreenshot", "picker-native-copied-screenshot"),
         (
             "pasteAccessibilityRequired",
             "picker-native-paste-accessibility-required",

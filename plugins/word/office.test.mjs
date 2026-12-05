@@ -285,13 +285,56 @@ test("the pane rewrites a selected field's page and fixes manual text using its 
   const doc = document(word.context);
   await run("insert", { style: "apa", key: "vale2024", page: "7" }, doc, ibis);
   const [original] = await citations(doc);
+  assert.equal(original.edited, false);
+  assert.equal(original.missing, false);
   const embeddedOnly = (params) => fields(process.env.IBIS || "ibis", [], params);
   await run("revise", { field: original.id, original, index: 0, page: "41" }, doc, embeddedOnly);
   assert.match(word.texts()[0], /41/);
   word.main[0].result.insertText("Edited by hand", "Replace");
   const [edited] = await citations(doc);
+  assert.equal(edited.edited, true);
   await run("fix", { field: edited.id, original: edited }, doc, embeddedOnly);
   assert.match(word.texts()[0], /41/);
+  assert.equal((await citations(doc))[0].edited, false);
+
+  const field = word.main[0];
+  const marker = field.code.indexOf("{");
+  const data = JSON.parse(field.code.slice(marker));
+  delete data.citationItems[0].itemData;
+  field.code = field.code.slice(0, marker) + JSON.stringify(data);
+  const [missing] = await citations(doc);
+  assert.equal(missing.missing, true);
+  assert.equal(missing.items[0].missing, true);
+  const { clues } = await lookup({ clues: ["Fen invented hills"] });
+  const replacement = clues[0].references[0].candidates[0].item;
+  await run("revise", { field: missing.id, original: missing, index: 0, item: replacement, page: "2" }, doc, ibis);
+  assert.match(word.texts()[0], /Fen.*2/);
+  assert.equal((await citations(doc))[0].missing, false);
+});
+
+test("Save applies every edited page together and leaves them alone when a swap is refused", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  word.type("[cite: Fen invented hills, p. 2; Vale lanterns, p. 7]");
+  const found = await findClues(doc, lookup);
+  await citeClues(doc, found.scan, confirm(found, [0]), ibis, "apa");
+  const [original] = await citations(doc);
+  const before = await doc.read();
+  const replacement = found.matches[0].references[1].candidates[0].item;
+  await assert.rejects(run("revise", {
+    field: original.id, original, revisions: [
+      { index: 0, page: "3" },
+      { index: 1, item: { ...replacement, key: "record:missing" }, page: "8" },
+    ],
+  }, doc, ibis), /Ibis refused/);
+  assert.deepEqual(await doc.read(), before);
+
+  await run("revise", {
+    field: original.id, original, revisions: [{ index: 0, page: "3" }, { index: 1, page: "8" }],
+  }, doc, ibis);
+  const [saved] = await citations(doc);
+  assert.deepEqual(saved.items.map(({ locator }) => locator), ["3", "8"]);
+  assert.match(saved.text, /Fen.*p\. 3.*Vale.*p\. 8/);
 });
 
 const apa = (word, command, values) => run(command, { style: "apa", ...values }, document(word.context), ibis);

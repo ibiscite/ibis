@@ -585,10 +585,8 @@ settings-file-unknown = Ibis doesn’t use these settings, so it leaves them as 
 settings-file-words = settings file json text edit editor config configuration advanced
 settings-reset-all = Reset all settings
 settings-reset-all-line = Puts every setting back as Ibis came, apart from your library.
-settings-reset-all-button = Reset All Settings…
-settings-reset-all-confirm = Reset all settings?
-settings-reset-all-confirm-detail = Shortcuts, keys, text size, row details, pasting and formats go back to how Ibis came. Your library, writings and permissions stay. You can’t undo this.
-settings-reset-all-confirm-button = Reset
+settings-reset-all-button = Reset All Settings
+settings-reset-all-done = All settings reset.
 settings-reset-all-words = reset defaults restore clear start over
 settings-density-words = rows spacing compact comfortable list size
 settings-about = About Ibis
@@ -906,8 +904,8 @@ canvas-hovered = Hovered
 canvas-pressed = Pressed
 canvas-focused = Keyboard focus
 
-general-small-surprises-label = Bird facts and milestones
-general-small-surprises-description = A fact when you click the bird in About, and a short note when you reach a milestone.
+general-small-surprises-label = Small surprises
+general-small-surprises-description = Show a short note when you reach a milestone.
 settings-surprises-words = delight easter egg fun
 delight-name = Named for the bird ancient Egyptians linked with Thoth, god of writing and keeper of records.
 delight-fact-touch = White ibises find food by touch as they probe the mud.
@@ -1146,6 +1144,7 @@ onboarding-shortcut-line =
        *[other] Press the shortcut wherever you write. Choose another if an app already uses it.
     }
 onboarding-try-title = Try it
+onboarding-try-shortcut = Press { $value } in any app.
 onboarding-try-line =
     { $platform ->
         [macos] Type a few words of a title or an author, then press Return.
@@ -1256,6 +1255,12 @@ picker-using-shorthand = Using { $value }
 picker-apply = Apply
 # $word: a word that finds the person’s own cited reference, never a sample one.
 picker-shorthand-hint = “{ $word } 417” for a page, “see { $word }” for “see”.
+picker-tip-page = Next time, press { $key } to edit the page.
+picker-tip-add = Next time, press { $key } to add a reference.
+picker-tip-actions = Next time, press { $key } to open Actions.
+picker-tip-author = Type a: before a name to search by author.
+picker-tip-year = Type y: before a year to narrow your search.
+picker-tip-commands = Type > to find a command.
 picker-kept-words = Kept as words. For a page, add a comma: “room, 22”.
 picker-practice-offer = Try a paste here first: press Enter.
 # $citation: exactly what Enter would paste.
@@ -2430,9 +2435,12 @@ picker-native-paste-ctrl-held = Pasted, but Ibis couldn’t release Ctrl. Press 
 picker-native-paste-v-held = Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.
 picker-native-paste-ctrl-and-v-held = Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.
 picker-native-paste-no-permission = Ibis needs your OK to paste.
-# Windows: snip part of the screen and search the library for its text.
-picker-native-search-from-screen = Search from Screen…
-picker-native-snip-no-text = No text found in the snip.
+# macOS and Windows: search the library for text recognized on screen.
+picker-native-search-from-screen = Search from Screen
+picker-native-snip-no-text = No text found in that area.
+picker-native-screen-recording-required = To draw a box, allow Screen Recording for Ibis in System Settings. Until then, copy a screenshot with Control-Shift-Command-4 and choose Search from Screen again.
+picker-allow-screen-recording = Open Screen Recording Settings
+picker-native-copied-screenshot = From your copied screenshot.
 picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
 picker-allow-paste = Turn On Pasting…
 picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.

@@ -17,16 +17,16 @@ public sealed partial class PickerWindow
     private readonly Button noticeAction = new();
     private PickerScreen? screen;
     private PickerNotice? notice;
+    private (ulong Opening, NoticePrompt Prompt)? reportedNotice;
     private PickerPalette? palette;
     private FlyoutBase? openFlyout;
     private bool menuOpen => openFlyout is not null;
 
     private void ConfigureCommands()
     {
+        Search.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(ReportMouseInput), true);
+        ActionsButton.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(ReportMouseInput), true);
         TrackFlyout(actionsMenu);
-        // A WinUI text box can handle Backspace before it bubbles. Observe it there
-        // as well so the empty field can still take back an added reference.
-        Search.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(SearchKeyDown), handledEventsToo: true);
         noticeAction.Click += (_, _) =>
         {
             if (notice is { } shown && CanActOnNotice(shown))
@@ -191,21 +191,27 @@ public sealed partial class PickerWindow
         }
     }
 
-    /// <summary>Picker keys come from the engine, so custom keys work here as they are saved.</summary>
+    // PreviewKeyDown sees Backspace before the search box handles text editing.
+    private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (RunKey(args))
+            args.Handled = true;
+    }
+
+    /// <summary>Match engine commands and handle the picker's native navigation and dismissal.</summary>
     private bool RunKey(KeyRoutedEventArgs args)
     {
         if (menuOpen || PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed)
             return false;
-        if (screen is null)
-        {
-            if (pressed != "Control+,")
-                return false;
-            if (!args.KeyStatus.WasKeyDown)
-                OpenSettings(FocusManager.GetFocusedElement(Layout.XamlRoot) as Control ?? OpenSettingsButton);
-            return true;
-        }
         var origin = FocusManager.GetFocusedElement(Layout.XamlRoot) as Control;
         bool inSearch = Search.FocusState != FocusState.Unfocused;
+        if (screen is null && (savedSettings?.Keys.FirstOrDefault(key => key.Command == PickerActionId.Settings)
+            ?.Keys.Contains(pressed) ?? pressed == "Control+,"))
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                OpenSettings(origin ?? OpenSettingsButton);
+            return true;
+        }
         // Return and Space still press a focused button.
         if (pressed is "Return" or "Space" && origin is ButtonBase)
             return false;
@@ -217,7 +223,7 @@ public sealed partial class PickerWindow
         if (pressed == "Backspace" && inSearch && RemoveLastReference(args))
             return true;
 
-        foreach (var action in screen.Actions)
+        foreach (var action in screen?.Actions ?? [])
         {
             if (!action.Keys.Contains(pressed))
                 continue;
@@ -230,7 +236,7 @@ public sealed partial class PickerWindow
                 return true;
             }
             // Return runs the highlighted palette command, or delivers the citation.
-            if (action.Id == PickerActionId.Deliver && Search.IsEnabled && screen.Empty?.ReturnRunsPrimary != true &&
+            if (action.Id == PickerActionId.Deliver && Search.IsEnabled && screen?.Empty?.ReturnRunsPrimary != true &&
                 (palette is not null || InputPending))
             {
                 if (!args.KeyStatus.WasKeyDown)
@@ -247,11 +253,15 @@ public sealed partial class PickerWindow
             {
                 // A held key runs its command once.
                 if (!args.KeyStatus.WasKeyDown)
+                {
+                    if (action.Id == PickerActionId.Actions)
+                        ReportInputUsed(mouse: false, action.Id);
                     Run(action.Id, origin);
+                }
                 return true;
             }
             // Return runs a library screen's first choice, as on the Mac.
-            if (action.Id == PickerActionId.Deliver && screen.Empty is { ReturnRunsPrimary: true, Primary: { } primary } &&
+            if (action.Id == PickerActionId.Deliver && screen?.Empty is { ReturnRunsPrimary: true, Primary: { } primary } &&
                 CanRun(primary.Id))
             {
                 if (!args.KeyStatus.WasKeyDown)
@@ -259,14 +269,19 @@ public sealed partial class PickerWindow
                 return true;
             }
         }
-        return false;
-    }
 
-    private void SearchKeyDown(object sender, KeyRoutedEventArgs args)
-    {
-        if (!menuOpen && args.Key == VirtualKey.Back && PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) == "Backspace" &&
-            RemoveLastReference(args))
-            args.Handled = true;
+        if (inSearch && Search.IsEnabled && pressed is "Up" or "Down")
+        {
+            SubmitAct(new PickerIntentMove(pressed == "Up" ? -1 : 1));
+            return true;
+        }
+        if (pressed == "Escape" && Search.Text.Length == 0)
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                DismissPopup();
+            return true;
+        }
+        return false;
     }
 
     private bool RemoveLastReference(KeyRoutedEventArgs args)
@@ -378,6 +393,22 @@ public sealed partial class PickerWindow
     {
         if (CanRun(PickerActionId.Actions))
             OpenActions();
+    }
+
+    private void ReportMouseInput(object sender, PointerRoutedEventArgs args)
+    {
+        var point = args.GetCurrentPoint((UIElement)sender);
+        if (point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && point.Properties.IsLeftButtonPressed
+            && Search.IsEnabled)
+            ReportInputUsed(mouse: true, ReferenceEquals(sender, ActionsButton) ? PickerActionId.Actions : null);
+    }
+
+    private void ReportInputUsed(bool mouse, PickerActionId? action)
+    {
+        // A tip can change without making the displayed citation or Actions menu stale.
+        long source = libraryRevision;
+        long input = inputRevision;
+        Enqueue(engine => Act(engine, new PickerIntentInputUsed(Mouse: mouse, Action: action), source, input));
     }
 
     private void ChooseLibrary(Control? origin)

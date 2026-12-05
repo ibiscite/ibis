@@ -77,6 +77,7 @@ macro_rules! preference_table {
             RowAuthors row_authors: bool,
             RowYear row_year: bool,
             RowVenue row_venue: bool,
+            SmallSurprises small_surprises: bool,
             Paste paste: bool,
             OnlineActions online_actions: bool,
             GiveBackClipboard give_back_clipboard: bool,
@@ -199,6 +200,9 @@ pub enum SettingsChangeRequest {
     /// Put every setting back as it came, keeping the library, this
     /// computer's grants and writing data. Keys Ibis does not know go too.
     ResetAll {},
+    UndoReset {
+        token: u64,
+    },
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -218,6 +222,8 @@ pub struct SettingsResult {
     /// Why the key just asked for was not saved; nothing changed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_refusal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reset_undo: Option<SettingsUndo>,
     /// The saved libraries: one today, or none before one is chosen.
     pub libraries: Vec<SettingsLibrary>,
     pub library_extensions: Vec<String>,
@@ -227,6 +233,14 @@ pub struct SettingsResult {
     pub previous_nightly_zotero: Option<PreviousNightlyZotero>,
     pub file: SettingsFile,
     pub version: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsUndo {
+    pub token: u64,
+    pub text: String,
+    pub label: String,
+    pub seconds: u32,
 }
 
 /// The one file every setting lives in.

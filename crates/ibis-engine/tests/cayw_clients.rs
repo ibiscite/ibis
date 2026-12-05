@@ -26,7 +26,7 @@ fn recorded(name: &str) -> Vec<String> {
 #[test]
 fn the_vs_code_citation_picker_gets_each_format_it_offers() {
     let requests = recorded("vscode-zotero-citation-picker.json");
-    let key = |syntax, command: Option<&str>| {
+    let key = |syntax: &str, command: Option<&str>| {
         Some(OutputSpec::Key {
             syntax: syntax.into(),
             command: command.map(str::to_owned),

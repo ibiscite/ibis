@@ -3,12 +3,10 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Windows.Graphics;
-using Windows.System;
 using Windows.UI.ViewManagement;
 
 namespace IbisPicker;
@@ -169,7 +167,7 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    private async Task OpenLibrary(PickerEngine client, bool initial)
+    private async Task OpenLibrary(PickerEngine client, bool reload, bool summoned)
     {
         PickerOpenResult? opened = null;
         PickerState? state = null;
@@ -183,8 +181,8 @@ public sealed partial class PickerWindow : Window
             var choice = await CapturePolicy(client, target);
             if (captured is not null)
                 NativePaste.Choose(captured, choice);
-            opened = await client.OpenAsync(null, closing.Token, reload: !initial, language: SettingsDeclaration.Language,
-                app: target?.App, identity: target?.Identity, site: target?.Site, resume: !initial);
+            opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
+                app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned);
             if (closing.IsCancellationRequested)
                 return;
 
@@ -263,11 +261,11 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>Open for the app now in front and let the engine restore a recently dismissed draft.</summary>
-    private void OpenForTarget()
+    private void OpenForTarget(bool summoned = true)
     {
         reopenFor = capture;
         BeginLibraryOpen();
-        Enqueue(client => OpenLibrary(client, initial: true));
+        Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned));
     }
 
     private void ReloadLibrary()
@@ -276,7 +274,7 @@ public sealed partial class PickerWindow : Window
             return;
 
         BeginLibraryOpen();
-        Enqueue(client => OpenLibrary(client, initial: false));
+        Enqueue(client => OpenLibrary(client, reload: true, summoned: false));
     }
 
     private void BeginLibraryOpen()
@@ -341,18 +339,6 @@ public sealed partial class PickerWindow : Window
             SetNoticeBar(SettingsDeclaration.Text("snipNoText"));
         else
             Search.Text = query;
-    }
-
-    private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
-    {
-        if (RunKey(args))
-            args.Handled = true;
-        else if (Search.FocusState != FocusState.Unfocused && (args.Key is VirtualKey.Up or VirtualKey.Down))
-        {
-            args.Handled = true;
-            int step = args.Key == VirtualKey.Up ? -1 : 1;
-            SubmitAct(new PickerIntentMove(step));
-        }
     }
 
     private void ResultSelected(object sender, SelectionChangedEventArgs args)
@@ -696,7 +682,29 @@ public sealed partial class PickerWindow : Window
 
     private void SetNotice(PickerNotice? notice, PickerStatus? libraryRecovery = null, PickerAction? primary = null)
     {
+        var previous = this.notice;
         this.notice = notice;
+        if (notice is { Prompt: { } prompt } && reportedNotice != (notice.Opening, prompt))
+        {
+            reportedNotice = (notice.Opening, prompt);
+            ulong opening = notice.Opening;
+            Enqueue(async client =>
+            {
+                await client.ActAsync(new PickerIntentNoticeFeedback(NoticeFeedback.Shown, opening, prompt), closing.Token);
+            });
+        }
+        if (notice is { Kind: PickerNoticeKind.Remark } && previous != notice)
+        {
+            var timer = dispatcher.CreateTimer();
+            timer.Interval = TimeSpan.FromSeconds(8);
+            timer.IsRepeating = false;
+            timer.Tick += (_, _) =>
+            {
+                if (this.notice == notice)
+                    SetNotice(null);
+            };
+            timer.Start();
+        }
         var action = NoticeButton();
         if (notice is null && libraryRecovery is not null && primary is { Id: PickerActionId.LocateLibrary, Enabled: true })
         {

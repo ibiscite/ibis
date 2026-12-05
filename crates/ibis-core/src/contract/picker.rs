@@ -29,6 +29,10 @@ pub struct PickerOpenRequest {
     /// A regular summon can resume a recently dismissed picker.
     #[serde(default)]
     pub resume: bool,
+    /// Whether this opens the window. By default a request to continue the
+    /// draft refreshes the current window, and a request to start over opens it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summoned: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -134,6 +138,7 @@ pub enum PickerProblemKind {
     NoMissingFile,
     TextSizeLimit,
     NoSearch,
+    NoScreenText,
     NoNotice,
     /// Pasting needs the person's permission, which only they can give.
     PasteNotAllowed,
@@ -174,6 +179,7 @@ pub enum PickerFix {
     OpenZotero,
     /// Ask for the permission to paste: the system's own steps and a guide.
     AllowPaste,
+    AllowScreenRecording,
 }
 
 impl PickerFix {
@@ -188,6 +194,7 @@ impl PickerFix {
             Self::EditCitation => "picker-citation-details",
             Self::OpenZotero => "picker-open-zotero",
             Self::AllowPaste => "picker-allow-paste",
+            Self::AllowScreenRecording => "picker-allow-screen-recording",
         }
     }
 }
@@ -341,6 +348,7 @@ pub enum PickerActionId {
     Copy,
     Deliver,
     ClearSearch,
+    SearchFromScreen,
     Practice,
     FocusFooter,
     AllowPaste,
@@ -431,6 +439,10 @@ pub enum PickerIntent {
     Type {
         query: String,
     },
+    /// Lines recognized on the device, in top-to-bottom reading order.
+    ScreenText {
+        lines: Vec<String>,
+    },
     Highlight {
         item: ItemRef,
     },
@@ -475,10 +487,14 @@ pub enum PickerIntent {
     /// Notice offers and delivery history supplied by the shell.
     NoticeContext {
         offers: Vec<NoticePrompt>,
-        tip: bool,
         /// Real deliveries observed by this shell. The engine decides when to offer.
         #[serde(default)]
         completed_deliveries: u64,
+    },
+    /// A native control or a picker key was used. No action means the search field.
+    InputUsed {
+        action: Option<PickerActionId>,
+        mouse: bool,
     },
     Presentation {
         presentation: PickerPresentation,
@@ -558,6 +574,7 @@ pub enum PickerNoticeKind {
     ResumedDraft,
     Offer,
     Tip,
+    Remark,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -591,6 +608,12 @@ pub enum NoticePrompt {
     OpenAtLogin,
     RestartToUpdate,
     ShorthandTip,
+    PageTip,
+    AddTip,
+    ActionsTip,
+    AuthorTip,
+    YearTip,
+    CommandsTip,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

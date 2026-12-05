@@ -16,7 +16,7 @@ struct PickerNoticeLine: View {
                 .frame(width: grid.icon)
                 .accessibilityHidden(true)
             Text(text)
-                .lineLimit(PickerNoticeLine.maximumLines)
+                .lineLimit(store.screenRecordingFix == nil ? Self.maximumLines : nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .help(text)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -28,6 +28,11 @@ struct PickerNoticeLine: View {
                         action(command)
                     }
                 }
+            } else if let title = store.screenRecordingFix {
+                PickerTextAction(title, grid: grid) { store.runFix(.allowScreenRecording) }
+                    .pickerKeyboardFocus()
+                    .focused(focus, equals: .screenRecordingSettings)
+                    .layoutPriority(1)
             }
         }
         .pickerText(.quiet, grid)
@@ -41,7 +46,8 @@ struct PickerNoticeLine: View {
     /// A notice wraps rather than cut its own fix short. The band's height comes from laying
     /// the words out in the room the buttons leave at the panel's real width. Buttons are
     /// measured generously, so the words never get more room than they will have.
-    static func height(text: String, actions: [String], dismiss: Bool, grid: PickerGrid, width: CGFloat) -> CGFloat {
+    static func height(text: String, actions: [String], dismiss: Bool, grid: PickerGrid, width: CGFloat,
+                       lineLimit: Int? = maximumLines) -> CGFloat {
         let font = grid.fieldFont(.quiet)
         let actionFont = NSFont.systemFont(ofSize: max(12, 13 * grid.s), weight: .medium)
         let gap = grid.title - grid.edge - grid.icon
@@ -54,8 +60,8 @@ struct PickerNoticeLine: View {
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
         )
         let line = ceil(font.ascender - font.descender + font.leading)
-        let lines = min(maximumLines, max(1, Int((laidOut.height / line).rounded(.up))))
-        return grid.status + CGFloat(lines - 1) * line
+        let lines = max(1, Int((laidOut.height / line).rounded(.up)))
+        return grid.status + CGFloat(min(lineLimit ?? lines, lines) - 1) * line
     }
 
     private func action(_ command: PickerCommand) -> some View {
@@ -93,6 +99,7 @@ struct PickerNoticeLine: View {
         case .copy: "doc.on.clipboard"
         case .offer, .onlineResult: "info.circle"
         case .tip: "lightbulb"
+        case .remark: "info.circle"
         }
     }
 }

@@ -119,6 +119,7 @@ impl ScreenInput<'_> {
             (Undo, w("picker-undo"), "palette-citation", self.can_undo, NothingToUndo, false),
             (StartOver, w("picker-native-start-over"), "palette-citation", self.resumed, NoDraft, false),
             (ClearSearch, w(PickerFix::ClearSearch.label_id()), "palette-citation", can_clear, EmptySearch, false),
+            (SearchFromScreen, w(crate::keys::label_id(SearchFromScreen)), "palette-citation", ready && !self.practice, LibraryRequired, false),
             (RespondToNotice, w("picker-native-notice-restart-action"), "palette-citation", notice_command == Some(RespondToNotice), NoNotice, true),
             (DismissNotice, w("picker-native-notice-dismiss"), "palette-citation", dismissible, NoNotice, true),
             (AllowPaste, w(PickerFix::AllowPaste.label_id()), "", notice_command == Some(AllowPaste), NoNotice, true),
@@ -154,6 +155,7 @@ impl ScreenInput<'_> {
             .filter(|(_, _, _, _, _, mac_only)| {
                 !self.palette || !mac_only || crate::SYSTEM == ibis_core::destination::System::Macos
             })
+            .filter(|(id, ..)| *id != SearchFromScreen || !crate::keys::defaults(*id, crate::SYSTEM).is_empty())
             .map(|(id, label, group, enabled, refusal, _)| {
                 let label = match self.notice {
                     Some(notice) if notice.command == Some(id) => notice.action_label.clone().unwrap_or(label),

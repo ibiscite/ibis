@@ -243,6 +243,7 @@ pub enum RowId {
     RowAuthors,
     RowYear,
     RowVenue,
+    SmallSurprises,
     SettingsFile,
     ResetSettings,
     OpenPicker,
@@ -297,9 +298,9 @@ impl RowId {
             Copy => Self::KeyCopy,
             Practice => Self::KeyPractice,
             // The notice button turns pasting on; it has no key of its own.
-            FocusFooter | Toggle | Deliver | AllowPaste | OpenReference | OpenAtPage | RevealInZotero
-            | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink | AddLookupBibtex
-            | AddLookupZotero | UndoLookup | CopyOnlineResult => {
+            FocusFooter | Toggle | Deliver | SearchFromScreen | AllowPaste | OpenReference | OpenAtPage
+            | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink
+            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => {
                 return None;
             }
         })
@@ -321,7 +322,7 @@ pub enum Capability {
     LoginItem,
     PickerAppearance,
     Updates,
-    // A shell that opens the settings file and asks before resetting it.
+    // A shell that opens the settings file and offers Undo after resetting it.
     SettingsFile,
 }
 
@@ -349,7 +350,7 @@ pub enum Action {
     RestartToUpdate,
     // Open the settings file in its editor, named by `settings/file`.
     OpenSettingsFile,
-    // Ask, then `reset-all`.
+    // Call `reset-all` and show the returned Undo action.
     ResetSettings,
     // Opens the picker, as the shortcut does.
     OpenPicker,
@@ -430,6 +431,10 @@ const UPDATES: &[StatusState] = &[
 /// A preference's label in the catalogue.
 pub const fn label_id(preference: Preference) -> &'static str {
     row(preference).label
+}
+
+pub(super) const fn help_line_id(preference: Preference) -> &'static str {
+    row(preference).help_line
 }
 
 /// Every preference in the declaration has exactly one row definition.
@@ -521,6 +526,18 @@ const fn row(preference: Preference) -> Row {
             &["settings-online-actions-words"] as &[_],
             Control::Toggle {
                 default: DEFAULTS.online_actions,
+            },
+            None,
+            Capability::Always,
+        ),
+        Preference::SmallSurprises => (
+            RowId::SmallSurprises,
+            "general-small-surprises-label",
+            "general-small-surprises-description",
+            "general-small-surprises-description",
+            &["settings-surprises-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.small_surprises,
             },
             None,
             Capability::Always,
@@ -623,6 +640,24 @@ fn library_row() -> Row {
 }
 
 /// The opening shortcut. Linux's desktop portal owns it; the Mac and Windows record it.
+pub(super) fn shortcut_help_line_id() -> &'static str {
+    shortcut_row(Platform::HERE).help_line
+}
+
+pub(super) fn library_help_line_id() -> &'static str {
+    library_row().help_line
+}
+
+pub(super) fn picker_key_help_lines() -> impl Iterator<Item = (PickerActionId, &'static str)> {
+    groups(PageId::Shortcuts, Platform::HERE)
+        .into_iter()
+        .flat_map(|group| group.rows)
+        .filter_map(|row| match row.binding {
+            Binding::PickerKey { command } => Some((command, row.help_line)),
+            _ => None,
+        })
+}
+
 fn shortcut_row(platform: Platform) -> Row {
     let recordable = !matches!(platform, Platform::Linux);
     let (help_line, help) = match platform {
@@ -755,6 +790,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 row(Preference::RowAuthors),
                 row(Preference::RowYear),
                 row(Preference::RowVenue),
+                row(Preference::SmallSurprises),
             ],
         )],
         PageId::Advanced => vec![group(
@@ -780,7 +816,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     id: RowId::ResetSettings,
                     label: "settings-reset-all",
                     help_line: "settings-reset-all-line",
-                    help: "settings-reset-all-confirm-detail",
+                    help: "settings-reset-all-line",
                     search_words: &["settings-reset-all-words"],
                     control: Control::Action {
                         button: "settings-reset-all-button",
@@ -925,7 +961,7 @@ impl Platform {
             | Capability::ClipboardRestore
             | Capability::PickerAppearance
             | Capability::Updates => matches!(self, Self::MacOS),
-            Capability::SettingsFile => matches!(self, Self::MacOS | Self::Linux),
+            Capability::SettingsFile => true,
         }
     }
 
@@ -1133,6 +1169,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     for id in [title, progress, back, next, done] {
         add(id)?;
     }
+    add("onboarding-try-shortcut")?;
+    add("settings-open-failed")?;
     for step in steps {
         add(step.title)?;
         add(step.line)?;
@@ -1207,16 +1245,12 @@ mod tests {
                                 && matches!(row.binding, Binding::Native { key: Native::LoginItem }))
                     }
                     Control::Choice { .. } => preference,
-                    // Linux opens and resets the settings file.
-                    Control::Action { .. } => {
-                        matches!(platform, Platform::Linux)
-                            && matches!(
-                                row.binding,
-                                Binding::Action {
-                                    key: Action::OpenSettingsFile | Action::ResetSettings
-                                }
-                            )
-                    }
+                    Control::Action { .. } => matches!(
+                        row.binding,
+                        Binding::Action {
+                            key: Action::OpenSettingsFile | Action::ResetSettings
+                        }
+                    ),
                     Control::Status { .. } | Control::Text { .. } => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
@@ -1384,7 +1418,8 @@ mod tests {
                 PageId::Libraries,
                 PageId::Shortcuts,
                 PageId::Permissions,
-                PageId::Appearance
+                PageId::Appearance,
+                PageId::Advanced
             ]
         );
         assert_eq!(

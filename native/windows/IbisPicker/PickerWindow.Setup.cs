@@ -19,16 +19,28 @@ public sealed partial class PickerWindow
     private SettingsLibrary? MissingLibrary => savedSettings?.Libraries.FirstOrDefault() is
         { Fix.Id: PickerFix.LocateLibrary, File: not null } library ? library : null;
 
-    internal void Summon(bool fromShortcut = false)
+    internal void Summon(bool fromShortcut = false, bool forceForeground = false)
     {
         if (closing.IsCancellationRequested || summonPending || choosingLibraryFile ||
             (screenSearch is not null && ScreenSnip.IsSnippingWindow(GetForegroundWindow())))
             return;
         CancelScreenSearch();
+        forceForeground |= fromShortcut;
+        if (welcomeWindow is { } welcome)
+        {
+            if (fromShortcut && welcome.WaitingForShortcut)
+            {
+                welcome.Close();
+                ShowPopup(forceForeground);
+            }
+            else
+                BringForward(welcome, forceForeground);
+            return;
+        }
 
         if (!EnsureEngine())
         {
-            ShowPopup(fromShortcut);
+            ShowPopup(forceForeground);
             return;
         }
 
@@ -43,18 +55,18 @@ public sealed partial class PickerWindow
 
                 ConfirmSettings(state);
                 if (state.Libraries.Length == 0)
-                    ShowWelcome(fromShortcut);
+                    ShowWelcome(forceForeground);
                 else
-                    ShowSavedLibrary(fromShortcut);
+                    ShowSavedLibrary(forceForeground);
             }
             catch (PickerRequestException refusal)
             {
                 ShowSettingsReadProblem(refusal.Error.Text);
-                ShowSavedLibrary(fromShortcut);
+                ShowSavedLibrary(forceForeground);
             }
             catch (Exception error) when (IsEngineError(error))
             {
-                ShowSavedLibrary(fromShortcut);
+                ShowSavedLibrary(forceForeground);
                 throw;
             }
             finally
@@ -114,7 +126,7 @@ public sealed partial class PickerWindow
         }
 
         Control? returnFocus = AppWindow.IsVisible ? origin : null;
-        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, shortcutRegistered, SearchSettings);
+        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, shortcutRegistered, SearchSettings, OpenSettingsFile);
         settingsWindow = window;
         window.Activated += (_, args) =>
         {
@@ -138,7 +150,7 @@ public sealed partial class PickerWindow
 
             ShowPopup();
             if (reopen && engine is not null)
-                OpenForTarget();
+                OpenForTarget(summoned: false);
             dispatcher.TryEnqueue(() =>
             {
                 if (!closing.IsCancellationRequested && settingsWindow is null && !returnFocus.Focus(FocusState.Programmatic))
@@ -181,7 +193,7 @@ public sealed partial class PickerWindow
                     saved.Missing != (opened.Condition == PickerLibraryCondition.Missing))
                 {
                     BeginLibraryOpen();
-                    await OpenLibrary(client, initial: false);
+                    await OpenLibrary(client, reload: true, summoned: false);
                 }
             });
     }
@@ -265,7 +277,8 @@ public sealed partial class PickerWindow
 
     private void SubmitSettingsChange(SettingsRows origin, SettingsChangeRequest request)
     {
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetKey) && ReferenceEquals(settingsWindow?.Rows, origin))
+        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetKey or SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset)
+            && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
         Enqueue(async client =>
         {
@@ -273,11 +286,38 @@ public sealed partial class PickerWindow
             try
             {
                 problem = await ApplySettingsChange(client, request);
+                if (problem is null && request is SettingsChangeRequestResetAll && savedSettings?.ResetUndo is { } undo)
+                    origin.ShowUndo(undo);
             }
             finally
             {
                 origin.Complete(request, problem);
             }
+        });
+    }
+
+    private void OpenSettingsFile(SettingsRows origin)
+    {
+        Enqueue(async client =>
+        {
+            try
+            {
+                var file = await client.SettingsFileAsync(closing.Token);
+                if (origin.IsClosed)
+                    return;
+                var item = await Windows.Storage.StorageFile.GetFileFromPathAsync(file.Path);
+                if (await Windows.System.Launcher.LaunchFileAsync(item))
+                {
+                    origin.ShowProblem(file.Note);
+                    return;
+                }
+            }
+            catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException)
+            {
+                origin.ShowProblem(error is PickerRequestException refusal ? refusal.Error.Text : SettingsDeclaration.Text("settings-open-failed"));
+                return;
+            }
+            origin.ShowProblem(SettingsDeclaration.Text("settings-open-failed"));
         });
     }
 
@@ -340,7 +380,8 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetKey || closing.IsCancellationRequested)
+        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetKey or SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset ||
+            closing.IsCancellationRequested)
             return null;
 
         if (showPicker && !AppWindow.IsVisible)
@@ -348,7 +389,7 @@ public sealed partial class PickerWindow
         else
         {
             BeginLibraryOpen();
-            await OpenLibrary(client, initial: false);
+            await OpenLibrary(client, reload: true, summoned: false);
         }
         return null;
     }

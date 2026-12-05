@@ -667,6 +667,17 @@ enum SettingsDeclaration {
                             id: .rowVenue,
                             label: "settings-row-venue",
                             searchWords: ["settings-row-details-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .smallSurprises),
+                            capability: .always,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "general-small-surprises-description",
+                            helpLine: "general-small-surprises-description",
+                            id: .smallSurprises,
+                            label: "general-small-surprises-label",
+                            searchWords: ["settings-surprises-words"]
                         )
                     ],
                     title: "picker-native-settings-picker"
@@ -698,7 +709,7 @@ enum SettingsDeclaration {
                             capability: .settingsFile,
                             control: .action(button: "settings-reset-all-button"),
                             enabledWhen: nil,
-                            help: "settings-reset-all-confirm-detail",
+                            help: "settings-reset-all-line",
                             helpLine: "settings-reset-all-line",
                             id: .resetSettings,
                             label: "settings-reset-all",
@@ -755,6 +766,7 @@ enum SettingsDeclaration {
     static let rowAuthors = pages[5].groups[0].rows[3]
     static let rowYear = pages[5].groups[0].rows[4]
     static let rowVenue = pages[5].groups[0].rows[5]
+    static let smallSurprises = pages[5].groups[0].rows[6]
     static let advancedPage = pages[6]
     static let settingsFile = pages[6].groups[0].rows[0]
     static let resetSettings = pages[6].groups[0].rows[1]
@@ -882,6 +894,8 @@ enum SettingsDeclaration {
         "general-paste-open": .generalPasteOpen,
         "general-paste-title": .generalPasteTitle,
         "general-rows-description": .generalRowsDescription,
+        "general-small-surprises-description": .generalSmallSurprisesDescription,
+        "general-small-surprises-label": .generalSmallSurprisesLabel,
         "look-appearance": .lookAppearance,
         "look-appearance-description": .lookAppearanceDescription,
         "look-dark": .lookDark,
@@ -905,6 +919,7 @@ enum SettingsDeclaration {
         "onboarding-try-help": .onboardingTryHelp,
         "onboarding-try-label": .onboardingTryLabel,
         "onboarding-try-line": .onboardingTryLine,
+        "onboarding-try-shortcut": .onboardingTryShortcut,
         "onboarding-try-title": .onboardingTryTitle,
         "palette-actions-title": .paletteActionsTitle,
         "palette-peek": .palettePeek,
@@ -956,6 +971,7 @@ enum SettingsDeclaration {
         "settings-online-actions": .settingsOnlineActions,
         "settings-online-actions-help": .settingsOnlineActionsHelp,
         "settings-online-actions-words": .settingsOnlineActionsWords,
+        "settings-open-failed": .settingsOpenFailed,
         "settings-paste-access-line": .settingsPasteAccessLine,
         "settings-paste-words": .settingsPasteWords,
         "settings-permission-words": .settingsPermissionWords,
@@ -963,7 +979,6 @@ enum SettingsDeclaration {
         "settings-picker-keys": .settingsPickerKeys,
         "settings-reset-all": .settingsResetAll,
         "settings-reset-all-button": .settingsResetAllButton,
-        "settings-reset-all-confirm-detail": .settingsResetAllConfirmDetail,
         "settings-reset-all-line": .settingsResetAllLine,
         "settings-reset-all-words": .settingsResetAllWords,
         "settings-row-authors": .settingsRowAuthors,
@@ -978,6 +993,7 @@ enum SettingsDeclaration {
         "settings-shortcuts": .settingsShortcuts,
         "settings-startup": .settingsStartup,
         "settings-startup-words": .settingsStartupWords,
+        "settings-surprises-words": .settingsSurprisesWords,
         "settings-text-size-words": .settingsTextSizeWords,
         "settings-updates": .settingsUpdates,
         "settings-updates-automatic": .settingsUpdatesAutomatic,

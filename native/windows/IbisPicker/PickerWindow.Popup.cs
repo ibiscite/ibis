@@ -1,6 +1,5 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
 using Windows.Graphics;
@@ -200,21 +199,6 @@ public sealed partial class PickerWindow
         DismissPopup();
     }
 
-    private void PopupKeyDown(object sender, KeyRoutedEventArgs args)
-    {
-        if (args.Key != VirtualKey.Escape || menuOpen)
-            return;
-
-        args.Handled = true;
-        if (Search.Text.Length != 0)
-        {
-            Search.Text = "";
-            Search.Focus(FocusState.Programmatic);
-        }
-        else
-            DismissPopup();
-    }
-
     private void DismissPopup()
     {
         if (shortcutRegistered || notificationArea?.IsRegistered == true)
@@ -287,7 +271,7 @@ public sealed partial class PickerWindow
         switch (command)
         {
             case NotificationArea.Command.Open:
-                Summon(fromShortcut: true);
+                Summon(forceForeground: true);
                 break;
             case NotificationArea.Command.LocateLibrary:
                 if (MissingLibrary?.File is { } missing)

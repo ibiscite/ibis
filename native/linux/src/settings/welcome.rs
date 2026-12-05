@@ -4,7 +4,17 @@ pub struct Welcome {
     window: adw::Window,
     pub library: LibraryRow,
     shortcut: adw::ActionRow,
-    try_picker: gtk::Button,
+    stack: gtk::Stack,
+    try_it: TryIt,
+}
+
+struct TryIt {
+    panel: gtk::Box,
+    line: gtk::Label,
+    row: adw::ActionRow,
+    open: gtk::Button,
+    instruction: String,
+    fallback: String,
 }
 
 impl Welcome {
@@ -30,7 +40,7 @@ impl Welcome {
         let open_picker = Rc::new(open_picker);
         let mut library = None;
         let mut shortcut = None;
-        let mut try_picker = None;
+        let mut try_it = None;
         let steps: Vec<_> = onboarding
             .steps
             .iter()
@@ -89,7 +99,14 @@ impl Welcome {
                                     }
                                 ));
                                 group.add(&row);
-                                try_picker = Some(button);
+                                try_it = Some(TryIt {
+                                    panel: panel.clone(),
+                                    line: line.clone(),
+                                    row,
+                                    open: button,
+                                    instruction: text("onboarding-try-shortcut").to_owned(),
+                                    fallback: text(step.line).to_owned(),
+                                });
                             }
                             _ => continue,
                         }
@@ -103,11 +120,12 @@ impl Welcome {
 
         let progress = gtk::Label::builder().hexpand(true).xalign(0.0).build();
         let back = gtk::Button::with_label(text(onboarding.back));
-        let next = gtk::Button::builder().css_classes(["suggested-action"]).build();
+        let next = gtk::Button::builder()
+            .label(text(onboarding.next))
+            .css_classes(["suggested-action"])
+            .build();
         let current = Rc::new(Cell::new(0));
         let progress_text = text(onboarding.progress);
-        let next_text = text(onboarding.next);
-        let done_text = text(onboarding.done);
         let show_step = Rc::new(glib::clone!(
             #[weak]
             stack,
@@ -119,17 +137,11 @@ impl Welcome {
             back,
             #[to_owned]
             progress_text,
-            #[to_owned]
-            next_text,
-            #[to_owned]
-            done_text,
             #[strong]
             current,
-            #[upgrade_or]
-            false,
             move |step: usize| {
                 let Some(panel) = steps.get(step) else {
-                    return false;
+                    return;
                 };
                 current.set(step);
                 stack.set_visible_child(panel);
@@ -141,15 +153,15 @@ impl Welcome {
                     progress.announce(&message, gtk::AccessibleAnnouncementPriority::Medium);
                 }
                 back.set_sensitive(step != 0);
-                next.set_label(if step + 1 == steps.len() {
-                    &done_text
-                } else {
-                    &next_text
-                });
-                true
+                next.set_visible(step + 1 < steps.len());
             }
         ));
         show_step(0);
+        window.connect_show(glib::clone!(
+            #[strong]
+            show_step,
+            move |_| show_step(0)
+        ));
         back.connect_clicked(glib::clone!(
             #[strong]
             show_step,
@@ -159,15 +171,7 @@ impl Welcome {
                 show_step(current.get().saturating_sub(1));
             }
         ));
-        next.connect_clicked(glib::clone!(
-            #[weak]
-            window,
-            move |_| {
-                if !show_step(current.get() + 1) {
-                    window.close();
-                }
-            }
-        ));
+        next.connect_clicked(move |_| show_step(current.get() + 1));
 
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         footer.append(&progress);
@@ -192,13 +196,13 @@ impl Welcome {
             window,
             library: library.expect("the Linux Welcome declaration has a library"),
             shortcut: shortcut.expect("the Linux Welcome declaration has an opening shortcut"),
-            try_picker: try_picker.expect("the Linux Welcome declaration opens the picker"),
+            stack,
+            try_it: try_it.expect("the Linux Welcome declaration opens the picker"),
         }
     }
 
     pub fn present(&self, shortcut: Option<&str>) {
         self.set_shortcut(shortcut);
-        self.library.loading();
         self.window.present();
     }
 
@@ -206,19 +210,36 @@ impl Welcome {
         self.window.is_visible()
     }
 
-    pub fn set_shortcut(&self, status: Option<&str>) {
-        show_shortcut(&self.shortcut, status);
+    pub fn waiting_for_shortcut(&self) -> bool {
+        self.is_visible()
+            && !self.try_it.row.is_visible()
+            && self.stack.visible_child().as_ref() == Some(self.try_it.panel.upcast_ref())
+    }
+
+    pub fn hide(&self) {
+        self.window.set_visible(false);
+    }
+
+    pub fn set_shortcut(&self, shortcut: Option<&str>) {
+        show_shortcut(&self.shortcut, shortcut);
+        if let Some(key) = shortcut {
+            self.try_it
+                .line
+                .set_text(&self.try_it.instruction.replace("{IBIS_VALUE}", key));
+        } else {
+            self.try_it.line.set_text(&self.try_it.fallback);
+        }
+        self.try_it.row.set_visible(shortcut.is_none());
     }
 
     pub fn saved(&self, state: &SettingsResult) {
         self.library.saved(state);
-        self.try_picker
-            .set_sensitive(state.libraries.iter().any(|library| !library.missing));
+        self.try_it.open.set_sensitive(true);
     }
 
     pub fn unavailable(&self) {
         self.library.unavailable();
-        self.try_picker.set_sensitive(false);
+        self.try_it.open.set_sensitive(false);
     }
 }
 
@@ -263,7 +284,12 @@ mod tests {
                 next.emit_clicked();
             }
         }
-        assert_eq!(next.label().unwrap(), declaration.words[onboarding.done]);
+        assert!(!next.is_visible());
+        welcome.set_shortcut(Some("Ctrl+Alt+Space"));
+        assert_eq!(welcome.try_it.line.text(), "Press Ctrl+Alt+Space in any app.");
+        assert!(!welcome.try_it.row.is_visible());
+        welcome.set_shortcut(None);
+        assert!(welcome.try_it.row.is_visible());
         back.emit_clicked();
         assert_eq!(
             title().as_str(),

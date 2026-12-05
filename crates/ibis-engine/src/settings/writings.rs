@@ -9,11 +9,12 @@ use unicode_normalization::UnicodeNormalization;
 pub const MAX_WRITINGS: usize = 64;
 pub const MAX_NAME: usize = 80;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Writing {
     pub name: String,
     #[serde(with = "format")]
+    #[schemars(with = "format::Value")]
     pub format: OutputSpec,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bibliography: Option<PathBuf>,
@@ -22,6 +23,12 @@ pub struct Writing {
 mod format {
     use super::*;
     use serde::{Deserializer, Serializer};
+    #[derive(Deserialize, schemars::JsonSchema)]
+    #[serde(untagged)]
+    pub(super) enum Value {
+        Name(String),
+        Spec(OutputSpec),
+    }
     pub fn serialize<S: Serializer>(value: &OutputSpec, serializer: S) -> Result<S::Ok, S::Error> {
         if let Some(output) = crate::outputs::named(value) {
             output.id.serialize(serializer)
@@ -30,12 +37,6 @@ mod format {
         }
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<OutputSpec, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Value {
-            Name(String),
-            Spec(OutputSpec),
-        }
         match Value::deserialize(deserializer)? {
             Value::Spec(spec) => Ok(spec),
             Value::Name(name) => crate::outputs::find(&name)

@@ -80,6 +80,7 @@ The sections below describe the web picker and its design targets.
 
 ## Search bar
 
+- **Search from Screen** in Actions (⇧⌘S on Mac, Ctrl+Shift+S on Windows) reads a drawn box on the device and puts the title or DOI in the editable search field. On Mac, copy a screenshot with Control-Shift-Command-4 and choose the action again while Screen Recording access is unavailable.
 - Order: the bird in the lead column, the query on the title column, the format pop-up ending on the trailing edge. No clear button: Esc clears, as in Spotlight and Raycast, and every search field (the picker's and a view's) is the same frameless field. The header is its tallest control plus 2S, with a divider below [C2]. Its controls take the field's height, so the gap above and beside them is S and their corners nest in the window's (`--r-control`).
 - `#tag`, `y:2019-2022` and `a:name` plus a space become removable chips; Backspace in an empty box removes the last.
   Remaining (F9): expose the engine tokenizer's filter identities and spans to

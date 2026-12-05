@@ -106,18 +106,20 @@ over localhost. Automatic startup with the daemon or app is a follow-up.
 
 ### Use the pane
 
-Search under **Add**, choose a reference, optionally give its page and
-insert it. A new document uses the style in the pane. A document that has
-Zotero preferences keeps its own style.
+In **Cite**, search for a reference and use the arrow keys or click to
+highlight it. Add a page if needed, then press Enter or choose **Insert
+Citation**. Use **Citation Style** to set the style for a new document.
+A document with Zotero preferences keeps its own style.
 
-Under **Citations in this document**, select an existing field to change
-a page or swap a reference. **Fix** restores the formatted text using the
-reference carried in the field, even if it has left the library. If the
-field cannot supply the reference, select a replacement from the library.
+In **In This Document**, open a citation to edit its pages or choose **Swap**
+to find a replacement. **Save** applies the changes. **Fix** restores
+formatted text from the reference carried in the document, even if it has
+left the library. If the citation is missing its reference details, use
+**Swap** to pick a replacement from the library.
 
-For **Write first, cite later**, type a clue such as
+In your document, type a clue such as
 `[cite: Rivera, marsh maps, p. 42]`, `[cite: 10.1234/abcd]` or
-`[cite: Rivera p42; Vale lanterns, pp. 7-9]`. **Find Clues** previews the
+`[cite: Rivera p42; Vale lanterns, pp. 7-9]`. In **Clues**, **Find Clues** previews the
 matches and locators. Clear a clue's checkbox to skip it, or choose a
 different candidate and check the box to include it. **Cite All** writes
 the checked clues in document order and leaves the rest as typed.
