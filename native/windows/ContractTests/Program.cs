@@ -29,6 +29,8 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
     [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
     [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
+    [EngineMethods.SettingsAi.Name] = turn => Decode(EngineMethods.SettingsAi, turn),
+    [EngineMethods.SettingsAiChange.Name] = turn => Decode(EngineMethods.SettingsAiChange, turn),
     [EngineMethods.SettingsSearch.Name] = turn => Decode(EngineMethods.SettingsSearch, turn),
     [EngineMethods.SettingsFile.Name] = turn => Decode(EngineMethods.SettingsFile, turn),
     [EngineMethods.DiagnosticsReport.Name] = turn => Decode(EngineMethods.DiagnosticsReport, turn),
@@ -81,6 +83,10 @@ var turnsByName = turns.ToDictionary(turn => turn.Name);
 var lanternPreview = RecordedPreview("picker-act.json turn 0");
 var bridgePreview = RecordedPreview("picker-act.type-more.json turn 0");
 var afterDeliveryPreview = RecordedPreview("picker-deliver.json turn 1");
+
+byte[] ChangeAi(long id, JsonObject sent, SettingsAiOperation operation) =>
+    Request(EngineMethods.SettingsAiChange, id,
+        new SettingsAiChangeRequest("codex", operation, (string)sent["revision"]!));
 
 // Each request the shells send, built from the generated records, writes the captured frame.
 // Library paths are the run's own, taken from the frame.
@@ -147,6 +153,10 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
     ["picker-act.notice-shown.json turn 0"] = (id, sent) => Request(EngineMethods.PickerAct, id,
         new PickerIntentNoticeFeedback(NoticeFeedback.Shown, (ulong)sent["opening"]!, NoticePrompt.ActionsTip)),
     ["settings-read.json turn 0"] = (id, _) => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
+    ["settings-ai.connections.json turn 0"] = (id, _) => Request(EngineMethods.SettingsAi, id, new SettingsAiRequest()),
+    ["settings-ai.connections.json turn 1"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Connect),
+    ["settings-ai.connections.json turn 2"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Connect),
+    ["settings-ai.connections.json turn 3"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Remove),
     ["settings-file.json turn 0"] = (id, _) => Request(EngineMethods.SettingsFile, id, new SettingsFileRequest()),
     ["settings-search.json turn 0"] = (id, _) => Request(EngineMethods.SettingsSearch, id, new SettingsSearchRequest("library")),
 };

@@ -4,11 +4,10 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use ibis_core::contract::{ErrorCode, ExitCode};
 use ibis_engine::{
     DispatchResult,
-    agent_apps::{self, ARGS, AgentApp, AgentAppState, COMMAND, Change, GUIDE, Home, Outcome},
+    agent_apps::{self, ARGS, AgentApp, AgentAppState, COMMAND, Change, GUIDE, Home, IbisCommand, Outcome},
 };
 use serde_json::json;
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
 
 pub(crate) fn command() -> Command {
     let clients = Arg::new("client")
@@ -57,35 +56,12 @@ pub(crate) fn command() -> Command {
 }
 
 fn home_here() -> Option<Home> {
-    let root = std::env::home_dir()?;
-    let config = if cfg!(target_os = "macos") {
-        Some(root.join("Library").join("Application Support"))
-    } else if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .or_else(|| Some(root.join(".config")))
-    };
-    let mut home = Home {
-        config,
-        path: std::env::var_os("PATH")
-            .map(|path| std::env::split_paths(&path).collect())
-            .unwrap_or_default(),
-        codex_home: std::env::var_os("CODEX_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute()),
-        copilot_home: std::env::var_os("COPILOT_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute()),
-        ibis: None,
-        root,
-    };
-    home.ibis = home
-        .find(COMMAND)
-        .or_else(|| std::env::current_exe().ok())
-        .map(ibis_engine::agent_apps::IbisCommand::Installed);
+    let mut home = Home::here()?;
+    if !matches!(home.ibis, Some(IbisCommand::Packaged(_)))
+        && let Some(path) = home.find(COMMAND)
+    {
+        home.ibis = Some(IbisCommand::Installed(path));
+    }
     Some(home)
 }
 
@@ -216,7 +192,7 @@ fn report(action: &str, lines: &[Line], home: &Home, dry_run: bool) -> DispatchR
             line.change.outcome.as_str().replace('-', " ")
         ));
     }
-    if !on_path && action != "remove" {
+    if !on_path && action != "remove" && lines.iter().any(|line| line.app.needs_command) {
         text.push_str("\nThe ibis command isn't on PATH, so apps can't start it. Install it first: ");
         text.push_str(GUIDE);
         text.push('\n');

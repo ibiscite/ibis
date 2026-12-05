@@ -1,3 +1,4 @@
+mod ai;
 mod login;
 mod search;
 mod welcome;
@@ -29,6 +30,8 @@ pub struct Settings {
     /// The settings file row, whose line names settings Ibis leaves alone.
     file: Option<(adw::ActionRow, String)>,
     file_act: Rc<dyn Fn(FileAct)>,
+    // Keeps the connections pane alive while its widget callbacks are registered.
+    _ai_apps: Option<Rc<ai::AiApps>>,
 }
 
 /// What the Advanced rows ask of the settings file.
@@ -80,6 +83,7 @@ impl Settings {
         let allow_paste = Rc::new(allow_paste);
         let mut keys = Vec::new();
         let mut file = None;
+        let mut ai_apps = None;
         let file_act: Rc<dyn Fn(FileAct)> = Rc::new(file_act);
         let text = |id| declaration.words[id].as_str();
         let pages = adw::ViewStack::new();
@@ -120,6 +124,12 @@ impl Settings {
                             let rendered = view.row.clone();
                             library = Some(view);
                             rendered
+                        }
+                        Control::AiApps => {
+                            let view = ai::AiApps::new(action_row(row, &declaration.words), &section);
+                            let header = view.header.clone();
+                            ai_apps = Some(view);
+                            header
                         }
                         Control::Toggle { .. }
                             if matches!(
@@ -228,6 +238,7 @@ impl Settings {
             toast,
             file,
             file_act,
+            _ai_apps: ai_apps,
         }
     }
 
@@ -935,6 +946,7 @@ mod tests {
                     }
                     Control::Shortcut { .. } => settings.shortcut.title(),
                     Control::Library => settings.library.row.title(),
+                    Control::AiApps => settings._ai_apps.as_ref().unwrap().header.title(),
                     Control::Toggle { .. } if row.id == RowId::LoginItem => {
                         assert!(
                             declaration

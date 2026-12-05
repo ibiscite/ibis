@@ -120,7 +120,7 @@ private struct SettingsPaneView: View {
         group.rows.filter {
             // The settings file opens for repair even when Ibis cannot read it.
             model.capabilities.supports($0)
-                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile)].contains($0.binding))
+                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile), .aiApps].contains($0.binding))
         }
     }
 
@@ -258,6 +258,8 @@ struct SettingsRowView: View {
             if case let .pickerKey(command) = row.binding { keyRecorder(command) } else { shortcutRecorder }
         case .library:
             library
+        case .aiApps:
+            SettingsAiPane(title: title, helpLine: helpLine, model: model.aiApps)
         case let .status(states):
             if let state = statusState(states) { status(state) }
         case let .action(button):
@@ -289,7 +291,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .pickerKey:
+        case .native, .action, .pickerKey, .aiApps:
             nil
         }
     }

@@ -1,5 +1,11 @@
 # Settings
 
+**AI & Integrations** shows the connection configured for each supported app
+Ibis finds. The pane refreshes when opened and has a **Refresh** button.
+Each app shows its current status, with a button when Ibis can change the
+connection. A repair or replacement shows the proposed new entry before
+saving it. **Copy Manual Setup** copies a local MCP server entry for other apps.
+
 ## Native macOS app
 
 Settings is a resizable native window opened from the Ibis menu, the menu bar item or ⌘,. An AppKit split view keeps search at the top of the sidebar. Its pages use grouped native controls. The Ibis menu opens the standard About window.

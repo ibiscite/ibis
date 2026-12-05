@@ -72,18 +72,19 @@ impl TestHome {
 /// An agent-app home passed directly to the code under test.
 pub struct AgentHome {
     home: Home,
-    _directory: TestHome,
+    _directory: TempDir,
 }
 
 impl AgentHome {
     pub fn new() -> io::Result<Self> {
-        let directory = TestHome::new()?;
-        let bin = directory.path().join("bin");
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        let bin = root.join("bin");
         std::fs::create_dir(&bin)?;
         Ok(Self {
             home: Home {
-                root: directory.path().to_path_buf(),
-                config: Some(directory.config_dir()),
+                root: root.to_path_buf(),
+                config: Some(root.join("config")),
                 path: vec![bin],
                 codex_home: None,
                 copilot_home: None,

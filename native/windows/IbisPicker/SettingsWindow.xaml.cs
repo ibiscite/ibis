@@ -79,6 +79,13 @@ public sealed partial class SettingsWindow : Window
                 }
                 foreach (var row in group.Rows)
                 {
+                    if (row.Control is SettingsControl.AiApps)
+                    {
+                        var apps = new SettingsAiPane(row);
+                        content.Children.Add(apps.View);
+                        rows[row.Id] = new SearchHit(page.Id, Text(row.Label), apps.View, apps.Refresh);
+                        continue;
+                    }
                     if (Rows.Add(row, content) is not { } rendered)
                         continue;
 

@@ -1,6 +1,7 @@
 //! What the native Settings window and the engine say to each other.
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
+use super::Fingerprint;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -172,6 +173,49 @@ declared_choice! {
 pub enum SettingsReadRequest {
     Read {},
     Discover {},
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsAiRequest {}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsAiOperation {
+    Connect,
+    Remove,
+}
+
+/// Change the connection described by the row the person saw.
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsAiChangeRequest {
+    pub app: String,
+    pub operation: SettingsAiOperation,
+    pub revision: Fingerprint,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiAction {
+    pub label: String,
+    pub request: SettingsAiChangeRequest,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiApp {
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    /// The proposed new entry when updating a file-backed connection.
+    pub preview: Option<String>,
+    pub action: Option<SettingsAiAction>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiResult {
+    pub apps: Vec<SettingsAiApp>,
+    pub setup: Option<String>,
+    pub outcome: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]

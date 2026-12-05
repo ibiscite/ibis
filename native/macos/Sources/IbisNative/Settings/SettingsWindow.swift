@@ -69,6 +69,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         model.refreshPasteAccess()
         loginItem.refresh()
+        if model.pane == .ai { model.aiApps.refresh() }
     }
     func windowDidResignKey(_ notification: Notification) {
         shortcuts.cancelRecording()
@@ -178,6 +179,7 @@ final class SettingsModel: ObservableObject {
     /// Counts saves made outside this window, so an older reply here reads again.
     private var savedElsewhere = 0
     private let engine: EngineClient
+    lazy var aiApps = SettingsAiModel(engine: engine.separateConnection())
     private let libraries: LibrarySources
     private let pasteAccess: () -> Bool
     private let defaults: PreferenceStore

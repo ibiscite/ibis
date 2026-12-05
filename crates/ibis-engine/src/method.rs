@@ -10,7 +10,10 @@ use crate::service::{
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::{SettingsChangeRequest, SettingsFileRequest, SettingsReadRequest, SettingsResult};
+use ibis_core::contract::settings::{
+    SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest, SettingsFileRequest,
+    SettingsReadRequest, SettingsResult,
+};
 use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails, SnapshotObject};
 use ibis_sources::SourceCapability;
 use schemars::{JsonSchema, schema_for};
@@ -526,6 +529,10 @@ rows! {
         SettingsRead "settings/read": SettingsReadRequest => SettingsResult { turn: Read }
         /// Change one setting or the library.
         SettingsChange "settings/change": SettingsChangeRequest => SettingsResult { turn: Change }
+        /// Observe local AI app connections and prepare manual setup.
+        SettingsAi "settings/ai": SettingsAiRequest => SettingsAiResult { turn: Read }
+        /// Change one AI app connection against the revision shown.
+        SettingsAiChange "settings/ai-change": SettingsAiChangeRequest => SettingsAiResult { turn: Change }
         /// Settings rows matching typed words, ranked the same on every system.
         SettingsSearch "settings/search": crate::settings::declaration::SearchRequest => crate::settings::declaration::SearchResult { turn: Read }
         /// The settings file, made if missing, and a note when Ibis cannot use it.

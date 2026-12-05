@@ -2,7 +2,7 @@ use super::*;
 use ibis_engine::test_support::AgentHome;
 use serde_json::Value;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 const CHANGED: &str = "its settings changed while Ibis was working; nothing was written, so run the command again";
 use std::io::Cursor;
 

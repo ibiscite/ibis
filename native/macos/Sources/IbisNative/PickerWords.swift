@@ -177,6 +177,20 @@ enum PickerWord {
     case wrongPeer
     case zoteroLibraryHint
     case zoteroPresenceUnknown
+    case aiAppsChangeFailed
+    case aiAppsChecking
+    case aiAppsCopied
+    case aiAppsCopy
+    case aiAppsCopyFailed
+    case aiAppsDescription
+    case aiAppsEmpty
+    case aiAppsGroup
+    case aiAppsManualSetup
+    case aiAppsReadFailed
+    case aiAppsRefresh
+    case aiAppsSetupDescription
+    case aiAppsSetupUnavailable
+    case aiAppsWords
     case appTraySettings
     case generalDensityComfortable
     case generalDensityCompact
@@ -250,6 +264,7 @@ enum PickerWord {
     case pickerReloadLibrary
     case pickerUndo
     case settingsAdvancedTitle
+    case settingsAi
     case settingsAppearanceWords
     case settingsDensityWords
     case settingsFile
@@ -502,6 +517,20 @@ enum PickerWords {
             .wrongPeer: "Ibis could not verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
+            .aiAppsChangeFailed: "Couldn’t confirm the connection change.",
+            .aiAppsChecking: "Checking AI apps…",
+            .aiAppsCopied: "Setup copied.",
+            .aiAppsCopy: "Copy Manual Setup",
+            .aiAppsCopyFailed: "Couldn’t copy setup. Try again.",
+            .aiAppsDescription: "Connect Ibis to the AI apps on this computer.",
+            .aiAppsEmpty: "No supported AI apps found on this computer.",
+            .aiAppsGroup: "Apps on this computer",
+            .aiAppsManualSetup: "Manual setup",
+            .aiAppsReadFailed: "Couldn’t check AI app connections. Refresh to try again.",
+            .aiAppsRefresh: "Refresh",
+            .aiAppsSetupDescription: "Paste the Ibis server entry into another MCP app’s settings.",
+            .aiAppsSetupUnavailable: "Install Ibis in a permanent location and reopen it to copy setup.",
+            .aiAppsWords: "agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
             .appTraySettings: "Settings…",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
@@ -575,6 +604,7 @@ enum PickerWords {
             .pickerReloadLibrary: "Reload Library",
             .pickerUndo: "Undo",
             .settingsAdvancedTitle: "Advanced",
+            .settingsAi: "AI & Integrations",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsDensityWords: "rows spacing compact comfortable list size",
             .settingsFile: "Settings file",

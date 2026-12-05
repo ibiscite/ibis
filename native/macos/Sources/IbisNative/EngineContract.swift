@@ -93,6 +93,20 @@ enum SettingsChangeMethod: PickerRPC {
     typealias Reply = SettingsResult
 }
 
+/// Observe local AI app connections and prepare manual setup.
+enum SettingsAiMethod: ReconnectableRPC {
+    static let name = "settings/ai"
+    typealias Parameters = SettingsAiRequest
+    typealias Reply = SettingsAiResult
+}
+
+/// Change one AI app connection against the revision shown.
+enum SettingsAiChangeMethod: PickerRPC {
+    static let name = "settings/ai-change"
+    typealias Parameters = SettingsAiChangeRequest
+    typealias Reply = SettingsAiResult
+}
+
 /// Settings rows matching typed words, ranked the same on every system.
 enum SettingsSearchMethod: ReconnectableRPC {
     static let name = "settings/search"
@@ -358,6 +372,8 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case sourcePermission = "source-permission"
     case sourceFailed = "source-failed"
 }
+
+typealias Fingerprint = String
 
 struct FormDetails: Codable, Hashable, Sendable {
     let currentForm: CitationForm?
@@ -1282,6 +1298,39 @@ enum Script: String, Codable, Hashable, Sendable {
     case superscript = "superscript"
 }
 
+struct SettingsAiAction: Codable, Hashable, Sendable {
+    let label: String
+    let request: SettingsAiChangeRequest
+}
+
+struct SettingsAiApp: Codable, Hashable, Sendable {
+    let action: SettingsAiAction?
+    let id: String
+    let name: String
+    let preview: String?
+    let status: String
+}
+
+struct SettingsAiChangeRequest: Codable, Hashable, Sendable {
+    let app: String
+    let operation: SettingsAiOperation
+    let revision: Fingerprint
+}
+
+enum SettingsAiOperation: String, Codable, Hashable, Sendable {
+    case connect = "connect"
+    case remove = "remove"
+}
+
+struct SettingsAiRequest: Codable, Hashable, Sendable {
+}
+
+struct SettingsAiResult: Codable, Hashable, Sendable {
+    let apps: [SettingsAiApp]
+    let outcome: String?
+    let setup: String?
+}
+
 enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     case set(key: SettingsPreference, value: PreferenceValue)
     case setShortcut(binding: String?)
@@ -1472,6 +1521,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case pasteAccess = "paste-access"
     case loginItem = "login-item"
     case library = "library"
+    case aiApps = "ai-apps"
     case updates = "updates"
     case automaticUpdates = "automatic-updates"
     case appearance = "appearance"

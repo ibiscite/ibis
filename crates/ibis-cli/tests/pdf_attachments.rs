@@ -116,7 +116,7 @@ fn outside_attachments_need_the_device_permission_for_outline_read_and_find_in()
         let (status, stdout, stderr) = library.run(&args);
         assert_ne!(status, 0);
         assert!(stderr.contains("outside the library’s folder"), "{stdout}{stderr}");
-        assert!(stderr.contains("Settings › AI Apps"), "{stderr}");
+        assert!(stderr.contains("attachment_text_outside_library"), "{stderr}");
         assert!(!stderr.contains("atlas.pdf"), "{stderr}");
     }
 }

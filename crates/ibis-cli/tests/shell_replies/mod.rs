@@ -6,7 +6,8 @@
 use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{
-    SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult,
+    SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest, SettingsFile,
+    SettingsFileRequest, SettingsReadRequest, SettingsResult,
 };
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
@@ -160,6 +161,8 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
                 ShellMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
                 ShellMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
+                ShellMethod::SettingsAi => decode::<SettingsAiRequest, SettingsAiResult>(turn),
+                ShellMethod::SettingsAiChange => decode::<SettingsAiChangeRequest, SettingsAiResult>(turn),
                 ShellMethod::SettingsSearch => decode::<SearchRequest, SearchResult>(turn),
                 ShellMethod::SettingsFile => decode::<SettingsFileRequest, SettingsFile>(turn),
                 ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
@@ -442,6 +445,12 @@ impl Validator<'_> {
                     let fits = match rule.as_str() {
                         Some("^[A-Za-z0-9_-]{1,64}$") => word(text, "_-"),
                         Some("^[A-Za-z0-9._+-]{1,64}$") => word(text, "._+-"),
+                        Some("^[0-9a-f]{64}$") => {
+                            text.len() == 64
+                                && text
+                                    .bytes()
+                                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                        }
                         Some("^[a-z-]+(/[a-z-]+)?$") => {
                             text.split('/').count() <= 2
                                 && text.split('/').all(|part| {

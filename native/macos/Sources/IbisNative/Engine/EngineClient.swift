@@ -42,8 +42,8 @@ final class EngineClient: @unchecked Sendable {
         self.configuration = configuration
     }
 
-    /// The same daemon, with a private picker session for the sample exercise.
-    func practiceConnection() -> EngineClient {
+    /// The same daemon, on a connection independent of the current picker session.
+    func separateConnection() -> EngineClient {
         EngineClient(binary: binary, configuration: configuration)
     }
 
@@ -179,6 +179,22 @@ final class EngineClient: @unchecked Sendable {
 
     func readSettings(_ request: SettingsReadRequest = .read) async throws -> SettingsResult {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
+    }
+
+    func readAiSettings() async throws -> SettingsAiResult {
+        try await onQueue { try self.read(SettingsAiMethod.self, SettingsAiRequest(), restoring: false) }
+    }
+
+    func changeAiSettings(_ request: SettingsAiChangeRequest) async throws -> SettingsAiResult {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            do {
+                return try self.exchange(SettingsAiChangeMethod.self, request, on: link)
+            } catch {
+                self.socket = nil
+                throw error
+            }
+        }
     }
 
     func setPreference(_ key: SettingsPreference, _ value: PreferenceValue) async throws -> SettingsResult {

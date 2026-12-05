@@ -1108,7 +1108,77 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_ne!(reply(&page)["result"]["notice"]["kind"], "tip");
     tips.close();
 
+    transcripts.push(("settings-ai.connections", ai_settings_turns()));
     shell_replies::check_and_write(&transcripts);
+}
+
+fn ai_settings_turns() -> Vec<Value> {
+    let home = Home::new();
+    let root = home.0.path();
+    let codex = root.join("invented-codex");
+    let bin = root.join("empty-bin");
+    std::fs::create_dir(&codex).unwrap();
+    std::fs::create_dir(&bin).unwrap();
+    let config = codex.join("config.toml");
+    let original = "# invented settings\nmcp_servers = { other = { command = \"invented\" } }\n";
+    std::fs::write(&config, original).unwrap();
+    let mut engine = PrivateEngine::spawn(
+        home.command()
+            .arg("__picker_stdio")
+            .env("USERPROFILE", root)
+            .env("CODEX_HOME", &codex)
+            .env("COPILOT_HOME", root.join("invented-copilot"))
+            .env("PATH", bin),
+    );
+    let codex_row = |result: &Value| {
+        result["apps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|app| app["id"] == "codex")
+            .unwrap()
+            .clone()
+    };
+    let read = shell_turn(&mut engine, "settings/ai", json!({}));
+    let shown = &read[1]["engine"]["result"];
+    let first = codex_row(shown);
+    let request = &first["action"]["request"];
+    assert_eq!(first["status"], "Not connected");
+    assert_eq!(request["operation"], "connect");
+    let setup: Value = serde_json::from_str(shown["setup"].as_str().unwrap()).unwrap();
+    let command = setup["mcpServers"]["ibis"]["command"].as_str().unwrap();
+    assert!(Path::new(command).is_absolute());
+    assert_eq!(setup["mcpServers"]["ibis"]["args"], json!(["mcp", "--app-libraries"]));
+
+    let edited = original.replace(
+        " } }",
+        " }, ibis = { command = \"another\", env = { TOKEN = \"invented-value\" } } }",
+    );
+    std::fs::write(&config, &edited).unwrap();
+    let stale = shell_turn(&mut engine, "settings/ai-change", request.clone());
+    let refreshed = &stale[1]["engine"]["result"];
+    assert!(refreshed["outcome"].as_str().unwrap().contains("settings changed"));
+    assert!(!refreshed.to_string().contains("invented-value"));
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), edited);
+
+    let replace = codex_row(refreshed)["action"]["request"].clone();
+    let connected = shell_turn(&mut engine, "settings/ai-change", replace);
+    let remove = codex_row(&connected[1]["engine"]["result"])["action"]["request"].clone();
+    assert_eq!(remove["operation"], "remove");
+    let saved = std::fs::read_to_string(&config).unwrap();
+    assert!(saved.contains(&format!("command = {}", json!(command))));
+    assert_eq!(
+        std::fs::read_to_string(codex.join("config.toml.ibis-backup-1")).unwrap(),
+        edited
+    );
+
+    let removed = shell_turn(&mut engine, "settings/ai-change", remove);
+    assert_eq!(codex_row(&removed[1]["engine"]["result"])["status"], "Not connected");
+    let left = std::fs::read_to_string(&config).unwrap();
+    assert!(left.starts_with("# invented settings\nmcp_servers = { other = { command = \"invented\" }"));
+    assert!(!left.contains("ibis"));
+    engine.close();
+    [read, stale, connected, removed].concat()
 }
 
 /// The hand-written wire examples, each on a private engine of its own: the

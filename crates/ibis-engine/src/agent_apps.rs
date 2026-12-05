@@ -5,7 +5,13 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
+use ibis_core::contract::settings::{
+    SettingsAiAction, SettingsAiApp, SettingsAiChangeRequest, SettingsAiOperation, SettingsAiResult,
+};
+use ibis_core::contract::{EngineError, ErrorCode, Fingerprint};
 use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::value::RawValue;
@@ -75,7 +81,11 @@ const CLIENTS: [Client; 8] = [
             file: |home| home.root.join(".claude.json"),
             read: |text| json_servers(text, "mcpServers"),
         },
-        found: |home| home.on_path("claude") || home.root.join(".claude.json").is_file(),
+        found: |home| {
+            home.client_program("claude").is_some()
+                || home.root.join(".claude.json").is_file()
+                || plugin_installed(home)
+        },
     },
     Client {
         id: "claude-desktop",
@@ -196,6 +206,30 @@ pub enum IbisCommand {
 }
 
 impl Home {
+    /// The app settings and Ibis command visible to this engine process.
+    pub fn here() -> Option<Self> {
+        let root = std::env::home_dir()?;
+        let config = if cfg!(target_os = "macos") {
+            Some(root.join("Library/Application Support"))
+        } else if cfg!(windows) {
+            absolute_env_path("APPDATA")
+        } else {
+            absolute_env_path("XDG_CONFIG_HOME").or_else(|| Some(root.join(".config")))
+        };
+        let mut home = Self {
+            root,
+            config,
+            path: std::env::var_os("PATH")
+                .map(|path| std::env::split_paths(&path).collect())
+                .unwrap_or_default(),
+            codex_home: absolute_env_path("CODEX_HOME"),
+            copilot_home: absolute_env_path("COPILOT_HOME"),
+            ibis: None,
+        };
+        home.ibis = std::env::current_exe().ok().map(|path| home.installed_command(path));
+        Some(home)
+    }
+
     fn app_config(&self, app: &str) -> Option<PathBuf> {
         self.config.as_ref().map(|dir| dir.join(app))
     }
@@ -228,6 +262,51 @@ impl Home {
     pub fn on_path(&self, program: &str) -> bool {
         self.find(program).is_some()
     }
+
+    /// A daemon launched by the desktop can also find a user-installed Claude command.
+    fn client_program(&self, program: &str) -> Option<PathBuf> {
+        self.find(program).or_else(|| {
+            #[cfg(unix)]
+            {
+                [".local/bin", ".claude/local"]
+                    .into_iter()
+                    .map(|dir| self.root.join(dir).join(program))
+                    .find(|path| executable(path))
+            }
+            #[cfg(not(unix))]
+            None
+        })
+    }
+
+    fn installed_command(&self, path: PathBuf) -> IbisCommand {
+        #[cfg(windows)]
+        if path
+            .components()
+            .any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps"))
+            && let Some(local) = absolute_env_path("LOCALAPPDATA")
+        {
+            return IbisCommand::Packaged(local.join("Microsoft/WindowsApps/ibis.exe"));
+        }
+        // Use a stable alias if PATH leads to this same installation.
+        let alias = self.find(COMMAND).filter(|candidate| {
+            durable(candidate)
+                && fs::canonicalize(&path).is_ok_and(|exe| fs::canonicalize(candidate).is_ok_and(|other| other == exe))
+        });
+        IbisCommand::Installed(alias.unwrap_or(path))
+    }
+}
+
+fn absolute_env_path(key: &str) -> Option<PathBuf> {
+    std::env::var_os(key)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
+fn durable(path: &Path) -> bool {
+    path.is_absolute()
+        && path.to_str().is_some()
+        && !(cfg!(target_os = "macos")
+            && (path.starts_with("/Volumes") || path.components().any(|part| part.as_os_str() == "AppTranslocation")))
 }
 
 pub fn executable(path: &Path) -> bool {
@@ -258,6 +337,15 @@ enum Found {
     Different(Value),
     /// The file can't be changed safely; the reason says why.
     Blocked(String),
+}
+
+impl Found {
+    fn entry(&self) -> Option<&Value> {
+        match self {
+            Self::Connected(entry) | Self::Stale(entry) | Self::Different(entry) => Some(entry),
+            _ => None,
+        }
+    }
 }
 
 /// The entry setup writes, from any `ibis`: nothing added that removal would lose.
@@ -306,9 +394,13 @@ fn json_servers(text: &str, key: &str) -> Result<Value, String> {
 
 fn toml_servers(text: &str) -> Result<Value, String> {
     let table: toml::Table = toml::from_str(text).map_err(|_| "its config.toml can't be read".to_owned())?;
-    table.get("mcp_servers").map_or(Ok(Value::Null), |servers| {
-        serde_json::to_value(servers).map_err(|_| "its config.toml can't be read".to_owned())
-    })
+    match table.get("mcp_servers") {
+        None => Ok(Value::Null),
+        Some(toml::Value::Table(servers)) => {
+            serde_json::to_value(servers).map_err(|_| "its config.toml can't be read".to_owned())
+        }
+        Some(_) => Err("its mcp_servers setting is not a table".to_owned()),
+    }
 }
 
 fn read_file(path: &Path) -> Result<Option<String>, String> {
@@ -383,12 +475,17 @@ fn state(client: &Client, home: &Home) -> Found {
         None => Found::Missing,
         Some(entry) if ours(entry) => {
             let command = entry["command"].as_str().map(Path::new);
-            let needs_path = match (&home.ibis, client.store) {
-                (Some(IbisCommand::Packaged(alias)), _) => command != Some(alias.as_path()),
-                (_, Store::Json { absolute, .. }) => {
-                    absolute && command.is_none_or(|path| !path.is_absolute() || !executable(path))
-                }
-                _ => false,
+            let needs_path = match &home.ibis {
+                Some(IbisCommand::Packaged(alias)) => command != Some(alias.as_path()),
+                _ => command.is_none_or(|path| {
+                    if path.is_absolute() {
+                        !durable(path) || !executable(path)
+                    } else {
+                        client.needs_full_path()
+                            || path != Path::new(COMMAND)
+                            || (home.ibis.is_some() && !home.on_path(COMMAND))
+                    }
+                }),
             };
             if needs_path {
                 Found::Stale(entry.clone())
@@ -484,14 +581,38 @@ impl Change {
     }
 }
 
-/// The command a connection to `client` names: the package's alias for every
-/// app, or an installed path for those that need a full one.
-fn command(client: &Client, home: &Home) -> String {
-    match (&home.ibis, client.store) {
-        (Some(IbisCommand::Packaged(path)), _) => path.to_string_lossy().into_owned(),
-        (Some(IbisCommand::Installed(path)), Store::Json { absolute: true, .. }) => path.to_string_lossy().into_owned(),
+impl Client {
+    fn needs_full_path(&self) -> bool {
+        matches!(self.store, Store::Json { absolute: true, .. })
+    }
+
+    fn location(&self, home: &Home) -> Option<PathBuf> {
+        match self.store {
+            Store::Json { file, .. } => file(home),
+            Store::Toml { file } | Store::Program { file, .. } => Some(file(home)),
+        }
+    }
+
+    fn program(&self, home: &Home) -> Option<PathBuf> {
+        match self.store {
+            Store::Program { program, .. } => home.client_program(program),
+            _ => None,
+        }
+    }
+}
+
+fn command_for(home: &Home, absolute: bool) -> String {
+    match &home.ibis {
+        Some(IbisCommand::Packaged(path)) => path.to_string_lossy().into_owned(),
+        Some(IbisCommand::Installed(path)) if absolute || home.find(COMMAND).as_deref() != Some(path) => {
+            path.to_string_lossy().into_owned()
+        }
         _ => COMMAND.to_owned(),
     }
+}
+
+fn command(client: &Client, home: &Home) -> String {
+    command_for(home, client.needs_full_path())
 }
 
 /// The entry setup writes, as JSON: what status and replacement show.
@@ -542,7 +663,8 @@ fn add_args<'a>(add: &'a [&'a str], command: &'a str) -> Vec<&'a str> {
 }
 
 fn missing_full_path(client: &Client, home: &Home) -> bool {
-    matches!(client.store, Store::Json { absolute: true, .. }) && home.ibis.is_none()
+    matches!(&home.ibis, Some(IbisCommand::Installed(path)) if !durable(path))
+        || (client.needs_full_path() && home.ibis.is_none())
 }
 
 fn observe(client: &'static Client, home: &Home) -> AgentApp {
@@ -566,22 +688,149 @@ fn observe(client: &'static Client, home: &Home) -> AgentApp {
         Found::Different(old) | Found::Stale(old) => Some(format!("- \"ibis\": {old}\n+ \"ibis\": {wanted}")),
         _ => None,
     };
-    let revision =
-        ibis_core::contract::Fingerprint::of_bytes(json!([client.id, &planned, &wanted]).to_string().as_bytes());
+    let found = (client.found)(home);
+    let location = client.location(home);
+    let program = client.program(home);
+    let revision = Fingerprint::of_bytes(
+        json!([
+            client.id,
+            location.as_ref().map(|path| path.as_os_str().as_encoded_bytes()),
+            program.as_ref().map(|path| path.as_os_str().as_encoded_bytes()),
+            planned,
+            wanted,
+            found
+        ])
+        .to_string()
+        .as_bytes(),
+    );
     AgentApp {
         revision,
         id: client.id,
         name: client.name,
-        found: (client.found)(home),
+        found,
         state,
         detail,
         diff,
-        needs_command: !matches!(client.store, Store::Json { absolute: true, .. })
-            || (state == AgentAppState::Blocked && missing_full_path(client, home)),
+        needs_command: command(client, home) == COMMAND,
         ibis_on_path: home.on_path(COMMAND),
         client,
         planned,
     }
+}
+
+fn ai_text(id: &str, args: &[(&str, &str)]) -> String {
+    crate::catalogue::text(id, None, args).unwrap_or_else(|| id.to_owned())
+}
+
+fn settings_app(home: &Home, app: &AgentApp) -> SettingsAiApp {
+    use AgentAppState::*;
+    use SettingsAiOperation::{Connect, Remove};
+    let program = matches!(app.client.store, Store::Program { .. });
+    let (status, action) = match app.state {
+        Blocked => (
+            if matches!(app.planned, Found::Blocked(_)) {
+                app.detail.clone()
+            } else {
+                ai_text("ai-apps-command-needed", &[])
+            },
+            None,
+        ),
+        Plugin => (ai_text("ai-apps-plugin", &[]), None),
+        Connected if program && app.client.program(home).is_none() => (ai_text("ai-apps-claude-connected", &[]), None),
+        NotConnected if program && app.client.program(home).is_none() => {
+            (ai_text("ai-apps-claude-not-connected", &[]), None)
+        }
+        Stale if program => (
+            ai_text("ai-apps-claude-repair", &[]),
+            app.client.program(home).map(|_| (Remove, "ai-apps-disconnect")),
+        ),
+        Different if program => (ai_text("ai-apps-claude-replace", &[]), None),
+        Connected => (ai_text("ai-apps-connected", &[]), Some((Remove, "ai-apps-disconnect"))),
+        NotConnected => (
+            ai_text("ai-apps-not-connected", &[]),
+            Some((Connect, "ai-apps-connect")),
+        ),
+        Stale => (ai_text("ai-apps-stale", &[]), Some((Connect, "ai-apps-repair"))),
+        Different => (ai_text("ai-apps-different", &[]), Some((Connect, "ai-apps-replace"))),
+    };
+    let preview =
+        (!program && matches!(app.state, Different | Stale) && action.is_some()).then(|| match app.client.store {
+            Store::Toml { .. } => toml_text(&command(app.client, home)),
+            _ => wanted(app.client, home),
+        });
+    SettingsAiApp {
+        id: app.id.to_owned(),
+        name: app.name.to_owned(),
+        status,
+        preview,
+        action: action.map(|(operation, label)| SettingsAiAction {
+            label: ai_text(label, &[]),
+            request: SettingsAiChangeRequest {
+                app: app.id.to_owned(),
+                operation,
+                revision: app.revision.clone(),
+            },
+        }),
+    }
+}
+
+fn visible(app: &AgentApp) -> bool {
+    app.found || app.planned.entry().is_some() || app.planned == Found::Plugin
+}
+
+pub(crate) fn settings(home: &Home) -> SettingsAiResult {
+    let apps = list(home)
+        .iter()
+        .filter(|app| visible(app))
+        .map(|app| settings_app(home, app))
+        .collect();
+    // GUI clients may have a different PATH even when Ibis has one.
+    let setup = match &home.ibis {
+        Some(IbisCommand::Installed(path)) if durable(path) => Some(entry(false, false, &command_for(home, true))),
+        Some(IbisCommand::Packaged(path)) => Some(entry(false, false, &path.to_string_lossy())),
+        _ => None,
+    }
+    .map(|entry| format!(r#"{{"mcpServers":{{"ibis":{entry}}}}}"#));
+    SettingsAiResult {
+        apps,
+        setup,
+        outcome: None,
+    }
+}
+
+pub(crate) fn change_settings(home: &Home, request: SettingsAiChangeRequest) -> Result<SettingsAiResult, EngineError> {
+    let client = CLIENTS
+        .iter()
+        .find(|client| client.id == request.app)
+        .ok_or(ErrorCode::BadInput)?;
+    // A second window may change the same row while the first one is waiting.
+    static CHANGE: Mutex<()> = Mutex::new(());
+    let _change = CHANGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let app = observe(client, home);
+    let outcome = if !visible(&app) || app.revision != request.revision {
+        ai_text("ai-apps-changed", &[])
+    } else if !settings_app(home, &app)
+        .action
+        .is_some_and(|action| action.request.operation == request.operation)
+    {
+        ai_text("ai-apps-action-unavailable", &[])
+    } else {
+        let change = match request.operation {
+            SettingsAiOperation::Connect => app.connect(home, true, false, true),
+            SettingsAiOperation::Remove => app.disconnect(home, true, false),
+        };
+        let message = match change.outcome {
+            Outcome::Connected | Outcome::Replaced => "ai-apps-connected-outcome",
+            Outcome::Removed => "ai-apps-removed-outcome",
+            _ if change.detail == CHANGED => "ai-apps-changed",
+            _ => "ai-apps-failed",
+        };
+        ai_text(message, &[("app", app.name)])
+    };
+    Ok(SettingsAiResult {
+        outcome: Some(outcome),
+        ..settings(home)
+    })
 }
 
 /// Every supported app, with found apps first and catalogue order within each group.
@@ -697,8 +946,8 @@ impl AgentApp {
             match client.store {
                 Store::Json { file, key, .. } => file(home)
                     .ok_or_else(|| "its settings folder is unknown here".to_owned())
-                    .and_then(|path| edit_json(&path, key, Some(wanted))),
-                Store::Toml { file } => edit_toml(&file(home), Some(&command(client, home))),
+                    .and_then(|path| edit_json(&path, key, planned.entry(), Some(wanted))),
+                Store::Toml { file } => edit_toml(&file(home), planned.entry(), Some(&command(client, home))),
                 Store::Program {
                     program, add, remove, ..
                 } => {
@@ -721,6 +970,7 @@ impl AgentApp {
         match (done, replacing) {
             (Ok(()), Some(_)) => Change::new(Outcome::Replaced, diff.unwrap_or_default()),
             (Ok(()), None) => Change::new(Outcome::Connected, "added; start a new session in the app".into()),
+            (Err(reason), _) if reason == CHANGED => Change::new(Outcome::Failed, reason),
             (Err(reason), _) => Change::new(Outcome::Failed, format!("{reason}. Set it up by hand: {GUIDE}")),
         }
     }
@@ -758,8 +1008,8 @@ impl AgentApp {
         let done = match client.store {
             Store::Json { file, key, .. } => file(home)
                 .ok_or_else(|| "its settings folder is unknown here".to_owned())
-                .and_then(|path| edit_json(&path, key, None)),
-            Store::Toml { file } => edit_toml(&file(home), None),
+                .and_then(|path| edit_json(&path, key, planned.entry(), None)),
+            Store::Toml { file } => edit_toml(&file(home), planned.entry(), None),
             Store::Program { program, remove, .. } => run_program(home, program, remove),
         };
         match done {
@@ -770,10 +1020,10 @@ impl AgentApp {
 }
 
 fn run_program(home: &Home, program: &str, args: &[&str]) -> Result<(), String> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(10);
     let path = home
-        .find(program)
-        .ok_or_else(|| format!("the {program} command isn't on PATH"))?;
+        .client_program(program)
+        .ok_or_else(|| format!("the {program} command could not be found"))?;
     let mut command = std::process::Command::new(path);
     // The engine daemon has no console: without this, each client command
     // would open a console window.
@@ -808,7 +1058,7 @@ fn finish_program(
     mut child: std::process::Child,
     program: &str,
     args: &[&str],
-    deadline: std::time::Instant,
+    deadline: Instant,
 ) -> Result<(), String> {
     let status = loop {
         match child.try_wait() {
@@ -820,13 +1070,13 @@ fn finish_program(
                 return Err(format!("{program} could not be waited for"));
             }
         }
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             let _ = child.kill();
             let _ = child.wait();
             return Err(format!("{program} did not finish in time"));
         }
-        std::thread::sleep(remaining.min(std::time::Duration::from_millis(10)));
+        std::thread::sleep(remaining.min(Duration::from_millis(10)));
     };
     if status.success() {
         Ok(())
@@ -837,14 +1087,17 @@ fn finish_program(
 
 /// Put `entry` under `key` as `ibis`, or take `ibis` out when it is `None`,
 /// keeping every other value's text and order, and the file's indentation.
-fn edit_json(path: &Path, key: &str, entry: Option<String>) -> Result<(), String> {
-    edit_file(path, |text| json_edited(text, key, entry))
+fn edit_json(path: &Path, key: &str, expected: Option<&Value>, entry: Option<String>) -> Result<(), String> {
+    edit_file(path, |text| json_edited(text, key, expected, entry))
 }
 
 /// Put setup's `[mcp_servers.ibis]` table naming `command`, or take it out
 /// when it is `None`, keeping every other line, comment and table.
-fn edit_toml(path: &Path, command: Option<&str>) -> Result<(), String> {
+fn edit_toml(path: &Path, expected: Option<&Value>, command: Option<&str>) -> Result<(), String> {
     edit_file(path, |text| {
+        if toml_servers(text)?.get(COMMAND) != expected {
+            return Err(CHANGED.to_owned());
+        }
         let mut document: toml_edit::DocumentMut =
             text.parse().map_err(|_| "its config.toml can't be read".to_owned())?;
         let servers = document.entry("mcp_servers").or_insert_with(|| {
@@ -886,7 +1139,7 @@ fn edit_toml(path: &Path, command: Option<&str>) -> Result<(), String> {
 }
 
 /// The JSON file's text with `entry` under `key` as `ibis`, or without it.
-fn json_edited(text: &str, key: &str, entry: Option<String>) -> Result<String, String> {
+fn json_edited(text: &str, key: &str, expected: Option<&Value>, entry: Option<String>) -> Result<String, String> {
     let mut top: IndexMap<String, Box<RawValue>> = if text.trim().is_empty() {
         IndexMap::new()
     } else {
@@ -897,6 +1150,15 @@ fn json_edited(text: &str, key: &str, entry: Option<String>) -> Result<String, S
         Some(raw) => serde_json::from_str(raw.get()).map_err(|_| format!("its \"{key}\" setting is not an object"))?,
         None => IndexMap::new(),
     };
+    // Another writer may have saved between observing the plan and opening the file.
+    let current = servers
+        .get(COMMAND)
+        .map(|raw| serde_json::from_str::<Value>(raw.get()))
+        .transpose()
+        .map_err(|_| "its ibis connection can't be read".to_owned())?;
+    if current.as_ref() != expected {
+        return Err(CHANGED.to_owned());
+    }
     match entry {
         Some(entry) => {
             let raw = RawValue::from_string(entry).map_err(|_| "the entry could not be written")?;
@@ -920,12 +1182,18 @@ fn json_edited(text: &str, key: &str, entry: Option<String>) -> Result<String, S
 /// Write the file `edit` makes of its text: staged beside it, with a private
 /// backup of what was there, and only if nothing changed it meanwhile.
 fn edit_file(path: &Path, edit: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
-    let before = read_file(path)?;
-    let text = before.as_deref().unwrap_or_default();
-    let written = edit(text)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|_| "its settings folder could not be created")?;
     }
+    // Serialize Ibis writers of this file, including separate CLI and daemon processes.
+    let mut lock_path = path.as_os_str().to_os_string();
+    lock_path.push(".ibis-lock");
+    let lock = ibis_os::atomic_file::open_private(Path::new(&lock_path))
+        .map_err(|_| "its settings file could not be locked".to_owned())?;
+    ibis_os::atomic_file::lock_within(&lock, Duration::from_millis(500)).map_err(|_| CHANGED.to_owned())?;
+    let before = read_file(path)?;
+    let text = before.as_deref().unwrap_or_default();
+    let written = edit(text)?;
     let staged = ibis_os::atomic_file::AtomicFile::new(path, written.as_bytes())
         .map_err(|_| "the file could not be written".to_owned())?;
     let backup = if before.is_some() {

@@ -8,8 +8,8 @@ use ibis_core::contract::picker::{
     PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, ShellError,
 };
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
-    SettingsResult, ZoteroPresence,
+    Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest,
+    SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
 use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use serde::Serialize;
@@ -138,6 +138,13 @@ fn date(date_text: Option<&str>) -> Option<&str> {
 }
 
 impl Stream {
+    pub fn ai_settings(&mut self, request: Option<&SettingsAiChangeRequest>) -> io::Result<SettingsAiResult> {
+        match request {
+            Some(request) => self.call::<shell_methods::SettingsAiChange>(request),
+            None => self.call::<shell_methods::SettingsAi>(&SettingsAiRequest {}),
+        }
+    }
+
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
             Turn::Open {
@@ -400,6 +407,7 @@ mod tests {
         for ((name, index), (method, id, reply)) in &turns {
             let decoded = match method.as_str() {
                 "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
+                "settings/ai" | "settings/ai-change" => decode::<SettingsAiResult>(reply.clone(), *id).map(drop),
                 "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
                 "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),

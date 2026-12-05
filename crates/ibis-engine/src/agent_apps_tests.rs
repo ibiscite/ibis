@@ -171,7 +171,7 @@ fn change_during_staging(link: bool) {
             }
         }
     })));
-    let result = edit_json(&path, "mcpServers", Some(entry(false, false, COMMAND)));
+    let result = edit_json(&path, "mcpServers", None, Some(entry(false, false, COMMAND)));
     assert!(result.is_err(), "a concurrent change must abort: {result:?}");
     assert_eq!(fs::read_to_string(&path).unwrap(), changed);
     assert_eq!(fs::symlink_metadata(&path).unwrap().is_symlink(), link);
@@ -307,7 +307,7 @@ fn the_store_copy_names_its_own_alias_in_every_connection() {
     home.ibis = Some(IbisCommand::Installed(alias.clone()));
     assert_eq!(
         command(CLIENTS.iter().find(|client| client.id == "vscode").unwrap(), &home),
-        COMMAND
+        alias_text
     );
 }
 
