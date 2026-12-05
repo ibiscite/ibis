@@ -13,9 +13,11 @@ use std::time::{Duration, Instant, SystemTime};
 use super::actions::ScreenInput;
 use super::{PickerChoices, PickerOpening};
 
+mod highlight;
 mod notice;
 mod online;
 mod palette;
+use highlight::{HighlightCard, HighlightRead};
 use ibis_core::search::query::palette_input;
 pub use notice::NoticeMemory;
 use notice::{NoticeCandidates, NoticeOpening};
@@ -32,6 +34,7 @@ enum PickerUndo {
     Selection {
         added: Vec<(PickerRow, PickerDetails)>,
         keep_order: bool,
+        restore_format: Option<Option<String>>,
     },
     Removal {
         index: usize,
@@ -57,6 +60,8 @@ pub struct PickerSession {
     palette_detail: Option<String>,
     found: Option<PickerSearchResult>,
     highlight: Option<ItemRef>,
+    highlight_read: Option<HighlightRead>,
+    highlight_card: Option<HighlightCard>,
     /// The row the person highlighted, until a search moves the highlight.
     chosen: Option<ItemRef>,
     added: Vec<(PickerRow, PickerDetails)>,
@@ -277,6 +282,7 @@ impl PickerSession {
     }
 
     pub(super) fn dismiss_at(&mut self, now: SystemTime) {
+        self.clear_zotero_highlight();
         let moved_highlight = self
             .highlight
             .as_ref()
@@ -317,6 +323,7 @@ impl PickerSession {
     pub fn delivered(&mut self) {
         self.revision += 1;
         self.format_previews.clear();
+        self.clear_zotero_highlight();
         self.added.clear();
         self.undo = None;
         self.redo = None;
@@ -333,6 +340,18 @@ impl PickerSession {
     fn clear_selection(&mut self) {
         self.highlight = None;
         self.chosen = None;
+    }
+
+    pub(super) fn read_zotero_highlight(&mut self, engine: &Engine, format: Option<String>) -> bool {
+        if self.query.is_empty() {
+            self.highlight_read = HighlightRead::start(engine, format, self.language, self.choices.details);
+        }
+        self.highlight_read.is_some()
+    }
+
+    pub(super) fn clear_zotero_highlight(&mut self) {
+        self.highlight_read = None;
+        self.highlight_card = None;
     }
 
     /// A delivery spent its ticket but its write failed: the next state renders a new one.
@@ -422,6 +441,7 @@ impl PickerSession {
                 if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
                 }
+                self.clear_zotero_highlight();
                 self.palette_detail = None;
                 self.notice_tip = None;
                 self.remark = None;
@@ -496,6 +516,19 @@ impl PickerSession {
                 }
             }
             RunPalette => {}
+            CiteHighlight => {
+                if let Some(card) = &self.highlight_card {
+                    let row = card.row.clone();
+                    let details = PickerDetails {
+                        locator: Some(card.locator.clone()),
+                        ..PickerDetails::default()
+                    };
+                    let held = card.format.clone().map(|format| self.held.replace(format));
+                    self.save_selection_undo(held);
+                    self.added = vec![(row, details)];
+                    self.keep_order = false;
+                }
+            }
             Toggle { item } => {
                 if !self.remove_added(&item) {
                     let Some(row) = self.rows().find(|row| row.id == item).cloned() else {
@@ -674,19 +707,29 @@ impl PickerSession {
     }
 
     fn save_undo(&mut self) {
+        self.save_selection_undo(None);
+    }
+
+    fn save_selection_undo(&mut self, restore_format: Option<Option<String>>) {
         self.removal_notice = None;
         self.redo = None;
         self.undo = Some(PickerUndo::Selection {
             added: self.added.clone(),
             keep_order: self.keep_order,
+            restore_format,
         });
     }
 
     fn apply_edit(&mut self, edit: PickerUndo) -> Option<PickerUndo> {
         let inverse = match edit {
-            PickerUndo::Selection { added, keep_order } => PickerUndo::Selection {
+            PickerUndo::Selection {
+                added,
+                keep_order,
+                restore_format,
+            } => PickerUndo::Selection {
                 added: std::mem::replace(&mut self.added, added),
                 keep_order: std::mem::replace(&mut self.keep_order, keep_order),
+                restore_format: restore_format.map(|held| std::mem::replace(&mut self.held, held)),
             },
             PickerUndo::Removal { index, entry } => {
                 let id = entry.0.id.clone();
@@ -936,6 +979,10 @@ impl PickerSession {
     }
 
     pub(super) fn state(&mut self, engine: &Engine) -> PickerState {
+        if let Some(card) = self.highlight_read.as_ref().and_then(HighlightRead::poll) {
+            self.highlight_read = None;
+            self.highlight_card = card;
+        }
         self.revision += 1;
         self.format_previews.clear();
         let language = self.language;
@@ -1190,6 +1237,8 @@ impl PickerSession {
             sections,
             count_label,
             highlight,
+            zotero_highlight: self.highlight_card.as_ref().map(|card| card.shown.clone()),
+            zotero_highlight_pending: self.highlight_read.is_some(),
             reads_as,
             palette,
             citation: entries,

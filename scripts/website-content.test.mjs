@@ -195,7 +195,7 @@ test("assistant chips offer exactly one action, starting with a copyable setup p
       assert.deepEqual(config.args, ["mcp", "--app-libraries"]);
       assert.equal(text(links[0][2]).trim(), app === "cursor" ? "Add to Cursor" : "Add to VS Code");
     }
-    if (app === "chatgpt") assert.equal(text(sentences[0][1]), "ChatGPT desktop: Settings › MCP servers › Add server, command ibis mcp --app-libraries. Not available in ChatGPT on the web.");
+    if (app === "chatgpt") assert.equal(text(sentences[0][1]), "ChatGPT desktop shares Codex’s settings: run codex mcp add ibis -- ibis mcp --app-libraries, or ibis agents setup --client codex. Not available in ChatGPT on the web.");
     const anchor = tab.match(/data-guide="([^"]*)"/)[1];
     assert.equal(anchor === "", app === "any");
     if (anchor) assert.ok(anchors(guide).has(anchor.slice(1)), `${app} guide anchor resolves offline`);

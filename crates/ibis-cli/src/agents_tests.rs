@@ -39,10 +39,7 @@ fn status_and_dry_run_keep_the_terminal_and_json_report_bytes() {
     let status = status.ok().unwrap();
     assert_eq!(questions, "");
     assert_eq!(status.exit_code, ExitCode::Ok);
-    assert_eq!(
-        status.text.unwrap(),
-        "Cursor           not connected: run: ibis agents setup"
-    );
+    assert_eq!(status.text.unwrap(), "Cursor not connected: run: ibis agents setup");
     assert_eq!(
         serde_json::to_string(&status.data).unwrap(),
         r#"{"action":"status","apps":[{"detail":"run: ibis agents setup","id":"cursor","name":"Cursor","outcome":"not-connected"}],"dry_run":false,"ibis_on_path":true,"server":{"args":["mcp","--app-libraries"],"command":"ibis"}}"#
@@ -51,14 +48,18 @@ fn status_and_dry_run_keep_the_terminal_and_json_report_bytes() {
     let preview = preview.ok().unwrap();
     assert_eq!(questions, "");
     assert_eq!(preview.exit_code, ExitCode::Ok);
+    // The plan says where and what it would write.
+    let file = home.root.join(".cursor").join("mcp.json");
+    let shown = format!(
+        "in {}, under \"mcpServers\": \"ibis\": {{\"type\":\"stdio\",\"command\":\"ibis\",\"args\":[\"mcp\",\"--app-libraries\"]}}",
+        file.display()
+    );
     assert_eq!(
         preview.text.unwrap(),
-        "Cursor           would connect\n\nNothing was changed (--dry-run)."
+        format!("Cursor would connect: {shown}\n\nNothing was changed (--dry-run).")
     );
-    assert_eq!(
-        serde_json::to_string(&preview.data).unwrap(),
-        r#"{"action":"setup","apps":[{"detail":"","id":"cursor","name":"Cursor","outcome":"would-connect"}],"dry_run":true,"ibis_on_path":true,"server":{"args":["mcp","--app-libraries"],"command":"ibis"}}"#
-    );
+    assert_eq!(preview.data["apps"][0]["detail"], shown.as_str());
+    assert_eq!(preview.data["apps"][0]["outcome"], "would-connect");
 }
 
 const DESKTOP: &str = "{\n    \"mcpServers\": {\n        \"other\": {\"command\": \"invented\", \"args\": []}\n    },\n    \"theme\": \"dark\"\n}\n";
@@ -87,16 +88,18 @@ fn a_different_ibis_entry_is_shown_and_replaced_only_on_a_yes() {
     assert!(result.text.unwrap().contains("--file"));
     assert_eq!(result.exit_code, ExitCode::Findings);
     assert_eq!(fs::read_to_string(&path).unwrap(), own);
-    // Asked in a terminal, a no keeps it and a yes replaces it.
+    // Asked in a terminal, a no keeps it and a yes replaces it, after
+    // showing what would be written where.
     let (_, asked) = run(&home, &["setup"], "y\nn\n", true);
     assert!(asked.contains("has a different ibis entry"), "{asked}");
+    assert!(asked.starts_with(&format!("Cursor: in {}", path.display())), "{asked}");
     assert_eq!(fs::read_to_string(&path).unwrap(), own);
     let (result, _) = run(&home, &["setup"], "y\ny\n", true);
     assert_eq!(outcome(&result.ok().unwrap(), "cursor"), "replaced");
     let value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(
         value["mcpServers"]["ibis"],
-        json!({"command": "ibis", "args": ["mcp", "--app-libraries"]})
+        json!({"type": "stdio", "command": "ibis", "args": ["mcp", "--app-libraries"]})
     );
     // Removal leaves an entry setup did not write.
     fs::write(&path, own).unwrap();

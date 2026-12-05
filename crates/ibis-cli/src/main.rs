@@ -1,7 +1,9 @@
 //! Native streams over the shared CLI parser and engine dispatcher.
 mod stdio;
 
-use std::io::IsTerminal;
+use ibis_core::contract::{Envelope, ErrorCode, ExitCode};
+use std::io::{self, IsTerminal, Write};
+
 fn main() -> std::process::ExitCode {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
     #[cfg(unix)]
@@ -47,7 +49,7 @@ fn main() -> std::process::ExitCode {
     #[cfg(unix)]
     let termination = match ibis_sources::adapter::exit_on_termination() {
         Ok(termination) => termination,
-        Err(_) => return std::process::ExitCode::from(70),
+        Err(_) => return std::process::ExitCode::from(ExitCode::Internal.value()),
     };
     #[cfg(target_os = "macos")]
     if arguments.len() == 2 && arguments[1] == "__picker_endpoint" {
@@ -72,26 +74,110 @@ fn main() -> std::process::ExitCode {
         #[cfg(not(unix))]
         return std::process::ExitCode::from(status);
     }
-    if arguments.len() == 2 && arguments[1] == "daemon" {
-        let status = ibis::run_daemon();
-        #[cfg(unix)]
-        termination.exit(status);
-        #[cfg(not(unix))]
-        return std::process::ExitCode::from(status);
-    }
-    let output = std::io::stdout();
+    let stdout = io::stdout();
     let mode = ibis::OutputMode::Streams {
-        stdout: output.is_terminal(),
-        stderr: std::io::stderr().is_terminal(),
-        stdin: std::io::stdin().is_terminal(),
+        stdout: stdout.is_terminal(),
+        stderr: io::stderr().is_terminal(),
+        stdin: io::stdin().is_terminal(),
     };
-    let status = if ibis::server::uses_framed_stdio(&arguments) {
-        stdio::run(arguments, output, mode)
-    } else {
-        ibis::run(arguments, std::io::stdin().lock(), output, std::io::stderr(), mode)
-    };
+    let status = guarded(stdout, ibis::json_before_options_end(&arguments), |output| {
+        if arguments.len() == 2 && arguments[1] == "daemon" {
+            return ibis::run_daemon();
+        }
+        if ibis::server::uses_framed_stdio(&arguments) {
+            let code = stdio::run(arguments, &mut *output, mode);
+            // Framing reduces write errors to FrameError::Io. Keep the
+            // original pipe status at the native stdout boundary.
+            if output.closed && code == ExitCode::Internal.value() {
+                ExitCode::Ok.value()
+            } else {
+                code
+            }
+        } else {
+            ibis::run(arguments, io::stdin().lock(), output, io::stderr(), mode)
+        }
+    });
     #[cfg(unix)]
     termination.exit(status);
     #[cfg(not(unix))]
     std::process::ExitCode::from(status)
+}
+
+fn guarded<W: Write>(stdout: W, json: bool, run: impl FnOnce(&mut CommandOutput<W>) -> u8) -> u8 {
+    let mut output = CommandOutput {
+        stdout,
+        written: false,
+        closed: false,
+    };
+    // The default hook still prints the panic to stderr for the person.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&mut output))) {
+        Ok(status) => status,
+        Err(_) => {
+            if json && !output.written {
+                let envelope = Envelope::<serde_json::Value>::failure(ErrorCode::Internal);
+                if serde_json::to_writer(&mut output, &envelope).is_ok() {
+                    let _ = output.write_all(b"\n").and_then(|()| output.flush());
+                }
+            }
+            ExitCode::Internal.value()
+        }
+    }
+}
+
+struct CommandOutput<W> {
+    stdout: W,
+    written: bool,
+    closed: bool,
+}
+
+impl<W> CommandOutput<W> {
+    fn observe<T>(&mut self, result: io::Result<T>) -> io::Result<T> {
+        self.closed |= result
+            .as_ref()
+            .is_err_and(|error| error.kind() == io::ErrorKind::BrokenPipe);
+        result
+    }
+}
+
+impl<W: Write> Write for CommandOutput<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let result = self.stdout.write(bytes);
+        self.written |= result.as_ref().is_ok_and(|&count| count > 0);
+        self.observe(result)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        let result = self.stdout.flush();
+        self.observe(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panics_emit_one_internal_envelope_only_before_stdout_is_written() {
+        let mut stdout = Vec::new();
+        let status = guarded(&mut stdout, true, |_| panic!("invented panic payload"));
+        assert_eq!(status, ExitCode::Internal.value());
+        let envelope = Envelope::<serde_json::Value>::failure(ErrorCode::Internal);
+        assert_eq!(
+            stdout,
+            format!("{}\n", serde_json::to_string(&envelope).unwrap()).as_bytes()
+        );
+
+        stdout.clear();
+        let status = guarded(&mut stdout, true, |output| {
+            output.write_all(b"already written\n").unwrap();
+            panic!("invented panic payload");
+        });
+        assert_eq!(status, ExitCode::Internal.value());
+        assert_eq!(stdout, b"already written\n");
+
+        stdout.clear();
+        let status = guarded(&mut stdout, false, |_| panic!("invented panic payload"));
+        assert_eq!(status, ExitCode::Internal.value());
+        assert!(stdout.is_empty());
+    }
 }

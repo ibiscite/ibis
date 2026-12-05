@@ -8,11 +8,11 @@ pub use crate::zotero_local::closed::ClosedError;
 pub use crate::zotero_local::discovery;
 use crate::zotero_local::fulltext;
 pub use crate::zotero_local::fulltext::ChildKind;
-use crate::zotero_local::libraries;
 pub use crate::zotero_local::libraries::Group;
 pub use crate::zotero_local::live::{Library, LiveError};
 use crate::zotero_local::live::{Limits, LiveReader, LiveWarning};
 pub use crate::zotero_local::{DEFAULT_PORT, LocalZotero};
+use crate::zotero_local::{libraries, valid_key};
 use crate::{
     LoadedLibrary, SourceWarning, WarningCode,
     zotero::{self, MappingError, MappingWarning, ZoteroCreator, ZoteroItem},
@@ -853,6 +853,51 @@ impl ZoteroReading {
         Ok(parents)
     }
 
+    /// Read one PDF highlight for a picker opening. A closed Zotero uses the
+    /// already committed library copy, without making a copy for the offer.
+    pub fn newest_highlight(
+        &self,
+        transport: LocalZotero,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Option<(LibraryId, crate::zotero_local::Highlight)>, ZoteroError> {
+        let mut transport = transport.with_byte_budget(1024 * 1024);
+        let mut newest = None;
+        for (id, library) in &self.libraries {
+            let found = match crate::zotero_local::live::newest_highlight(&mut transport, *library, &|| cancelled()) {
+                Ok(found) => found,
+                Err(LiveError::Transport(TransportError::Unreachable)) => {
+                    return self.newest_closed_highlight(cancelled);
+                }
+                Err(error) => return Err(error.into()),
+            };
+            if let Some(found) = found
+                && newest
+                    .as_ref()
+                    .is_none_or(|(_, previous): &(LibraryId, crate::zotero_local::Highlight)| {
+                        found.modified > previous.modified
+                    })
+            {
+                newest = Some((id.clone(), found));
+            }
+        }
+        Ok(newest)
+    }
+
+    fn newest_closed_highlight(
+        &self,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Option<(LibraryId, crate::zotero_local::Highlight)>, ZoteroError> {
+        let (Some(data), Some(cache)) = (&self.data, crate::identity::cache_dir()) else {
+            return Ok(None);
+        };
+        let libraries = self.libraries.iter().map(|(_, library)| *library).collect();
+        let found = closed::ClosedReader::new(&cache).newest_highlight(data, libraries, cancelled)?;
+        Ok(found.and_then(|(library, highlight)| {
+            let (id, _) = self.libraries.iter().find(|(_, selected)| *selected == library)?;
+            Some((id.clone(), highlight))
+        }))
+    }
+
     fn library(&self, id: &LibraryId) -> Result<Library, ZoteroError> {
         self.libraries
             .iter()
@@ -991,7 +1036,7 @@ impl ZoteroReading {
             let (Some(std::path::Component::Normal(name)), None) = (parts.next(), parts.next()) else {
                 return Ok(None);
             };
-            if !fulltext::valid_key(&attachment.key) {
+            if !valid_key(&attachment.key) {
                 return Ok(None);
             }
             let Some(data) = &self.data else { return Ok(None) };

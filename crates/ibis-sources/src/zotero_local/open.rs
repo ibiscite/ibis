@@ -16,7 +16,7 @@ pub fn pdf_uri(library: Library, attachment: &str, page: Option<NonZeroU32>) -> 
 }
 
 fn uri(action: &str, library: Library, key: &str) -> Option<String> {
-    if !super::live::valid_key(key) {
+    if !super::valid_key(key) {
         return None;
     }
     let library = match library {

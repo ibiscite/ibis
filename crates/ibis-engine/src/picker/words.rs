@@ -189,7 +189,12 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("libraryMissing", "picker-native-library-missing", "name", VALUE),
         ("token", "picker-native-token", "citation", VALUE),
         ("settingsNoResults", "settings-no-results", "query", VALUE),
-        ("shortcutNeedsCtrlOrAlt", "picker-native-shortcut-needs-modifier", "platform", "windows"),
+        (
+            "shortcutNeedsCtrlOrAlt",
+            "picker-native-shortcut-needs-modifier",
+            "platform",
+            "windows",
+        ),
         ("loginItem", "general-login-label", "platform", "macos"),
         ("pasteNeedsAccess", "general-paste-guide-why", "platform", "macos"),
         ("formatRememberFor", "picker-native-remember-format", "app", VALUE),

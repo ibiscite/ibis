@@ -37,9 +37,9 @@ pub fn run_document_child() -> u8 {
 
 pub fn run_daemon() -> u8 {
     match daemon::run() {
-        Ok(()) => 0,
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => 0,
-        Err(_) => 5,
+        Ok(()) => ExitCode::Ok.value(),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => ExitCode::Ok.value(),
+        Err(_) => ExitCode::SourceUnavailable.value(),
     }
 }
 mod proposals;
@@ -116,7 +116,8 @@ fn page_range(text: &str) -> Result<(u32, u32), String> {
     }
 }
 
-fn command() -> Command {
+#[doc(hidden)]
+pub fn command() -> Command {
     // Keep list values in their own scope: clap's global propagation replaces
     // root values when the same flag also appears after the subcommand.
     let file = Arg::new("file")
@@ -781,7 +782,7 @@ fn command() -> Command {
                 Arg::new("shell")
                     .value_name("SHELL")
                     .required(true)
-                    .value_parser(["bash", "zsh", "fish"])
+                    .value_parser(["bash", "zsh", "fish", "powershell"])
                     .help("The shell to generate completions for"),
             ),
         );
@@ -812,7 +813,8 @@ fn command() -> Command {
 }
 
 /// Help, version and early errors may have no parsed matches.
-fn json_before_options_end(arguments: &[std::ffi::OsString]) -> bool {
+#[doc(hidden)]
+pub fn json_before_options_end(arguments: &[std::ffi::OsString]) -> bool {
     arguments
         .iter()
         .skip(1)
@@ -993,7 +995,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
     }
     let libraries = library_options(&matches);
     match execute(&engine, &matches, defaults, &mut input, &mut output, &mut errors, mode) {
-        Ok(Execution::Stdio(code)) => code,
+        Ok(Execution::Stdio(code)) => code.value(),
         Ok(Execution::Noted(result, notes)) => emit(
             json,
             Ok(result),
@@ -1033,7 +1035,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
             ..
         }) if matches.subcommand_name() == Some("serve") => {
             if protocol::write_frame(&mut output, &crate::rpc::failure(None, error)).is_err() {
-                70
+                ExitCode::Internal.value()
             } else {
                 error.code.exit_code().value()
             }
@@ -1155,7 +1157,7 @@ enum Execution {
     /// A result with notes for stderr.
     Noted(DispatchResult, Vec<String>),
     Result(DispatchResult, Option<human::Citing>),
-    Stdio(u8),
+    Stdio(ExitCode),
 }
 
 /// Names for the refusal, read only once a read has been refused.
@@ -1539,7 +1541,11 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             Ok(None) => Ok(()),
             Err(error) => Err(error),
         };
-        return Ok(Execution::Stdio(if result.is_ok() { 0 } else { 70 }));
+        return Ok(Execution::Stdio(match result {
+            Ok(()) => ExitCode::Ok,
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => ExitCode::Ok,
+            Err(_) => ExitCode::Internal,
+        }));
     }
     let OpenedLibraries { names, tokens } = opened?;
     if name == "sources" {
@@ -1551,9 +1557,9 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     if name == "serve" {
         return Ok(Execution::Stdio(
             match crate::server::serve(engine.clone(), input, output) {
-                Ok(()) => 0,
-                Err(protocol::FrameError::Io) => 70,
-                Err(_) => 3,
+                Ok(()) => ExitCode::Ok,
+                Err(protocol::FrameError::Io) => ExitCode::Internal,
+                Err(_) => ExitCode::BadInput,
             },
         ));
     }
@@ -2741,13 +2747,13 @@ fn emit(
         // A reader that closed the pipe early (`| head`) asked for no more, so nothing went wrong.
         if error.kind() != std::io::ErrorKind::BrokenPipe {
             say(&human::write_failure(&error));
-            code = 70;
+            code = ExitCode::Internal.value();
         }
     }
     if let Err(error) = write_stream(errors, diagnostics.as_bytes())
         && error.kind() != std::io::ErrorKind::BrokenPipe
     {
-        code = 70;
+        code = ExitCode::Internal.value();
     }
     code
 }

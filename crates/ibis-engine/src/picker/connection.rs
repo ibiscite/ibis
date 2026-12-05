@@ -555,6 +555,7 @@ impl<'a> Connection<'a> {
     }
 
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
+        self.session.clear_zotero_highlight();
         self.language = request.language;
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
@@ -615,7 +616,8 @@ impl<'a> Connection<'a> {
         }
         let recent = self.history().recent(&self.settings, self.target.as_ref());
         // Each opening reads what settings choose for the picker.
-        if let Ok(saved) = settings::load(&self.settings).cites() {
+        let saved = settings::load(&self.settings);
+        if let Ok(saved) = saved.cites() {
             self.session.set_choices(&self.engine, saved.portable.picker_choices());
         }
         if resume.is_none() {
@@ -635,7 +637,7 @@ impl<'a> Connection<'a> {
             }
         }
         let (session, engine) = (&mut self.session, &self.engine);
-        let result = super::open_result(
+        let mut result = super::open_result(
             &self.settings,
             self.target.as_ref(),
             self.site.as_ref(),
@@ -673,11 +675,31 @@ impl<'a> Connection<'a> {
             }
             self.keep();
         }
-        self.paste_at_opening = result.paste_enabled && ready;
-        let mut result = result;
         if self.session.has_remark() {
             result.state = self.session.refresh(&self.engine);
         }
+        if ready
+            && matches!(self.source, Some(settings::LibrarySetting::Zotero(_)))
+            && let Some(target) = self
+                .target
+                .as_ref()
+                .filter(|app| ibis_core::destination::finds_in_app(app))
+            && let Ok(saved) = saved.cites()
+        {
+            let history = self.history();
+            let last = history
+                .refs
+                .lock()
+                .apps()
+                .map(|id| AppId {
+                    system: target.system,
+                    id: id.into(),
+                })
+                .find(|app| !ibis_core::destination::finds_in_app(app));
+            let format = crate::format::choose(saved, last.as_ref()).id;
+            result.state.zotero_highlight_pending = self.session.read_zotero_highlight(&self.engine, format);
+        }
+        self.paste_at_opening = result.paste_enabled && ready;
         Ok(result)
     }
 
@@ -726,6 +748,7 @@ impl<'a> Connection<'a> {
     }
 
     fn open_practice(&mut self, request: PickerPracticeOpenRequest) -> Result<PickerPracticeResult, EngineError> {
+        self.session.clear_zotero_highlight();
         self.language = request.language;
         let choices = settings::load(&self.settings)
             .cites()
