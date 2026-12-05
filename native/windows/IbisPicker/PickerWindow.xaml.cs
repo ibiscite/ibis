@@ -54,6 +54,9 @@ public sealed partial class PickerWindow : Window
     public PickerWindow()
     {
         InitializeComponent();
+        string screenSearchLabel = SettingsDeclaration.Text("searchFromScreen");
+        AutomationProperties.SetName(ScreenSearchButton, screenSearchLabel);
+        ToolTipService.SetToolTip(ScreenSearchButton, screenSearchLabel);
         dispatcher = DispatcherQueue;
         ConfigurePopup();
         SetInitialSize();
@@ -229,6 +232,8 @@ public sealed partial class PickerWindow : Window
             Status.Text = libraryProblem == notice?.Text ? "" : libraryProblem ?? "";
         }
 
+        if (captured == capture)
+            ApplyScreenQuery();
         opening = false;
         UpdateLibrarySettings();
         if (confirmed is not null)
@@ -241,7 +246,10 @@ public sealed partial class PickerWindow : Window
                 window.ShowFailure(libraryProblem);
         }
         else if (initial && initialFocusPending)
+        {
+            initialFocusPending = false;
             (ready ? (Control)Search : OpenSettingsButton).Focus(FocusState.Programmatic);
+        }
     }
 
     private async Task<PasteChoice?> CapturePolicy(PickerEngine client, PasteTarget? target)
@@ -321,6 +329,17 @@ public sealed partial class PickerWindow : Window
         SubmitAct(new PickerIntentType(inputQuery));
     }
 
+    private void ApplyScreenQuery()
+    {
+        if (pendingScreenQuery is not { } query)
+            return;
+        pendingScreenQuery = null;
+        if (query.Length == 0)
+            SetNoticeBar(SettingsDeclaration.Text("snipNoText"));
+        else
+            Search.Text = query;
+    }
+
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
         const VirtualKey comma = (VirtualKey)0xBC; // VK_OEM_COMMA
@@ -333,6 +352,7 @@ public sealed partial class PickerWindow : Window
         }
         else if (args.Key == VirtualKey.Enter &&
             FormatChooser.FocusState == FocusState.Unfocused &&
+            ScreenSearchButton.FocusState == FocusState.Unfocused &&
             OpenSettingsButton.FocusState == FocusState.Unfocused && !formatMenuOpen)
         {
             args.Handled = true;
@@ -360,6 +380,7 @@ public sealed partial class PickerWindow : Window
     {
         if (closing.IsCancellationRequested)
             return;
+        CancelScreenSearch();
 
         if (settingsWindow is { } open)
         {
@@ -758,6 +779,7 @@ public sealed partial class PickerWindow : Window
         Results.ItemsSource = null;
         Preview.Text = "";
         Status.Text = EngineConnectionMessage;
+        ApplyScreenQuery();
         if (settingsWindow is { } open)
         {
             UpdateLibrarySettings();
