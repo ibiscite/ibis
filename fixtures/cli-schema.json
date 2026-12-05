@@ -402,6 +402,16 @@
                 "type": "string"
               },
               {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
+                "type": "string"
+              },
+              {
                 "const": "source-not-found",
                 "description": "No built-in or explicitly configured adapter could be started.",
                 "type": "string"
@@ -1959,6 +1969,16 @@
               {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
+                "type": "string"
+              },
+              {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
                 "type": "string"
               },
               {
@@ -3667,6 +3687,16 @@
                 "type": "string"
               },
               {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
+                "type": "string"
+              },
+              {
                 "const": "source-not-found",
                 "description": "No built-in or explicitly configured adapter could be started.",
                 "type": "string"
@@ -5018,6 +5048,16 @@
               {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
+                "type": "string"
+              },
+              {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
                 "type": "string"
               },
               {
@@ -6819,6 +6859,16 @@
               {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
+                "type": "string"
+              },
+              {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
                 "type": "string"
               },
               {
@@ -9017,6 +9067,16 @@
                 "type": "string"
               },
               {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
+                "type": "string"
+              },
+              {
                 "const": "source-not-found",
                 "description": "No built-in or explicitly configured adapter could be started.",
                 "type": "string"
@@ -10388,6 +10448,16 @@
                 "type": "string"
               },
               {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
+                "type": "string"
+              },
+              {
                 "const": "source-not-found",
                 "description": "No built-in or explicitly configured adapter could be started.",
                 "type": "string"
@@ -11464,6 +11534,16 @@
               {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
+                "type": "string"
+              },
+              {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
                 "type": "string"
               },
               {
@@ -12719,6 +12799,16 @@
                 "type": "string"
               },
               {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
+                "type": "string"
+              },
+              {
                 "const": "source-not-found",
                 "description": "No built-in or explicitly configured adapter could be started.",
                 "type": "string"
@@ -13743,6 +13833,16 @@
                 "type": "string"
               },
               {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
+                "type": "string"
+              },
+              {
                 "const": "source-not-found",
                 "description": "No built-in or explicitly configured adapter could be started.",
                 "type": "string"
@@ -14696,6 +14796,16 @@
                 "type": "string"
               },
               {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
+                "type": "string"
+              },
+              {
                 "const": "source-not-found",
                 "description": "No built-in or explicitly configured adapter could be started.",
                 "type": "string"
@@ -15642,6 +15752,16 @@
                 "type": "string"
               },
               {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
+                "type": "string"
+              },
+              {
                 "const": "source-not-found",
                 "description": "No built-in or explicitly configured adapter could be started.",
                 "type": "string"
@@ -16410,13 +16530,21 @@
               "null"
             ]
           },
+          "document": {
+            "description": "An absolute manuscript path. Use the keys it cites, in first-citation order.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "folder": {
             "default": false,
             "description": "Write a plain folder rather than one zip file.",
             "type": "boolean"
           },
           "items": {
-            "description": "The references, in order; a repeated one is packed once.",
+            "default": [],
+            "description": "The references, in order; a repeated one is packed once. Omit with `document`.",
             "items": {
               "$ref": "#/$defs/ItemSelector"
             },
@@ -16445,9 +16573,6 @@
             ]
           }
         },
-        "required": [
-          "items"
-        ],
         "title": "ShareRequest",
         "type": "object"
       },
@@ -16654,6 +16779,16 @@
               {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
+                "type": "string"
+              },
+              {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
                 "type": "string"
               },
               {
@@ -17295,6 +17430,13 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "A result with the health of the sources it consulted.",
         "properties": {
+          "document_keys": {
+            "description": "With a manuscript, the citation keys in first-citation order. The\nomission positions below refer to this list.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "files": {
             "description": "Each file in the pack, by its place in it, with `/` between folders.",
             "items": {
@@ -19071,6 +19213,13 @@
           "Checked12": {
             "description": "A result with the health of the sources it consulted.",
             "properties": {
+              "document_keys": {
+                "description": "With a manuscript, the citation keys in first-citation order. The\nomission positions below refer to this list.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "files": {
                 "description": "Each file in the pack, by its place in it, with `/` between folders.",
                 "items": {
@@ -20400,6 +20549,16 @@
               {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
+                "type": "string"
+              },
+              {
+                "const": "document-citations",
+                "description": "A manuscript could not supply a complete list of resolved citation keys.",
+                "type": "string"
+              },
+              {
+                "const": "no-document-citations",
+                "description": "No supported citation markers with keys were found in the manuscript.",
                 "type": "string"
               },
               {

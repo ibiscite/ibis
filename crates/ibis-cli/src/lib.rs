@@ -472,7 +472,7 @@ fn command() -> Command {
                 .after_help(
                     "Each problem is named at its line and column: keys no library holds or holds twice,\n\
                      damaged citations and, with --set, keys the reference set lacks and records that changed\n\
-                     since it was written. Exit 0 means nothing to fix; 1 means findings.\n\n\
+                     since it was written. Exit 0 means no problems in the markers read. Exit 1 means findings.\n\n\
                      Examples:\n  \
                      ibis check thesis.md --file library.bib\n  \
                      ibis check thesis.tex --set references.json --quotes --json",
@@ -554,26 +554,36 @@ fn command() -> Command {
             Method::Share => subcommand
                 .about("Make a pack of references to send: a reading list, BibTeX, RIS and optional PDFs")
                 .after_help(
-                    "The pack includes Reading list.html and Reading list.md with the references and their links.\n\
-                     Import with References.bib or References.ris. Add --pdfs to include a PDFs folder.\n\
+                    "The pack includes reading lists in plain text, Markdown and HTML.\n\
+                     Use References.bib in Pandoc or Quarto, or import it into a reference manager.\n\
+                     Add --pdfs to include a PDFs folder.\n\
                      The metadata omits library notes, annotations and private links. Without --to, preview the pack.\n\n\
                      Examples:\n  \
                      ibis share vale2024lanterns fen2023clouds --pdfs\n  \
                      ibis share vale2024lanterns fen2023clouds --pdfs --to \"Reading pack.zip\"\n  \
-                     ibis share --keys-from keys.txt --style ieee --folder --to pack",
+                     ibis share --keys-from keys.txt --style ieee --folder --to pack\n  \
+                     ibis share --document paper.qmd --file library.bib --folder --to pack",
                 )
                 .arg(
                     Arg::new("keys")
                         .value_name("KEY")
                         .num_args(1..)
-                        .required_unless_present("keys-from")
-                        .conflicts_with("keys-from")
+                        .required_unless_present_any(["keys-from", "document"])
+                        .conflicts_with_all(["keys-from", "document"])
                         .help("Citation keys of the references, in order"),
                 )
                 .arg(
                     Arg::new("keys-from").long("keys-from").value_name("FILE")
                         .value_parser(clap::value_parser!(PathBuf))
+                        .conflicts_with("document")
                         .help("Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments"),
+                )
+                .arg(
+                    Arg::new("document")
+                        .long("document")
+                        .value_name("MANUSCRIPT")
+                        .value_parser(clap::value_parser!(PathBuf))
+                        .help("Share the references cited in this manuscript"),
                 )
                 .arg(
                     Arg::new("to")
@@ -2123,14 +2133,27 @@ fn run_method<R: BufRead>(
                 .map(std::path::absolute)
                 .transpose()
                 .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable))?;
-            let params = json!({
-                "items": keys.iter().map(|item| json!({"by":"key","value":item.key})).collect::<Vec<_>>(),
+            let document = args
+                .get_one::<PathBuf>("document")
+                .map(std::path::absolute)
+                .transpose()
+                .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations))?;
+            let mut params = json!({
                 "style": args.get_one::<String>("style"),
                 "output_locale": args.get_one::<String>("locale"),
                 "pdfs": args.get_flag("pdfs"),
                 "folder": args.get_flag("folder"),
                 "destination": destination,
             });
+            if let Some(document) = document {
+                params["document"] = json!(document);
+            } else {
+                params["items"] = json!(
+                    keys.iter()
+                        .map(|item| json!({"by":"key","value":item.key}))
+                        .collect::<Vec<_>>()
+                );
+            }
             let result = dispatch(engine, method, &params, &cancel).map_err(|error| match error.reason {
                 Some(ErrorReason::UnknownStyle) => Failure::explained(
                     error,
@@ -2158,7 +2181,11 @@ fn run_method<R: BufRead>(
             let Response::Engine(Reply::Share(share)) = &result.data else {
                 return Err(EngineError::new(ErrorCode::Internal).into());
             };
-            let labels: Vec<&str> = keys.iter().map(|item| item.key.as_str()).collect();
+            let labels: Vec<&str> = if share.value.document_keys.is_empty() {
+                keys.iter().map(|item| item.key.as_str()).collect()
+            } else {
+                share.value.document_keys.iter().map(String::as_str).collect()
+            };
             let (text, notes) = human::share_report(&share.value, &labels, destination.as_deref());
             let mut result = result;
             if !matches.get_flag("json") {

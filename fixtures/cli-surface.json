@@ -8087,6 +8087,38 @@
       "share": {
         "aliases": [],
         "arguments": {
+          "document": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Share the references cited in this manuscript",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "document",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--document MANUSCRIPT",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "MANUSCRIPT"
+            ]
+          },
           "file": {
             "action": "Append",
             "allowHyphenValues": false,
@@ -8190,6 +8222,7 @@
               "min": 1
             },
             "conflicts": [
+              "document",
               "keys-from"
             ],
             "default": [],
@@ -8223,7 +8256,9 @@
               "max": 1,
               "min": 1
             },
-            "conflicts": [],
+            "conflicts": [
+              "document"
+            ],
             "default": [],
             "delimiter": null,
             "exclusive": false,

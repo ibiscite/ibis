@@ -332,6 +332,8 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case noSuchPages = "no-such-pages"
     case destinationExists = "destination-exists"
     case destinationUnwritable = "destination-unwritable"
+    case documentCitations = "document-citations"
+    case noDocumentCitations = "no-document-citations"
     case sourceNotFound = "source-not-found"
     case sourceManagerClosed = "source-manager-closed"
     case sourceLibraryNeeded = "source-library-needed"
