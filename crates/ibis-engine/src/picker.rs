@@ -652,8 +652,7 @@ pub(crate) fn search(
         return Err(ErrorCode::BadInput.into());
     }
     let whole = typed.trim();
-    let url = (whole.starts_with("https://") || whole.starts_with("http://")) && !whole.contains(char::is_whitespace);
-    let mut pieces: Vec<&str> = if url || ibis_core::identifier::parse_query(whole).is_some() {
+    let mut pieces: Vec<&str> = if ibis_core::identifier::parse_query(whole).is_some() {
         vec![whole]
     } else {
         // Keep the final space, which ends a tag prefix.

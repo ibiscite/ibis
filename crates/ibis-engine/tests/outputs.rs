@@ -292,11 +292,19 @@ fn pasted_identifiers_jump_to_held_records_or_offer_public_links() {
             )
             .unwrap()
     };
-    for identifier in ["PMID:999001234", "https://example.org/study", "doi:10.1000/INVENTED"] {
+    for identifier in [
+        "PMID:999001234",
+        "https://example.org/study",
+        "HTTPS://EXAMPLE.ORG/study",
+        "doi:10.1000/INVENTED",
+        "https://doi.org/10.1000/INVENTED",
+    ] {
         let result = search(identifier);
         assert_eq!(result.hits.len(), 1, "{identifier}");
         assert_eq!(result.hits[0].item.object.id(), &id);
-        assert!(result.list.unwrap().public_links.is_empty());
+        let list = result.list.unwrap();
+        assert!(list.missing.is_empty());
+        assert!(list.public_links.is_empty());
     }
     for (identifier, link) in [
         ("RFC 999999", "https://www.rfc-editor.org/rfc/rfc999999.html"),

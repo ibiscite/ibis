@@ -643,7 +643,7 @@ impl Engine {
         let parsed = ParsedQuery::parse(&request.query, &stop).ok_or_else(cancelled)?;
         let jumped = state
             .index
-            .jump(&request.query, base_scope, &stop)
+            .exact_key_hits(&request.query, base_scope, &stop)
             .ok_or_else(cancelled)?;
         let pasted = if jumped.is_empty() {
             state

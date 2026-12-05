@@ -467,12 +467,18 @@ impl SnapshotIndex {
         )
     }
 
-    /// A pasted key or exact web URL selects only the records carrying it.
-    pub fn jump(&self, query: &str, scope: SearchScope<'_>, stop: &dyn Fn() -> bool) -> Option<Vec<RecordHit<'_>>> {
+    /// An exact citation key takes precedence over interpreting the query as a paste.
+    pub fn exact_key_hits(
+        &self,
+        query: &str,
+        scope: SearchScope<'_>,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Vec<RecordHit<'_>>> {
         let query = query.trim();
-        let url =
-            (query.starts_with("https://") || query.starts_with("http://")) && !query.contains(char::is_whitespace);
-        if !url && !self.snapshot.has_key(query) {
+        if stop() {
+            return None;
+        }
+        if !self.snapshot.has_key(query) {
             return Some(Vec::new());
         }
         let exact: String = query.chars().flat_map(lower).collect();
@@ -481,29 +487,17 @@ impl SnapshotIndex {
             if n % super::STOP_CHECK_INTERVAL == 0 && stop() {
                 return None;
             }
-            if !scope.allows(entry) {
+            if !scope.allows(entry) || !entry.exact_key(&exact) {
                 continue;
             }
-            let item = &self.snapshot.objects()[entry.position];
-            let field = if entry.exact_key(&exact) {
-                MatchField::Citekey
-            } else if url
-                && matches!(&item.object, LibraryObject::Record(record)
-                if record.csl.get("URL").and_then(serde_json::Value::as_str) == Some(query))
-            {
-                MatchField::Identifier
-            } else {
-                continue;
-            };
             hits.push(RecordHit {
-                item,
+                item: &self.snapshot.objects()[entry.position],
                 score: 3000,
-                matched: vec![field],
+                matched: vec![MatchField::Citekey],
                 typo: false,
                 partial: false,
             });
         }
-        hits.sort_by_key(|hit| hit.matched[0] != MatchField::Citekey);
         Some(hits)
     }
     /// Rank only records with a playback position for an unlabelled time.
