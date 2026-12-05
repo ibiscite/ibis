@@ -2,240 +2,655 @@
 import { citations, citeClues, findClues, run } from "./client.mjs";
 import { document as wordDocument } from "./office.mjs";
 
-async function rpc(method, params) {
-  const response = await fetch("/rpc", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ method, params }),
-  });
-  const answer = await response.json();
-  if (!answer.ok) throw new Error("Ibis could not answer. Check that ibis word serve is running.");
-  return answer.data;
-}
+const words = {
+  ibis: "Ibis",
+  views: "Word task pane",
+  cite: "Cite",
+  document: "In This Document",
+  clues: "Clues",
+  waiting: "Waiting for desktop Word.",
+  desktop: "Ibis needs desktop Word on Mac or Windows. Update Word if you’re already using the desktop app.",
+  searchLibrary: "Search your library",
+  searchReplacement: "Search for a replacement",
+  references: "References",
+  noResults: "No references found.",
+  untitled: "Untitled reference",
+  page: "Page",
+  pageFor: (title) => `Page for ${title}`,
+  style: "Citation Style",
+  styleForNew: "Citation style for a new document",
+  insert: "Insert Citation",
+  citations: "Citations",
+  read: "Refresh",
+  noCitations: "No citations yet.",
+  emptyCitation: "Empty citation",
+  manual: "Edited by hand",
+  missing: "Reference details missing",
+  locked: "Locked in Zotero",
+  fix: "Fix",
+  swap: "Swap",
+  cancel: "Cancel",
+  save: "Save",
+  bibliography: "Insert Bibliography",
+  refresh: "Refresh All Citations",
+  clueHelp: "Type a clue like ",
+  clueExample: "[cite: Rivera, marsh maps, p. 42]",
+  cluePeriod: ".",
+  clueLocator: ({ term, value }) => term === "page" ? `p. ${value}` : `${term.replaceAll("-", " ")} ${value}`,
+  find: "Find Clues",
+  pick: "Pick Another Match",
+  hideMatches: "Hide Matches",
+  include: (clue) => `Include ${clue} in Cite All`,
+  noMatch: "No match found",
+  citeAll: "Cite All",
+  ready: (count, total) => `${count} of ${total} clues ready`,
+  cluesFound: (count) => count ? `${count} ${count === 1 ? "clue" : "clues"} found.` : "No clues found.",
+  cluesCited: (count) => `${count} ${count === 1 ? "clue" : "clues"} cited.`,
+  invalidClue: {
+    "empty-reference": "Every part of a clue needs a reference.",
+    "too-long": "This clue is too long.",
+    "too-many-references": "There are too many references in this clue.",
+  },
+  writeResult: (count) => count ? `${count} ${count === 1 ? "update" : "updates"} made in Word.` : "No updates needed.",
+  kept: (count) => `${count} kept as edited.`,
+  changed: "Some citations changed in Word. Refresh the list and try again.",
+  unavailable: "Ibis could not answer. Check that ibis word serve is running.",
+  wordError: "Word could not finish this action.",
+  didNotFinish: "Ibis could not update the citations.",
+  emptyLeft: " An empty citation or bibliography may still be in the document.",
+  refusals: {
+    "no-style": "Choose a citation style for this document.",
+    "unknown-style": "Ibis does not recognise this citation style.",
+    "unreadable-prefs": "Ibis could not read the citation preferences in this document.",
+    "unreadable-field": "Ibis could not read a citation. Check for a missing reference and try Swap.",
+    "same-id": "Ibis could not tell two citations apart. Refresh the list and try again.",
+    reference: "Ibis could not find a reference in your library.",
+    citation: "This citation style cannot format one of the references as requested.",
+    "locator-not-printed": "This citation style cannot show the page or section you entered.",
+    "style-cannot-write": "This citation style cannot format the document’s citations.",
+    "notes-change": "Choose a style that keeps citations in the same place, in the text or in notes.",
+  },
+};
 
-function recordLabel(title, authors = [], year) {
-  return [title || "Untitled reference", authors.join(", "), year].filter(Boolean).join(" · ");
+const savedView = "ibis-word-view";
+const searchDelay = 150;
+
+async function rpc(method, params) {
+  try {
+    const response = await fetch("/rpc", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ method, params }),
+    });
+    const answer = await response.json();
+    if (response.ok && answer.ok) return answer.data;
+  } catch {
+    // A stopped server can fail before it sends a response.
+  }
+  throw new Error(words.unavailable);
 }
 
 async function search(query) {
   const { hits } = await rpc("search", { query, limit: 20 });
   return hits.filter(({ item }) => item.object.kind === "record").map(({ item }) => {
     const { csl, id } = item.object.data;
-    const authors = (csl.author ?? []).map((author) => author.literal || author.family || author.given).filter(Boolean);
-    return { id, label: recordLabel(csl.title, authors, csl.issued?.["date-parts"]?.[0]?.[0]) };
+    const authors = (csl.author ?? []).map(({ literal, given, family }) =>
+      literal || [given, family].filter(Boolean).join(" ")).filter(Boolean);
+    return { id, title: csl.title, authors, year: csl.issued?.["date-parts"]?.[0]?.[0] };
   });
 }
 
-function option(page, label, value) {
-  const element = page.createElement("option");
-  element.textContent = label;
-  element.value = value;
-  return element;
+function readView(page) {
+  try {
+    return page.defaultView.localStorage.getItem(savedView);
+  } catch {
+    return null;
+  }
 }
 
-function options(page, select, entries, empty) {
-  select.replaceChildren(option(page, empty, ""), ...entries.map((label, index) => option(page, label, index)));
+function rememberView(page, id) {
+  try {
+    page.defaultView.localStorage.setItem(savedView, id);
+  } catch {
+    // Word's webview can restrict storage.
+  }
 }
 
 export function mountPane(page, office, word, host, platform) {
   const get = (id) => page.getElementById(id);
   const controls = get("controls");
   const status = get("status");
+  const welcome = get("welcome");
+  if (platform === office.PlatformType.PC || platform === office.PlatformType.Mac) {
+    page.documentElement.dataset.system = platform === office.PlatformType.PC ? "windows" : "mac";
+  }
   if (host !== office.HostType.Word || ![office.PlatformType.PC, office.PlatformType.Mac].includes(platform)
     || !office.context.requirements.isSetSupported("WordApi", "1.5")) {
-    status.textContent = "Ibis needs desktop Word on Mac or Windows with WordApi 1.5.";
+    welcome.textContent = words.desktop;
     return;
   }
+
   const withWord = (callback) => word.run((context) => callback(wordDocument(context)));
   const fields = (params) => rpc("fields", params);
-  const add = get("add").elements;
-  const edit = get("edit").elements;
-  const citationSelect = get("citations");
-  const clueList = get("clues");
-  let found = null;
-  let listed = [];
-  let addResults = [];
-  let replacements = [];
-  let choices = [];
-  const newStyle = () => add.style.value.trim() || "apa";
-  const task = (callback) => async (event) => {
-    event?.preventDefault();
+  const newStyle = () => get("style").value.trim() || "apa";
+  const tabs = [...page.querySelectorAll('[role="tab"]')];
+  let activeTab;
+  let busy = false;
+
+  function element(tag, className, text) {
+    const node = page.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function button(className, text, action) {
+    const node = element("button", className, text);
+    node.type = "button";
+    node.addEventListener("click", action);
+    return node;
+  }
+
+  function tell(message, tone = "ok") {
+    status.textContent = message;
+    if (message) status.dataset.tone = tone;
+    else delete status.dataset.tone;
+  }
+
+  function showError(error) {
+    let message = error?.message || words.wordError;
+    const refusal = /^Ibis refused: ([a-z-]+)(\.|$)/.exec(message);
+    if (refusal) message = (words.refusals[refusal[1]] ?? words.didNotFinish)
+      + (message.includes("Its empty field") ? words.emptyLeft : "");
+    tell(message, "error");
+  }
+
+  async function perform(trigger, action, fallback) {
+    if (busy) return;
+    const focused = page.activeElement;
+    busy = true;
     controls.disabled = true;
-    status.textContent = "";
+    trigger.dataset.busy = "";
+    trigger.setAttribute("aria-busy", "true");
+    tell("");
     try {
-      await callback(event);
+      await action();
     } catch (error) {
-      status.textContent = error.message || "Word could not finish this action.";
+      showError(error);
     } finally {
+      busy = false;
       controls.disabled = false;
+      delete trigger.dataset.busy;
+      trigger.removeAttribute("aria-busy");
+      if (page.activeElement === page.body) {
+        const target = focused?.isConnected && !focused.matches(":disabled") && !focused.closest("[hidden]")
+          && focused !== page.body ? focused : fallback?.();
+        target?.focus({ preventScroll: true });
+      }
     }
-  };
-
-  const selectedCitation = () => citationSelect.value === "" ? null : listed[Number(citationSelect.value)];
-  function showEntry() {
-    const entry = selectedCitation()?.items[Number(edit.entry.value)];
-    edit.page.value = entry?.label === "page" ? entry.locator : "";
-    edit.query.value = "";
-    options(page, edit.replacement, [], "Keep reference");
-    replacements = [];
-  }
-  function showCitation() {
-    const citation = selectedCitation();
-    get("edit").hidden = !citation?.items.length;
-    get("fix").disabled = !citation;
-    edit.entry.replaceChildren(...(citation?.items ?? []).map((item, index) =>
-      option(page, item.title || `Reference ${index + 1}`, index)));
-    showEntry();
-  }
-  async function list() {
-    listed = await withWord(citations);
-    options(page, citationSelect, listed.map(({ text }) => text || "Empty citation field"),
-      listed.length ? "Choose a citation" : "No citations yet");
-    showCitation();
-  }
-  function report({ written, kept, changed }) {
-    const extra = changed.length ? " Some fields changed in Word. Read the citations again." : "";
-    status.textContent = `${written} fields written.${kept.length ? ` ${kept.length} kept as edited.` : ""}${extra}`;
-  }
-  async function write(command, values = {}) {
-    report(await withWord((doc) => run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields)));
-    await list();
   }
 
-  const addQuery = get("add-search").elements.query;
-  function clearAdd() {
-    addResults = [];
-    options(page, add.reference, [], "Search to find a reference");
-    get("insert").disabled = true;
+  function recordRow(node, { title, authors = [], year }) {
+    const byline = element("span", "byline");
+    byline.append(element("span", "row-meta", authors.join(", ")));
+    if (year != null) byline.append(element("span", "row-year", year));
+    node.replaceChildren(element("span", "row-title", title || words.untitled), byline);
   }
-  addQuery.addEventListener("input", clearAdd);
-  add.reference.addEventListener("change", () => { get("insert").disabled = add.reference.value === ""; });
-  get("add-search").addEventListener("submit", task(async () => {
-    addResults = await search(addQuery.value.trim());
-    options(page, add.reference, addResults.map(({ label }) => label), addResults.length ? "Choose a reference" : "No references found");
-  }));
-  get("add").addEventListener("submit", task(async () => {
-    const selected = add.reference.value !== "" && addResults[Number(add.reference.value)];
-    if (selected) await write("insert", { item: selected.id, page: add.page.value });
-  }));
 
-  get("read").addEventListener("click", task(list));
-  citationSelect.addEventListener("change", showCitation);
-  edit.entry.addEventListener("change", showEntry);
-  edit.query.addEventListener("input", () => {
-    options(page, edit.replacement, [], "Keep reference");
-    replacements = [];
-  });
-  get("edit").addEventListener("submit", task(async (event) => {
-    if (event.submitter.value === "search") {
-      const query = edit.query.value.trim();
+  // The main search and in-place swaps share the same keyboard and selection rules.
+  function picker(input, list, empty, { choose, highlight, chooseOnClick = false }) {
+    let timer;
+    let version = 0;
+    let results = [];
+    let rows = [];
+    let selected = -1;
+    function select(index, scroll = false) {
+      rows[selected]?.setAttribute("aria-selected", "false");
+      selected = index;
+      const row = rows[index];
+      if (row) {
+        input.setAttribute("aria-activedescendant", row.id);
+        row.setAttribute("aria-selected", "true");
+        if (scroll) row.scrollIntoView({ block: "nearest" });
+      } else {
+        input.removeAttribute("aria-activedescendant");
+      }
+      highlight?.(Boolean(row));
+    }
+    function reset() {
+      clearTimeout(timer);
+      version += 1;
+      select(-1);
+      list.replaceChildren();
+      list.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      empty.hidden = true;
+      results = [];
+      rows = [];
+    }
+    input.addEventListener("input", () => {
+      reset();
+      if (status.dataset.tone === "error") tell("");
+      const query = input.value.trim();
       if (!query) return;
-      replacements = await search(query);
-      options(page, edit.replacement, replacements.map(({ label }) => label),
-        replacements.length ? "Keep reference" : "No replacements found");
-      return;
-    }
-    const original = selectedCitation();
-    const index = Number(edit.entry.value);
-    const entry = original?.items[index];
-    if (!entry) return;
-    const choice = edit.replacement.value;
-    const keepLocator = entry.label !== "page" && !edit.page.value.trim() && entry.locator
-      ? { term: entry.label.trim().replaceAll(" ", "-"), value: String(entry.locator) } : undefined;
-    await write("revise", {
-      field: original.id, original, index, page: edit.page.value, keepLocator,
-      item: choice === "" ? null : replacements[Number(choice)].id,
+      const request = version;
+      const current = () => version === request && input.isConnected;
+      timer = setTimeout(async () => {
+        try {
+          const matches = await search(query);
+          if (!current()) return;
+          results = matches;
+          rows = matches.map((match, index) => {
+            const row = element("div", "choice");
+            row.id = `${list.id}-${index}`;
+            row.setAttribute("role", "option");
+            row.setAttribute("aria-selected", "false");
+            recordRow(row, match);
+            row.addEventListener("mousedown", (event) => event.preventDefault());
+            row.addEventListener("click", () => {
+              if (busy) return;
+              select(index);
+              input.focus({ preventScroll: true });
+              if (chooseOnClick) choose(match);
+            });
+            return row;
+          });
+          list.replaceChildren(...rows);
+          if (rows.length) {
+            list.hidden = false;
+            input.setAttribute("aria-expanded", "true");
+            select(0);
+          } else {
+            empty.textContent = words.noResults;
+            empty.hidden = false;
+          }
+        } catch (error) {
+          if (current()) showError(error);
+        }
+      }, searchDelay);
     });
-  }));
-  get("fix").addEventListener("click", task(async () => {
-    const original = selectedCitation();
-    if (original) await write("fix", { field: original.id, original });
-  }));
-  for (const command of ["bibliography", "refresh"]) {
-    get(command).addEventListener("click", task(() => write(command)));
+    input.addEventListener("keydown", (event) => {
+      if (busy || event.isComposing || event.keyCode === 229) return;
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (rows[selected]) choose(results[selected]);
+      } else if (rows.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        select(Math.max(0, Math.min(rows.length - 1, selected + step)), true);
+      } else if (event.key === "Escape" && input.value) {
+        event.preventDefault();
+        input.value = "";
+        reset();
+      }
+    });
+    return { selected: () => rows[selected] && results[selected], reset };
   }
 
-  function updateClueButton() {
-    get("cite-all").disabled = !choices.some(({ include, picks }) =>
-      include.checked && picks.every((pick) => pick.value !== ""));
+  function report({ written, kept, changed }) {
+    const parts = [words.writeResult(written)];
+    if (kept.length) parts.push(words.kept(kept.length));
+    if (changed.length) parts.push(words.changed);
+    tell(parts.join(" "), kept.length || changed.length ? "warning" : "ok");
   }
-  function renderClues() {
-    clueList.replaceChildren();
-    choices = [];
-    found.matches.forEach((match, index) => {
-      const item = page.createElement("li");
-      const text = page.createElement("p");
-      text.className = "clue-text";
-      text.textContent = found.scan.clues[index].text;
-      item.append(text);
-      clueList.append(item);
-      if (match.outcome === "invalid") {
-        const why = page.createElement("p");
-        why.textContent = {
-          "empty-reference": "Every part of a clue needs a reference.",
-          "too-long": "This clue is too long.",
-          "too-many-references": "There are too many references in this clue.",
-        }[match.error];
-        item.append(why);
+
+  async function write(command, values = {}) {
+    const result = await withWord((doc) => run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields));
+    await listCitations();
+    report(result);
+  }
+
+  const insert = get("insert");
+  const add = get("insert-form");
+  const library = picker(get("query"), get("results"), get("search-empty"), {
+    choose: () => add.requestSubmit(insert),
+    highlight: (selected) => { insert.disabled = !selected; },
+  });
+  add.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const selected = library.selected();
+    if (selected) void perform(insert, () => write("insert", { item: selected.id, page: get("page").value }));
+  });
+  get("style-toggle").addEventListener("click", (event) => {
+    const editor = get("style-editor");
+    editor.hidden = !editor.hidden;
+    event.currentTarget.setAttribute("aria-expanded", String(!editor.hidden));
+    if (!editor.hidden) get("style").focus();
+  });
+
+  const citationList = get("citations");
+  let closeEditor;
+  let swapId = 0;
+
+  function editCitation(citation, row, toggle) {
+    const form = element("form", "editor");
+    form.id = toggle.getAttribute("aria-controls");
+    const changes = [];
+    let closeSwap;
+    for (const [index, original] of citation.items.entries()) {
+      const initialPage = original.label === "page" ? String(original.locator) : "";
+      const reference = element("div", "reference");
+      const title = element("span", "row-title", original.title || (original.missing ? words.missing : words.untitled));
+      const locator = element("input", "field page");
+      locator.value = initialPage;
+      locator.placeholder = words.page;
+      locator.setAttribute("aria-label", words.pageFor(title.textContent));
+      if (original.locator && original.label !== "page") locator.placeholder = `${original.label} ${original.locator}`;
+      let replacement;
+      changes.push(() => {
+        if (!replacement && locator.value.trim() === initialPage.trim()) return null;
+        const keepLocator = original.label !== "page" && !locator.value.trim() && original.locator
+          ? { term: original.label.trim().replaceAll(" ", "-"), value: String(original.locator) }
+          : undefined;
+        return { index, item: replacement?.id, page: locator.value, keepLocator, missing: original.missing };
+      });
+
+      const id = `swap-${++swapId}`;
+      let panel;
+      let panelPicker;
+      const swap = button("quiet", words.swap, () => {
+        if (closeSwap === close) {
+          close();
+          return;
+        }
+        closeSwap?.();
+        panel = element("div", "swap-picker");
+        panel.id = id;
+        const query = element("input", "query");
+        query.type = "search";
+        query.spellcheck = false;
+        query.autocomplete = "off";
+        query.placeholder = words.searchReplacement;
+        query.setAttribute("aria-label", words.searchReplacement);
+        query.setAttribute("role", "combobox");
+        query.setAttribute("aria-autocomplete", "list");
+        query.setAttribute("aria-expanded", "false");
+        const results = element("div", "rows");
+        results.setAttribute("role", "listbox");
+        results.setAttribute("aria-label", words.references);
+        results.id = `${id}-results`;
+        results.hidden = true;
+        query.setAttribute("aria-controls", results.id);
+        const empty = element("p", "empty");
+        empty.hidden = true;
+        panel.append(query, results, empty);
+        panelPicker = picker(query, results, empty, {
+          chooseOnClick: true,
+          choose: (match) => {
+            replacement = match;
+            title.textContent = match.title || words.untitled;
+            locator.setAttribute("aria-label", words.pageFor(title.textContent));
+            close();
+            swap.focus({ preventScroll: true });
+          },
+        });
+        reference.append(panel);
+        swap.setAttribute("aria-expanded", "true");
+        closeSwap = close;
+        query.focus();
+      });
+      function close() {
+        panelPicker.reset();
+        panel.remove();
+        swap.setAttribute("aria-expanded", "false");
+        closeSwap = undefined;
+      }
+      swap.setAttribute("aria-expanded", "false");
+      swap.setAttribute("aria-controls", id);
+      reference.append(title, locator, swap);
+      form.append(reference);
+    }
+    const actions = element("div", "editor-actions");
+    const cancel = button("quiet", words.cancel, () => {
+      closeEditor?.();
+      toggle.focus({ preventScroll: true });
+    });
+    const save = element("button", "primary", words.save);
+    save.type = "submit";
+    actions.append(cancel, save);
+    form.append(actions);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const revisions = changes.map((read) => read()).filter(Boolean).sort((a, b) => Number(b.missing) - Number(a.missing));
+      if (!revisions.length) {
+        closeEditor?.();
+        toggle.focus({ preventScroll: true });
         return;
       }
-      const include = page.createElement("input");
-      include.type = "checkbox";
-      const picks = match.references.map((reference) => {
-        const label = page.createElement("label");
-        const locator = reference.locator ? ` · ${reference.locator.term} ${reference.locator.value}` : "";
-        label.textContent = reference.query + locator;
-        const select = page.createElement("select");
-        const labels = reference.candidates.map(({ title, authors, year }) => recordLabel(title, authors, year));
-        options(page, select, labels, labels.length ? "Choose a reference" : "No match");
-        if (reference.candidates.length) select.value = "0";
-        select.disabled = !labels.length;
-        label.append(select);
-        item.append(label);
-        return select;
-      });
-      include.checked = match.references.every(({ decided }) => decided);
-      include.disabled = picks.some((pick) => pick.disabled);
-      const label = page.createElement("label");
-      label.className = "confirm";
-      label.append(include, " Include in Cite All");
-      item.append(label);
-      include.addEventListener("change", updateClueButton);
-      choices.push({ index, include, picks, references: match.references });
+      void perform(save, () => write("revise", { field: citation.id, original: citation, revisions }),
+        () => get(toggle.id) ?? get("read"));
     });
-    updateClueButton();
+    row.append(form);
+    row.dataset.open = "";
+    toggle.setAttribute("aria-expanded", "true");
+    closeEditor = () => {
+      closeSwap?.();
+      form.remove();
+      delete row.dataset.open;
+      toggle.setAttribute("aria-expanded", "false");
+      closeEditor = undefined;
+    };
   }
-  get("find").addEventListener("click", task(async () => {
+
+  async function listCitations() {
+    const listed = await withWord(citations);
+    closeEditor?.();
+    const rows = listed.map((citation, index) => {
+      const row = element("li", "citation");
+      const name = citation.text || words.emptyCitation;
+      const titles = citation.items.map((item) => item.title || (item.missing ? words.missing : words.untitled));
+      const toggle = button("row citation-toggle", null, () => {
+        const wasOpen = toggle.getAttribute("aria-expanded") === "true";
+        closeEditor?.();
+        if (!wasOpen && citation.items.length) editCitation(citation, row, toggle);
+      });
+      toggle.id = `citation-${index}`;
+      if (citation.items.length) {
+        toggle.classList.add("disclosure");
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.setAttribute("aria-controls", `edit-${index}`);
+      } else {
+        toggle.disabled = true;
+      }
+      toggle.append(element("span", "row-title", name));
+      if (titles.length) toggle.append(element("span", "row-meta", titles.join(" · ")));
+      row.append(toggle);
+      const issues = [citation.edited && words.manual, citation.missing && words.missing, citation.locked && words.locked].filter(Boolean);
+      if (issues.length) {
+        const caution = element("div", "caution");
+        const note = element("span", "status-note", issues.join(" · "));
+        note.dataset.tone = "warning";
+        const fix = button("quiet", words.fix, () => void perform(fix,
+          () => write("fix", { field: citation.id, original: citation }), () => get(toggle.id) ?? get("read")));
+        caution.append(note, fix);
+        row.append(caution);
+      }
+      return row;
+    });
+    citationList.replaceChildren(...rows);
+    get("document-empty").hidden = Boolean(rows.length);
+  }
+
+  const read = get("read");
+  read.addEventListener("click", () => void perform(read, listCitations));
+  for (const command of ["bibliography", "refresh"]) {
+    const trigger = get(command);
+    trigger.addEventListener("click", () => void perform(trigger, () => write(command)));
+  }
+
+  const clueList = get("clue-results");
+  const citeAll = get("cite-all");
+  let found;
+  let choices = [];
+
+  function selectedClues() {
+    return choices.filter(({ include }) => include.checked && !include.disabled);
+  }
+
+  function countClues() {
+    const count = selectedClues().length;
+    const total = found?.matches.length ?? 0;
+    get("clue-count").textContent = total ? words.ready(count, total) : "";
+    citeAll.disabled = !count;
+  }
+
+  function renderClues() {
     choices = [];
-    updateClueButton();
-    clueList.replaceChildren();
+    const rows = (found?.matches ?? []).map((match, index) => {
+      const clue = found.scan.clues[index].text;
+      const row = element("li", "clue");
+      const meta = element("span", "row-meta", clue);
+      meta.title = clue;
+      row.append(meta);
+      if (match.outcome === "invalid") {
+        const why = element("p", "status-note", words.invalidClue[match.error]);
+        why.dataset.tone = "warning";
+        row.append(why);
+        return row;
+      }
+
+      const picks = match.references.map(() => 0);
+      const include = element("input");
+      include.type = "checkbox";
+      include.setAttribute("aria-label", words.include(clue));
+      include.disabled = !match.references.every(({ candidates }) => candidates.length);
+      include.checked = !include.disabled && match.references.every(({ decided }) => decided);
+      include.addEventListener("change", countClues);
+      choices.push({ index, include, picks, references: match.references });
+
+      const summary = element("label");
+      summary.htmlFor = include.id = `include-${index}`;
+      function showPicks() {
+        summary.replaceChildren(...match.references.map(({ locator, candidates }, at) => {
+          const reference = element("span", "clue-reference");
+          const title = element("span", "row-title clue-title", candidates[picks[at]]
+            ? candidates[picks[at]].title || words.untitled
+            : words.noMatch);
+          reference.append(title);
+          if (locator) reference.append(element("span", "clue-locator", words.clueLocator(locator)));
+          return reference;
+        }));
+      }
+      showPicks();
+      const head = element("div", "match");
+      head.append(include, summary);
+      row.append(head);
+
+      const alternatives = element("div", "alternatives");
+      alternatives.id = `alternatives-${index}`;
+      alternatives.hidden = true;
+      const disclosure = button("icon-button disclosure", null, () => {
+        alternatives.hidden = !alternatives.hidden;
+        disclosure.setAttribute("aria-expanded", String(!alternatives.hidden));
+        disclosure.setAttribute("aria-label", alternatives.hidden ? words.pick : words.hideMatches);
+      });
+      disclosure.setAttribute("aria-label", words.pick);
+      disclosure.title = words.pick;
+      disclosure.setAttribute("aria-expanded", "false");
+      disclosure.setAttribute("aria-controls", alternatives.id);
+      if (match.references.some(({ candidates }) => candidates.length > 1)) {
+        head.append(disclosure);
+        row.append(alternatives);
+      }
+      match.references.forEach(({ query, candidates }, at) => {
+        if (candidates.length < 2) return;
+        if (match.references.length > 1) alternatives.append(element("p", "row-meta", query));
+        const list = element("div", "alternative-list");
+        const buttons = candidates.slice(0, 5).map((candidate, choice) => {
+          const pick = button("row", null, () => {
+            buttons[picks[at]].setAttribute("aria-pressed", "false");
+            picks[at] = choice;
+            pick.setAttribute("aria-pressed", "true");
+            showPicks();
+          });
+          pick.setAttribute("aria-pressed", String(choice === 0));
+          recordRow(pick, candidate);
+          return pick;
+        });
+        list.append(...buttons);
+        alternatives.append(list);
+      });
+      return row;
+    });
+    clueList.replaceChildren(...rows);
+    countClues();
+  }
+
+  const find = get("find");
+  find.addEventListener("click", () => void perform(find, async () => {
+    found = undefined;
+    renderClues();
     found = await withWord((doc) => findClues(doc, (params) => rpc("clues", params)));
     renderClues();
-    status.textContent = found.matches.length ? `${found.matches.length} clues found.` : "No clues found.";
+    tell(words.cluesFound(found.matches.length));
   }));
-  get("cite-all").addEventListener("click", task(async () => {
-    const selected = choices.filter(({ include }) => include.checked && !include.disabled)
-      .map(({ index, picks, references }) => ({
-        index,
-        references: references.map(({ candidates, locator, prefix }, at) => ({
-          item: { by: "id", value: candidates[Number(picks[at].value)].item },
-          locator,
-          ...(prefix ? { prefix } : {}),
-        })),
-      }));
+  citeAll.addEventListener("click", () => void perform(citeAll, async () => {
+    const selected = selectedClues().map(({ index, picks, references }) => ({
+      index,
+      references: references.map(({ candidates, locator, prefix }, at) => ({
+        item: { by: "id", value: candidates[picks[at]].item },
+        locator,
+        ...(prefix ? { prefix } : {}),
+      })),
+    }));
     if (!selected.length) return;
-    await withWord((doc) => citeClues(doc, found.scan, selected, fields, newStyle()));
-    choices = [];
-    found = null;
-    clueList.replaceChildren();
-    updateClueButton();
-    status.textContent = `${selected.length} clues cited.`;
-    await list();
-  }));
-  clearAdd();
-  void task(list)();
+    const result = await withWord((doc) => citeClues(doc, found.scan, selected, fields, newStyle()));
+    found = undefined;
+    renderClues();
+    await listCitations();
+    const message = words.cluesCited(selected.length);
+    tell(result.changed.length ? `${message} ${words.changed}` : message, result.changed.length ? "warning" : "ok");
+  }, () => find));
+
+  function open(tab, focus = false) {
+    if (busy || tab === activeTab) return;
+    activeTab = tab;
+    for (const option of tabs) {
+      const selected = option === tab;
+      option.setAttribute("aria-selected", String(selected));
+      option.tabIndex = selected ? 0 : -1;
+      get(option.getAttribute("aria-controls")).hidden = !selected;
+    }
+    rememberView(page, tab.id);
+    if (focus) tab.focus();
+    if (tab.id === "tab-document") void perform(read, listCitations, () => tab);
+  }
+
+  for (const [index, tab] of tabs.entries()) {
+    tab.addEventListener("click", () => open(tab));
+    tab.addEventListener("keydown", (event) => {
+      const at = {
+        ArrowLeft: (index + tabs.length - 1) % tabs.length,
+        ArrowRight: (index + 1) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1,
+      }[event.key];
+      if (at == null) return;
+      event.preventDefault();
+      open(tabs[at], true);
+    });
+  }
+  welcome.hidden = true;
+  controls.hidden = false;
+  controls.disabled = false;
+  open(tabs.find((tab) => tab.id === readView(page)) ?? tabs[0]);
 }
 
-if (globalThis.Office) {
-  Office.onReady(({ host, platform }) => mountPane(document, Office, Word, host, platform));
+function start(page) {
+  for (const node of page.querySelectorAll("[data-word], [data-label], [data-placeholder], [data-tip]")) {
+    if (node.dataset.word) node.textContent = words[node.dataset.word];
+    if (node.dataset.label) node.setAttribute("aria-label", words[node.dataset.label]);
+    if (node.dataset.placeholder) node.placeholder = words[node.dataset.placeholder];
+    if (node.dataset.tip) node.title = words[node.dataset.tip];
+  }
+  const example = page.createElement("code");
+  example.className = "clue-token";
+  example.textContent = words.clueExample;
+  page.getElementById("clue-help").append(words.clueHelp, example, words.cluePeriod);
+  page.getElementById("welcome").textContent = words.waiting;
+}
+
+if (globalThis.document) {
+  start(document);
+  globalThis.Office?.onReady(({ host, platform }) => mountPane(document, Office, globalThis.Word, host, platform));
 }

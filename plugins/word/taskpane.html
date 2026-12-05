@@ -5,77 +5,82 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ibis for Word</title>
-  <link rel="icon" href="./icon.png">
-  <style>
-    :root { color-scheme: light dark; font: 1rem system-ui, sans-serif; }
-    body { margin: 1rem; }
-    h1 { margin: 0; font-size: 1.4rem; }
-    h2 { margin: 0; font-size: 1.1rem; }
-    section { display: grid; gap: .65rem; padding: 1rem 0; border-bottom: 1px solid GrayText; }
-    fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
-    form, fieldset > div, label { display: grid; gap: .5rem; }
-    [hidden] { display: none; }
-    input, button, select { font: inherit; min-width: 0; max-width: 100%; }
-    select, button, input { padding: .3rem; }
-    button { justify-self: start; }
-    input[type="checkbox"] { margin: 0; }
-    output { display: block; margin: .6rem 0; min-height: 1.4em; }
-    p, ol { margin: 0; }
-    ol { padding-left: 1.5rem; }
-    li { margin: .5rem 0; overflow-wrap: anywhere; }
-    li label { margin: .35rem 0; }
-    .actions { display: flex; flex-wrap: wrap; gap: .45rem; }
-    .confirm { display: flex; align-items: center; gap: .4rem; }
-    .clue-text { font-weight: 600; }
-    .hint { font-size: .875rem; }
-  </style>
+  <link rel="icon" href="./favicon.svg">
+  <link rel="stylesheet" href="./tokens.css">
+  <link rel="stylesheet" href="./taskpane.css">
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
   <script type="module" src="./taskpane.mjs"></script>
 </head>
 <body>
-  <h1>Ibis</h1>
-  <output id="status" role="status" aria-live="polite">Waiting for desktop Word.</output>
-  <fieldset id="controls" disabled>
-    <section>
-      <h2>Add</h2>
-      <form id="add-search">
-        <label>Search your library <input name="query" type="search" required></label>
-        <button>Search</button>
-      </form>
-      <form id="add">
-        <label>Reference <select name="reference" required></select></label>
-        <label>Page <input name="page"></label>
-        <label>Style for a new document <input name="style" value="apa" spellcheck="false"></label>
-        <button id="insert" disabled>Insert citation</button>
-      </form>
-    </section>
-    <section>
-      <h2>Citations in this document</h2>
-      <label>Citation <select id="citations"></select></label>
-      <div class="actions">
-        <button type="button" id="read">Read citations</button>
-        <button type="button" id="fix" disabled>Fix</button>
-      </div>
-      <form id="edit" hidden>
-        <label>Reference in the citation <select name="entry"></select></label>
-        <label>Page <input name="page"></label>
-        <label>Find a replacement <input name="query" type="search"></label>
-        <button value="search" formnovalidate>Search replacements</button>
-        <label>Replacement <select name="replacement"></select></label>
-        <button value="save">Save citation</button>
-      </form>
-      <div class="actions">
-        <button type="button" id="bibliography">Insert bibliography</button>
-        <button type="button" id="refresh">Refresh document</button>
-      </div>
-    </section>
-    <section>
-      <h2>Write first, cite later</h2>
-      <p>Type clues such as <code>[cite: Rivera, marsh maps, p. 42]</code>.</p>
-      <button type="button" id="find">Find Clues</button>
-      <ol id="clues"></ol>
-      <button type="button" id="cite-all" disabled>Cite All</button>
-    </section>
+  <fieldset id="controls" disabled hidden>
+    <div class="pane">
+      <header class="masthead">
+        <span class="bird" role="img" data-label="ibis"></span>
+        <div class="segments" role="tablist" data-label="views">
+          <button type="button" role="tab" id="tab-cite" aria-controls="cite" aria-selected="true" data-word="cite"></button>
+          <button type="button" role="tab" id="tab-document" aria-controls="document" aria-selected="false" tabindex="-1" data-word="document"></button>
+          <button type="button" role="tab" id="tab-clues" aria-controls="clues" aria-selected="false" tabindex="-1" data-word="clues"></button>
+        </div>
+      </header>
+      <main>
+        <section id="cite" class="view" role="tabpanel" aria-labelledby="tab-cite">
+          <div class="search-band">
+            <svg class="icon" viewBox="0 0 256 256" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
+            <input id="query" class="query" type="search" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="false" autocomplete="off" spellcheck="false" data-label="searchLibrary" data-placeholder="searchLibrary">
+          </div>
+          <div class="scroller">
+            <div id="results" class="rows" role="listbox" data-label="references" hidden></div>
+            <p id="search-empty" class="empty" hidden></p>
+          </div>
+          <div class="shelf">
+            <div class="style-editor" id="style-editor" hidden>
+              <label for="style" data-word="styleForNew"></label>
+              <input id="style" class="field" value="apa" spellcheck="false">
+            </div>
+            <form id="insert-form" class="shelf-actions">
+              <label class="page-label" for="page"><span data-word="page"></span><input id="page" class="field page" type="text" autocomplete="off"></label>
+              <button type="button" id="style-toggle" class="icon-button" aria-expanded="false" aria-controls="style-editor" data-label="style" data-tip="style">
+                <svg class="icon" viewBox="0 0 256 256" aria-hidden="true"><path d="M87.24,52.59a8,8,0,0,0-14.48,0l-64,136a8,8,0,1,0,14.48,6.81L39.9,160h80.2l16.66,35.4a8,8,0,1,0,14.48-6.81ZM47.43,144,80,74.79,112.57,144ZM200,96c-12.76,0-22.73,3.47-29.63,10.32a8,8,0,0,0,11.26,11.36c3.8-3.77,10-5.68,18.37-5.68,13.23,0,24,9,24,20v3.22A42.76,42.76,0,0,0,200,128c-22.06,0-40,16.15-40,36s17.94,36,40,36a42.73,42.73,0,0,0,24-7.25,8,8,0,0,0,16-.75V132C240,112.15,222.06,96,200,96Zm0,88c-13.23,0-24-9-24-20s10.77-20,24-20,24,9,24,20S213.23,184,200,184Z"/></svg>
+              </button>
+              <button type="submit" id="insert" class="primary" data-word="insert" disabled></button>
+            </form>
+          </div>
+        </section>
+        <section id="document" class="view" role="tabpanel" aria-labelledby="tab-document" hidden>
+          <div class="view-header">
+            <h2 data-word="citations"></h2>
+            <button type="button" id="read" class="icon-button" data-label="read" data-tip="read">
+              <svg class="icon" viewBox="0 0 256 256" aria-hidden="true"><path d="M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z"/></svg>
+            </button>
+          </div>
+          <div class="scroller">
+            <ul id="citations" class="rows"></ul>
+            <p id="document-empty" class="empty" data-word="noCitations" hidden></p>
+          </div>
+          <div class="shelf">
+            <div class="document-actions">
+              <button type="button" id="bibliography" class="quiet" data-word="bibliography"></button>
+              <button type="button" id="refresh" class="quiet" data-word="refresh"></button>
+            </div>
+          </div>
+        </section>
+        <section id="clues" class="view" role="tabpanel" aria-labelledby="tab-clues" hidden>
+          <div class="view-header clue-header">
+            <p id="clue-help"></p>
+            <button type="button" id="find" class="secondary" data-word="find"></button>
+          </div>
+          <div class="scroller">
+            <ul id="clue-results" class="rows"></ul>
+          </div>
+          <div class="shelf shelf-actions">
+            <span id="clue-count" class="count"></span>
+            <button type="button" id="cite-all" class="primary" data-word="citeAll" disabled></button>
+          </div>
+        </section>
+      </main>
+    </div>
   </fieldset>
+  <div id="welcome" class="welcome empty"></div>
+  <footer id="status" class="status" role="status" aria-atomic="true"></footer>
 </body>
 </html>
