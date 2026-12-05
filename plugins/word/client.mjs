@@ -32,6 +32,109 @@ export function editText(edit) {
   return edit.paragraphs.map((runs) => runs.map((run) => run.text).join("")).join("\r");
 }
 
+/** The desktop adapters' field order, with notes placed at their references. */
+export function desktopSnapshot(name, properties, fields) {
+  // Fields in one note have the same position and arrive in Word's order.
+  fields.sort((a, b) => a.at - b.at);
+  return { name, prefs: joinPrefs(properties), fields: fields.map(({ at, ...field }) => field) };
+}
+
+function desktopEdit(edit, oldText) {
+  const spans = [];
+  let offset = 0;
+  edit.paragraphs.forEach((runs, index) => {
+    if (index) offset += 1;
+    for (const run of runs) {
+      const flags = [run.italic && "i", run.bold && "b", run.small_caps && "c", run.underline && "u",
+        run.script === "superscript" && "p", run.script === "subscript" && "s"].filter(Boolean).join("");
+      const end = offset + run.text.length;
+      if (flags && end > offset) spans.push([offset, end, flags]);
+      offset = end;
+    }
+  });
+  return {
+    id: edit.id, expect: edit.expect, oldText, code: edit.code,
+    text: edit.code_only ? "" : editText(edit), spans,
+    hanging: edit.hanging_indent, codeOnly: edit.code_only,
+  };
+}
+
+/** Ask `ibis call fields` with the given library options. */
+export async function fields(command, options, params) {
+  // The Office task pane loads this module in a browser.
+  const { execFileSync } = await import("node:child_process");
+  let out;
+  try {
+    out = execFileSync(command, ["call", "fields", "--stdin", "--json", ...options], {
+      input: JSON.stringify(params),
+      encoding: "utf8",
+      maxBuffer: 64 << 20,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  } catch (failure) {
+    if (!failure.stdout) throw new Error("Ibis could not be asked.");
+    out = failure.stdout;
+  }
+  let answer;
+  try {
+    answer = JSON.parse(out);
+  } catch {
+    throw new Error("Ibis returned an invalid answer.");
+  }
+  if (!answer.ok) throw new Error(`Ibis failed: ${answer.error?.code ?? "unknown"}`);
+  return answer.data;
+}
+
+/**
+ * Desktop command line. The adapter reads the active document, places and
+ * removes its empty field, and writes preference pieces and prepared edits.
+ * `write` returns the ids it skipped because their code or text changed.
+ */
+export async function desktop(adapter) {
+  try {
+    const { parseArgs } = await import("node:util");
+    const split = process.argv.indexOf("--");
+    const own = split < 0 ? process.argv.slice(2) : process.argv.slice(2, split);
+    const options = split < 0 ? [] : process.argv.slice(split + 1);
+    const { positionals: [command = "refresh"], values } = parseArgs({
+      args: own,
+      allowPositionals: true,
+      options: { style: { type: "string" }, key: { type: "string" }, page: { type: "string" }, field: { type: "string" } },
+    });
+    if (command === "read") {
+      console.log(JSON.stringify(adapter.read(), null, 1));
+      return;
+    }
+    let name = null;
+    const placed = new Map();
+    const doc = {
+      read() {
+        const snapshot = adapter.read();
+        name ??= snapshot.name;
+        if (snapshot.name !== name) throw new Error("Another document came to the front; nothing more was changed.");
+        return snapshot;
+      },
+      placeholder(code, footnote) {
+        const id = adapter.placeholder(name, code, footnote);
+        placed.set(id, code);
+        return id;
+      },
+      remove: (id) => placed.has(id) && adapter.remove(name, id, placed.get(id)),
+      apply(snapshot, answer) {
+        const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
+        const texts = new Map(snapshot.fields.map(({ id, text }) => [id, text]));
+        const edits = answer.edits.map((edit) => desktopEdit(edit, texts.get(edit.id) ?? ""));
+        const changed = prefs || edits.length ? adapter.write(name, prefs, edits) : [];
+        return { written: edits.length - changed.length, changed, kept: answer.kept };
+      },
+    };
+    console.log(JSON.stringify(await run(command, values, doc, (params) => fields(process.env.IBIS || "ibis", options, params))));
+  } catch (failure) {
+    console.error(failure.message);
+    process.exitCode = 1;
+  }
+}
+
 function cite(values) {
   if (!values.key) throw new Error("name the reference with --key");
   return [{
