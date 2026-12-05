@@ -5,29 +5,44 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ibis for Word</title>
-  <link rel="icon" href="./favicon.svg">
-  <link rel="stylesheet" href="./tokens.css">
   <link rel="stylesheet" href="./taskpane.css">
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
   <script type="module" src="./taskpane.mjs"></script>
 </head>
 <body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-dismiss" viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8" fill="none" stroke="currentColor" stroke-linecap="round"/></symbol>
+    <symbol id="icon-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor"/><path d="M8 7.5V11" stroke="currentColor" stroke-linecap="round"/><circle cx="8" cy="5" r=".75" fill="currentColor"/></symbol>
+    <symbol id="icon-success" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor"/><path d="m5 8 2 2 4-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="icon-warning" viewBox="0 0 16 16"><path d="M7.1 2.7a1 1 0 0 1 1.8 0l5.4 9.4a1 1 0 0 1-.9 1.4H2.6a1 1 0 0 1-.9-1.4zM8 6v3.25" fill="none" stroke="currentColor" stroke-linecap="round"/><circle cx="8" cy="11.25" r=".65" fill="currentColor"/></symbol>
+    <symbol id="icon-error" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor"/><path d="m6 6 4 4m0-4-4 4" stroke="currentColor" stroke-linecap="round"/></symbol>
+  </svg>
+  <template id="search-box">
+    <div class="search-box">
+      <svg class="icon magnifier" viewBox="0 0 256 256" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
+      <input class="query" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false">
+      <button type="button" class="icon-button small" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#icon-dismiss"/></svg>
+      </button>
+    </div>
+  </template>
   <fieldset id="controls" disabled hidden>
     <div class="pane">
-      <header class="masthead">
-        <span class="bird" role="img" data-label="ibis"></span>
-        <div class="segments" role="tablist" data-label="views">
-          <button type="button" role="tab" id="tab-cite" aria-controls="cite" aria-selected="true" data-word="cite"></button>
-          <button type="button" role="tab" id="tab-document" aria-controls="document" aria-selected="false" tabindex="-1" data-word="document"></button>
-          <button type="button" role="tab" id="tab-clues" aria-controls="clues" aria-selected="false" tabindex="-1" data-word="clues"></button>
-        </div>
-      </header>
+      <div class="tabs" role="tablist" data-label="views">
+        <button type="button" role="tab" id="tab-cite" aria-controls="cite" aria-selected="true" data-word="cite"></button>
+        <button type="button" role="tab" id="tab-document" aria-controls="document" aria-selected="false" tabindex="-1" data-word="document"></button>
+        <button type="button" role="tab" id="tab-clues" aria-controls="clues" aria-selected="false" tabindex="-1" data-word="clues"></button>
+      </div>
       <main>
+        <div id="status" class="message-bar">
+          <svg class="icon message-icon" aria-hidden="true"><use/></svg>
+          <div id="status-text" role="status" aria-atomic="true"></div>
+          <button type="button" id="dismiss" class="icon-button small" data-label="dismiss" data-tip="dismiss" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#icon-dismiss"/></svg>
+          </button>
+        </div>
         <section id="cite" class="view" role="tabpanel" aria-labelledby="tab-cite">
-          <div class="search-band">
-            <svg class="icon" viewBox="0 0 256 256" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg>
-            <input id="query" class="query" type="search" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="false" autocomplete="off" spellcheck="false" data-label="searchLibrary" data-placeholder="searchLibrary">
-          </div>
+          <div id="library-search" class="search-band"></div>
           <div class="scroller">
             <div id="results" class="rows" role="listbox" data-label="references" hidden></div>
             <p id="search-empty" class="empty" hidden></p>
@@ -59,8 +74,8 @@
           </div>
           <div class="shelf">
             <div class="document-actions">
-              <button type="button" id="bibliography" class="quiet" data-word="bibliography"></button>
-              <button type="button" id="refresh" class="quiet" data-word="refresh"></button>
+              <button type="button" id="bibliography" class="secondary" data-word="bibliography"></button>
+              <button type="button" id="refresh" data-word="refresh"></button>
             </div>
           </div>
         </section>
@@ -81,6 +96,5 @@
     </div>
   </fieldset>
   <div id="welcome" class="welcome empty"></div>
-  <footer id="status" class="status" role="status" aria-atomic="true"></footer>
 </body>
 </html>

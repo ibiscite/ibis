@@ -5,6 +5,25 @@ use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::Certifica
 use std::fmt::Write as _;
 
 #[test]
+fn word_pane_serves_the_manifest_icons_and_refusal_marks() {
+    let manifest = include_str!("../../../../plugins/word/manifest.xml");
+    for size in [16u32, 32, 64, 80] {
+        let path = format!("/favicon-{size}.png");
+        assert!(manifest.contains(&format!("https://localhost:37477{path}\"")));
+        let (content_type, bytes) = asset(&path).unwrap();
+        assert_eq!(content_type, "image/png");
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(bytes[16..20], size.to_be_bytes());
+        assert_eq!(bytes[20..24], size.to_be_bytes());
+    }
+    for path in ["/ibis-mark.svg", "/ibis-mark-on-dark.svg"] {
+        assert_eq!(asset(path).unwrap().0, "image/svg+xml");
+    }
+    assert!(asset("/tokens.css").is_none());
+    assert!(asset("/favicon.svg").is_none());
+}
+
+#[test]
 fn word_https_checks_requests_before_calling_the_engine() {
     let directory = tempfile::tempdir().unwrap();
     let (cert, key) = certificate::generate().unwrap();
