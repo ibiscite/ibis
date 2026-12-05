@@ -896,11 +896,12 @@ final class PickerTests: XCTestCase {
                 deliveries += 1
                 return 1
             })
-            store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+            store.pinnedDestination = ("TextEdit", nil, IbisPasted)
             store.performNoticeOffer = { _ in }
             store.offerNotices([.openAtLogin], completedDeliveries: 3)
             let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
-            panel.pinned = ("com.example.invented-writer", "Invented Writer", NSScreen.main)
+            // A copy notice for an unknown app would take precedence over the login offer.
+            panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
             panel.summon()
             defer { panel.dismiss() }
             try await eventually {
