@@ -54,6 +54,7 @@ public sealed partial class PickerWindow : Window
     public PickerWindow()
     {
         InitializeComponent();
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Ibis.ico"));
         string screenSearchLabel = SettingsDeclaration.Text("searchFromScreen");
         AutomationProperties.SetName(ScreenSearchButton, screenSearchLabel);
         ToolTipService.SetToolTip(ScreenSearchButton, screenSearchLabel);
