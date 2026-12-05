@@ -59,7 +59,9 @@ function checkRelease(commands, version) {
       if (error.code === "ENOEXEC" || error.code === "EBADARCH" || /bad CPU type|exec format/i.test(String(error.stderr ?? error.message))) continue;
       throw error;
     }
-    if (shown !== `ibis ${version}`) throw new Error(`${command} is ${shown}, not ibis ${version}`);
+    // A build names its commit after the version, as `ibis 1.2.3+abc1234`.
+    const named = shown.replace(/\+[0-9a-f]{7,40}$/, "");
+    if (named !== `ibis ${version}`) throw new Error(`${command} is ${shown}, not ibis ${version}`);
   }
 }
 
