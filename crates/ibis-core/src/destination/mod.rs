@@ -13,7 +13,7 @@ mod table;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::contract::citation::{KeySyntax, OutputSpec};
+use crate::contract::citation::OutputSpec;
 
 pub use site::site;
 pub use table::{APPS, App};
@@ -86,7 +86,7 @@ pub enum OutputClass {
     /// Word processors and mail: the formatted citation in the default style.
     Formatted,
     /// A citation key syntax the app's documents use.
-    Key(KeySyntax),
+    Key(&'static str),
 }
 
 /// How safe it is to type into an app for the user.

@@ -713,21 +713,28 @@ pub(crate) fn search(
             .and_then(|list| list.missing.first().cloned())
             .unwrap_or_else(|| typed.to_owned())
     };
-    let blocking = |query: &str| {
-        problem_status(
+    let blocking = |query: &str, result: &crate::service::SearchResult| {
+        let mut status = problem_status(
             language,
             PickerProblemKind::UnmatchedReference,
             "picker-native-unmatched-segment",
             Some(("query", query)),
             Some(PickerFix::ClearSearch),
             None,
-        )
+        );
+        if let Some(list) = &result.list {
+            for link in &list.public_links {
+                status.text.push('\n');
+                status.text.push_str(link);
+            }
+        }
+        status
     };
     for typed in pieces.into_iter().map(str::trim).filter(|part| !part.is_empty()) {
         let (found, _) = search_one(typed)?;
         let finished = segment(true, &found);
         if finished.unresolved && status.is_empty() {
-            status.push(blocking(&unmatched(typed, &found)));
+            status.push(blocking(&unmatched(typed, &found), &found));
         }
         segments.push(finished);
     }
@@ -755,7 +762,7 @@ pub(crate) fn search(
         let (result, total) = search_one(query)?;
         let current = segment(false, &result);
         if current.unresolved && status.is_empty() {
-            status.push(blocking(&unmatched(query, &result)));
+            status.push(blocking(&unmatched(query, &result), &result));
         }
         segments.push(current);
         let kind = if result.list.is_some() {

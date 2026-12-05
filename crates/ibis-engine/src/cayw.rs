@@ -9,7 +9,7 @@
 //! browsers add to anything they send; `Host`, which DNS rebinding cannot forge;
 //! and answers with no CORS headers.
 
-use ibis_core::contract::{CitationForm, KeySyntax, OutputSpec};
+use ibis_core::contract::{CitationForm, OutputSpec};
 
 /// A request head is small; anything larger is not from an editor.
 pub const MAX_HEAD_BYTES: usize = 8 * 1024;
@@ -273,9 +273,9 @@ fn options(query: &str) -> Result<CaywRequest, Refusal> {
     }))
 }
 
-fn key(syntax: KeySyntax, command: Option<&str>) -> CaywOutput {
+fn key(syntax: &str, command: Option<&str>) -> CaywOutput {
     CaywOutput::Key(OutputSpec::Key {
-        syntax,
+        syntax: syntax.into(),
         command: command.map(str::to_owned),
     })
 }
@@ -289,28 +289,28 @@ fn output(format: &str, command: Option<&str>, brackets: bool) -> Result<(CaywOu
         Some(_) => Err(Refusal::Format),
     };
     match format {
-        "pandoc" => no_command((key(KeySyntax::Pandoc, (!brackets).then_some("bare")), Normal)),
+        "pandoc" => no_command((key("pandoc", (!brackets).then_some("bare")), Normal)),
         "biblatex" => match command {
-            None | Some("" | "autocite") => Ok((key(KeySyntax::Biblatex, Some("autocite")), Normal)),
-            Some(command @ ("parencite" | "textcite")) => Ok((key(KeySyntax::Biblatex, Some(command)), Normal)),
-            Some("cite") => Ok((key(KeySyntax::Latex, Some("cite")), Normal)),
+            None | Some("" | "autocite") => Ok((key("biblatex", Some("autocite")), Normal)),
+            Some(command @ ("parencite" | "textcite")) => Ok((key("biblatex", Some(command)), Normal)),
+            Some("cite") => Ok((key("latex", Some("cite")), Normal)),
             Some(_) => Err(Refusal::Format),
         },
         "natbib" => match command {
-            None | Some("" | "cite") => Ok((key(KeySyntax::Latex, Some("cite")), Normal)),
-            Some("citep") => Ok((key(KeySyntax::Natbib, None), Normal)),
-            Some("citet") => Ok((key(KeySyntax::Natbib, None), Narrative)),
+            None | Some("" | "cite") => Ok((key("latex", Some("cite")), Normal)),
+            Some("citep") => Ok((key("natbib", None), Normal)),
+            Some("citet") => Ok((key("natbib", None), Narrative)),
             Some(_) => Err(Refusal::Format),
         },
-        "latex" | "cite" => no_command((key(KeySyntax::Latex, Some("cite")), Normal)),
-        "citep" => no_command((key(KeySyntax::Natbib, None), Normal)),
-        "citet" => no_command((key(KeySyntax::Natbib, None), Narrative)),
-        "typst" => no_command((key(KeySyntax::Typst, None), Normal)),
-        "mmd" => no_command((key(KeySyntax::MultiMarkdown, None), Normal)),
-        "asciidoctor-bibtex" => no_command((key(KeySyntax::AsciiDoc, None), Normal)),
-        "jupyter" => no_command((key(KeySyntax::Jupyter, None), Normal)),
-        "json" => no_command((key(KeySyntax::CaywJson, None), Normal)),
-        "scannable-cite" => no_command((key(KeySyntax::ScannableCite, None), Normal)),
+        "latex" | "cite" => no_command((key("latex", Some("cite")), Normal)),
+        "citep" => no_command((key("natbib", None), Normal)),
+        "citet" => no_command((key("natbib", None), Narrative)),
+        "typst" => no_command((key("typst", None), Normal)),
+        "mmd" => no_command((key("multi-markdown", None), Normal)),
+        "asciidoctor-bibtex" => no_command((key("ascii-doc", None), Normal)),
+        "jupyter" => no_command((key("jupyter", None), Normal)),
+        "json" => no_command((key("cayw-json", None), Normal)),
+        "scannable-cite" => no_command((key("scannable-cite", None), Normal)),
         "formatted-citation" => no_command((CaywOutput::Style, Normal)),
         "formatted-bibliography" => no_command((CaywOutput::Style, BibliographyOnly)),
         _ => Err(Refusal::Format),

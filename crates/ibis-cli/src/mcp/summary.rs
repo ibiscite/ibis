@@ -158,6 +158,7 @@ fn search(data: &Map<String, Value>) -> Vec<String> {
     if !missing.is_empty() {
         lines.push(format!("Not in the library: {}.", missing.join(", ")));
     }
+    lines.extend(strings(data.get("public_links")));
     if let Some(cited) = data.get("cited_with").and_then(Value::as_object) {
         let parts: Vec<String> = ["prefix", "locator"]
             .iter()

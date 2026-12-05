@@ -153,10 +153,13 @@ pub struct SearchHit {
     /// nothing matches every term.
     pub partial: bool,
 }
-/// Missing explicit citation keys in a recognized pasted list.
+/// Unmatched citation keys and identifiers in a recognized paste.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PastedList {
     pub missing: Vec<String>,
+    /// Public resolver addresses for unmatched identifiers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub public_links: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchResult {
@@ -647,7 +650,14 @@ impl Engine {
         let (mut hits, total, list) = match (pasted, media_hits) {
             (Some(list), _) => {
                 let total = list.hits.len();
-                (list.hits, total, Some(PastedList { missing: list.missing }))
+                (
+                    list.hits,
+                    total,
+                    Some(PastedList {
+                        missing: list.missing,
+                        public_links: list.public_links,
+                    }),
+                )
             }
             (None, Some((hits, total))) => (hits, total, None),
             (None, None) => {
@@ -792,7 +802,7 @@ impl Engine {
         Ok(CitationRequest {
             strict: request.strict,
             items,
-            keep_order: request.keep_order || matches!(output, OutputSpec::Key { .. }),
+            keep_order: request.keep_order || matches!(output, OutputSpec::Key { .. } | OutputSpec::Template { .. }),
             output,
             form: request.form,
             input_language: None,
@@ -897,7 +907,7 @@ impl Engine {
         let citation = CitationRequest {
             strict: request.strict,
             items,
-            keep_order: matches!(output, OutputSpec::Key { .. }),
+            keep_order: matches!(output, OutputSpec::Key { .. } | OutputSpec::Template { .. }),
             output,
             form: request.form,
             input_language: None,
@@ -961,20 +971,16 @@ impl Engine {
         };
         // Both marker formats accept only their own fixed locator vocabulary.
         if matches!(
-            request.output,
+            &request.output,
             OutputSpec::Key {
-                syntax: KeySyntax::AsciiDoc | KeySyntax::ScannableCite,
-                ..
-            }
+                syntax, ..
+            } if matches!(syntax.as_str(), "ascii-doc" | "scannable-cite")
         ) && request.items.iter().any(is_timestamp)
         {
             return Err(key_error(CitationError::UnsupportedTimestamp));
         }
         let mut result = match &request.output {
-            OutputSpec::Key {
-                syntax: KeySyntax::ScannableCite,
-                ..
-            } => {
+            OutputSpec::Key { syntax, .. } if syntax == "scannable-cite" => {
                 // Which Zotero library each reference came from is the engine's
                 // own record of what it read; an id names one library for good.
                 ibis_core::syntax::scannable::cite(snapshot, request, |library| context.zotero.get(library).copied())
@@ -983,6 +989,10 @@ impl Engine {
             OutputSpec::Key { .. } => {
                 ibis_core::syntax::cite_with_fields(snapshot, request, project_fields).map_err(key_error)?
             }
+            OutputSpec::Template { name } => crate::outputs::template(name)
+                .ok_or_else(|| error(ErrorCode::Internal))?
+                .cite(snapshot, request, project_fields)
+                .map_err(key_error)?,
             OutputSpec::Csl { .. } => self.formatted(
                 snapshot,
                 request,

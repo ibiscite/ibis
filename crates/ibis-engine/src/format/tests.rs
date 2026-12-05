@@ -130,7 +130,7 @@ fn projects_are_offered_once_an_app_has_a_second_format_or_one_exists() {
     settings.device.writings.push(Writing {
         name: "Thesis".into(),
         format: OutputSpec::Key {
-            syntax: KeySyntax::Pandoc,
+            syntax: "pandoc".into(),
             command: None,
         },
         bibliography: None,

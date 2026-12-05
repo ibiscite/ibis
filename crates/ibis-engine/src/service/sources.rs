@@ -1540,7 +1540,7 @@ mod tests {
                 &KeyCitationRequest {
                     keys: vec!["demo".into()],
                     output: OutputSpec::Key {
-                        syntax: KeySyntax::Pandoc,
+                        syntax: "pandoc".into(),
                         command: None,
                     },
                     form: CitationForm::Normal,

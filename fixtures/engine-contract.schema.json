@@ -1571,75 +1571,19 @@
     },
     "Identifier": {
       "description": "A recognized identifier in canonical form.",
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "doi"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "value"
-          ]
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
         },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "isbn"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "value"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "arxiv"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "value"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "const": "pmid"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "value"
-          ]
+        "value": {
+          "type": "string"
         }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "value"
       ]
     },
     "ItemOutcome": {
@@ -1713,29 +1657,6 @@
       "required": [
         "library",
         "key"
-      ]
-    },
-    "KeySyntax": {
-      "type": "string",
-      "enum": [
-        "pandoc",
-        "biblatex",
-        "natbib",
-        "latex",
-        "context",
-        "typst",
-        "org-cite",
-        "myst",
-        "multi-markdown",
-        "ascii-doc",
-        "jupyter",
-        "jekyll-scholar",
-        "scannable-cite",
-        "keys",
-        "csl-json",
-        "bibtex",
-        "doi-links",
-        "cayw-json"
       ]
     },
     "LibraryId": {
@@ -2055,13 +1976,30 @@
               "const": "key"
             },
             "syntax": {
-              "$ref": "#/$defs/KeySyntax"
+              "type": "string"
             }
           },
           "additionalProperties": false,
           "required": [
             "kind",
             "syntax"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "template"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "name"
           ]
         },
         {
@@ -2082,7 +2020,7 @@
           ]
         },
         {
-          "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+          "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
           "type": "object",
           "properties": {
             "kind": {

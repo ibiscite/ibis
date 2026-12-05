@@ -343,7 +343,7 @@ fn command() -> Command {
                         .value_name("FORMAT")
                         .help_heading(OUTPUT)
                         .help(format!(
-                            "Output to write: a key syntax or a common style [default: {}]; list them with: ibis outputs",
+                            "Output to write: a key syntax, a template or a common style [default: {}]; list them with: ibis outputs",
                             ibis_engine::outputs::DEFAULT
                         ))
                         .hide_possible_values(true)
@@ -660,7 +660,7 @@ fn command() -> Command {
                         .help("List citation languages instead of styles"),
                 ),
             Method::Outputs => subcommand
-                .about("List the outputs cite writes: key syntaxes, then the common styles")
+                .about("List the outputs cite writes: key syntaxes, templates and common styles")
                 .after_help("Each id is what --format takes. Any other bundled style: ibis styles"),
             Method::Schema => subcommand
                 .about("Print the JSON Schema of each method")
@@ -2401,7 +2401,7 @@ fn output_name(output: &OutputSpec) -> String {
     match (ibis_engine::outputs::named(output), output) {
         (Some(entry), _) => entry.name.clone(),
         (None, OutputSpec::Csl { style }) => style.clone(),
-        (None, OutputSpec::Preset { name }) => name.clone(),
+        (None, OutputSpec::Preset { name } | OutputSpec::Template { name }) => name.clone(),
         (None, OutputSpec::Key { syntax, .. }) => serde_json::to_value(syntax)
             .ok()
             .and_then(|syntax| syntax.as_str().map(str::to_owned))

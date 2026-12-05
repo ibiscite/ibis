@@ -18,7 +18,7 @@ use crate::request::{ItemSelector, RecordsRequest};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::{
     CitationError, CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason,
-    Fingerprint, ItemOutcome, ItemRef, KeySyntax, LocatorTerm, OutputSpec,
+    Fingerprint, ItemOutcome, ItemRef, LocatorTerm, OutputSpec,
 };
 use ibis_core::contract::{
     Cite, Cited, LibraryObject, MAX_TEXT_BYTES, Manuscript, Place, ScanFinding, ScanProblem, SnapshotObject, TextKind,
@@ -35,10 +35,12 @@ use std::sync::Arc;
 /// The largest reference set read, in bytes.
 pub const MAX_SET_BYTES: u64 = 16 * 1024 * 1024;
 
-const CSL_JSON: OutputSpec = OutputSpec::Key {
-    syntax: KeySyntax::CslJson,
-    command: None,
-};
+fn csl_json_output() -> OutputSpec {
+    OutputSpec::Key {
+        syntax: "csl-json".into(),
+        command: None,
+    }
+}
 
 /// Check a manuscript's citations against the open libraries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -828,7 +830,7 @@ impl Engine {
                 &RecordsRequest {
                     strict: false,
                     records,
-                    output: CSL_JSON,
+                    output: csl_json_output(),
                     form: CitationForm::default(),
                     output_locale: None,
                     items: None,
@@ -848,7 +850,7 @@ impl Engine {
             }
         };
         let current = self
-            .render_references(scanned, CSL_JSON, cancel)?
+            .render_references(scanned, csl_json_output(), cancel)?
             .value
             .map_or_else(BTreeMap::new, |result| by_key(&result.text));
         let mut findings = Vec::new();

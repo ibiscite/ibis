@@ -153,6 +153,12 @@
             "provenance": {
               "type": "string"
             },
+            "public_links": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "searched_for": {
               "type": "string"
             },
@@ -321,7 +327,7 @@
           "type": "string"
         },
         "format": {
-          "description": "Citation keys for a document processor, instead of style.",
+          "description": "Citation key or text template format, instead of style.",
           "enum": [
             "pandoc",
             "pandoc-bare",
@@ -339,7 +345,11 @@
             "jupyter",
             "jekyll-scholar",
             "cayw-json",
-            "keys"
+            "keys",
+            "developer",
+            "markdown-link",
+            "url",
+            "wikipedia"
           ],
           "type": "string"
         },

@@ -3,6 +3,43 @@
 `ibis` searches libraries and prepares citations without the desktop app.
 `ibis --help` and `ibis COMMAND --help` describe the installed version.
 
+## Templates, identifiers and saved links
+
+```sh
+ibis cite atlas-study --file fixtures/bookmarks/invented-references.json --format markdown-link
+ibis cite atlas-study --file fixtures/bookmarks/invented-references.json --format wikipedia
+ibis search 'RFC 999999' --file fixtures/bookmarks/invented-references.json
+ibis search aurora --source bookmarks=fixtures/bookmarks/invented.html
+```
+
+`ibis outputs` also lists `url` and `developer`. In search, paste a DOI, PMID,
+PMCID, arXiv ID, ISBN, RFC number, US/EP/WO patent number or public URL. Ibis
+finds matching records in the library and prints public links for unmatched
+identifiers without contacting the resolver. JSON includes these in
+`data.list.public_links`. For public HTTP(S) bookmarks, Ibis keeps the date added and the folder
+path as a tag, such as `--tag 'Fieldwork / Observatories'`.
+
+To add a format, place a UTF-8 file such as `short-reference.txt` in the
+`templates/` subfolder of the [Ibis config folder](source-adapters.md#finding-an-adapter)
+and restart Ibis. The filename stem is the format id. Use a lowercase letter
+followed by lowercase letters, digits or hyphens, up to 32 characters.
+Built-in format ids are reserved.
+
+```text
+name: Short reference
+escape: plain
+require: title
+
+${title}${?year} (${year})${/}${?link} <${link}>${/}
+```
+
+After the blank line, `${field}` inserts a CSL field, `${?field}…${/}`
+includes text when the field has a value, and `${?type=book}…${:}…${/}`
+chooses between two branches. `year` comes from `issued`, and `link` picks
+the DOI resolver or public URL. Optional `require` lists fields that every
+rendered record must have. Choose `plain`, `markdown`, `html`, `wikitext`
+or `latex` escaping for inserted fields. Malformed files are skipped.
+
 ## Install
 
 The Mac app includes the matching `ibis` command. Install a standalone copy
@@ -242,7 +279,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
 | `--request` | Read the whole request from stdin as JSON; see: ibis schema cite |
 | `--records` | Cite every CSL-JSON record in the array on stdin, with no library; see: ibis schema records |
-| `--format FORMAT` | Output to write: a key syntax or a common style [default: pandoc]; list them with: ibis outputs |
+| `--format FORMAT` | Output to write: a key syntax, a template or a common style [default: pandoc]; list them with: ibis outputs |
 | `--style STYLE_ID` | Format with any CSL style instead; list them with: ibis styles |
 | `--project NAME` | Use this project's output and bibliography; list names with: ibis projects list |
 | `--nightly` | Read the project or the app's formats from Ibis Nightly's settings |
@@ -333,7 +370,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--offset N` | Skip the first N styles |
 | `--locales` | List citation languages instead of styles |
 
-**`ibis outputs`**: List the outputs cite writes: key syntaxes, then the common styles
+**`ibis outputs`**: List the outputs cite writes: key syntaxes, templates and common styles
 
 **`ibis schema`**: Print the JSON Schema of each method
 
@@ -1008,7 +1045,7 @@ read-only tools over stdio:
 | --- | --- |
 | `search` | `query`, optional `limit` (1–25, default 10), `shorthand` for a signal and locator; short hits with checked `ref` values, `complete` and `source_health`; shorthand adds `cited_with` and `searched_for`. |
 | `show` | `ref`; bibliographic fields and `source_health`. |
-| `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key-syntax `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
+| `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key or template `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
 | `check` | A manuscript's `text` and its `kind` (`markdown`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
 | `styles` | Optional `query`, `limit` and `offset`; matching styles, total and locales. |
 | `outline` | `ref`; the reference's attachments, each with an `id` for `read`, `find_in` and `quote` and whether its text can be read. |

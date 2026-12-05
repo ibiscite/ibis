@@ -20,7 +20,7 @@ fn search_only_identifiers_round_trip_without_invalidating_citation_intent() {
     use ibis_core::identifier::Identifier;
     let case = seed();
     let snapshot = changed(&case, |record| {
-        record.identifiers = vec![Identifier::Arxiv("2101.00001".into())]
+        record.identifiers = vec![Identifier::new("arxiv", "2101.00001".into())]
     });
     assert_eq!(
         snapshot.objects()[0].fingerprints.cite,
@@ -42,15 +42,15 @@ fn search_only_identifiers_round_trip_without_invalidating_citation_intent() {
     assert_eq!(
         ibis_core::identifier::of_record(record),
         [
-            Identifier::Doi("10.48550/arxiv.2101.00001".into()),
-            Identifier::Arxiv("2101.00001".into())
+            Identifier::new("doi", "10.48550/arxiv.2101.00001".into()),
+            Identifier::new("arxiv", "2101.00001".into())
         ]
     );
     for id in [
-        Identifier::Doi("10.1000/synthetic".into()),
-        Identifier::Isbn("9780306406157".into()),
-        Identifier::Arxiv("2101.00001".into()),
-        Identifier::Pmid("12345".into()),
+        Identifier::new("doi", "10.1000/synthetic".into()),
+        Identifier::new("isbn", "9780306406157".into()),
+        Identifier::new("arxiv", "2101.00001".into()),
+        Identifier::new("pmid", "12345".into()),
     ] {
         assert_eq!(
             serde_json::from_value::<Identifier>(serde_json::to_value(&id).unwrap()).unwrap(),
@@ -65,16 +65,16 @@ fn explicit_identifiers_are_normalized_and_malformed_values_are_ignored() {
     let case = seed();
     let snapshot = changed(&case, |record| {
         record.identifiers = vec![
-            Identifier::Doi(" HTTPS://doi.org/10.1000/XYZ ".into()),
-            Identifier::Doi("not a DOI".into()),
-            Identifier::Doi("2101.00001".into()),
-            Identifier::Isbn("ISBN 0-306-40615-2".into()),
-            Identifier::Isbn("9780306406158".into()),
-            Identifier::Arxiv(" arXiv:2101.00001v2 ".into()),
-            Identifier::Arxiv("junk".into()),
-            Identifier::Arxiv("x".repeat(100_000)),
-            Identifier::Pmid("PMID:0012345".into()),
-            Identifier::Pmid("000".into()),
+            Identifier::new("doi", " HTTPS://doi.org/10.1000/XYZ ".into()),
+            Identifier::new("doi", "not a DOI".into()),
+            Identifier::new("doi", "2101.00001".into()),
+            Identifier::new("isbn", "ISBN 0-306-40615-2".into()),
+            Identifier::new("isbn", "9780306406158".into()),
+            Identifier::new("arxiv", " arXiv:2101.00001v2 ".into()),
+            Identifier::new("arxiv", "junk".into()),
+            Identifier::new("arxiv", "x".repeat(100_000)),
+            Identifier::new("pmid", "PMID:0012345".into()),
+            Identifier::new("pmid", "000".into()),
         ]
     });
     let LibraryObject::Record(record) = &snapshot.objects()[0].object else {
@@ -83,11 +83,11 @@ fn explicit_identifiers_are_normalized_and_malformed_values_are_ignored() {
     assert_eq!(
         of_record(record),
         [
-            Identifier::Doi("10.1000/xyz".into()),
-            Identifier::Doi("10.48550/arxiv.2101.00001".into()),
-            Identifier::Isbn("9780306406157".into()),
-            Identifier::Arxiv("2101.00001".into()),
-            Identifier::Pmid("12345".into()),
+            Identifier::new("doi", "10.1000/xyz".into()),
+            Identifier::new("doi", "10.48550/arxiv.2101.00001".into()),
+            Identifier::new("isbn", "9780306406157".into()),
+            Identifier::new("arxiv", "2101.00001".into()),
+            Identifier::new("pmid", "12345".into()),
         ]
     );
 }

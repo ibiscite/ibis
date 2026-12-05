@@ -1875,7 +1875,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "Output to write: a key syntax or a common style [default: pandoc]; list them with: ibis outputs",
+            "help": "Output to write: a key syntax, a template or a common style [default: pandoc]; list them with: ibis outputs",
             "hidden": false,
             "ignoreCase": false,
             "index": null,
@@ -1958,6 +1958,11 @@
                 "help": "CSL-JSON",
                 "hidden": false
               },
+              "developer": {
+                "aliases": [],
+                "help": "Developer reference",
+                "hidden": false
+              },
               "doi-links": {
                 "aliases": [],
                 "help": "DOI links",
@@ -1986,6 +1991,11 @@
               "keys": {
                 "aliases": [],
                 "help": "Keys only",
+                "hidden": false
+              },
+              "markdown-link": {
+                "aliases": [],
+                "help": "Markdown link",
                 "hidden": false
               },
               "modern-language-association": {
@@ -2048,9 +2058,19 @@
                 "help": "Typst",
                 "hidden": false
               },
+              "url": {
+                "aliases": [],
+                "help": "URL",
+                "hidden": false
+              },
               "vancouver-nlm": {
                 "aliases": [],
                 "help": "Vancouver",
+                "hidden": false
+              },
+              "wikipedia": {
+                "aliases": [],
+                "help": "Wikipedia citation",
                 "hidden": false
               }
             },
@@ -4725,7 +4745,7 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "List the outputs cite writes: key syntaxes, then the common styles",
+        "description": "List the outputs cite writes: key syntaxes, templates and common styles",
         "groups": {},
         "hidden": false,
         "longFlag": null,
@@ -5309,6 +5329,11 @@
                     "help": "CSL-JSON",
                     "hidden": false
                   },
+                  "developer": {
+                    "aliases": [],
+                    "help": "Developer reference",
+                    "hidden": false
+                  },
                   "doi-links": {
                     "aliases": [],
                     "help": "DOI links",
@@ -5337,6 +5362,11 @@
                   "keys": {
                     "aliases": [],
                     "help": "Keys only",
+                    "hidden": false
+                  },
+                  "markdown-link": {
+                    "aliases": [],
+                    "help": "Markdown link",
                     "hidden": false
                   },
                   "modern-language-association": {
@@ -5399,9 +5429,19 @@
                     "help": "Typst",
                     "hidden": false
                   },
+                  "url": {
+                    "aliases": [],
+                    "help": "URL",
+                    "hidden": false
+                  },
                   "vancouver-nlm": {
                     "aliases": [],
                     "help": "Vancouver",
+                    "hidden": false
+                  },
+                  "wikipedia": {
+                    "aliases": [],
+                    "help": "Wikipedia citation",
                     "hidden": false
                   }
                 },
@@ -5933,6 +5973,11 @@
                     "help": "CSL-JSON",
                     "hidden": false
                   },
+                  "developer": {
+                    "aliases": [],
+                    "help": "Developer reference",
+                    "hidden": false
+                  },
                   "doi-links": {
                     "aliases": [],
                     "help": "DOI links",
@@ -5961,6 +6006,11 @@
                   "keys": {
                     "aliases": [],
                     "help": "Keys only",
+                    "hidden": false
+                  },
+                  "markdown-link": {
+                    "aliases": [],
+                    "help": "Markdown link",
                     "hidden": false
                   },
                   "modern-language-association": {
@@ -6023,9 +6073,19 @@
                     "help": "Typst",
                     "hidden": false
                   },
+                  "url": {
+                    "aliases": [],
+                    "help": "URL",
+                    "hidden": false
+                  },
                   "vancouver-nlm": {
                     "aliases": [],
                     "help": "Vancouver",
+                    "hidden": false
+                  },
+                  "wikipedia": {
+                    "aliases": [],
+                    "help": "Wikipedia citation",
                     "hidden": false
                   }
                 },

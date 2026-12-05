@@ -700,7 +700,7 @@ impl Worker {
             .collect::<Result<_, SessionError>>()?;
         let request = CitationRequest {
             items,
-            keep_order: keep_order || matches!(output, OutputSpec::Key { .. }),
+            keep_order: keep_order || matches!(output, OutputSpec::Key { .. } | OutputSpec::Template { .. }),
             output: output.clone(),
             form,
             input_language,
@@ -906,11 +906,10 @@ impl Worker {
         let bare_keys = matches!(
             &original_output,
             OutputSpec::Key {
-                syntax: KeySyntax::Keys,
-                ..
-            }
+                syntax, ..
+            } if syntax == "keys"
         );
-        let textcite = matches!(&original_output, OutputSpec::Key { syntax: KeySyntax::Biblatex, command } if command.as_deref() == Some("textcite"));
+        let textcite = matches!(&original_output, OutputSpec::Key { syntax, command } if syntax == "biblatex" && command.as_deref() == Some("textcite"));
         let current_form = if entry || bare_keys {
             None
         } else {
