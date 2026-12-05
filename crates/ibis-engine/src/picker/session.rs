@@ -66,7 +66,8 @@ pub struct PickerSession {
     notice_opening: NoticeOpening,
     notice_memory: NoticeMemory,
     notice_offers: Vec<NoticePrompt>,
-    notice_tip: bool,
+    notice_tip: Option<(NoticePrompt, String)>,
+    remark: Option<(Instant, String)>,
     notice_completed_deliveries: u64,
     notice_generation: u64,
     notice_prompt: Option<NoticePrompt>,
@@ -173,15 +174,76 @@ impl PickerSession {
     pub fn suppress_notices(&mut self) {
         self.notice_opening = NoticeOpening::default();
         self.notice_prompt = None;
-        self.notice_tip = false;
+        self.notice_tip = None;
     }
 
     /// Confirm a shell effect against the prompt in this opening.
     pub fn accepts_notice_feedback(&self, opening: u64, prompt: NoticePrompt, feedback: NoticeFeedback) -> bool {
         self.notice_generation != 0
             && self.notice_generation == opening
-            && (self.notice_prompt == Some(prompt)
-                || matches!(feedback, NoticeFeedback::Shown) && self.notice_opening.selected(prompt))
+            && if matches!(feedback, NoticeFeedback::Shown) {
+                self.notice_opening.accepts_shown(prompt)
+            } else {
+                self.notice_prompt == Some(prompt)
+            }
+    }
+
+    pub(super) fn set_remark(&mut self, text: String) {
+        self.remark = Some((Instant::now(), text));
+    }
+
+    pub(super) fn has_remark(&self) -> bool {
+        self.remark.is_some()
+    }
+
+    fn teach(&mut self, action: Option<PickerActionId>) {
+        use NoticePrompt::*;
+        if !self.opening.ready() || !self.notice_opening.can_teach(&self.notice_memory) {
+            return;
+        }
+        if let Some(action) = action {
+            let Some(prompt) = notice::shortcut_tip(action) else {
+                return;
+            };
+            if self.notice_memory.retired.contains(&prompt) {
+                return;
+            }
+            let key = self
+                .choices
+                .keys
+                .get(&action)
+                .and_then(|keys| keys.first().map(String::as_str))
+                .or_else(|| crate::keys::defaults(action, crate::SYSTEM).first().copied());
+            let id = match prompt {
+                PageTip => "picker-tip-page",
+                AddTip => "picker-tip-add",
+                ActionsTip => "picker-tip-actions",
+                _ => unreachable!(),
+            };
+            if let Some(key) = key.and_then(crate::keys::Binding::parse) {
+                let label = key.label(crate::SYSTEM);
+                self.notice_tip = Some((prompt, word(self.language, id, &[("key", &label)])));
+            }
+        } else if self.query.trim().is_empty() {
+            for (prompt, id) in [
+                (AuthorTip, "picker-tip-author"),
+                (YearTip, "picker-tip-year"),
+                (CommandsTip, "picker-tip-commands"),
+                (ShorthandTip, "picker-shorthand-hint"),
+            ] {
+                if self.notice_memory.retired.contains(&prompt) {
+                    continue;
+                }
+                let example = self
+                    .rows()
+                    .find_map(|row| row.first_author.as_deref())
+                    .and_then(|name| name.split_whitespace().next());
+                if prompt != ShorthandTip || example.is_some() {
+                    self.notice_tip = Some((prompt, word(self.language, id, &[("word", example.unwrap_or(""))])));
+                    break;
+                }
+            }
+        }
     }
 
     /// Resume a warm dismissal once, or refresh the current opening.
@@ -288,17 +350,23 @@ impl PickerSession {
 
     pub fn act(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
         use PickerIntent::*;
+        for prompt in notice::learned(&intent) {
+            self.notice_memory.retire(prompt);
+            if self.notice_tip.as_ref().is_some_and(|(shown, _)| *shown == prompt) {
+                self.notice_tip = None;
+            }
+        }
         match intent {
             NoticeContext {
                 offers,
-                tip,
                 completed_deliveries,
             } => {
                 self.notice_memory.offered(&offers);
                 self.notice_offers = offers;
-                self.notice_tip = tip;
                 self.notice_completed_deliveries = completed_deliveries;
             }
+            InputUsed { action, mouse: true } => self.teach(action),
+            InputUsed { .. } => {}
             Presentation { presentation } => {
                 self.presentation = presentation;
             }
@@ -311,14 +379,28 @@ impl PickerSession {
                     return Err(ErrorCode::BadInput.into());
                 }
                 self.notice_memory.record(prompt, feedback);
+                if matches!(feedback, ibis_core::contract::picker::NoticeFeedback::Shown) {
+                    self.notice_opening.shown(prompt);
+                } else if notice::is_tip(prompt) {
+                    self.notice_tip = None;
+                }
             }
             Type { query } => {
                 if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
                 }
                 self.palette_detail = None;
+                self.notice_tip = None;
+                self.remark = None;
                 self.query = query;
                 self.search(engine)?;
+                if self
+                    .found
+                    .as_ref()
+                    .is_some_and(|found| found.segments.iter().any(|segment| segment.locator.is_some()))
+                {
+                    self.notice_memory.retire(NoticePrompt::ShorthandTip);
+                }
             }
             Highlight { item } => {
                 if palette_input(&self.query).is_some() {
@@ -811,22 +893,15 @@ impl PickerSession {
                     }
                     NoticePrompt::OpenAtLogin => return None,
                     NoticePrompt::RestartToUpdate => word(language, "picker-native-notice-restart", &[]),
-                    NoticePrompt::ShorthandTip => return None,
+                    _ => return None,
                 };
                 Some((*prompt, notice::prompt(text, *prompt)))
             })
             .collect();
-        let tip = (self.notice_tip && self.notice_generation != 0)
-            .then(|| {
-                let author = self.rows().find_map(|row| row.first_author.as_deref())?;
-                let word_part = author.split_whitespace().next()?;
-                let text = word(language, "picker-shorthand-hint", &[("word", word_part)]);
-                Some((
-                    NoticePrompt::ShorthandTip,
-                    notice::prompt(text, NoticePrompt::ShorthandTip),
-                ))
-            })
-            .flatten();
+        let tip = self
+            .notice_tip
+            .as_ref()
+            .map(|(prompt, text)| (*prompt, notice::prompt(text.clone(), *prompt)));
         let mut notice = self
             .notice_opening
             .choose(
@@ -837,6 +912,9 @@ impl PickerSession {
                     }),
                     copy,
                     resumed: self.resumed.clone().map(notice::resumed),
+                    remark: self.remark.as_ref().and_then(|(at, text)| {
+                        (at.elapsed() < Duration::from_secs(8)).then(|| notice::remark(text.clone()))
+                    }),
                     offers,
                     tip,
                 },

@@ -15,10 +15,12 @@ struct NativeTextField: NSViewRepresentable {
     var textColor: NSColor?
     var placeholderColor: NSColor?
     var register: (NSTextField) -> Void = { _ in }
+    var clicked: (() -> Void)?
     let change: (String) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
+        let field = ClickableField()
+        field.clicked = { [weak coordinator = context.coordinator] in coordinator?.parent.clicked?() }
         field.delegate = context.coordinator
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
@@ -63,6 +65,15 @@ struct NativeTextField: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    private final class ClickableField: NSTextField {
+        var clicked: (() -> Void)?
+
+        override func mouseDown(with event: NSEvent) {
+            clicked?()
+            super.mouseDown(with: event)
+        }
+    }
 
     @MainActor
     final class Coordinator: NSObject, NSTextFieldDelegate {

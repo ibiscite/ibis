@@ -154,7 +154,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private lazy var shortcuts: OpeningShortcuts = OpeningShortcuts(engine: engine, action: { [weak self] in
         guard let self else { return }
         if shortcuts.recording { shortcuts.cancelRecording() }
-        else { toggle() }
+        else {
+            welcomeWindow?.completeShortcutTrial()
+            toggle()
+        }
     }, updateMenu: { [weak self] _ in self?.statusMenu.update() })
     private var layoutObserver: NSObjectProtocol?
     private var windowObserver: NSObjectProtocol?

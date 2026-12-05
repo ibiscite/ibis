@@ -165,7 +165,7 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    private async Task OpenLibrary(PickerEngine client, bool initial)
+    private async Task OpenLibrary(PickerEngine client, bool initial, bool summoned = false)
     {
         PickerOpenResult? opened = null;
         PickerState? state = null;
@@ -180,7 +180,7 @@ public sealed partial class PickerWindow : Window
             if (captured is not null)
                 NativePaste.Choose(captured, choice);
             opened = await client.OpenAsync(null, closing.Token, reload: !initial, language: SettingsDeclaration.Language,
-                app: target?.App, identity: target?.Identity, site: target?.Site);
+                app: target?.App, identity: target?.Identity, site: target?.Site, summoned: summoned);
             if (closing.IsCancellationRequested)
                 return;
 
@@ -258,11 +258,11 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>A new showing starts a new search for the app now in front, as on the Mac.</summary>
-    private void OpenForTarget()
+    private void OpenForTarget(bool summoned = true)
     {
         reopenFor = capture;
         BeginLibraryOpen();
-        Enqueue(client => OpenLibrary(client, initial: true));
+        Enqueue(client => OpenLibrary(client, initial: true, summoned: summoned));
     }
 
     private void ReloadLibrary()
@@ -685,7 +685,29 @@ public sealed partial class PickerWindow : Window
 
     private void SetNotice(PickerNotice? notice, PickerStatus? libraryRecovery = null, PickerAction? primary = null)
     {
+        var previous = this.notice;
         this.notice = notice;
+        if (notice is { Prompt: { } prompt } && reportedNotice != (notice.Opening, prompt))
+        {
+            reportedNotice = (notice.Opening, prompt);
+            ulong opening = notice.Opening;
+            Enqueue(async client =>
+            {
+                await client.ActAsync(new PickerIntentNoticeFeedback(NoticeFeedback.Shown, opening, prompt), closing.Token);
+            });
+        }
+        if (notice is { Kind: PickerNoticeKind.Remark } && previous != notice)
+        {
+            var timer = dispatcher.CreateTimer();
+            timer.Interval = TimeSpan.FromSeconds(8);
+            timer.IsRepeating = false;
+            timer.Tick += (_, _) =>
+            {
+                if (this.notice == notice)
+                    SetNotice(null);
+            };
+            timer.Start();
+        }
         var action = NoticeButton();
         if (notice is null && libraryRecovery is not null && primary is { Id: PickerActionId.LocateLibrary, Enabled: true })
         {

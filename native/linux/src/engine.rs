@@ -2,9 +2,9 @@
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    DeliveryId, PickerAction, PickerActionId, PickerDeliverRequest, PickerIntent, PickerNoticeCopyReason,
-    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
-    ShellError,
+    DeliveryId, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId, PickerDeliverRequest, PickerIntent,
+    PickerNoticeCopyReason, PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow,
+    PickerScreen, PickerState, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
@@ -69,12 +69,16 @@ pub enum Turn {
         file: Option<String>,
         resume: bool,
         reload: bool,
+        summoned: bool,
     },
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
     ResetSettings,
+    UndoReset(u64),
+    InputUsed(Option<PickerActionId>, bool),
+    NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -113,8 +117,13 @@ fn date(date_text: Option<&str>) -> Option<&str> {
 impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
-            Turn::Open { file, resume, reload } => self
-                .open(file, resume, reload)
+            Turn::Open {
+                file,
+                resume,
+                reload,
+                summoned,
+            } => self
+                .open(file, resume, reload, summoned)
                 .map(|opened| Reply::Opened(Box::new(opened), None)),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
@@ -131,9 +140,18 @@ impl Stream {
             Turn::ResetSettings => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ResetAll {})
                 .map(Reply::Settings),
+            Turn::UndoReset(token) => self
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::UndoReset { token })
+                .map(Reply::Settings),
+            Turn::InputUsed(action, mouse) => self.act(&PickerIntent::InputUsed { action, mouse }),
+            Turn::NoticeShown(opening, prompt) => self.act(&PickerIntent::NoticeFeedback {
+                opening,
+                prompt,
+                feedback: NoticeFeedback::Shown,
+            }),
             Turn::ChooseLibrary(file) => {
                 let saved = self.call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseFile { file })?;
-                self.open(None, false, false)
+                self.open(None, true, false, false)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
@@ -153,7 +171,13 @@ impl Stream {
         }
     }
 
-    fn open(&mut self, file: Option<String>, resume: bool, reload: bool) -> io::Result<PickerOpenResult> {
+    fn open(
+        &mut self,
+        file: Option<String>,
+        resume: bool,
+        reload: bool,
+        summoned: bool,
+    ) -> io::Result<PickerOpenResult> {
         let mut opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             file,
             app: None,
@@ -162,6 +186,7 @@ impl Stream {
             language: catalogue::language(),
             reload,
             resume,
+            summoned: Some(summoned),
         })?;
         let copy = if opened.paste_enabled {
             PickerNoticeCopyReason::CopyOnly

@@ -45,8 +45,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
                 case .locateLibrary: chooseLibrary(window, libraries.missingFile)
                 default: chooseLibrary(window, nil)
                 }
-            },
-            finish: close)
+            })
         // The last step's Open Ibis ends the welcome: the picker opens over the app the person returns to.
         window.contentViewController = NSHostingController(rootView: view.environment(\.openPicker) {
             close()
@@ -80,6 +79,10 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         model.read()
     }
     func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
+
+    func completeShortcutTrial() {
+        if window?.isVisible == true, progress.isLast { close() }
+    }
     /// Escape closes the welcome; the Help menu brings it back.
     override func cancelOperation(_ sender: Any?) { close() }
 
@@ -142,17 +145,17 @@ final class WelcomeProgress: ObservableObject {
 private struct WelcomeView: View {
     @ObservedObject var progress: WelcomeProgress
     @ObservedObject var model: SettingsModel
-    let shortcuts: OpeningShortcuts
+    @ObservedObject var shortcuts: OpeningShortcuts
     let loginItem: LoginItem
     let libraries: LibrarySources
     let fixLibrary: (PickerFix) -> Void
-    let finish: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
     private var words: Onboarding { SettingsDeclaration.onboarding }
 
     var body: some View {
         let step = progress.step
+        let liveShortcut = progress.isLast ? shortcuts.active?.label : nil
         VStack(spacing: 0) {
             VStack(spacing: 10) {
                 if let mark = PickerArt.image(colorScheme == .dark ? "pickerMark-dark" : "pickerMark") {
@@ -162,7 +165,8 @@ private struct WelcomeView: View {
                     .font(.title.weight(.semibold))
                     .foregroundStyle(NativeInk.labelText)
                     .accessibilityAddTraits(.isHeader)
-                Text(SettingsDeclaration.text(step.line))
+                Text(liveShortcut.map { SettingsDeclaration.text("onboarding-try-shortcut", $0) }
+                     ?? SettingsDeclaration.text(step.line))
                     .foregroundStyle(NativeInk.quietText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -170,7 +174,7 @@ private struct WelcomeView: View {
             .padding(.top, 36)
             .padding(.horizontal, 48)
             Form {
-                if let problem = model.problem, model.saved == nil {
+                if !progress.isLast, let problem = model.problem, model.saved == nil {
                     Section {
                         LabeledContent {
                             Button(PickerWords.text(.tryAgain)) { model.read() }
@@ -178,9 +182,9 @@ private struct WelcomeView: View {
                             Text(problem).foregroundStyle(NativeInk.labelText)
                         }
                     }
-                } else if model.saved == nil {
+                } else if !progress.isLast && model.saved == nil {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-                } else if !step.rows.isEmpty {
+                } else if !step.rows.isEmpty && liveShortcut == nil {
                     Section {
                         ForEach(step.rows, id: \.id) { row in
                             SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
@@ -217,11 +221,11 @@ private struct WelcomeView: View {
                 Button(SettingsDeclaration.text(words.back)) { progress.move(-1) }
                     .keyboardShortcut(.leftArrow, modifiers: .command)
             }
-            Button(SettingsDeclaration.text(progress.isLast ? words.done : words.next)) {
-                if progress.isLast { finish() } else { progress.move(1) }
+            if !progress.isLast {
+                Button(SettingsDeclaration.text(words.next)) { progress.move(1) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
             }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
         }
         .controlSize(.large)
         .padding(.horizontal, 20)

@@ -34,6 +34,7 @@ impl Home {
         let root = self.0.path();
         let mut command = Command::new(program);
         command
+            .env_remove("IBIS_CONFIG_DIR")
             .env("HOME", root)
             .env("APPDATA", root.join("config"))
             .env("LOCALAPPDATA", root.join("cache"))
@@ -912,7 +913,22 @@ fn shell_replies_are_captured_for_the_shells() {
         reply(&turn)["result"]["libraries"][0].is_object(),
         "the library stays: {turn:?}"
     );
+    let undo = reply(&turn)["result"]["reset_undo"].clone();
+    assert_eq!(undo["seconds"], 8);
+    let file = reply(&turn)["result"]["file"]["path"].as_str().unwrap().to_owned();
+    let backup = Path::new(&file).with_extension("json.bak");
+    let before_reset = std::fs::read(&backup).unwrap();
+    let former: Value = serde_json::from_slice(&before_reset).unwrap();
+    assert_eq!(former["appearance"], "dark");
     transcripts.push(("settings-change.reset-all", turn));
+    let restore = shell_turn(
+        engine,
+        "settings/change",
+        json!({"operation":"undo-reset","token":undo["token"]}),
+    );
+    assert_eq!(reply(&restore)["result"]["preferences"]["appearance"], "dark");
+    assert_eq!(std::fs::read(&backup).unwrap(), before_reset);
+    transcripts.push(("settings-change.undo-reset", restore));
     transcripts.push((
         "settings-search",
         shell_turn(engine, "settings/search", json!({"query":"library"})),
@@ -1027,6 +1043,57 @@ fn shell_replies_are_captured_for_the_shells() {
         shell_turn(&mut reporting, "diagnostics/report", json!({"shell":shell})),
     ));
     reporting.close();
+
+    let tips_home = Home::new();
+    let mut tips = PrivateEngine::start(&tips_home);
+    let set_key = json!({"operation":"set-key","command":"actions","binding":"F7"});
+    let changed = shell_turn(&mut tips, "settings/change", set_key);
+    assert!(reply(&changed)["result"]["key_refusal"].is_null());
+    let settings_path = reply(&changed)["result"]["file"]["path"].as_str().unwrap().to_owned();
+    for opening in 1..=7 {
+        let opened = shell_turn(&mut tips, "picker/open", json!({"file":library,"language":"en-US"}));
+        assert_eq!(reply(&opened)["result"]["libraries"][0]["condition"], "ready");
+        let mouse = json!({"intent":"input-used","mouse":true,"action":"actions"});
+        let turn = shell_turn(&mut tips, "picker/act", mouse.clone());
+        let notice = reply(&turn)["result"]["notice"].clone();
+        if matches!(opening, 4 | 5) {
+            assert_eq!(notice["kind"], "tip");
+            assert!(notice["text"].as_str().unwrap().contains("F7"));
+            let shown = json!({"intent":"notice-feedback","feedback":"shown","opening":notice["opening"],"prompt":notice["prompt"]});
+            transcripts.push((
+                if opening == 4 {
+                    "picker-act.input-used"
+                } else {
+                    "picker-act.input-used-again"
+                },
+                turn,
+            ));
+            let feedback = shell_turn(&mut tips, "picker/act", shown);
+            assert_eq!(reply(&feedback)["result"]["notice"]["kind"], "tip");
+            let saved: Value = serde_json::from_slice(&std::fs::read(&settings_path).unwrap()).unwrap();
+            if opening == 4 {
+                assert_eq!(saved["picker_notices"]["tips_shown"]["actions-tip"], 1);
+                transcripts.push(("picker-act.notice-shown", feedback));
+                let field = shell_turn(&mut tips, "picker/act", json!({"intent":"input-used","mouse":true}));
+                assert_eq!(reply(&field)["result"]["notice"]["prompt"], "actions-tip");
+            } else {
+                assert_eq!(saved["picker_notices"]["retired"], json!(["actions-tip"]));
+            }
+        } else {
+            assert_ne!(notice["kind"], "tip", "opening {opening}: {notice}");
+            if opening == 6 {
+                let page = json!({"intent":"input-used","mouse":false,"action":"page"});
+                shell_turn(&mut tips, "picker/act", page);
+            }
+        }
+    }
+    let page = shell_turn(
+        &mut tips,
+        "picker/act",
+        json!({"intent":"input-used","mouse":true,"action":"page"}),
+    );
+    assert_ne!(reply(&page)["result"]["notice"]["kind"], "tip");
+    tips.close();
 
     shell_replies::check_and_write(&transcripts);
 }

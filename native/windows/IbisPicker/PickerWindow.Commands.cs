@@ -16,10 +16,13 @@ public sealed partial class PickerWindow
     private readonly Button noticeAction = new();
     private PickerScreen? screen;
     private PickerNotice? notice;
+    private (ulong Opening, NoticePrompt Prompt)? reportedNotice;
     private PickerPalette? palette;
 
     private void ConfigureCommands()
     {
+        Search.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(ReportMouseInput), true);
+        ActionsButton.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(ReportMouseInput), true);
         actionsMenu.Opened += (_, _) => menuOpen = true;
         actionsMenu.Closed += (_, _) =>
         {
@@ -164,7 +167,11 @@ public sealed partial class PickerWindow
             {
                 // A held key runs its command once.
                 if (!args.KeyStatus.WasKeyDown)
+                {
+                    if (action.Id == PickerActionId.Actions)
+                        SubmitAct(new PickerIntentInputUsed(Mouse: false, Action: action.Id));
                     Run(action.Id, origin);
+                }
                 return true;
             }
             // Return runs a library screen's first choice, as on the Mac.
@@ -264,6 +271,14 @@ public sealed partial class PickerWindow
     {
         if (CanRun(PickerActionId.Actions))
             OpenActions();
+    }
+
+    private void ReportMouseInput(object sender, PointerRoutedEventArgs args)
+    {
+        var point = args.GetCurrentPoint((UIElement)sender);
+        if (point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && point.Properties.IsLeftButtonPressed
+            && Search.IsEnabled)
+            SubmitAct(new PickerIntentInputUsed(Mouse: true, Action: ReferenceEquals(sender, ActionsButton) ? PickerActionId.Actions : null));
     }
 
     private void ChooseLibrary(Control? origin)

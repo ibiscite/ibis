@@ -20,15 +20,16 @@ public sealed partial class SettingsWindow : Window
     private readonly Dictionary<SettingsPageId, (NavigationViewItem Item, StackPanel Content)> pages = [];
     private readonly Dictionary<SettingsRowId, SearchHit> rows = [];
     private readonly Func<string, Task<SettingsHit[]?>> search;
+    private static SettingsPageId? lastPage;
     private long searchRevision;
     internal SettingsRows Rows { get; }
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, bool shortcutRegistered, Func<string, Task<SettingsHit[]?>> search)
+        Action reloadLibrary, bool shortcutRegistered, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile)
     {
         InitializeComponent();
         this.search = search;
-        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, shortcutRegistered);
+        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, shortcutRegistered, openFile: openFile);
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
         BuildPages();
@@ -105,13 +106,15 @@ public sealed partial class SettingsWindow : Window
             Navigation.MenuItems.Add(item);
             pages[page.Id] = (item, content);
         }
-        Navigation.SelectedItem = Navigation.MenuItems.FirstOrDefault();
+        Navigation.SelectedItem = lastPage is { } id && pages.TryGetValue(id, out var pageToShow)
+            ? pageToShow.Item : Navigation.MenuItems.FirstOrDefault();
     }
 
     private void PageSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (args.SelectedItem is NavigationViewItem { Tag: SettingsPageId id })
         {
+            lastPage = id;
             Layout.Content = pages[id].Content;
             Layout.ChangeView(null, 0, null, disableAnimation: true);
         }

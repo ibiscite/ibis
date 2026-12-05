@@ -443,6 +443,12 @@ enum NoticePrompt: String, Codable, Hashable, Sendable {
     case openAtLogin = "open-at-login"
     case restartToUpdate = "restart-to-update"
     case shorthandTip = "shorthand-tip"
+    case pageTip = "page-tip"
+    case addTip = "add-tip"
+    case actionsTip = "actions-tip"
+    case authorTip = "author-tip"
+    case yearTip = "year-tip"
+    case commandsTip = "commands-tip"
 }
 
 struct PasteChoice: Codable, Hashable, Sendable {
@@ -664,7 +670,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case undo
     case clearSearch
     case runPalette
-    case noticeContext(completedDeliveries: UInt64?, offers: [NoticePrompt], tip: Bool)
+    case noticeContext(completedDeliveries: UInt64?, offers: [NoticePrompt])
+    case inputUsed(action: PickerActionId?, mouse: Bool)
     case presentation(presentation: PickerPresentation)
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
     case dismiss
@@ -680,7 +687,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case id = "id"
         case completedDeliveries = "completed_deliveries"
         case offers = "offers"
-        case tip = "tip"
+        case action = "action"
+        case mouse = "mouse"
         case presentation = "presentation"
         case feedback = "feedback"
         case opening = "opening"
@@ -727,11 +735,14 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("clear-search", forKey: .intent)
         case .runPalette:
             try container.encode("run-palette", forKey: .intent)
-        case let .noticeContext(completedDeliveries, offers, tip):
+        case let .noticeContext(completedDeliveries, offers):
             try container.encode("notice-context", forKey: .intent)
             try container.encodeIfPresent(completedDeliveries, forKey: .completedDeliveries)
             try container.encode(offers, forKey: .offers)
-            try container.encode(tip, forKey: .tip)
+        case let .inputUsed(action, mouse):
+            try container.encode("input-used", forKey: .intent)
+            try container.encodeIfPresent(action, forKey: .action)
+            try container.encode(mouse, forKey: .mouse)
         case let .presentation(presentation):
             try container.encode("presentation", forKey: .intent)
             try container.encode(presentation, forKey: .presentation)
@@ -823,6 +834,7 @@ enum PickerNoticeKind: String, Codable, Hashable, Sendable {
     case resumedDraft = "resumed-draft"
     case offer = "offer"
     case tip = "tip"
+    case remark = "remark"
 }
 
 enum PickerNoticeSurface: String, Codable, Hashable, Sendable {
@@ -838,6 +850,7 @@ struct PickerOpenRequest: Codable, Hashable, Sendable {
     let reload: Bool?
     let resume: Bool?
     let site: String?
+    let summoned: Bool?
 }
 
 struct PickerOpenResult: Codable, Hashable, Sendable {
@@ -1187,6 +1200,7 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     case chooseZotero
     case restoreNightly
     case resetAll
+    case undoReset(token: UInt64)
 
     private enum CodingKeys: String, CodingKey {
         case operation = "operation"
@@ -1195,6 +1209,7 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
         case binding = "binding"
         case command = "command"
         case file = "file"
+        case token = "token"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1220,6 +1235,9 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
             try container.encode("restore-nightly", forKey: .operation)
         case .resetAll:
             try container.encode("reset-all", forKey: .operation)
+        case let .undoReset(token):
+            try container.encode("undo-reset", forKey: .operation)
+            try container.encode(token, forKey: .token)
         }
     }
 }
@@ -1275,6 +1293,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
     case rowAuthors = "row_authors"
     case rowYear = "row_year"
     case rowVenue = "row_venue"
+    case smallSurprises = "small_surprises"
     case paste = "paste"
     case giveBackClipboard = "give_back_clipboard"
 }
@@ -1287,6 +1306,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
     let rowAuthors: Bool
     let rowVenue: Bool
     let rowYear: Bool
+    let smallSurprises: Bool
     let textSize: TextSize
 
     enum CodingKeys: String, CodingKey {
@@ -1297,6 +1317,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
         case rowAuthors = "row_authors"
         case rowVenue = "row_venue"
         case rowYear = "row_year"
+        case smallSurprises = "small_surprises"
         case textSize = "text_size"
     }
 }
@@ -1328,6 +1349,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let libraryExtensions: [String]
     let preferences: SettingsPreferences
     let previousNightlyZotero: PreviousNightlyZotero?
+    let resetUndo: SettingsUndo?
     let shortcut: String?
     let version: String
     let zoteroPresence: ZoteroPresence?
@@ -1340,6 +1362,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case libraryExtensions = "library_extensions"
         case preferences = "preferences"
         case previousNightlyZotero = "previous_nightly_zotero"
+        case resetUndo = "reset_undo"
         case shortcut = "shortcut"
         case version = "version"
         case zoteroPresence = "zotero_presence"
@@ -1361,6 +1384,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case rowAuthors = "row-authors"
     case rowYear = "row-year"
     case rowVenue = "row-venue"
+    case smallSurprises = "small-surprises"
     case settingsFile = "settings-file"
     case resetSettings = "reset-settings"
     case openPicker = "open-picker"
@@ -1393,6 +1417,13 @@ struct SettingsSearchRequest: Codable, Hashable, Sendable {
 
 struct SettingsSearchResult: Codable, Hashable, Sendable {
     let hits: [SettingsHit]
+}
+
+struct SettingsUndo: Codable, Hashable, Sendable {
+    let label: String
+    let seconds: UInt64
+    let text: String
+    let token: UInt64
 }
 
 struct ShellError: Codable, Hashable, Sendable {

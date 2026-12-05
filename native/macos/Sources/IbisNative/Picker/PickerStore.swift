@@ -223,7 +223,7 @@ final class PickerStore: ObservableObject {
     var hasNotice: Bool { engineNotice != nil || clientProblem != nil }
 
     func noticeShown(_ notice: PickerNotice) {
-        guard let prompt = notice.prompt, prompt != .shorthandTip,
+        guard let prompt = notice.prompt,
               shownPrompt?.0 != notice.opening || shownPrompt?.1 != prompt else { return }
         shownPrompt = (notice.opening, prompt)
     }
@@ -282,12 +282,12 @@ final class PickerStore: ObservableObject {
         updateNoticeContext()
     }
 
-    private func updateNoticeContext() {
+    func updateNoticeContext() {
         guard opening != nil, libraryReady, !isOpening, !practicing else { return }
         let deliveries = completedNoticeDeliveries ?? loginOffer?.completedDeliveries ?? 0
         let offers = updateReady && !availableNoticeOffers.contains(.restartToUpdate)
             ? [.restartToUpdate] + availableNoticeOffers : availableNoticeOffers
-        send(.noticeContext(completedDeliveries: deliveries, offers: offers, tip: false))
+        send(.noticeContext(completedDeliveries: deliveries, offers: offers))
     }
 
     private func upperBands(_ grid: PickerGrid) -> CGFloat {
@@ -349,13 +349,13 @@ final class PickerStore: ObservableObject {
         pasteTargetChanged = false
         pasteDecision = nil
         open(PickerOpenRequest(app: app, file: file?.path, identity: identity, language: PickerWords.language,
-                               reload: nil, resume: nil, site: site))
+                               reload: nil, resume: nil, site: site, summoned: true))
     }
 
     func reload() {
         guard let opening else { return }
         open(PickerOpenRequest(app: opening.app, file: file?.path, identity: opening.identity, language: opening.language,
-                               reload: true, resume: true, site: opening.site))
+                               reload: true, resume: true, site: opening.site, summoned: false))
     }
 
     func useSavedLibrary() {
@@ -366,7 +366,7 @@ final class PickerStore: ObservableObject {
         catalog = nil
         state = nil
         open(PickerOpenRequest(app: opening.app, file: nil, identity: opening.identity, language: opening.language,
-                               reload: nil, resume: true, site: opening.site))
+                               reload: nil, resume: true, site: opening.site, summoned: false))
     }
 
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
@@ -740,7 +740,8 @@ final class PickerStore: ObservableObject {
                 // rather than one it no longer holds.
                 if error as? DaemonError == .changed, let opening {
                     open(PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
-                                           language: opening.language, reload: nil, resume: true, site: opening.site))
+                                           language: opening.language, reload: nil, resume: true, site: opening.site,
+                                           summoned: false))
                     return
                 }
             }
@@ -803,6 +804,16 @@ final class PickerStore: ObservableObject {
         let adding = !isAdded(item)
         send(.toggle(item: item))
         if adding { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+    }
+
+    func reportInput(_ action: PickerCommand?, mouse: Bool) {
+        send(.inputUsed(action: action, mouse: mouse))
+    }
+
+    func reportButton(_ action: PickerCommand) {
+        if let type = NSApp.currentEvent?.type, type == .leftMouseUp || type == .leftMouseDown {
+            reportInput(action, mouse: true)
+        }
     }
 
     func remove(_ item: ItemRef) {
@@ -1148,7 +1159,7 @@ final class PickerStore: ObservableObject {
 private extension PickerIntent {
     var isNoticeFeedback: Bool {
         switch self {
-        case .noticeContext, .noticeFeedback, .presentation: true
+        case .noticeContext, .noticeFeedback, .presentation, .inputUsed: true
         default: false
         }
     }

@@ -93,6 +93,7 @@ struct PickerNoticeLine: View {
         case .copy: "doc.on.clipboard"
         case .offer: "info.circle"
         case .tip: "lightbulb"
+        case .remark: "info.circle"
         }
     }
 }
