@@ -45,6 +45,13 @@ pub(super) fn setup(directory: &Path) -> Result<Status, Failure> {
 pub(super) fn remove(directory: &Path) -> Result<Status, Failure> {
     remove_add_in()?;
     untrust(directory);
+    // The person can refuse the system's question. The files stay then, so
+    // status still shows the trust and a second remove can find it.
+    if trusted(&directory.join(CERT)) {
+        return Err(unavailable(
+            "The certificate is still trusted. Run remove again and confirm the system's question.",
+        ));
+    }
     if directory.exists() {
         fs::remove_dir_all(directory).map_err(|_| unavailable("Ibis could not remove its Word certificate files."))?;
     }
