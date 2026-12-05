@@ -91,7 +91,7 @@ pub enum Turn {
 
 pub enum Reply {
     Opened(Box<PickerOpenResult>, Option<Box<SettingsResult>>),
-    Settings(SettingsResult),
+    Settings(Box<SettingsResult>),
     /// The settings file is there for its editor, even when it cannot be read.
     SettingsFile(SettingsFile),
     State(Box<PickerState>),
@@ -128,21 +128,26 @@ impl Stream {
                 .map(|opened| Reply::Opened(Box::new(opened), None)),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
+                .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetPreference(key, value) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::Set { key, value })
+                .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetKey(command, binding) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetKey { command, binding })
+                .map(Box::new)
                 .map(Reply::Settings),
             Turn::OpenSettingsFile => self
                 .call::<shell_methods::SettingsFile>(&SettingsFileRequest {})
                 .map(Reply::SettingsFile),
             Turn::ResetSettings => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ResetAll {})
+                .map(Box::new)
                 .map(Reply::Settings),
             Turn::UndoReset(token) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::UndoReset { token })
+                .map(Box::new)
                 .map(Reply::Settings),
             Turn::InputUsed(action, mouse) => self.act(&PickerIntent::InputUsed { action, mouse }),
             Turn::NoticeShown(opening, prompt) => self.act(&PickerIntent::NoticeFeedback {

@@ -201,9 +201,13 @@ impl Welcome {
         }
     }
 
-    pub fn present(&self, shortcut: Option<&str>) {
-        self.set_shortcut(shortcut);
+    pub fn present(&self, shortcut: Option<&str>, status: Option<&str>) {
+        self.set_shortcut(shortcut, status);
         self.window.present();
+    }
+
+    pub fn window(&self) -> &adw::Window {
+        &self.window
     }
 
     pub fn is_visible(&self) -> bool {
@@ -220,8 +224,8 @@ impl Welcome {
         self.window.set_visible(false);
     }
 
-    pub fn set_shortcut(&self, shortcut: Option<&str>) {
-        show_shortcut(&self.shortcut, shortcut);
+    pub fn set_shortcut(&self, shortcut: Option<&str>, status: Option<&str>) {
+        show_shortcut(&self.shortcut, status);
         if let Some(key) = shortcut {
             self.try_it
                 .line
@@ -262,6 +266,14 @@ mod tests {
             || panic!("navigating Welcome opened the picker"),
         );
         let onboarding = &declaration.onboarding;
+        assert!(gtk::test_accessible_has_property(
+            &welcome.library.choose,
+            gtk::AccessibleProperty::Label
+        ));
+        assert!(!gtk::test_accessible_has_relation(
+            &welcome.library.choose,
+            gtk::AccessibleRelation::LabelledBy
+        ));
         let toolbar = welcome.window.content().and_downcast::<adw::ToolbarView>().unwrap();
         let content = toolbar.content().unwrap();
         let stack = content.first_child().and_downcast::<gtk::Stack>().unwrap();
@@ -285,11 +297,22 @@ mod tests {
             }
         }
         assert!(!next.is_visible());
-        welcome.set_shortcut(Some("Ctrl+Alt+Space"));
+        welcome.set_shortcut(Some("Ctrl+Alt+Space"), Some("Ctrl+Alt+Space"));
         assert_eq!(welcome.try_it.line.text(), "Press Ctrl+Alt+Space in any app.");
         assert!(!welcome.try_it.row.get_visible());
-        welcome.set_shortcut(None);
+        welcome.set_shortcut(
+            None,
+            Some("The shortcut is waiting for approval in your desktop’s window."),
+        );
         assert!(welcome.try_it.row.get_visible());
+        assert_eq!(
+            welcome.shortcut.subtitle().as_deref(),
+            Some("The shortcut is waiting for approval in your desktop’s window.")
+        );
+        assert_eq!(
+            welcome.try_it.row.subtitle().as_deref(),
+            Some("Opens the picker so you can try a search.")
+        );
         back.emit_clicked();
         assert_eq!(
             title().as_str(),

@@ -1843,7 +1843,14 @@ fn a_private_picker_refuses_a_citation_from_an_edited_file() {
             "{filename} granted a stale citation: {denied}"
         );
 
-        engine.call("picker/open", open(true));
+        let reloaded = engine.call("picker/open", open(true));
+        assert_eq!(reloaded["state"]["notice"]["kind"], "remark");
+        assert!(
+            reloaded["state"]["notice"]["text"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("Reloaded {filename}"))
+        );
         let fresh = engine.call("picker/act", search());
         assert_eq!(fresh["preview"]["text"], "(Vale, 2027)");
         let denied = engine.reply("picker/deliver", delivery(&old["preview"]));
@@ -1854,6 +1861,10 @@ fn a_private_picker_refuses_a_citation_from_an_edited_file() {
         let result = engine.call("picker/deliver", delivery(&fresh["preview"]));
         assert_eq!(result["text"], "(Vale, 2027)");
         write_frame(&mut engine.input, &json!(true)).unwrap();
+        std::fs::remove_file(&library).unwrap();
+        let missing = engine.call("picker/open", open(true));
+        assert_eq!(missing["libraries"][0]["condition"], "missing");
+        assert_ne!(missing["state"]["notice"]["kind"], "remark");
         engine.close();
     }
 }

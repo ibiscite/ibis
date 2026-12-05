@@ -517,7 +517,7 @@ enum PickerWords {
             .onboardingShortcutLine: "Press the shortcut wherever you write. Choose another if an app already uses it.",
             .onboardingShortcutTitle: "Open Ibis from any app",
             .onboardingTitle: "Welcome to Ibis",
-            .onboardingTryHelp: "Opens Ibis, as the shortcut does.",
+            .onboardingTryHelp: "Opens the picker so you can try a search.",
             .onboardingTryLabel: "Search your library",
             .onboardingTryLine: "Type a few words of a title or an author, then press Return.",
             .onboardingTryShortcut: "Press {IBIS_VALUE} in any app.",

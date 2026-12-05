@@ -51,10 +51,15 @@ def named(root, name, role=None):
 
 
 def selected(root, title):
-    return any(
-        row.getState().contains(pyatspi.STATE_SELECTED) and named(row, title) is not None
-        for row in walk(root)
-    )
+    return any(row.getState().contains(pyatspi.STATE_SELECTED) for _, row in result_rows(root, (title,)))
+
+
+def result_rows(root, titles):
+    for row in walk(root):
+        if row.getRole() == pyatspi.ROLE_LIST_ITEM:
+            for title in titles:
+                if row.name == title or row.name.startswith(f"{title} "):
+                    yield title, row
 
 
 def key(*keys):
@@ -170,6 +175,8 @@ def single_result(frame, citation):
     expected = citation("Example2026")
     type_text("Synthetic signals")
     wait(lambda: selected(frame, "Synthetic signals"), "Synthetic signals was not selected")
+    _, row = next(result_rows(frame, ("Synthetic signals",)))
+    assert row.childCount == 0, "the list item repeats its name in child labels"
     wait(lambda: named(frame, expected), "the engine citation preview was not visible")
 
     key("ctrl+a")
@@ -196,8 +203,11 @@ def move_then_copy(frame, citation):
     type_text("Vale")
     first = "Lantern gardens and the rhythm of imaginary cities"
     second = "Maps of islands that drift"
-    wait(lambda: named(frame, first) is not None and named(frame, second) is not None, "both Vale results were not shown")
-    rank = [node.name for node in walk(frame) if node.name in (first, second)]
+    def ranked():
+        titles = [title for title, _ in result_rows(frame, (first, second))]
+        return titles if first in titles and second in titles else None
+
+    rank = wait(ranked, "both Vale results were not shown")
     assert len(rank) == 2, "both Vale results were not listed once each"
     wait(lambda: selected(frame, rank[0]), "the first ranked result was not selected")
     expected = citation("reed2025maps" if rank[1] == second else "vale2024lanterns")
@@ -220,7 +230,7 @@ def select_maps(frame):
     title = "Maps of islands that drift"
     alternatives = (title, "Lantern gardens and the rhythm of imaginary cities")
     def ranked_selection():
-        order = list(dict.fromkeys(node.name for node in walk(frame) if node.name in alternatives))
+        order = [label for label, _ in result_rows(frame, alternatives)]
         return order if len(order) == 2 and any(selected(frame, label) for label in order) else None
 
     order = wait(ranked_selection, "the Vale results were not shown")
