@@ -290,7 +290,7 @@ impl PickerApplication {
                     let weak_window = Rc::downgrade(&window);
                     let token = token.map(str::to_owned);
                     let stay_open = app.hold();
-                    picker.first_open.replace(Some(Box::new(move |no_library| {
+                    window.picker.first_open.replace(Some(Box::new(move |no_library| {
                         let _hold = stay_open;
                         if let (Some(owner), Some(window)) = (owner.upgrade(), weak_window.upgrade()) {
                             if no_library {
@@ -1283,7 +1283,7 @@ impl Picker {
         let remark = state
             .notice
             .as_ref()
-            .is_some_and(|notice| notice.kind == PickerNoticeKind::Remark);
+            .is_some_and(|notice| matches!(notice.kind, PickerNoticeKind::Remark));
         let notice = state.notice.map(|notice| notice.text);
         let highlight_changed = *self.highlighted.borrow() != state.highlight;
         self.highlighted.replace(state.highlight.clone());
