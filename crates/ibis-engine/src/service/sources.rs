@@ -209,7 +209,12 @@ pub(super) fn info(loaded: &LoadedLibrary) -> LibraryInfo {
         kind: loaded.kind,
         capabilities: loaded.capabilities.to_vec(),
         revision: loaded.snapshot.fingerprints().full.clone(),
-        objects: loaded.snapshot.objects().len(),
+        objects: loaded
+            .snapshot
+            .objects()
+            .iter()
+            .filter(|item| !matches!(item.object, LibraryObject::Collection(_) | LibraryObject::Tag(_)))
+            .count(),
         warnings: loaded.warnings.iter().take(MAX_WARNING_DETAILS).cloned().collect(),
         warnings_total: loaded.warnings.len(),
         refresh_error: None,
@@ -279,6 +284,9 @@ impl Engine {
             external_sources: self.external_sources.clone(),
             source_directory: self.source_directory.clone(),
             attachment_text_outside_library: self.attachment_text_outside_library,
+            online_settings: self.online_settings.clone(),
+            #[cfg(test)]
+            online_test_http: self.online_test_http.clone(),
         };
         let mut expected = base;
         let mut retirement_error = None;
@@ -1535,7 +1543,7 @@ mod tests {
                 &KeyCitationRequest {
                     keys: vec!["demo".into()],
                     output: OutputSpec::Key {
-                        syntax: KeySyntax::Pandoc,
+                        syntax: "pandoc".into(),
                         command: None,
                     },
                     form: CitationForm::Normal,

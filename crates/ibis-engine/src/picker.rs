@@ -16,6 +16,7 @@ pub mod connection;
 mod draft;
 mod format_scope;
 mod practice;
+mod screen_text;
 mod session;
 mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
@@ -200,24 +201,7 @@ pub fn open_result(
         status,
         format_scope,
         state,
-        formats: outputs::outputs()
-            .iter()
-            .filter(|entry| !entry.exports_records && !entry.zotero_items)
-            .map(|entry| PickerFormat {
-                id: entry.id.clone(),
-                name: output_name(entry, language),
-                forms: entry.forms.clone(),
-                group: word(
-                    language,
-                    if matches!(entry.output, OutputSpec::Csl { .. }) {
-                        "picker-formatted-styles"
-                    } else {
-                        "picker-key-formats"
-                    },
-                    &[],
-                ),
-            })
-            .collect(),
+        formats: picker_formats(language),
         forms: CitationForm::ALL
             .into_iter()
             .map(|form| PickerForm {
@@ -246,6 +230,30 @@ pub fn open_result(
         density: settings.portable.density(),
         text_size: settings.portable.text_size(),
     }
+}
+
+fn picker_formats(language: Language) -> Vec<PickerFormat> {
+    let mut formats: Vec<_> = outputs::outputs().iter().filter(|entry| !entry.zotero_items).collect();
+    let group = |entry: &outputs::OutputInfo| {
+        if entry.exports_records {
+            (2, "picker-share-formats")
+        } else if matches!(entry.output, OutputSpec::Csl { .. }) {
+            (1, "picker-formatted-styles")
+        } else {
+            (0, "picker-key-formats")
+        }
+    };
+    formats.sort_by_key(|entry| group(entry).0);
+    formats
+        .into_iter()
+        .map(|entry| PickerFormat {
+            id: entry.id.clone(),
+            name: output_name(entry, language),
+            forms: entry.forms.clone(),
+            group: word(language, group(entry).1, &[]),
+            once_only: entry.exports_records,
+        })
+        .collect()
 }
 
 fn word(language: Language, id: &str, args: &[(&str, &str)]) -> String {
@@ -280,6 +288,7 @@ pub(crate) struct PickerSearchResult {
     pub count_label: Option<String>,
     pub status: Vec<PickerStatus>,
     pub segments: Vec<PickerSegment>,
+    pub hint: Option<String>,
 }
 
 /// Facts captured when opening a library. The session keeps them for later replies.
@@ -650,11 +659,17 @@ pub(crate) fn search(
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());
     }
-    let mut pieces: Vec<&str> = typed.split(';').collect();
+    let whole = typed.trim();
+    let mut pieces: Vec<&str> = if ibis_core::identifier::parse_query(whole).is_some() {
+        vec![whole]
+    } else {
+        // Keep the final space, which ends a tag prefix.
+        ibis_core::search::query::split(typed, |ch| ch == ';').collect()
+    };
     if pieces.len() > crate::MAX_CITATION_ITEMS + 1 {
         return Err(ErrorCode::ResourceLimit.into());
     }
-    let query = pieces.pop().unwrap_or_default().trim();
+    let query = pieces.pop().unwrap_or_default();
     let mut segments = Vec::new();
     let mut status = Vec::new();
     let labels: Vec<_> = if language == Language::English {
@@ -671,6 +686,8 @@ pub(crate) fn search(
                 query: query.to_owned(),
                 limit: 50,
                 libraries: None,
+                tag: None,
+                collection: None,
                 interpret_locator: true,
             },
             &labels,
@@ -679,10 +696,14 @@ pub(crate) fn search(
     };
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
-        let best = result
-            .hits
-            .first()
-            .filter(|hit| !hit.partial && !hit.typo && result.hits.get(1).is_none_or(|next| hit.score > next.score));
+        let best = result.hits.first().filter(|hit| {
+            crate::service::decisive(
+                hit.score,
+                hit.partial,
+                hit.typo,
+                result.hits.get(1).map(|next| next.score),
+            )
+        });
         let list = result.list.as_ref().map(|_| {
             result
                 .hits
@@ -711,25 +732,33 @@ pub(crate) fn search(
             .and_then(|list| list.missing.first().cloned())
             .unwrap_or_else(|| typed.to_owned())
     };
-    let blocking = |query: &str| {
-        problem_status(
+    let blocking = |query: &str, result: &crate::service::SearchResult| {
+        let mut status = problem_status(
             language,
             PickerProblemKind::UnmatchedReference,
             "picker-native-unmatched-segment",
             Some(("query", query)),
             Some(PickerFix::ClearSearch),
             None,
-        )
+        );
+        if let Some(list) = &result.list {
+            for link in &list.public_links {
+                status.text.push('\n');
+                status.text.push_str(link);
+            }
+        }
+        status
     };
     for typed in pieces.into_iter().map(str::trim).filter(|part| !part.is_empty()) {
         let (found, _) = search_one(typed)?;
         let finished = segment(true, &found);
         if finished.unresolved && status.is_empty() {
-            status.push(blocking(&unmatched(typed, &found)));
+            status.push(blocking(&unmatched(typed, &found), &found));
         }
         segments.push(finished);
     }
-    let (sections, total, health) = if query.is_empty() {
+    let mut hint = None;
+    let (sections, total, health) = if query.trim().is_empty() {
         let (snapshot, libraries) = engine.health()?;
         let (cited, added): (Vec<_>, Vec<_>) = recents::resolve_with_added(&snapshot, recent, 12)
             .into_iter()
@@ -751,9 +780,17 @@ pub(crate) fn search(
         (sections, None, health::SourceHealth::of(&libraries))
     } else {
         let (result, total) = search_one(query)?;
+        hint = result.hint.clone().or_else(|| {
+            let issue = result.ignored.first()?;
+            Some(format!(
+                "{} “{}”",
+                issue.message(),
+                issue.token.chars().take(80).collect::<String>()
+            ))
+        });
         let current = segment(false, &result);
         if current.unresolved && status.is_empty() {
-            status.push(blocking(&unmatched(query, &result)));
+            status.push(blocking(&unmatched(query, &result), &result));
         }
         segments.push(current);
         let kind = if result.list.is_some() {
@@ -773,10 +810,42 @@ pub(crate) fn search(
     status.extend(source_status(health, language));
     Ok(PickerSearchResult {
         sections,
+        hint,
         count_label: total.and_then(|count| catalogue::count_in(language, "picker-result-count", count)),
         status,
         segments,
     })
+}
+
+fn citation_draft<'a>(
+    entries: impl IntoIterator<Item = (&'a PickerRow, &'a PickerDetails)>,
+    format: &str,
+    keep_order: bool,
+) -> Draft {
+    let share = outputs::find(format).is_some_and(|output| output.exports_records);
+    let items = entries
+        .into_iter()
+        .map(|(row, details)| DraftItem {
+            id: row.id.clone(),
+            cite: row.cite.clone(),
+            locator: (!share).then(|| details.locator.clone()).flatten(),
+            locator_input: None,
+            form: details.form.filter(|_| !share),
+            prefix: (!share).then(|| details.prefix.clone()).flatten(),
+            suffix: (!share).then(|| details.suffix.clone()).flatten(),
+        })
+        .collect();
+    Draft {
+        items,
+        output: OutputSpec::Preset {
+            name: format.to_owned(),
+        },
+        form: CitationForm::Normal,
+        keep_order,
+        input_language: None,
+        output_locale: None,
+        sample: false,
+    }
 }
 
 /// Render the citation the person would deliver, as one ticket.
@@ -791,28 +860,11 @@ pub(crate) fn preview(
         .citations()
         .preview(
             SessionId::PICKER,
-            Draft {
-                items: entries
-                    .iter()
-                    .map(|entry| DraftItem {
-                        id: entry.row.id.clone(),
-                        cite: entry.row.cite.clone(),
-                        locator: entry.details.locator.clone(),
-                        locator_input: None,
-                        form: entry.details.form,
-                        prefix: entry.details.prefix.clone(),
-                        suffix: entry.details.suffix.clone(),
-                    })
-                    .collect(),
-                output: OutputSpec::Preset {
-                    name: format.to_owned(),
-                },
-                form: CitationForm::Normal,
+            citation_draft(
+                entries.iter().map(|entry| (&entry.row, &entry.details)),
+                format,
                 keep_order,
-                input_language: None,
-                output_locale: None,
-                sample: false,
-            },
+            ),
             Cancellation::default(),
         )
         .and_then(|work| work.run());
@@ -914,29 +966,34 @@ pub fn deliver<T>(
                     .ok()
                     .map(|lease| (app, lease))
             });
-        let paste = lease.as_ref().is_some_and(|(app, lease)| {
-            decide(
-                &Target {
-                    system: app.system,
-                    app: Some((*app).clone()),
-                    secure_field: false,
-                    elevated: false,
-                },
-                PastePermission {
-                    enabled: true,
-                    granted: true,
-                    app: lease.preference,
-                },
-            ) == Decision::Paste
-        }) && crate::delivered::Deliveries::beside(settings_path)
-            .claim(&request.delivery)
-            .unwrap_or(false);
+        // The Linux shell proves the destination through the desktop and requests
+        // a held paste only after that capture. Its permission is desktop-wide.
+        let linux_paste = cfg!(target_os = "linux") && target.is_none() && paste_at_opening && request.paste && enabled;
+        let paste = (linux_paste
+            || lease.as_ref().is_some_and(|(app, lease)| {
+                decide(
+                    &Target {
+                        system: app.system,
+                        app: Some((*app).clone()),
+                        secure_field: false,
+                        elevated: false,
+                    },
+                    PastePermission {
+                        enabled: true,
+                        granted: true,
+                        app: lease.preference,
+                    },
+                ) == Decision::Paste
+            }))
+            && crate::delivered::Deliveries::beside(settings_path)
+                .claim(&request.delivery)
+                .unwrap_or(false);
         let result = write(PickerDeliverResult {
             text: content.text.to_owned(),
             html: content.html.map(str::to_owned),
             rtf: content.rtf.map(str::to_owned),
             paste,
-            give_back: paste && give_back,
+            give_back: paste && give_back && !linux_paste,
         });
         drop(guard);
         engine.citations().invalidate(SessionId::PICKER);
@@ -963,6 +1020,7 @@ fn delivery_uses_the_destination_platform() {
     ] {
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
+        std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
         let app = AppId { system, id: id.into() };
         let identity = explicit_approval.then(|| "1".repeat(64));
         if let Some(identity) = &identity {
@@ -1008,9 +1066,11 @@ fn only_a_granted_paste_with_the_setting_on_gives_the_clipboard_back() {
     ] {
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
-        if let Some(on) = setting {
-            std::fs::write(&settings_path, json!({ "give_back_clipboard": on }).to_string()).unwrap();
-        }
+        std::fs::write(
+            &settings_path,
+            json!({ "paste": true, "give_back_clipboard": setting }).to_string(),
+        )
+        .unwrap();
         let app = AppId {
             system: System::Macos,
             id: "com.apple.TextEdit".into(),
@@ -1038,4 +1098,41 @@ fn only_a_granted_paste_with_the_setting_on_gives_the_clipboard_back() {
         assert_eq!(grant.paste, paste, "{setting:?}");
         assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn linux_desktop_delivery_requires_opt_in_and_claims_the_delivery_once() {
+    use serde_json::json;
+
+    let (dir, engine) = tests::two_books();
+    let settings_path = dir.path().join("settings.json");
+    let deliver_linux = || {
+        let mut session = tests::session(&engine, "apa");
+        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
+            .preview
+            .unwrap();
+        deliver(
+            &engine,
+            &settings_path,
+            PickerDeliverRequest {
+                ticket: preview.ticket,
+                content_hash: preview.content_hash,
+                paste: true,
+                delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+            },
+            true,
+            None,
+            |_| true,
+            |grant| grant,
+        )
+        .unwrap()
+        .0
+    };
+    assert!(!deliver_linux().paste);
+    std::fs::write(&settings_path, r#"{"paste":true,"give_back_clipboard":true}"#).unwrap();
+    let grant = deliver_linux();
+    assert!(grant.paste);
+    assert!(!grant.give_back);
+    assert!(!deliver_linux().paste);
 }

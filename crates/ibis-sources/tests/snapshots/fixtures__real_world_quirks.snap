@@ -261,9 +261,9 @@ expression: "summary(\"real-world.bib\")"
       "csl": {
         "author": [
           {
-            "dropping-particle": "van der",
             "family": "Berg",
-            "given": "Jan"
+            "given": "Jan",
+            "non-dropping-particle": "van der"
           },
           {
             "family": "Smith",

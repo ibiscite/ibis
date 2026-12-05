@@ -20,7 +20,7 @@ thread_local! { pub(super) static READS: std::cell::RefCell<Vec<std::path::PathB
 
 /// Read regular UTF-8 text within the library size bound, I/O pool and deadline.
 /// Refuse links: replacement would put a file where the link was.
-pub(super) fn read(path: &Path) -> Result<String, WriteError> {
+pub(crate) fn read(path: &Path) -> Result<String, WriteError> {
     #[cfg(test)]
     READS.with_borrow_mut(|reads| reads.push(path.to_path_buf()));
     let path = path.to_path_buf();

@@ -19,7 +19,7 @@
 //! atomically and keeps the last five replaced versions in Ibis’s data folder.
 //! Applies run one at a time, across Ibis processes.
 
-mod bib;
+pub(crate) mod bib;
 mod folder;
 mod key;
 mod store;

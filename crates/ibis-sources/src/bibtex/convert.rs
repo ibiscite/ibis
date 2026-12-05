@@ -426,13 +426,14 @@ fn names(people: Vec<biblatex::Person>, raw: Option<&str>) -> Vec<Name> {
                 return Name::literal(&family);
             }
             let some = |s: String| (!s.is_empty()).then_some(s);
-            // An explicit BibLaTeX `useprefix=true` makes the prefix part of
-            // the surname; CSL must retain it when rendering or sorting names.
+            // A lowercase von-part stays with the surname ("van der Berg"), as
+            // Zotero and Better BibTeX import it; only an explicit BibLaTeX
+            // `useprefix=false` makes it a particle that drops.
             let particle = some(clean(&p.prefix));
-            let (dropping_particle, non_dropping_particle) = if p.use_prefix == Some(true) {
-                (None, particle)
-            } else {
+            let (dropping_particle, non_dropping_particle) = if p.use_prefix == Some(false) {
                 (particle, None)
+            } else {
+                (None, particle)
             };
             Name {
                 family: some(family),

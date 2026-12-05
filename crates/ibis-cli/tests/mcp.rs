@@ -744,3 +744,66 @@ fn prompts_offer_cite_and_check_with_completed_arguments() {
         (&json!(["latex"]), &json!(false))
     );
 }
+
+#[test]
+fn online_tools_follow_the_engine_switch_and_write_access_only_allows_proposals() {
+    let (dir, engine) = engine();
+    let path = dir.path().join("settings.json");
+    let engine = engine.with_online_settings(path.clone());
+    let list = || {
+        handle(&engine, &modern(8, "tools/list", json!({}))).unwrap()["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    assert!(!list().iter().any(|tool| tool["name"] == "lookup"));
+    let refused = tool(&engine, "lookup", json!({"identifier":"10.5555/invented"}));
+    assert_eq!(refused["isError"], true);
+    assert!(
+        refused["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Online actions are off")
+    );
+
+    std::fs::write(&path, r#"{"online_actions":true}"#).unwrap();
+    let tools = list();
+    assert!(
+        tools
+            .iter()
+            .any(|tool| tool["name"] == "lookup" && tool["annotations"]["openWorldHint"] == true)
+    );
+    let mut writable = mcp::Session::default().allowing_writes(ibis_engine::write::Proposals::beside(&path));
+    let tools = mcp::handle(&engine, &mut writable, &modern(10, "tools/list", json!({}))).unwrap();
+    let tools = tools["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "propose_add"));
+    let archive = tools.iter().find(|tool| tool["name"] == "archive_link").unwrap();
+    assert_eq!(archive["annotations"]["readOnlyHint"], true);
+    assert!(archive["inputSchema"]["properties"].get("save").is_none());
+
+    let bib = dir.path().join("synthetic.bib");
+    let before = std::fs::read(&bib).unwrap();
+    let mut call = |name, arguments| {
+        mcp::handle(
+            &engine,
+            &mut writable,
+            &modern(11, "tools/call", json!({"name":name,"arguments":arguments})),
+        )
+        .unwrap()
+    };
+    for (name, args) in [
+        (
+            "add_lookup",
+            json!({"record":{"type":"book","title":"Invented Maps"},"destination":{"kind":"bibtex","path":bib}}),
+        ),
+        ("undo_lookup", json!({"path":bib})),
+    ] {
+        assert!(!tools.iter().any(|tool| tool["name"] == name));
+        assert_eq!(call(name, args)["error"]["message"], "Unknown tool");
+    }
+    assert_eq!(std::fs::read(&bib).unwrap(), before);
+    assert_eq!(
+        call("archive_link", json!({"url":"http://127.0.0.1:9","save":true}))["result"]["structuredContent"]["error"]["code"],
+        "invalid-unknown-argument"
+    );
+}

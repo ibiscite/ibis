@@ -9,6 +9,7 @@ struct Fake {
     version: u64,
     instance: &'static str,
     rows: Vec<Value>,
+    collections: Vec<Value>,
     response_rows: Option<Vec<Value>>,
     paths: Vec<String>,
     fail: bool,
@@ -20,6 +21,7 @@ impl Fake {
             version: 1,
             instance: "synthetic-a",
             rows: vec![row(1, "Invented atlas")],
+            collections: vec![],
             response_rows: None,
             paths: vec![],
             fail: false,
@@ -37,17 +39,27 @@ impl Transport for Fake {
         if self.fail {
             return Err(TransportError::Unreachable);
         }
-        let body = if path.ends_with("format=versions") {
-            json!(
-                self.rows
-                    .iter()
-                    .map(|row| (row["key"].as_str().unwrap(), row["version"].clone()))
-                    .collect::<BTreeMap<_, _>>()
+        let (body, total) = if path.contains("/collections?") {
+            let start = path.split("start=").nth(1).unwrap().parse().unwrap();
+            let page: Vec<_> = self.collections.iter().skip(start).take(100).collect();
+            (json!(page), self.collections.len())
+        } else if path.ends_with("format=versions") {
+            (
+                json!(
+                    self.rows
+                        .iter()
+                        .map(|row| (row["key"].as_str().unwrap(), row["version"].clone()))
+                        .collect::<BTreeMap<_, _>>()
+                ),
+                self.rows.len(),
             )
         } else {
             assert!(path.contains("include=data"));
             assert!(!path.contains("csljson"));
-            json!(self.response_rows.as_ref().unwrap_or(&self.rows))
+            (
+                json!(self.response_rows.as_ref().unwrap_or(&self.rows)),
+                self.rows.len(),
+            )
         };
         Ok(Response {
             status: 200,
@@ -57,7 +69,7 @@ impl Transport for Fake {
                 ("X-Zotero-Version".into(), format!("{}.0", self.major)),
                 ("Zotero-Server-ID".into(), self.instance.into()),
                 ("Last-Modified-Version".into(), self.version.to_string()),
-                ("Total-Results".into(), self.rows.len().to_string()),
+                ("Total-Results".into(), total.to_string()),
             ],
         })
     }
@@ -83,6 +95,37 @@ fn ten_reconciles_versions_deletions_and_full_reload_without_losing_raw_extra() 
     reader.refresh(&mut fake, false, &|| false).unwrap();
     assert!(reader.items().is_empty());
 }
+#[test]
+fn collection_pages_and_renames_refresh_even_when_item_versions_stay_put() {
+    let mut fake = Fake::new(10);
+    fake.rows[0]["data"]["tags"] = json!([{"tag":"maps"}, {"tag":"atlas","type":1}]);
+    fake.rows[0]["data"]["collections"] = json!(["COL00100"]);
+    fake.collections = (0..=100)
+        .map(|index| {
+            let parent = if index == 0 { json!(false) } else { json!("COL00000") };
+            json!({"key": format!("COL{index:05}"), "data":{"name":"Invented maps","parentCollection":parent}})
+        })
+        .collect();
+    let mut reader = LiveReader::new(Library::Group(7));
+    assert_eq!(reader.refresh(&mut fake, false, &|| false), Ok(Refresh::Changed));
+    assert_eq!(reader.items()[0].tags, ["atlas", "maps"]);
+    assert_eq!(reader.items()[0].collections, ["COL00100"]);
+    assert_eq!(reader.collections().count(), 101);
+    assert!(
+        fake.paths
+            .iter()
+            .any(|path| path.starts_with("groups/7/collections?") && path.ends_with("start=100"))
+    );
+    fake.paths.clear();
+    fake.version += 1;
+    fake.collections[100]["data"]["name"] = json!("Renamed maps");
+    assert_eq!(reader.refresh(&mut fake, false, &|| false), Ok(Refresh::Changed));
+    let (_, child) = reader.collections().find(|(key, _)| *key == "COL00100").unwrap();
+    assert_eq!(child.name, "Renamed maps");
+    assert_eq!(child.parent.as_deref(), Some("COL00000"));
+    assert!(!fake.paths.iter().any(|path| path.contains("itemKey=")));
+}
+
 #[test]
 fn older_servers_and_changed_instances_reread_on_doubt() {
     for major in 7..=10 {
@@ -194,7 +237,7 @@ fn malformed_rows_with_or_without_keys_keep_neighbors_and_cached_warnings() {
             }
             fake.response_rows = Some(rows);
             let mut reader = LiveReader::new(Library::User);
-            for requests in [3, 2] {
+            for requests in [4, 2] {
                 fake.paths.clear();
                 reader.refresh(&mut fake, false, &|| false).unwrap();
                 assert_eq!(reader.items().len(), 1);

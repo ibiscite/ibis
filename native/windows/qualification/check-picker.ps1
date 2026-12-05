@@ -1,144 +1,212 @@
-﻿# Drive the given Ibis window and report the sample picker fields.
-param(
-    [Parameter(Mandatory)][long]$Handle,
-    [Parameter(Mandatory)][int]$Owner,
-    [ValidateSet('Shortcuts', 'Libraries', 'Appearance')][string]$SettingsPage,
-    [switch]$ChooseApa
-)
+# Read and drive an owned picker window, one JSON request and response per line.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-try {
-    Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-    $a = [System.Windows.Automation.AutomationElement]
-    $descendants = [System.Windows.Automation.TreeScope]::Descendants
-    $any = [System.Windows.Automation.Condition]::TrueCondition
-    $root = $a::FromHandle([IntPtr]$Handle)
-    function Find-Named($name) {
-        $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
-        $root.FindFirst($descendants, $condition)
-    }
-    function Find-Id($id) {
-        $condition = [System.Windows.Automation.PropertyCondition]::new($a::AutomationIdProperty, $id)
-        $root.FindFirst($descendants, $condition)
-    }
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 
-    if ($ChooseApa) {
-        $chosen = $false
-        if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
-            -not $root.Current.IsOffscreen) {
-            $apa = Find-Named 'APA'
-            if ($apa) {
-                $apa.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-                (Find-Named 'Search library').SetFocus()
-                $chosen = $true
-            } else {
-                $format = Find-Id 'FormatChooser'
-                if ($format -and $format.Current.IsEnabled) {
-                    $menu = $format.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-                    if ($menu.Current.ExpandCollapseState -eq 'Collapsed') { $menu.Expand() }
+function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]$Action) {
+    try {
+        $a = [System.Windows.Automation.AutomationElement]
+        $descendants = [System.Windows.Automation.TreeScope]::Descendants
+        $any = [System.Windows.Automation.Condition]::TrueCondition
+        $root = $a::FromHandle([IntPtr]$Handle)
+        if (-not $root -or $root.Current.ProcessId -ne $Owner) { return @{ window = $false } }
+        function Find-Named($name, $type) {
+            $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
+            if ($type) {
+                $control = [System.Windows.Automation.PropertyCondition]::new($a::ControlTypeProperty, $type)
+                $condition = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($condition, $control))
+            }
+            $root.FindFirst($descendants, $condition)
+        }
+        function Find-PopupItem($name, [bool]$includeOffscreen = $false) {
+            $item = Find-Named $name
+            if ($item -and ($includeOffscreen -or -not $item.Current.IsOffscreen)) { return $item }
+            $owned = [System.Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty, $Owner)
+            $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
+            foreach ($popup in $a::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $owned)) {
+                $item = $popup.FindFirst($descendants, $condition)
+                if ($item -and ($includeOffscreen -or -not $item.Current.IsOffscreen)) { return $item }
+            }
+        }
+        function Find-Id($id) {
+            $condition = [System.Windows.Automation.PropertyCondition]::new($a::AutomationIdProperty, $id)
+            $root.FindFirst($descendants, $condition)
+        }
+
+        function Expand-Control($control) {
+            if ($control -and $control.Current.IsEnabled) {
+                $menu = $control.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+                if ($menu.Current.ExpandCollapseState -eq 'Collapsed') { $menu.Expand() }
+            }
+        }
+
+        if ($Action) {
+            $chosen = $false
+            $expanded = $false
+            if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
+                -not $root.Current.IsOffscreen) {
+                switch ($Action) {
+                    { $_ -in 'ChooseApa', 'ChoosePandoc' } {
+                        $format = Find-Id 'FormatChooser'
+                        if ($format -and $format.Current.IsEnabled) {
+                            $menu = $format.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+                            $expanded = $menu.Current.ExpandCollapseState -eq 'Expanded'
+                            if ($expanded) {
+                                $name = if ($Action -eq 'ChoosePandoc') { 'Pandoc' } else { 'APA' }
+                                $choice = Find-PopupItem $name $true
+                                if ($choice) {
+                                    $choice.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+                                    $chosen = $true
+                                }
+                            } else { $menu.Expand() }
+                        }
+                    }
+                    'ChooseYearOnly' {
+                        $form = Find-Named 'Show as' ([System.Windows.Automation.ControlType]::ComboBox)
+                        $year = Find-PopupItem 'Year only'
+                        if ($year) {
+                            $year.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+                            $chosen = $true
+                            if ($form) {
+                                $menu = $form.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+                                if ($menu.Current.ExpandCollapseState -eq 'Expanded') { $menu.Collapse() }
+                            }
+                        } elseif ($form -and -not $form.Current.IsOffscreen) { Expand-Control $form }
+                    }
+                    { $_ -in 'EnableKeepOrder', 'ReadKeepOrder' } {
+                        $keep = Find-PopupItem 'Keep My Order'
+                        if ($keep) {
+                            $toggle = $keep.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+                            $chosen = $toggle.Current.ToggleState -eq 'On'
+                            if ($Action -eq 'EnableKeepOrder' -and -not $chosen) {
+                                $toggle.Toggle()
+                                $chosen = $true
+                            }
+                        } else {
+                            $references = Find-Id 'ReferencesButton'
+                            if ($references -and -not $references.Current.IsOffscreen) {
+                                $references.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                            }
+                        }
+                    }
+                    'StartOver' {
+                        $start = Find-PopupItem 'Start Over'
+                        if ($start) {
+                            $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                            $chosen = $true
+                        }
+                    }
+                }
+            }
+            return @{ chosen = $chosen; expanded = $expanded }
+        }
+
+        if ($SettingsPage) {
+            $found = $false
+            if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings') {
+                $label = switch ($SettingsPage) {
+                    'Shortcuts' { 'Open Ibis' }
+                    'Libraries' { 'Replace Library' + [char]0x2026 }
+                    'Appearance' { 'Show authors' }
+                }
+                $control = Find-Named $label
+                $found = $control -and -not $control.Current.IsOffscreen
+                if (-not $found) {
+                    $page = Find-Named $SettingsPage
+                    $selection = $null
+                    if ($page -and $page.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
+                        $selection.Select()
+                    }
+                }
+            }
+            return @{ settings = $found }
+        }
+
+        $evidence = [ordered]@{
+            window = $root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
+                -not $root.Current.IsOffscreen
+            search = $false; focus = 'outside'; query = 'other'
+            results = $false; titles = @(); headings = @(); selected = @(); preview = 'unavailable'
+            readsAs = $null; references = $null; undo = $false; resumed = $false
+        }
+
+        $focused = $a::FocusedElement
+        $ownsFocus = $focused -and $focused.Current.ProcessId -eq $Owner -and $focused.Current.HasKeyboardFocus
+        $search = Find-Named 'Search library'
+        if ($search -and $search.Current.ControlType.ProgrammaticName -ceq 'ControlType.Edit' -and
+            -not $search.Current.IsOffscreen -and $search.Current.IsEnabled) {
+            $evidence.search = $true
+            $pattern = $null
+            if ($search.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+                if ($pattern.Current.Value -cin @('', 'invented', 'vale 417', 'lantern', 'harbour', 'muller')) {
+                    $evidence.query = $pattern.Current.Value
                 }
             }
         }
-        @{ chosen = $chosen } | ConvertTo-Json -Compress
-        exit
-    }
 
-    if ($SettingsPage) {
-        $found = $false
-        if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings') {
-            $label = switch ($SettingsPage) {
-                'Shortcuts' { 'Open Ibis' }
-                'Libraries' { 'Replace Library' + [char]0x2026 }
-                'Appearance' { 'Show authors' }
-            }
-            $control = Find-Named $label
-            $found = $control -and -not $control.Current.IsOffscreen
-            if (-not $found) {
-                $page = Find-Named $SettingsPage
-                $selection = $null
-                if ($page -and $page.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
-                    $selection.Select()
+        # The picker's own control that holds the keyboard, by AutomationId (x:Name).
+        # Any other owned control reports only its AutomationId and control type.
+        if ($ownsFocus) {
+            $evidence.focus = 'other'
+            $known = @('Search', 'ActionsButton', 'ScreenSearchButton', 'OpenSettingsButton', 'Results', 'FormatChooser',
+                'CitationPreviewButton', 'ReferencesButton', 'CopyCitation')
+            $ancestor = $focused
+            $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+            for ($depth = 0; $ancestor -and $depth -lt 20; $depth++) {
+                if ($ancestor.Current.AutomationId -cin $known) {
+                    $evidence.focus = $ancestor.Current.AutomationId
+                    break
                 }
+                $ancestor = $walker.GetParent($ancestor)
+            }
+            if ($evidence.focus -ceq 'other') {
+                $evidence.other = "$($focused.Current.AutomationId) $($focused.Current.ControlType.ProgrammaticName)"
             }
         }
-        @{ settings = $found } | ConvertTo-Json -Compress
-        exit
-    }
 
-    $evidence = [ordered]@{
-        window = $root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
-            -not $root.Current.IsOffscreen
-        search = $false; focus = 'outside'; query = 'other'
-        results = $false; titles = @(); selected = @(); preview = 'unavailable'
-    }
-
-    $focused = $a::FocusedElement
-    $ownsFocus = $focused -and $focused.Current.ProcessId -eq $Owner -and $focused.Current.HasKeyboardFocus
-    $search = Find-Named 'Search library'
-    if ($search -and $search.Current.ControlType.ProgrammaticName -ceq 'ControlType.Edit' -and
-        -not $search.Current.IsOffscreen -and $search.Current.IsEnabled) {
-        $evidence.search = $true
-        $pattern = $null
-        if ($search.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-            if ($pattern.Current.Value -cin @('', 'vale')) { $evidence.query = $pattern.Current.Value }
-        }
-    }
-
-    # The picker's own control that holds the keyboard, by AutomationId (x:Name).
-    # Any other owned control reports only its AutomationId and control type.
-    if ($ownsFocus) {
-        $evidence.focus = 'other'
-        $known = @('Search', 'ActionsButton', 'ScreenSearchButton', 'OpenSettingsButton', 'Results', 'FormatChooser', 'CopyCitation')
-        $ancestor = $focused
-        $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-        for ($depth = 0; $ancestor -and $depth -lt 20; $depth++) {
-            if ($ancestor.Current.AutomationId -cin $known) {
-                $evidence.focus = $ancestor.Current.AutomationId
-                break
-            }
-            $ancestor = $walker.GetParent($ancestor)
-        }
-        if ($evidence.focus -ceq 'other') {
-            $evidence.other = "$($focused.Current.AutomationId) $($focused.Current.ControlType.ProgrammaticName)"
-        }
-    }
-
-    $labels = @('Maps of islands that drift', 'Lantern gardens and the rhythm of imaginary cities')
-    $list = Find-Named 'Search results'
-    if ($list -and -not $list.Current.IsOffscreen) {
-        $evidence.results = $true
-        foreach ($item in $list.FindAll($descendants, $any)) {
-            $name = $item.Current.Name
-            if ($name -cin $labels -and -not $item.Current.IsOffscreen) { $evidence.titles += $name }
-        }
-        $selection = $null
-        if ($list.TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern, [ref]$selection)) {
-            foreach ($item in $selection.Current.GetSelection()) {
+        $labels = @('A Gazetteer of Invented Harbours', 'Lanterns at the Edge of Maps')
+        $headings = @('Best matches', 'Closest matches', 'Cited here recently', 'Recently added', 'Pasted list')
+        $list = Find-Named 'Search results'
+        if ($list -and -not $list.Current.IsOffscreen) {
+            $evidence.results = $true
+            foreach ($item in $list.FindAll($descendants, $any)) {
                 if ($item.Current.IsOffscreen) { continue }
-                $names = @($item.Current.Name)
-                foreach ($child in $item.FindAll($descendants, $any)) { $names += $child.Current.Name }
-                $evidence.selected += @($labels | Where-Object { $_ -cin $names })
+                $name = $item.Current.Name
+                if ($name -cin $labels) { $evidence.titles += $name }
+                if ($name -cin $headings -and $name -cnotin $evidence.headings) { $evidence.headings += $name }
+            }
+            $selection = $null
+            if ($list.TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern, [ref]$selection)) {
+                foreach ($item in $selection.Current.GetSelection()) {
+                    if ($item.Current.IsOffscreen) { continue }
+                    $names = @($item.Current.Name)
+                    foreach ($child in $item.FindAll($descendants, $any)) { $names += $child.Current.Name }
+                    $evidence.selected += @($labels | Where-Object { $_ -cin $names })
+                }
             }
         }
-    }
 
-    $preview = Find-Named 'Citation preview'
-    if (-not $preview) {
-        $preview = Find-Id 'Preview'
-    }
-    if ($preview -and -not $preview.Current.IsOffscreen) {
-        $text = $null
-        $value = $preview.Current.Name
-        if ($preview.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$text)) {
-            $value = $text.DocumentRange.GetText(256).Trim()
+        $preview = Find-Id 'CitationPreviewButton'
+        if ($preview -and -not $preview.Current.IsOffscreen) {
+            $evidence.preview = $preview.Current.Name -creplace '^Citation: ', ''
         }
-        $evidence.preview = 'other'
-        if ($value -cin @('(Reed & Vale, 2025)', '(Vale, 2024)')) { $evidence.preview = $value }
+        $readsAs = Find-Id 'ReadsAs'
+        if ($readsAs -and -not $readsAs.Current.IsOffscreen) { $evidence.readsAs = $readsAs.Current.Name }
+        $references = Find-Id 'ReferencesButton'
+        if ($references -and -not $references.Current.IsOffscreen) { $evidence.references = $references.Current.Name }
+        $undo = Find-Named 'Undo' ([System.Windows.Automation.ControlType]::Button)
+        $evidence.undo = [bool]($undo -and $undo.Current.IsEnabled -and -not $undo.Current.IsOffscreen)
+        $resume = Find-Named 'Where you left off, just now'
+        $evidence.resumed = [bool]($resume -and -not $resume.Current.IsOffscreen)
+        return $evidence
+    } catch [System.Windows.Automation.ElementNotAvailableException] {
+        return @{ transient = 'element changed' }
+    } catch {
+        return @{ error = $_.Exception.GetType().Name; line = $_.InvocationInfo.ScriptLineNumber }
     }
-    $evidence | ConvertTo-Json -Compress -Depth 3
-} catch [System.Windows.Automation.ElementNotAvailableException] {
-    @{ transient = 'element changed' } | ConvertTo-Json -Compress
-} catch {
-    @{ error = $_.Exception.GetType().Name; line = $_.InvocationInfo.ScriptLineNumber } | ConvertTo-Json -Compress
-    exit 1
+}
+
+while ($null -ne ($line = [Console]::ReadLine())) {
+    $request = ConvertFrom-Json -InputObject $line
+    Read-Picker $request.handle $request.owner $request.settingsPage $request.action | ConvertTo-Json -Compress -Depth 3
 }

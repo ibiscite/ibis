@@ -93,6 +93,13 @@ pub enum Body {
 }
 
 impl DocumentText {
+    fn has_searchable_text(&self) -> bool {
+        match &self.body {
+            Body::Pages(pages) => pages.iter().any(|page| has_searchable_text(page)),
+            Body::Whole(whole) => has_searchable_text(whole),
+        }
+    }
+
     /// Text Zotero indexed, with its pages when its breaks match the pages
     /// Zotero recorded.
     pub fn from_zotero(text: String, indexed_pages: Option<u32>, total_pages: Option<u32>) -> Self {
@@ -169,6 +176,7 @@ pub fn text_of(
     let Some((reader, file)) = pdf else {
         return zotero.map_or(TextState::NotIndexed, TextState::Text);
     };
+    let zotero = zotero.filter(DocumentText::has_searchable_text);
     match zotero {
         Some(text) if text.complete() => TextState::Text(match reader.read(file, true, cancelled) {
             Ok(document) => text.with_labels(&document),
@@ -187,6 +195,11 @@ pub fn text_of(
             Err(refusal) => zotero.map_or(TextState::Refused(refusal), TextState::Text),
         },
     }
+}
+
+pub(crate) fn has_searchable_text(text: &str) -> bool {
+    text.chars()
+        .any(|character| !character.is_whitespace() && !ibis_core::model::is_hidden(character))
 }
 
 #[cfg(test)]

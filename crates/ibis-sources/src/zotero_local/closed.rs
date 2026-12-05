@@ -83,6 +83,8 @@ pub struct RawItem {
     pub item_type: String,
     pub creators: Vec<RawCreator>,
     pub fields: BTreeMap<String, String>,
+    pub tags: Vec<String>,
+    pub collections: Vec<String>,
     /// Keys Better BibTeX keeps outside Zotero's own fields (see [`crate::zotero_local::bbt`]).
     pub better_bibtex_keys: Vec<String>,
 }
@@ -133,6 +135,7 @@ pub struct ClosedLibrary {
     /// personal library or a name past the size limit.
     pub name: String,
     pub items: Vec<ClosedItem>,
+    pub collections: BTreeMap<String, super::CollectionData>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -154,6 +157,7 @@ pub struct ClosedSnapshot {
     /// Attachments of the items read, or `None` when this database's
     /// attachment or full-text tables could not be read. Never fails a read.
     pub attachments: Option<Vec<ClosedAttachment>>,
+    pub note_parents: Vec<(i64, String)>,
 }
 
 /// One attachment of an item, with the page counts Zotero recorded when it
@@ -315,7 +319,7 @@ pub fn read_text_cache(
     key: &str,
     cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
 ) -> Result<Option<String>, ClosedError> {
-    if !crate::zotero_local::fulltext::valid_key(key) {
+    if !super::valid_key(key) {
         return Err(ClosedError::UnsafeSource);
     }
     use std::io::Read;

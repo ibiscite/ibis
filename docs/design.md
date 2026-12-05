@@ -26,7 +26,7 @@ has its own page; read only the one your change touches:
 ## Principles
 
 1. **One anatomy everywhere.** Search, the list with its heading line, then the delivery bar (the citation, the one action, More), in that order, at every size; layouts fold, never reorder. Details opened on purpose rise from the bar in a drawer between them.
-2. **A familiar Ibis on every system.** The native apps share layout hierarchy, labels and interaction outcomes, with controls and key conventions from each desktop ([decision 0066](decisions/0066-native-shells-use-system-parts.md), point 7).
+2. **A familiar Ibis on every system.** The native apps share layout hierarchy, labels and interaction outcomes, with controls and key conventions from each desktop ([decision 0066](decisions/0066-native-shells-use-system-parts.md), point 7). Inside another app, Ibis looks like part of that app: a Word pane uses Word's Fluent 2 controls and Office theme, Obsidian uses Obsidian's own popups, LibreOffice its own fields and dialogs, with Ibis's colours and mark left out.
 3. **Readable first.** Use the system's text styles and semantic colours ([decision 0066](decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)). Secondary text (helper lines, the bar, a row's byline) passes 4.5:1 on every surface, in light and dark, and with Increase Contrast.
 4. **Easy to hit.** Every target is at least 32 px, 44 px under `pointer: coarse`, whatever the drawn size.
 5. **Show less, reveal more.** Things appear when useful and fold one key away; no modes, no "advanced" switch. A search jump waits for its control to load and yields when the person moves elsewhere.

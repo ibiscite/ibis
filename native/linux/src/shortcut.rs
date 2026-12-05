@@ -1,11 +1,54 @@
 //! Run the desktop's shortcut session off the GTK main context and label it on arrival.
 use gtk::{gdk, glib::translate::IntoGlib, prelude::*};
 use ibis_native::shortcut_portal::{Event, Failure, Portal};
+use std::cell::Cell;
 use std::{io, thread};
-use tokio::{runtime, sync::mpsc};
+use tokio::{
+    runtime,
+    sync::{mpsc, oneshot},
+};
 
-pub fn is_wayland() -> bool {
-    gdk::Display::default().is_some_and(|display| display.type_().name() == "GdkWaylandDisplay")
+pub enum Parent {
+    Wayland(gdk4_wayland::WaylandToplevel, String),
+    X11(gdk4_x11::X11Surface),
+}
+
+impl Parent {
+    pub async fn export(surface: gdk::Surface) -> Option<Self> {
+        if let Ok(surface) = surface.clone().downcast::<gdk4_x11::X11Surface>() {
+            return Some(Self::X11(surface));
+        }
+        let surface = surface.downcast::<gdk4_wayland::WaylandToplevel>().ok()?;
+        let (sender, receiver) = oneshot::channel();
+        let sender = Cell::new(Some(sender));
+        if !surface.export_handle(move |surface, handle| {
+            if let (Some(sender), Ok(handle)) = (sender.take(), handle)
+                && sender.send(handle.to_owned()).is_err()
+            {
+                surface.drop_exported_handle(handle);
+            }
+        }) {
+            return None;
+        }
+        Some(Self::Wayland(surface, receiver.await.ok()?))
+    }
+
+    pub fn identifier(&self) -> String {
+        match self {
+            Self::Wayland(_, handle) => format!("wayland:{handle}"),
+            Self::X11(surface) => format!("x11:{:x}", surface.xid()),
+        }
+    }
+}
+
+impl Drop for Parent {
+    fn drop(&mut self) {
+        if let Self::Wayland(surface, handle) = self
+            && !surface.is_destroyed()
+        {
+            surface.drop_exported_handle(handle);
+        }
+    }
 }
 
 pub struct Updates(mpsc::UnboundedReceiver<Result<Event, Failure>>);
@@ -34,7 +77,8 @@ fn display_label(label: String) -> String {
     }
 }
 
-pub fn start(app_id: Option<String>) -> io::Result<Updates> {
+pub fn start(app_id: &'static str, parent: &Parent) -> io::Result<Updates> {
+    let parent = parent.identifier();
     let (send, receive) = mpsc::unbounded_channel();
     thread::Builder::new()
         .name("ibis-shortcut-portal".into())
@@ -45,9 +89,9 @@ pub fn start(app_id: Option<String>) -> io::Result<Updates> {
                 .map_err(|_| Failure::Unavailable)
                 .and_then(|runtime| {
                     runtime.block_on(async {
-                        Portal::connect(app_id.as_deref())
+                        Portal::connect(Some(app_id))
                             .await?
-                            .run(|event| {
+                            .run(&parent, |event| {
                                 let _ = send.send(Ok(event));
                             })
                             .await
@@ -90,5 +134,20 @@ mod tests {
         ] {
             assert_eq!(display_label(literal.into()), literal);
         }
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable X11 display"]
+    fn exports_the_visible_x11_parent() {
+        let window = gtk::Window::new();
+        window.present();
+        let surface = window.surface().unwrap();
+        let xid = surface.clone().downcast::<gdk4_x11::X11Surface>().unwrap().xid();
+        let parent = gtk::glib::MainContext::default()
+            .block_on(Parent::export(surface))
+            .unwrap();
+        assert_ne!(xid, 0);
+        assert_eq!(parent.identifier(), format!("x11:{xid:x}"));
+        window.close();
     }
 }

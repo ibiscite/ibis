@@ -6,6 +6,54 @@ use serde_json::json;
 use std::sync::atomic::Ordering;
 
 #[test]
+fn tag_filter_scopes_pasted_keys_and_keeps_citation_fingerprints() {
+    use ibis_core::contract::{ItemRef, LibraryObject, Snapshot, Tag};
+    use std::sync::Arc;
+
+    let server = fixture::Server::new();
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    let cancel = Cancellation::default();
+    engine
+        .dispatch(Method::Libraries, &json!({"action":"open-zotero"}), &cancel)
+        .unwrap();
+    let original = engine.snapshot().unwrap();
+    let first = original.objects()[0].object.clone();
+    let id = first.id().clone();
+    let LibraryObject::Record(mut second) = first.clone() else {
+        panic!("reference")
+    };
+    second.id.key = "SYNTH567".into();
+    second.citation_keys[0].value = "Unsorted2026".into();
+    let records = vec![first, LibraryObject::Record(second)];
+    let before = Snapshot::new(records.clone()).unwrap();
+    let mut objects = records;
+    objects.push(LibraryObject::Tag(Tag {
+        id: ItemRef {
+            library: id.library.clone(),
+            key: "tag:maps".into(),
+        },
+        name: "Maps".into(),
+        items: vec![id.clone()],
+    }));
+    let filtered = Snapshot::new(objects).unwrap();
+    assert_eq!(before.fingerprints().cite, filtered.fingerprints().cite);
+    assert_ne!(before.fingerprints().full, filtered.fingerprints().full);
+    let engine = Engine::from_snapshot(Arc::new(filtered));
+    let result = engine
+        .dispatch(
+            Method::Search,
+            &json!({
+                "query":"@Unsorted2026 @Synthetic2026","tag":"maps","limit":1,
+            }),
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(result.data["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(result.data["hits"][0]["item"]["object"]["data"]["id"], json!(id));
+    assert_eq!(result.data["list"]["missing"], json!(["Unsorted2026"]));
+}
+
+#[test]
 fn unaccepted_zotero_reload_keeps_search_and_health_private() {
     let server = fixture::Server::new();
     let engine = Engine::with_zotero_port(server.port).unwrap();
@@ -432,7 +480,15 @@ mod picker {
             assert_eq!(undone.citation.len(), 1);
             assert_eq!(undone.citation[0].row.id, previous);
             assert_eq!(undone.citation[0].details, previous_details);
-            let added = picker.act(PickerIntent::CiteHighlight);
+            assert!(undone.can_redo);
+            let redone = picker.act(PickerIntent::Redo);
+            assert_eq!(redone.format, added.format);
+            assert!(redone.format_held && redone.can_undo);
+            assert!(redone.citation == added.citation);
+            let undone_again = picker.act(PickerIntent::Undo);
+            assert_eq!(undone_again.format, undone.format);
+            assert!(undone_again.citation == undone.citation);
+            let added = picker.act(PickerIntent::Redo);
             let draft = std::fs::read_to_string(shared.directory.path().join("picker-draft.json")).unwrap();
             assert!(!draft.contains(EXCERPT));
             assert!(picker.deliver(&added));
@@ -459,10 +515,19 @@ mod picker {
                 );
             }
             annotate(0, Some("42"));
-            let _ = open_zotero(picker);
-            let typed = picker.act(PickerIntent::Type { query: "atlas".into() });
-            assert!(typed.zotero_highlight.is_none() && !typed.zotero_highlight_pending);
-            assert!(picker.act(PickerIntent::ClearSearch).zotero_highlight.is_none());
+            let query = "Invented atlas";
+            for intent in [
+                PickerIntent::Type { query: query.into() },
+                PickerIntent::ScreenText {
+                    lines: vec![query.into()],
+                },
+            ] {
+                let _ = open_zotero(picker);
+                let searched = picker.act(intent);
+                assert_eq!(searched.query, query);
+                assert!(searched.zotero_highlight.is_none() && !searched.zotero_highlight_pending);
+                assert!(picker.act(PickerIntent::ClearSearch).zotero_highlight.is_none());
+            }
             picker.act(PickerIntent::Dismiss);
             *shared.server.group_highlight.lock().unwrap() = None;
 
@@ -789,5 +854,39 @@ fn a_restarted_zotero_is_read_again_beside_the_picker_and_taken_up_without_a_cit
         picker.inner.finish_check();
         assert!(picker.open(false).0);
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+    });
+}
+
+#[test]
+fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
+    use ibis_core::contract::picker::{PickerActionId, PickerIntent};
+
+    let shared = picker::Shared::new();
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+        for (query, action, uri) in [
+            (
+                ">reveal",
+                PickerActionId::RevealInZotero,
+                "zotero://select/library/items/SYNTH234",
+            ),
+            (
+                ">open reference",
+                PickerActionId::OpenReference,
+                "zotero://open-pdf/library/items/PDFA0001",
+            ),
+            (
+                ">open at page 42",
+                PickerActionId::OpenAtPage,
+                "zotero://open-pdf/library/items/PDFA0001?page=42",
+            ),
+        ] {
+            let state = picker.act(PickerIntent::Type { query: query.into() });
+            let palette = state.palette.unwrap();
+            assert_eq!(palette.action, Some(action), "{query}");
+            assert_eq!(palette.uri.as_deref(), Some(uri), "{query}");
+            assert_eq!(state.citation[0].row.title, "Invented atlas");
+        }
     });
 }

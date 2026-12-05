@@ -5,7 +5,53 @@ use ibis_core::contract::picker::{
     PickerNoticeKind, PickerProblemKind,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+impl NoticeOpening {
+    pub fn can_teach(&self, memory: &NoticeMemory) -> bool {
+        memory.openings > 3 && self.selected_tip.is_none()
+    }
+}
+
+pub(super) fn shortcut_tip(action: PickerActionId) -> Option<NoticePrompt> {
+    match action {
+        PickerActionId::Page => Some(NoticePrompt::PageTip),
+        PickerActionId::Toggle => Some(NoticePrompt::AddTip),
+        PickerActionId::Actions => Some(NoticePrompt::ActionsTip),
+        _ => None,
+    }
+}
+
+pub(super) fn learned(intent: &ibis_core::contract::picker::PickerIntent) -> Vec<NoticePrompt> {
+    use NoticePrompt::*;
+    use ibis_core::contract::picker::PickerIntent;
+    use ibis_core::search::query::{ParsedQuery, palette_input};
+    match intent {
+        PickerIntent::InputUsed {
+            action: Some(action),
+            mouse: false,
+        } => shortcut_tip(*action).into_iter().collect(),
+        PickerIntent::Type { query } if super::accepts_query(query) => {
+            if palette_input(query).is_some() {
+                return vec![CommandsTip];
+            }
+            ParsedQuery::parse(query, &|| false)
+                .into_iter()
+                .flat_map(|parsed| parsed.explanation().terms)
+                .filter_map(|term| match term.field.as_deref() {
+                    Some("author") => Some(AuthorTip),
+                    Some("year") => Some(YearTip),
+                    _ => None,
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub(super) fn is_tip(prompt: NoticePrompt) -> bool {
+    !matches!(prompt, NoticePrompt::OpenAtLogin | NoticePrompt::RestartToUpdate)
+}
 
 pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language) {
     let id = match notice.action {
@@ -25,11 +71,8 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
     notice.command = match notice.action {
         Some(PickerNoticeAction::Undo) => Some(PickerActionId::Undo),
         Some(PickerNoticeAction::Respond) => Some(PickerActionId::RespondToNotice),
-        Some(PickerNoticeAction::Fix) => notice
-            .status
-            .as_ref()
-            .and_then(|status| status.fix)
-            .map(|fix| match fix {
+        Some(PickerNoticeAction::Fix) => notice.status.as_ref().and_then(|status| status.fix).and_then(|fix| {
+            Some(match fix {
                 PickerFix::ChooseLibrary => PickerActionId::ChooseLibrary,
                 PickerFix::LocateLibrary => PickerActionId::LocateLibrary,
                 PickerFix::ReloadLibrary => PickerActionId::Reload,
@@ -38,7 +81,9 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
                 PickerFix::EditLocator | PickerFix::EditCitation => PickerActionId::Page,
                 PickerFix::OpenZotero => PickerActionId::OpenSource,
                 PickerFix::AllowPaste => PickerActionId::AllowPaste,
-            }),
+                PickerFix::AllowScreenRecording | PickerFix::UseCopiedScreenshot => return None,
+            })
+        }),
         None => None,
     };
     notice.action_label = id.map(|id| word(language, id, &[]));
@@ -74,7 +119,7 @@ pub(super) fn removal(text: String) -> PickerNotice {
 }
 
 pub(super) fn prompt(text: String, prompt: NoticePrompt) -> PickerNotice {
-    let tip = prompt == NoticePrompt::ShorthandTip;
+    let tip = is_tip(prompt);
     PickerNotice {
         text,
         kind: if tip {
@@ -88,6 +133,20 @@ pub(super) fn prompt(text: String, prompt: NoticePrompt) -> PickerNotice {
         status: None,
         dismissible: true,
         prompt: Some(prompt),
+        opening: 0,
+    }
+}
+
+pub(super) fn remark(text: String) -> PickerNotice {
+    PickerNotice {
+        kind: PickerNoticeKind::Remark,
+        text,
+        action: None,
+        action_label: None,
+        command: None,
+        status: None,
+        dismissible: false,
+        prompt: None,
         opening: 0,
     }
 }
@@ -149,17 +208,27 @@ pub(super) fn copy_notice(reason: PickerNoticeCopyReason, language: Language) ->
 
 /// Only a shown offer counts against the next opening. An answer or dismissal
 /// retires a prompt independently of the one-opening cooldown.
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct NoticeMemory {
     pub previous_opening_offered: bool,
     pub retired: BTreeSet<NoticePrompt>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub openings: u8,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    tips_shown: BTreeMap<NoticePrompt, u8>,
+}
+
+fn is_zero(count: &u8) -> bool {
+    *count == 0
 }
 
 #[derive(Debug, Default)]
 pub(super) struct NoticeOpening {
     can_offer: bool,
     selected_offer: Option<NoticePrompt>,
+    selected_tip: Option<NoticePrompt>,
+    tip_shown: bool,
 }
 
 /// Callers provide the facts that apply now. The picker owns which one is shown.
@@ -167,6 +236,7 @@ pub(super) struct NoticeCandidates<T> {
     pub problem: Option<T>,
     pub copy: Option<T>,
     pub resumed: Option<T>,
+    pub remark: Option<T>,
     pub offers: Vec<(NoticePrompt, T)>,
     pub tip: Option<(NoticePrompt, T)>,
 }
@@ -177,6 +247,7 @@ impl<T> Default for NoticeCandidates<T> {
             problem: None,
             copy: None,
             resumed: None,
+            remark: None,
             offers: Vec::new(),
             tip: None,
         }
@@ -187,16 +258,42 @@ impl NoticeOpening {
     pub fn begin(memory: &mut NoticeMemory) -> Self {
         Self {
             can_offer: !std::mem::take(&mut memory.previous_opening_offered),
-            selected_offer: None,
+            ..Self::default()
         }
     }
 
-    pub fn selected(&self, prompt: NoticePrompt) -> bool {
-        self.selected_offer == Some(prompt)
+    pub fn accepts_shown(&self, prompt: NoticePrompt) -> bool {
+        if is_tip(prompt) {
+            self.selected_tip == Some(prompt) && !self.tip_shown
+        } else {
+            self.selected_offer == Some(prompt)
+        }
+    }
+
+    pub fn shown(&mut self, prompt: NoticePrompt) {
+        if is_tip(prompt) {
+            self.tip_shown = true;
+        }
     }
 
     pub fn choose<T>(&mut self, candidates: NoticeCandidates<T>, query: &str, memory: &NoticeMemory) -> Option<T> {
-        if let Some(notice) = candidates.problem.or(candidates.copy).or(candidates.resumed) {
+        // A resumed draft outranks a small surprise: the person needs to know
+        // their citation is still there.
+        let remark = candidates.remark.filter(|_| candidates.resumed.is_none());
+        if let Some(notice) = candidates.problem.or(remark) {
+            return Some(notice);
+        }
+        if let Some((prompt, notice)) = candidates.tip
+            && (matches!(
+                prompt,
+                NoticePrompt::PageTip | NoticePrompt::AddTip | NoticePrompt::ActionsTip
+            ) || query.trim().is_empty())
+            && (self.selected_tip == Some(prompt) || self.can_teach(memory) && !memory.retired.contains(&prompt))
+        {
+            self.selected_tip = Some(prompt);
+            return Some(notice);
+        }
+        if let Some(notice) = candidates.copy.or(candidates.resumed) {
             return Some(notice);
         }
         if self.can_offer {
@@ -208,16 +305,13 @@ impl NoticeOpening {
                 return Some(notice);
             }
         }
-        candidates
-            .tip
-            .filter(|(prompt, _)| query.trim().is_empty() && !memory.retired.contains(prompt))
-            .map(|(_, notice)| notice)
+        None
     }
 }
 
 impl NoticeMemory {
     pub fn is_empty(&self) -> bool {
-        !self.previous_opening_offered && self.retired.is_empty()
+        !self.previous_opening_offered && self.retired.is_empty() && self.openings == 0 && self.tips_shown.is_empty()
     }
 
     /// A restart is answered for one update only. Once the app stops offering
@@ -228,12 +322,25 @@ impl NoticeMemory {
     }
 
     pub fn record(&mut self, prompt: NoticePrompt, feedback: NoticeFeedback) {
-        if prompt != NoticePrompt::ShorthandTip {
+        if !is_tip(prompt) {
             self.previous_opening_offered = true;
         }
-        if !matches!(feedback, NoticeFeedback::Shown) {
-            self.retired.insert(prompt);
+        if matches!(feedback, NoticeFeedback::Shown) {
+            if is_tip(prompt) && !self.retired.contains(&prompt) {
+                let count = self.tips_shown.entry(prompt).or_default();
+                *count += 1;
+                if *count == 2 {
+                    self.retire(prompt);
+                }
+            }
+        } else {
+            self.retire(prompt);
         }
+    }
+
+    pub(crate) fn retire(&mut self, prompt: NoticePrompt) {
+        self.tips_shown.remove(&prompt);
+        self.retired.insert(prompt);
     }
 }
 
@@ -250,6 +357,7 @@ mod tests {
             problem,
             copy,
             resumed,
+            remark: None,
             offers: vec![(OpenAtLogin, "open at login")],
             tip: Some((ShorthandTip, "try a locator")),
         };
@@ -322,7 +430,10 @@ mod tests {
 
     #[test]
     fn skips_retired_prompts_and_tips_during_search() {
-        let mut memory = NoticeMemory::default();
+        let mut memory = NoticeMemory {
+            openings: 4,
+            ..NoticeMemory::default()
+        };
         memory.retired.insert(OpenAtLogin);
         let mut opening = NoticeOpening::begin(&mut memory);
         let candidates = || NoticeCandidates {
@@ -332,6 +443,7 @@ mod tests {
         };
         assert_eq!(opening.choose(candidates(), "moorings", &memory), None);
         assert_eq!(opening.choose(candidates(), " \t", &memory), Some("try a locator"));
+        let mut opening = NoticeOpening::begin(&mut memory);
         memory.retired.insert(ShorthandTip);
         assert_eq!(opening.choose(candidates(), "", &memory), None);
     }

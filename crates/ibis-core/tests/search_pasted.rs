@@ -20,11 +20,14 @@ fn index_with_keys(keys: &[&str]) -> SnapshotIndex {
             record.id.key = key.into();
             record.citation_keys[0].value = key.into();
             record.aliases = if n == 0 { vec!["old-a".into()] } else { vec![] };
-            record.identifiers = vec![Identifier::Doi(if key == "doi" {
-                "10.1000/x-@a".into()
-            } else {
-                format!("10.1000/synthetic{n}")
-            })];
+            record.identifiers = vec![Identifier::new(
+                "doi",
+                if key == "doi" {
+                    "10.1000/x-@a".into()
+                } else {
+                    format!("10.1000/synthetic{n}")
+                },
+            )];
             record.csl.remove("DOI");
             LibraryObject::Record(record)
         })
@@ -246,7 +249,7 @@ fn complete_identifiers_win_over_internal_citation_markers() {
             record.citation_keys[0].value = key.into();
             record.csl.remove("DOI");
             record.identifiers = if key == "punctuation" {
-                vec![Identifier::Doi("10.1000/x;@b".into())]
+                vec![Identifier::new("doi", "10.1000/x;@b".into())]
             } else {
                 vec![]
             };
@@ -336,10 +339,7 @@ fn mixed_keys_and_identifiers_keep_order_and_report_every_missing_item() {
 fn round_trip(caps: &syntax::SyntaxCapabilities, keys: &[String], form: CitationForm, noted: bool, title: &str) {
     // Markers name Zotero items; BibTeX and DOI links share metadata rather
     // than a list of citation keys. Their readers have separate round trips.
-    if matches!(
-        caps.syntax,
-        KeySyntax::ScannableCite | KeySyntax::Bibtex | KeySyntax::DoiLinks
-    ) {
+    if matches!(caps.syntax, "scannable-cite" | "bibtex" | "doi-links") {
         return;
     }
     let case: GoldenCase = serde_json::from_str(include_str!("../../../fixtures/cases/02-pandoc.json")).unwrap();
@@ -348,7 +348,7 @@ fn round_trip(caps: &syntax::SyntaxCapabilities, keys: &[String], form: Citation
     };
     let mut request = case.request.clone();
     request.output = OutputSpec::Key {
-        syntax: caps.syntax,
+        syntax: caps.syntax.into(),
         command: caps.command.map(str::to_owned),
     };
     request.keep_order = true;

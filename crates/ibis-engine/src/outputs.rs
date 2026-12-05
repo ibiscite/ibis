@@ -1,12 +1,14 @@
 //! Every output Ibis writes, each with one id and one name in every front end:
-//! the key syntaxes and commands of [`ibis_core::syntax::CAPABILITIES`], then
-//! the common styles of the bundled catalogue. The command line's `--format`,
+//! key citations, text templates, and the common styles of the bundled catalogue. The command line's `--format`,
 //! MCP's `format`, the app's format menu and its settings all read this list;
 //! none keeps its own.
 use ibis_core::contract::{CitationForm, EngineError, ErrorCode, ErrorReason, OutputSpec};
 use ibis_core::syntax::CAPABILITIES;
+use ibis_core::template::{MAX_TEMPLATE_BYTES, Template};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::io::Read;
 use std::sync::LazyLock;
 
 /// What a citation is written in when nothing names an output.
@@ -14,6 +16,7 @@ pub const DEFAULT: &str = "pandoc";
 /// The style for finished text when nothing names one: what an app that wants
 /// formatted citations gets, and what an agent's citation is written in.
 pub const DEFAULT_STYLE: &str = "apa";
+pub(crate) const READING_LIST: &str = "reading-list";
 
 /// One output, as the `outputs` method lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -102,6 +105,64 @@ const STYLE_EXAMPLES: [(&str, &str); 13] = [
     ),
 ];
 
+const BUILT_INS: &[(&str, &str, &str)] = &[
+    (
+        "markdown-link",
+        include_str!("templates/markdown-link.txt"),
+        "[Synthetic sleep study](https://example.org/study)",
+    ),
+    ("url", include_str!("templates/url.txt"), "https://example.org/study"),
+    (
+        "wikipedia",
+        include_str!("templates/wikipedia.txt"),
+        "{{cite journal |title=Synthetic sleep study |author=Ana García |date=2021 |url=https://example.org/study |journal=Journal of Tests |volume=4}}",
+    ),
+    (
+        "developer",
+        include_str!("templates/developer.txt"),
+        "Synthetic sleep study, Ana García (2021) <https://example.org/study>",
+    ),
+];
+
+static TEMPLATES: LazyLock<BTreeMap<String, Template>> = LazyLock::new(|| {
+    let mut templates: BTreeMap<_, _> = BUILT_INS
+        .iter()
+        .filter_map(|(id, source, _)| Some(((*id).into(), Template::parse(source)?)))
+        .collect();
+    let Some(config) = crate::identity::config_dir() else {
+        return templates;
+    };
+    let Ok(entries) = std::fs::read_dir(config.join("com.ibiscite.ibis/templates")) else {
+        return templates;
+    };
+    for entry in entries.take(256).flatten() {
+        let path = entry.path();
+        let Some(id) = path.file_stem().and_then(|id| id.to_str()) else {
+            continue;
+        };
+        if path.extension().and_then(|ext| ext.to_str()) != Some("txt")
+            || !ibis_sources::adapter::valid_name(id)
+            || templates.contains_key(id)
+            || CAPABILITIES.iter().any(|caps| caps.id == id)
+            || ibis_csl::curated().is_ok_and(|styles| styles.iter().any(|style| style.id() == id))
+            || !entry.file_type().is_ok_and(|kind| kind.is_file())
+        {
+            continue;
+        }
+        let Ok(file) = std::fs::File::open(&path) else { continue };
+        let mut text = String::new();
+        if file
+            .take(MAX_TEMPLATE_BYTES as u64 + 1)
+            .read_to_string(&mut text)
+            .is_ok()
+            && let Some(template) = Template::parse(&text)
+        {
+            templates.insert(id.into(), template);
+        }
+    }
+    templates
+});
+
 static OUTPUTS: LazyLock<Vec<OutputInfo>> = LazyLock::new(|| {
     let keys = CAPABILITIES.iter().map(|caps| OutputInfo {
         id: caps.id.to_owned(),
@@ -134,7 +195,34 @@ static OUTPUTS: LazyLock<Vec<OutputInfo>> = LazyLock::new(|| {
             zotero_items: false,
         })
     });
-    keys.chain(styles).collect()
+    let templates = TEMPLATES.iter().map(|(id, template)| OutputInfo {
+        id: id.clone(),
+        name: template.name.clone(),
+        description: None,
+        example: BUILT_INS
+            .iter()
+            .find(|(builtin, ..)| *builtin == id)
+            .map(|(_, _, example)| (*example).into()),
+        output: OutputSpec::Template { name: id.clone() },
+        forms: vec![CitationForm::Normal],
+        exports_records: false,
+        entries: false,
+        zotero_items: false,
+    });
+    let reading_list = OutputInfo {
+        id: READING_LIST.into(),
+        name: crate::catalogue::text("app-share-page-title", None, &[]).unwrap_or_else(|| READING_LIST.into()),
+        description: None,
+        example: None,
+        output: OutputSpec::Preset {
+            name: READING_LIST.into(),
+        },
+        forms: vec![CitationForm::Normal],
+        exports_records: true,
+        entries: false,
+        zotero_items: false,
+    };
+    keys.chain(templates).chain(styles).chain([reading_list]).collect()
 });
 
 /// Every output, the key outputs first.
@@ -183,6 +271,9 @@ pub fn resolve(output: &OutputSpec) -> Result<OutputSpec, EngineError> {
         OutputSpec::Preset { name } => find(name)
             .map(|entry| entry.output.clone())
             .ok_or_else(|| EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownOutput)),
+        OutputSpec::Template { name } if !TEMPLATES.contains_key(name) => {
+            Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownOutput))
+        }
         output => Ok(output.clone()),
     }
 }
@@ -212,23 +303,39 @@ pub(crate) fn resolve_request(request: &ibis_core::contract::CitationRequest) ->
             return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownLocale));
         }
     }
-    let formatted = match &output {
-        OutputSpec::Csl { style } => Some(
-            ibis_csl::ResolvedOutput::new(style, request.output_locale.as_deref())
-                .map_err(crate::service::formatting::formatter_error)?,
-        ),
+    let reading_list = matches!(&output, OutputSpec::Preset { name } if name == READING_LIST);
+    let formatted_style = match &output {
+        OutputSpec::Csl { style } => Some(style.as_str()),
+        OutputSpec::Preset { .. } if reading_list => Some(DEFAULT_STYLE),
         OutputSpec::Key { .. } => {
             ibis_core::syntax::capabilities(&output)
                 .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownOutput))?;
             None
         }
+        OutputSpec::Template { .. } => None,
         OutputSpec::Preset { .. } => return Err(ErrorCode::Internal.into()),
+    };
+    let formatted = formatted_style
+        .map(|style| {
+            ibis_csl::ResolvedOutput::new(style, request.output_locale.as_deref())
+                .map_err(crate::service::formatting::formatter_error)
+        })
+        .transpose()?;
+    let form = if reading_list {
+        CitationForm::BibliographyOnly
+    } else {
+        request.form
     };
     Ok(ResolvedRequest {
         request: ibis_core::contract::CitationRequest {
             output,
+            form,
             ..request.clone()
         },
         formatted,
     })
+}
+
+pub(crate) fn template(id: &str) -> Option<&'static Template> {
+    TEMPLATES.get(id)
 }

@@ -12,9 +12,12 @@
                             SuggestionChosen="SearchChosen" QuerySubmitted="SearchSubmitted" />
         </NavigationView.AutoSuggestBox>
         <NavigationView.PaneFooter>
-            <TextBlock x:Name="Version" Margin="16,8,16,12" TextWrapping="Wrap" Visibility="Collapsed"
-                       Style="{StaticResource CaptionTextBlockStyle}"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <StackPanel Margin="16,8,16,12">
+                <TextBlock x:Name="Version" TextWrapping="Wrap" Visibility="Collapsed"
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <HyperlinkButton x:Name="CopyVersionButton" Padding="0,2" Visibility="Collapsed" Click="CopyVersionClicked" />
+            </StackPanel>
         </NavigationView.PaneFooter>
         <Grid>
             <Grid.RowDefinitions>

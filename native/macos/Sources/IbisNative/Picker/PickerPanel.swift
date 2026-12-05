@@ -101,9 +101,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let grid = PickerGrid(s: store.scale)
         fitHeight()
         store.reconcileKeyboardFocus()
-        guard shown else { return }
+        guard shown, !store.isCapturingScreen else { return }
         peek.appearance = appearance
-        peek.show(store.peek.flatMap { item in store.rows.first { $0.id == item } }, beside: frame,
+        peek.show(store.peekRow, beside: frame,
                   grid: grid, visibleFrame: visibleFrame)
     }
 
@@ -222,12 +222,20 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         store.focusSearch()
     }
 
+    func prepareForScreenCapture() {
+        commandHold?.cancel()
+        commandHold = nil
+        store.showNumbers(false)
+        store.setOptionHeld(false)
+        keyboardFocus?.wrappedValue = nil
+    }
+
     func windowDidBecomeKey(_ notification: Notification) { store.panelKeyChanged(true) }
 
     func windowDidResignKey(_ notification: Notification) {
         store.panelKeyChanged(false)
         // The details popover takes the keyboard; the picker stays open beneath it.
-        if shown, !choosingLibrary, store.editing == nil { dismiss() }
+        if shown, !choosingLibrary, !store.isCapturingScreen, store.editing == nil { dismiss() }
     }
 
     /// Opens a native menu at the control that owns it. Footer menus open upward.
@@ -303,10 +311,14 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     /// Return delivers what the footer shows; with no library yet, it finds one.
     func submit() {
         if store.resolveLibraryIfNeeded() { return }
-        store.deliver()
+        store.deliver(runAction: true)
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, let field = store.searchField,
+           field.bounds.contains(field.convert(event.locationInWindow, from: nil)) {
+            store.reportInput(nil, mouse: true)
+        }
         if event.type == .flagsChanged { flags(event.modifierFlags) }
         if event.type == .keyDown, routeKey(event) { return }
         super.sendEvent(event)

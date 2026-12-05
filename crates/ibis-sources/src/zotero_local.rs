@@ -26,6 +26,17 @@ pub mod libraries;
 /// Open an item's PDF in Zotero rather than the item, when it has one.
 pub mod open;
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct CollectionData {
+    pub name: String,
+    pub parent: Option<String>,
+}
+
+/// A valid Zotero key: eight capital letters and digits.
+pub(crate) fn valid_key(key: &str) -> bool {
+    key.len() == 8 && key.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
 /// Zotero's local API port.
 pub const DEFAULT_PORT: u16 = 23119;
 /// Largest answer accepted: one page of items is far smaller.
@@ -46,7 +57,7 @@ pub struct Highlight {
 
 impl Highlight {
     fn new(parent_key: &str, page_label: Option<&str>, text: &str, modified: i64) -> Option<Self> {
-        if !fulltext::valid_key(parent_key) {
+        if !valid_key(parent_key) {
             return None;
         }
         let text = text.trim_start();

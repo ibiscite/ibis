@@ -12,6 +12,7 @@ enum PickerWord {
     case after
     case afterExample
     case allowPaste
+    case allowScreenRecording
     case app
     case appearance
     case before
@@ -35,12 +36,16 @@ enum PickerWord {
     case compact
     case copied
     case copiedClipboardChanged
+    case copiedCtrlV
     case copiedElevatedApp
+    case copiedScreenshot
     case copiedWithReason
+    case copiedWithReasonCtrlV
     case copyCitation
     case copyDiagnostics
     case copyFailed
     case copyMode
+    case copyVersion
     case dark
     case density
     case details
@@ -62,6 +67,8 @@ enum PickerWord {
     case formatForget
     case formatHeld
     case formatLibraryUsual
+    case formatPreview
+    case formatPreviewUnavailable
     case formatRememberFor
     case helpMenu
     case invalidFrame
@@ -113,6 +120,7 @@ enum PickerWord {
     case practiceResult
     case previousZoteroUnreadable
     case quit
+    case readingScreenText
     case recentlyAdded
     case recordShortcut
     case referenceCount
@@ -125,6 +133,7 @@ enum PickerWord {
     case restoreShortcut
     case returnKey
     case sampleReferences
+    case screenRecordingRequired
     case search
     case searchFromScreen
     case secureInputShortcut
@@ -134,13 +143,13 @@ enum PickerWord {
     case settingsPasteReady
     case settingsReadFailed
     case settingsReplaceLibrary
-    case settingsResetConfirm
-    case settingsResetConfirmButton
     case settingsSaveFailed
     case settingsSearch
     case settingsSearchResults
+    case shortcutAltGr
     case shortcutInUse
     case shortcutInvalid
+    case shortcutNeedsCtrlOrAlt
     case shortcutNeedsModifier
     case shortcutNotAssigned
     case shortcutNotSaved
@@ -148,6 +157,7 @@ enum PickerWord {
     case shortcuts
     case showAs
     case snipNoText
+    case snipUnavailable
     case startOver
     case startupChangeFailed
     case startupDisabledByPolicy
@@ -158,8 +168,11 @@ enum PickerWord {
     case token
     case tryAgain
     case undo
+    case useCopiedScreenshot
     case usePreviousZotero
     case useZotero
+    case versionCopied
+    case versionCopyFailed
     case windowMenu
     case wrongPeer
     case zoteroLibraryHint
@@ -175,6 +188,8 @@ enum PickerWord {
     case generalPasteOpen
     case generalPasteTitle
     case generalRowsDescription
+    case generalSmallSurprisesDescription
+    case generalSmallSurprisesLabel
     case lookAppearance
     case lookAppearanceDescription
     case lookDark
@@ -198,6 +213,7 @@ enum PickerWord {
     case onboardingTryHelp
     case onboardingTryLabel
     case onboardingTryLine
+    case onboardingTryShortcut
     case onboardingTryTitle
     case paletteActionsTitle
     case palettePeek
@@ -246,6 +262,10 @@ enum PickerWord {
     case settingsKeyNoticeAction
     case settingsKeyWords
     case settingsLook
+    case settingsOnlineActions
+    case settingsOnlineActionsHelp
+    case settingsOnlineActionsWords
+    case settingsOpenFailed
     case settingsPasteAccessLine
     case settingsPasteWords
     case settingsPermissionWords
@@ -253,7 +273,6 @@ enum PickerWord {
     case settingsPickerKeys
     case settingsResetAll
     case settingsResetAllButton
-    case settingsResetAllConfirmDetail
     case settingsResetAllLine
     case settingsResetAllWords
     case settingsRowAuthors
@@ -268,6 +287,7 @@ enum PickerWord {
     case settingsShortcuts
     case settingsStartup
     case settingsStartupWords
+    case settingsSurprisesWords
     case settingsTextSizeWords
     case settingsUpdates
     case settingsUpdatesAutomatic
@@ -317,6 +337,7 @@ enum PickerWords {
             .after: "Text after",
             .afterExample: "emphasis added",
             .allowPaste: "Allow Paste…",
+            .allowScreenRecording: "Open Screen Recording Settings",
             .app: "Ibis",
             .appearance: "Appearance",
             .before: "Text before",
@@ -340,12 +361,16 @@ enum PickerWords {
             .compact: "Compact",
             .copied: "Copied. Press ⌘V to paste.",
             .copiedClipboardChanged: "Copied. The clipboard changed since. Copy the citation again.",
+            .copiedCtrlV: "Copied. Press Ctrl+V to paste.",
             .copiedElevatedApp: "Copied. {IBIS_VALUE} runs as administrator; press Ctrl+V there.",
+            .copiedScreenshot: "From your copied screenshot.",
             .copiedWithReason: "Copied. {IBIS_VALUE} Press ⌘V to paste.",
+            .copiedWithReasonCtrlV: "Copied. {IBIS_VALUE} Press Ctrl+V to paste.",
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
             .copyFailed: "The clipboard changed or could not be written.",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
+            .copyVersion: "Copy Version",
             .dark: "Dark",
             .density: "Row density",
             .details: "Citation details",
@@ -367,6 +392,8 @@ enum PickerWords {
             .formatForget: "Forget format for {IBIS_VALUE}",
             .formatHeld: "{IBIS_VALUE} applies to this paste only.",
             .formatLibraryUsual: "Use {IBIS_VALUE} again",
+            .formatPreview: "Preview",
+            .formatPreviewUnavailable: "No preview available",
             .formatRememberFor: "Remember for {IBIS_VALUE}",
             .helpMenu: "Help",
             .invalidFrame: "The Ibis engine sent an invalid response.",
@@ -418,6 +445,7 @@ enum PickerWords {
             .practiceResult: "Your practice citation",
             .previousZoteroUnreadable: "Ibis couldn’t read the library settings from the previous Nightly. Choose a library to search.",
             .quit: "Quit Ibis",
+            .readingScreenText: "Reading…",
             .recentlyAdded: "Recently added",
             .recordShortcut: "Type a shortcut…",
             .referenceCount: "{IBIS_VALUE} References",
@@ -430,8 +458,9 @@ enum PickerWords {
             .restoreShortcut: "Use Default",
             .returnKey: "Return",
             .sampleReferences: "Sample references",
+            .screenRecordingRequired: "To draw a box, allow Screen Recording for Ibis in System Settings. You can also copy a screenshot with Control-Shift-Command-4, then choose Search from Screen again and select Use Copied Screenshot.",
             .search: "Search references",
-            .searchFromScreen: "Search from Screen…",
+            .searchFromScreen: "Search from Screen",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
@@ -439,20 +468,21 @@ enum PickerWords {
             .settingsPasteReady: "Allowed",
             .settingsReadFailed: "Ibis could not read your settings.",
             .settingsReplaceLibrary: "Replace Library…",
-            .settingsResetConfirm: "Reset all settings?",
-            .settingsResetConfirmButton: "Reset",
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
+            .shortcutAltGr: "Ctrl+Alt with a typing key is used for AltGr on Windows. Try another shortcut.",
             .shortcutInUse: "Another app or the system may be using that shortcut. Try another.",
             .shortcutInvalid: "Ibis cannot use that key combination. Try another shortcut.",
+            .shortcutNeedsCtrlOrAlt: "Include Ctrl or Alt. Shift alone is not enough.",
             .shortcutNeedsModifier: "Include Control, Option or Command. Shift alone is not enough.",
             .shortcutNotAssigned: "Not assigned",
             .shortcutNotSaved: "Ibis could not confirm that the shortcut was saved.",
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
-            .snipNoText: "No text found in the snip.",
+            .snipNoText: "No text found in that area.",
+            .snipUnavailable: "Windows could not open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.",
             .startOver: "Start Over",
             .startupChangeFailed: "Windows did not change whether Ibis starts when you sign in.",
             .startupDisabledByPolicy: "Windows policy prevents Ibis from starting when you sign in.",
@@ -463,8 +493,11 @@ enum PickerWords {
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
             .undo: "Undo",
+            .useCopiedScreenshot: "Use Copied Screenshot",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useZotero: "Use Zotero",
+            .versionCopied: "Version copied.",
+            .versionCopyFailed: "The version could not be copied. Try again.",
             .windowMenu: "Window",
             .wrongPeer: "Ibis could not verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
@@ -480,6 +513,8 @@ enum PickerWords {
             .generalPasteOpen: "Open System Settings",
             .generalPasteTitle: "Pasting",
             .generalRowsDescription: "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
+            .generalSmallSurprisesDescription: "Show a short note when you reach a milestone.",
+            .generalSmallSurprisesLabel: "Small surprises",
             .lookAppearance: "Appearance",
             .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
             .lookDark: "Dark",
@@ -500,9 +535,10 @@ enum PickerWords {
             .onboardingShortcutLine: "Press the shortcut wherever you write. Choose another if an app already uses it.",
             .onboardingShortcutTitle: "Open Ibis from any app",
             .onboardingTitle: "Welcome to Ibis",
-            .onboardingTryHelp: "Opens Ibis, as the shortcut does.",
+            .onboardingTryHelp: "Opens the picker so you can try a search.",
             .onboardingTryLabel: "Search your library",
             .onboardingTryLine: "Type a few words of a title or an author, then press Return.",
+            .onboardingTryShortcut: "Press {IBIS_VALUE} in any app.",
             .onboardingTryTitle: "Try it",
             .paletteActionsTitle: "Actions",
             .palettePeek: "Peek at Reference",
@@ -551,14 +587,17 @@ enum PickerWords {
             .settingsKeyNoticeAction: "Notice Action",
             .settingsKeyWords: "shortcut key keyboard hotkey accelerator binding",
             .settingsLook: "Appearance",
+            .settingsOnlineActions: "Online actions",
+            .settingsOnlineActionsHelp: "Send only the DOI, PMID, or link needed when you ask.",
+            .settingsOnlineActionsWords: "privacy internet network PubMed Crossref Wayback retraction lookup check links archive",
+            .settingsOpenFailed: "Ibis could not open the settings file.",
             .settingsPasteAccessLine: "Lets Ibis press ⌘V in the app you came from.",
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsPermissionWords: "permission accessibility privacy security allow access",
             .settingsPermissions: "Permissions",
             .settingsPickerKeys: "In the picker",
             .settingsResetAll: "Reset all settings",
-            .settingsResetAllButton: "Reset All Settings…",
-            .settingsResetAllConfirmDetail: "Shortcuts, keys, text size, row details, pasting and formats go back to how Ibis came. Your library, writings and permissions stay. You can’t undo this.",
+            .settingsResetAllButton: "Reset All Settings",
             .settingsResetAllLine: "Puts every setting back as Ibis came, apart from your library.",
             .settingsResetAllWords: "reset defaults restore clear start over",
             .settingsRowAuthors: "Show authors",
@@ -573,6 +612,7 @@ enum PickerWords {
             .settingsShortcuts: "Shortcuts",
             .settingsStartup: "Startup",
             .settingsStartupWords: "startup launch restart login",
+            .settingsSurprisesWords: "delight easter egg fun",
             .settingsTextSizeWords: "text size font bigger smaller larger zoom",
             .settingsUpdates: "Updates",
             .settingsUpdatesAutomatic: "Keep Ibis up to date",

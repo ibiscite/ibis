@@ -162,6 +162,8 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var saved: SettingsResult?
     @Published private(set) var busy = false
     @Published private(set) var problem: String?
+    @Published private(set) var resetUndo: SettingsUndo?
+    private var undoExpiry: Task<Void, Never>?
     /// The settings file, named even when it cannot be read so it can be repaired.
     @Published private(set) var file: SettingsFile?
     @Published private(set) var pasteGranted = false
@@ -297,12 +299,27 @@ final class SettingsModel: ObservableObject {
     /// Puts every setting back; the reply re-registers the opening shortcut.
     func resetAll() { send { [engine] in try await engine.resetSettings() } }
 
+    func undoReset() {
+        guard let undo = resetUndo, !busy else { return }
+        resetUndo = nil
+        send { [engine] in try await engine.undoSettingsReset(undo.token) }
+    }
+
     func confirmSaved(_ reply: SettingsResult) {
         savedElsewhere += 1
         useSaved(reply)
     }
 
     private func useSaved(_ reply: SettingsResult) {
+        if let undo = reply.resetUndo {
+            resetUndo = undo
+            undoExpiry?.cancel()
+            undoExpiry = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Int(undo.seconds)))
+                guard !Task.isCancelled else { return }
+                self?.resetUndo = nil
+            }
+        }
         saved = reply
         file = reply.file
         libraries.read(reply.libraries.first)

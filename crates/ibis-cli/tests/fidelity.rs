@@ -268,6 +268,10 @@ fn pandoc_filter_renders_what_the_bib_renders() {
     let path = serde_json::to_string(&path).unwrap_or_else(|e| panic!("{e}"));
     let (from_bib, _) = render(format!("bibliography: {path}\n"));
     let (from_ibis, warnings) = render(format!("ibis:\n  file: {path}\n"));
+    // The one intended difference: Ibis reads a lowercase von-part as Zotero
+    // and Better BibTeX do, so "van der" stays with the surname. Pandoc follows
+    // BibLaTeX and drops it unless the entry says useprefix=true.
+    let from_bib = from_bib.replacen("See Berg and Smith", "See van der Berg and Smith", 1);
     assert_eq!(from_ibis, from_bib);
     assert!(from_ibis.contains("Particles and Suffixes in Names"), "{from_ibis}");
     assert!(

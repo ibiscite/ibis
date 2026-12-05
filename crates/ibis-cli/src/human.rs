@@ -80,6 +80,7 @@ fn summary_reply(
             LibraryObject::Record(record) => Some(record::reference(&projection::row(record, false, false))),
             _ => None,
         },
+        Reply::ZoteroLink(data) => Some(data.value.uri.clone()),
         Reply::Search(data) => {
             let hits = &data.hits;
             // What was read around the words, said once before the rows, as the picker shows it.
@@ -98,7 +99,12 @@ fn summary_reply(
             });
             let rows = hits.iter().map(projection::hit).collect::<Option<Vec<_>>>()?;
             let summary = search_summary(&rows, holdings, out)?;
-            Some(format!("{}{summary}", read.unwrap_or_default()))
+            let mut lines = data.collections.iter().map(collection_match).collect::<Vec<_>>();
+            lines.push(format!("{}{summary}", read.unwrap_or_default()));
+            if let Some(list) = &data.list {
+                lines.extend(list.public_links.iter().map(|link| field(link)));
+            }
+            Some(lines.join("\n"))
         }
         Reply::Libraries(data) => {
             let libraries = &data.value.libraries;
@@ -194,7 +200,18 @@ fn summary_reply(
             Some(lines.join("\n"))
         }
         // `ibis share` writes its own report, naming the keys it was given.
-        Reply::Citation(_) | Reply::Schema(_) | Reply::Share(_) | Reply::Fields(_) => None,
+        Reply::Citation(_)
+        | Reply::Quote(_)
+        | Reply::Schema(_)
+        | Reply::Share(_)
+        | Reply::Fields(_)
+        | Reply::Clues(_)
+        | Reply::Lookup(_)
+        | Reply::Added(_)
+        | Reply::Undone(_)
+        | Reply::Retractions(_)
+        | Reply::Links(_)
+        | Reply::Archive(_) => None,
     }
 }
 
@@ -283,6 +300,7 @@ fn outline_summary(data: &ibis_engine::OutlineResult) -> String {
                 ibis_engine::TextAvailability::NotLocal => cli("cli-outline-not-local", &[]),
                 ibis_engine::TextAvailability::NotPdf => cli("cli-outline-not-pdf", &[]),
                 ibis_engine::TextAvailability::Damaged => cli("cli-outline-damaged", &[]),
+                ibis_engine::TextAvailability::NoText => cli("reason-no-pdf-text", &[]),
                 ibis_engine::TextAvailability::TimedOut => cli("cli-outline-timed-out", &[]),
                 ibis_engine::TextAvailability::NotYet => cli("cli-outline-not-yet", &[]),
             };
@@ -404,6 +422,7 @@ pub(super) fn project_report(result: &ProjectResult) -> String {
 
 /// One line per problem, at its line and column, then what was read.
 fn check_report(result: &CheckResult) -> String {
+    use ibis_engine::ManuscriptKind;
     use ibis_sources::document::Refusal;
     let checked = match result {
         CheckResult::Refused { file, reason } => {
@@ -438,6 +457,14 @@ fn check_report(result: &CheckResult) -> String {
     ];
     let counts: Vec<_> = counts.iter().map(|(name, value)| (*name, value.as_str())).collect();
     report.push(cli("cli-check-summary", &counts));
+    report.push(cli(
+        match checked.kind {
+            ManuscriptKind::Markdown | ManuscriptKind::Docx | ManuscriptKind::Odt => "cli-check-markers-pandoc",
+            ManuscriptKind::Latex => "cli-check-markers-latex",
+            ManuscriptKind::Typst => "cli-check-markers-typst",
+        },
+        &[],
+    ));
     if !checked.complete {
         report.push(cli("cli-check-incomplete", &[]));
     }
@@ -715,6 +742,13 @@ pub(super) fn warning_line(warning: &SourceWarning) -> String {
 }
 
 /// A word for a command line, quoted when this system's shell would otherwise split it.
+pub(super) fn collection_match(found: &ibis_engine::CollectionMatch) -> String {
+    let mut path = vec![field(&found.library_name)];
+    path.extend(found.parent.as_deref().map(field));
+    path.push(field(&found.name));
+    format!("{} ({})", path.join(" / "), field(&found.key))
+}
+
 pub(super) fn quoted(text: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || "/._-:".contains(c) || (cfg!(windows) && c == '\\');
     if !text.is_empty() && text.chars().all(plain) {
@@ -1051,8 +1085,12 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
         hits,
         complete: true,
         list: None,
+        collections: vec![],
         shorthand: None,
         kept_words: false,
+        parsed_query: Default::default(),
+        ignored: Vec::new(),
+        hint: None,
         source_health: SourceHealth::of(std::iter::empty()),
     })))
 }

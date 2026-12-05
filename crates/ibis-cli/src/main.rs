@@ -38,6 +38,9 @@ fn main() -> std::process::ExitCode {
             Some(ibis_sources::adapter::ENDNOTE) => {
                 ibis_sources::endnote::serve(std::io::stdin().lock(), std::io::stdout().lock())
             }
+            Some(ibis_sources::adapter::BOOKMARKS) => {
+                ibis_sources::bookmarks::serve(std::io::stdin().lock(), std::io::stdout().lock())
+            }
             _ => 2,
         });
     }

@@ -12,16 +12,51 @@
 //! (`ibis __source NAME`), so they ship wherever `ibis` does. External
 //! adapters run from the absolute paths approved in the person’s configuration.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ibis_core::contract::adapter::{ADAPTER_PROTOCOL, AdapterMethod, AdapterRefusal, AdapterRequest, AdapterSkipCause};
-use ibis_core::contract::{LibraryKind, LibraryObject, Snapshot};
+use ibis_core::contract::adapter::{
+    ADAPTER_PROTOCOL, AdapterMethod, AdapterRead, AdapterRefusal, AdapterRequest, AdapterResponse, AdapterSkipCause,
+};
+use ibis_core::contract::{Fingerprint, ItemRef, LibraryKind, LibraryObject, Snapshot, Tag};
 
 use crate::{LoadedLibrary, SourceCapability, SourceWarning, WarningCause, WarningCode};
 
 mod response;
+
+/// Answer one bounded request in the built-in adapter's child process.
+pub(crate) fn serve(
+    input: impl Read,
+    mut output: impl Write,
+    read: impl FnOnce(Option<&str>) -> Result<AdapterRead, AdapterRefusal>,
+) -> u8 {
+    let answer = crate::child::read_bounded(input, 64 * 1024)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<AdapterRequest>(&bytes).ok())
+        .filter(|request| request.ibis == ADAPTER_PROTOCOL)
+        .ok_or(AdapterRefusal::Unsupported)
+        .and_then(|request| read(request.library.as_deref()));
+    let (read, refused) = match answer {
+        Ok(read) => (Some(read), None),
+        Err(refusal) => (None, Some(refusal)),
+    };
+    match serde_json::to_writer(
+        &mut output,
+        &AdapterResponse {
+            ibis: ADAPTER_PROTOCOL,
+            read,
+            refused,
+        },
+    )
+    .map(|()| output.flush())
+    {
+        Ok(Ok(())) => 0,
+        _ => 1,
+    }
+}
 
 #[cfg(unix)]
 pub use crate::child::{
@@ -32,6 +67,7 @@ pub use crate::child::{
 pub const CHILD_ARGUMENT: &str = "__source";
 /// The built-in EndNote adapter, served by the CLI.
 pub const ENDNOTE: &str = "endnote";
+pub const BOOKMARKS: &str = "bookmarks";
 /// How long one read may take. EndNote answers a 10,000-record library in
 /// well under a minute.
 pub const DEADLINE: Duration = Duration::from_secs(120);
@@ -95,7 +131,7 @@ pub fn valid_name(name: &str) -> bool {
 impl SourceAdapter {
     /// Resolve a built-in name or the executable explicitly configured for this name.
     pub fn find(name: &str, built_in: Option<&Path>, configured: Option<&Path>) -> Result<Self, AdapterError> {
-        if name == ENDNOTE {
+        if matches!(name, ENDNOTE | BOOKMARKS) {
             let program = built_in
                 .filter(|path| path.is_absolute())
                 .ok_or(AdapterError::NotFound)?;
@@ -112,7 +148,7 @@ impl SourceAdapter {
 
     /// Approve one external adapter, also for programs that embed Ibis.
     pub fn at(name: &str, program: PathBuf) -> Result<Self, AdapterError> {
-        if !valid_name(name) || name == ENDNOTE || !program.is_absolute() {
+        if !valid_name(name) || matches!(name, ENDNOTE | BOOKMARKS) || !program.is_absolute() {
             return Err(AdapterError::NotFound);
         }
         // An explicit .exe selects one file and excludes the implicit command interpreter.
@@ -225,8 +261,35 @@ impl SourceAdapter {
                 .for_entry(skip.entry.as_deref())
                 .because(cause, skip.field.as_deref())
         }));
-        let snapshot = Snapshot::new(checked.records.into_iter().map(LibraryObject::Record).collect())
-            .map_err(|_| AdapterError::Failed)?;
+        // The bookmarks adapter sends each folder path in CSL keyword. It is
+        // a single tag, including any commas in the original folder names.
+        let mut folders = BTreeMap::<String, Vec<ItemRef>>::new();
+        if self.name == BOOKMARKS {
+            for record in &checked.records {
+                if let Some(path) = record.csl.get("keyword").and_then(serde_json::Value::as_str) {
+                    folders.entry(path.to_owned()).or_default().push(record.id.clone());
+                }
+            }
+        }
+        let tags = folders.into_iter().map(|(name, items)| {
+            LibraryObject::Tag(Tag {
+                id: ItemRef {
+                    library: library.clone(),
+                    key: format!("tag:{}", Fingerprint::of_bytes(name.as_bytes()).as_str()),
+                },
+                name,
+                items,
+            })
+        });
+        let snapshot = Snapshot::new(
+            checked
+                .records
+                .into_iter()
+                .map(LibraryObject::Record)
+                .chain(tags)
+                .collect(),
+        )
+        .map_err(|_| AdapterError::Failed)?;
         Ok(AdapterLoad {
             loaded: LoadedLibrary {
                 library,

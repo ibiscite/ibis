@@ -22,7 +22,7 @@ fn seed() -> GoldenCase {
 
 fn output(caps: &syntax::SyntaxCapabilities) -> OutputSpec {
     OutputSpec::Key {
-        syntax: caps.syntax,
+        syntax: caps.syntax.into(),
         command: caps.command.map(str::to_string),
     }
 }
@@ -180,7 +180,7 @@ fn capabilities_drive_forms_and_report_each_dropped_field() {
     }
     case.request.form = CitationForm::Normal;
     case.request.output = OutputSpec::Key {
-        syntax: KeySyntax::Keys,
+        syntax: "keys".into(),
         command: None,
     };
     let item = &mut case.request.items[0];
@@ -215,12 +215,12 @@ fn capabilities_drive_forms_and_report_each_dropped_field() {
 fn commands_forms_and_partial_outcomes_never_change_intent_silently() {
     let mut case = seed();
     for (syntax, command) in [
-        (KeySyntax::Biblatex, "autocite}\\input{bad"),
-        (KeySyntax::Pandoc, "cite"),
-        (KeySyntax::Latex, "input"),
+        ("biblatex", "autocite}\\input{bad"),
+        ("pandoc", "cite"),
+        ("latex", "input"),
     ] {
         case.request.output = OutputSpec::Key {
-            syntax,
+            syntax: syntax.into(),
             command: Some(command.into()),
         };
         assert_eq!(
@@ -229,7 +229,7 @@ fn commands_forms_and_partial_outcomes_never_change_intent_silently() {
         );
     }
     case.request.output = OutputSpec::Key {
-        syntax: KeySyntax::Biblatex,
+        syntax: "biblatex".into(),
         command: Some("textcite".into()),
     };
     case.request.items[0].suppress_author = true;
@@ -262,7 +262,7 @@ fn commands_forms_and_partial_outcomes_never_change_intent_silently() {
     case.request.items[0].expected_cite = None;
     case.request.form = CitationForm::YearOnly;
     case.request.output = OutputSpec::Key {
-        syntax: KeySyntax::Biblatex,
+        syntax: "biblatex".into(),
         command: Some("autocite".into()),
     };
     assert!(
@@ -354,8 +354,11 @@ fn hostile_empty_and_large_inputs_have_bounded_fixed_diagnostics() {
             .csl
             .insert("abstract".into(), json!("x".repeat(20 * 1024 * 1024)));
     });
-    for syntax in [KeySyntax::CslJson, KeySyntax::Bibtex] {
-        case.request.output = OutputSpec::Key { syntax, command: None };
+    for syntax in ["csl-json", "bibtex"] {
+        case.request.output = OutputSpec::Key {
+            syntax: syntax.into(),
+            command: None,
+        };
         assert_eq!(
             syntax::cite(&snapshot, &case.request),
             Err(CitationError::OutputTooLarge)
@@ -463,7 +466,7 @@ fn default_consumers_preserve_literal_affix_text() {
                 &result.text,
             );
             let citation = first_citation(&ast).unwrap();
-            let prefix = if caps.syntax == KeySyntax::Latex {
+            let prefix = if caps.syntax == "latex" {
                 ast["blocks"][0]["c"]
                     .as_array()
                     .unwrap()
@@ -560,7 +563,7 @@ fn biblatex_suffix_only_postnotes_never_acquire_page_labels() {
     let mut case = seed();
     for command in ["autocite", "parencite", "textcite"] {
         case.request.output = OutputSpec::Key {
-            syntax: KeySyntax::Biblatex,
+            syntax: "biblatex".into(),
             command: Some(command.into()),
         };
         for (suffix, escaped) in [
@@ -753,7 +756,7 @@ proptest! {
                     prop_assert_eq!(ids, vec![key.clone()], "{:?}: {}", caps, result.text);
                     if matches!(caps.escaping, Escaping::Pandoc | Escaping::Latex) {
                         let citation = first_citation(&ast).unwrap();
-                        let prefix = if caps.syntax == KeySyntax::Latex {
+                        let prefix = if caps.syntax == "latex" {
                             ast["blocks"][0]["c"].as_array().unwrap().iter().take_while(|inline| inline["t"] != "Cite").map(inline_text).collect::<String>()
                         } else { inline_text(&citation["citationPrefix"]) };
                         let expected = note.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -794,7 +797,7 @@ fn bibtex_names_with_a_particle_never_hold_a_double_quote_biber_cannot_read() {
         );
     });
     case.request.output = OutputSpec::Key {
-        syntax: KeySyntax::Bibtex,
+        syntax: "bibtex".into(),
         command: None,
     };
     let text = syntax::cite(&case.library, &case.request).unwrap().text;
@@ -810,7 +813,7 @@ fn bibtex_years_before_the_common_era_are_iso_years() {
     // CSL's -44 is 44 BC; biblatex's -0043 is 44 BC.
     let mut case = seed();
     case.request.output = OutputSpec::Key {
-        syntax: KeySyntax::Bibtex,
+        syntax: "bibtex".into(),
         command: None,
     };
     for (parts, written) in [

@@ -199,16 +199,10 @@ co-authors on different managers working from one reference set.
   infers a BibTeX rename from matching titles or identifiers.
 - **Everywhere a document goes:** Pages and Scrivener through `format` on an
   exported DOCX or ODT; document operations as MCP tools.
-- **Google Docs:** trial opt-in citation editing scoped to one open document,
-  with no Ibis account, storing citations as Zotero does where possible. In an
-  invented document, have two coauthors prove direct insertion of an editable
-  citation, reopening the document, changing the citation's locator and
-  refreshing the bibliography before choosing how to distribute the
-  integration. [Google Docs trial (#2196)](https://github.com/ibiscite/ibis/issues/2196).
 - **Qualification:** Pandoc, Quarto, Typst and LaTeX builds end to end; Zotero's
   own plugin refreshes an Ibis-made document, and Ibis a Zotero-made one, on
-  Word for Mac and Windows and on LibreOffice; Google Docs round trips; Zotero
-  10 ODF Scan with Ibis's own LibreOffice readback.
+  Word for Mac and Windows and on LibreOffice; Zotero 10 ODF Scan with Ibis's
+  own LibreOffice readback.
 - **Foundations:** document parsers move from the CLI crate into
   `ibis-sources`, behind a feature only `ibis` enables, so no untrusted parser
   links into the app; one engine document module for `scan`, `check`, rendering
@@ -298,14 +292,11 @@ is complete. From 1.0, an update keeps settings.
 ## Definition of done for 1.0
 
 1.0 serves both kinds of writer equally (the maintainer, 2026-11-26): people
-in Word and Google Docs, whose coauthors must be able to keep editing a
+in Word, whose coauthors must be able to keep editing a
 manuscript and its citations, and people in LaTeX, Typst, Pandoc and Markdown.
 Word qualifies direct editable citation insertion and bibliography refresh
 with both Zotero and BibTeX. Test reopening, locator edits and refresh across
-coauthors without a shared library. Google Docs must qualify the direct
-editable workflow in [the trial](#m3-documents-by-the-standard). Word-to-Docs transfer
-is a separate interoperability check. [Word](https://github.com/ibiscite/ibis/issues/2213) ·
-[Google Docs](https://github.com/ibiscite/ibis/issues/2196).
+coauthors without a shared library. [Word (#2213)](https://github.com/ibiscite/ibis/issues/2213).
 
 Every row of the generated compatibility table has recorded evidence on the
 exact release.
@@ -321,7 +312,7 @@ exact release.
   BibTeX; `.bib`, CSL-JSON, RIS, EndNote and a folder of PDFs; 10,000
   references enforced and 50,000 reported.
 - **Apps:** VS Code, a TeX editor, Overleaf, Obsidian, Typst, RStudio and
-  Quarto, Word, LibreOffice and Google Docs; the reader on all three systems.
+  Quarto, Word and LibreOffice, plus the reader on all three systems.
 - **Agents:** Claude, Cursor and Codex; one real outside client on the stable
   tier.
 - **Accessibility:** VoiceOver, NVDA and Orca; Chinese, Japanese and Korean
@@ -335,6 +326,11 @@ exact release.
 
 ## Later, on request
 
+- **Google Docs** (deferred 2026-12-05). Trial opt-in citation editing in one
+  open document with no Ibis account, using Zotero's document format where
+  possible. Have two coauthors insert an editable citation, reopen the
+  document, edit the locator and refresh the bibliography. Check Word-to-Docs
+  transfer separately. [Google Docs trial (#2196)](https://github.com/ibiscite/ibis/issues/2196).
 - **Add by identifier, and proposals for Zotero,** through Zotero's local write
   API: it needs Zotero 10's write authorization and its own review.
 - **EPUB and web snapshots in the reader:** PDFs come first.

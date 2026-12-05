@@ -78,6 +78,12 @@ reason-not-ibis = The program given as the Ibis app is not Ibis.
     .cli = Give the Ibis app’s location with --app <path>.
 reason-no-answer = The Ibis app started but did not answer.
     .cli = Open Ibis once by hand, then try again.
+reason-online-actions-off = Online actions are off. Turn on Online actions in Settings → Permissions.
+reason-online-service = The online service could not answer. Try again later.
+reason-online-not-found = The online service has no record for that identifier.
+reason-online-input = Enter a DOI, a PMID or a public HTTP or HTTPS link for this action.
+reason-online-zotero = Zotero could not save the reference. Open Zotero and try again.
+reason-online-bib = Ibis could not change that BibTeX file. Choose a writable .bib file and check that the entry has not changed.
 reason-settings-read-timeout = Reading the Ibis app’s library settings timed out.
 reason-no-library-chosen = No library is chosen in Ibis on this computer.
     .cli = Choose one in Ibis, or name one with --file PATH, --zotero or --zotero-group ID.
@@ -98,6 +104,10 @@ reason-zotero-not-found = No Zotero library was found on this computer.
 reason-zotero-no-space = There is not enough free space to read Zotero while it is closed.
     .cli = Free some space, or open Zotero.
     .app = Free some space, or open Zotero.
+reason-zotero-reference-needed = Choose a reference from a Zotero library.
+reason-zotero-pdf-missing = Ibis could not find the PDF for this reference.
+reason-zotero-pdf-choice-needed = This reference has several PDFs. Choose one by its attachment key.
+    .cli = Use --attachment KEY to choose the PDF.
 reason-csv-template = The first row of this CSV file does not match Ibis’s template: it must name a type and a title column, and only columns the template lists.
     .cli = Rename the columns in its first row; the CSV template in Ibis’s compatibility guide lists them.
     .agent = Ask the person to rename the columns in the file’s first row to the template’s.
@@ -119,12 +129,18 @@ reason-rejected-record = A record sent with the request is not valid CSL-JSON, s
 reason-no-attachment-text = Ibis cannot read this attachment’s text: Zotero has not indexed it, it is a link, or its file is missing, damaged or one Ibis cannot read.
     .cli = Run ibis outline on its reference to see which; in Zotero, Reindex Item adds the text.
     .agent = Tell the user; they can add the text in Zotero with Reindex Item. Do not guess what it says.
+reason-no-pdf-text = This PDF has no text to search; it may be a scan that needs OCR.
 reason-attachment-outside-library = This attachment file is outside the library’s folder. You can allow it in Settings › AI Apps › Attachment text.
 reason-no-such-pages = This attachment has no text for those pages, or where its pages begin is not known.
     .cli = Run ibis outline on its reference to see which pages have text, or read without --pages.
     .agent = Use the pages outline gives, or read with offset instead when its pages are not known.
+reason-quote-not-found = Those words weren’t found together on a PDF page. Check the wording or search the PDF for a shorter phrase.
+reason-quote-needs-pdf = Choose a PDF attachment to quote from.
+reason-quote-multiple-pages = These words appear on more than one PDF page. Choose a PDF page or give more of the quotation.
 reason-destination-exists = Something is already there with that name. Choose another name or place; Ibis never replaces it.
 reason-destination-unwritable = Ibis could not write there. Choose a folder that exists and that you can write to, with room left on its disk.
+reason-document-citations = Ibis could not read and resolve all the citation keys. Run ibis check on the manuscript for details.
+reason-no-document-citations = Ibis found no citation markers with keys. Add a citation such as [@key, p. 12] in Markdown or Quarto, or list the keys to share.
 reason-source-not-found = Ibis could not start a source adapter by this name.
     .cli = Check the name after --source and the absolute executable path in source-adapters.json. Run ibis doctor to see the configured adapters.
     .agent = Ask the person to check the source name and its configuration in ibis doctor.
@@ -264,7 +280,11 @@ picker-native-window-menu = Window
 picker-native-close-window = Close Window
 picker-native-help-menu = Help
 picker-native-paste-step-return = Return to your document and open Ibis again. Press Return to try again.
-picker-native-shortcut-needs-modifier = Include Control, Option or Command. Shift alone is not enough.
+picker-native-shortcut-needs-modifier =
+    { $platform ->
+        [windows] Include Ctrl or Alt. Shift alone is not enough.
+       *[other] Include Control, Option or Command. Shift alone is not enough.
+    }
 picker-native-copy-diagnostics = Copy Diagnostics
 picker-native-diagnostics-copied = Diagnostics copied. They hold no titles, keys or file paths.
 # Read by screen readers; never the citation.
@@ -517,6 +537,9 @@ settings-library-missing = Can’t find this file
 settings-library-unreadable = Can’t read this library
 settings-library-sharing-off = Zotero isn’t sharing it
 settings-library-not-opened = Opens with the picker
+settings-online-actions = Online actions
+settings-online-actions-help = Send only the DOI, PMID, or link needed when you ask.
+settings-online-actions-words = privacy internet network PubMed Crossref Wayback retraction lookup check links archive
 settings-permissions = Permissions
 settings-permission-words = permission accessibility privacy security allow access
 settings-ai = AI & Integrations
@@ -564,10 +587,8 @@ settings-file-unknown = Ibis doesn’t use these settings, so it leaves them as 
 settings-file-words = settings file json text edit editor config configuration advanced
 settings-reset-all = Reset all settings
 settings-reset-all-line = Puts every setting back as Ibis came, apart from your library.
-settings-reset-all-button = Reset All Settings…
-settings-reset-all-confirm = Reset all settings?
-settings-reset-all-confirm-detail = Shortcuts, keys, text size, row details, pasting and formats go back to how Ibis came. Your library, writings and permissions stay. You can’t undo this.
-settings-reset-all-confirm-button = Reset
+settings-reset-all-button = Reset All Settings
+settings-reset-all-done = All settings reset.
 settings-reset-all-words = reset defaults restore clear start over
 settings-density-words = rows spacing compact comfortable list size
 settings-about = About Ibis
@@ -650,6 +671,9 @@ shortcuts-record = Type a shortcut…
 shortcuts-use-default = Use Default
 shortcuts-change = Change…
 shortcuts-not-assigned = Not assigned
+shortcuts-awaiting-approval = The shortcut is waiting for approval in your desktop’s window.
+shortcuts-open-from-launcher = Open Ibis from your application launcher to set up the shortcut.
+shortcuts-parent-unavailable = Ibis could not open the desktop’s shortcut window.
 shortcuts-configure-failed = The desktop could not open its shortcut settings. Try again.
 shortcuts-failed = Ibis could not change the shortcut. Try again.
 shortcuts-read-failed = Ibis could not check the shortcut. Try reopening Settings.
@@ -743,6 +767,8 @@ about-check-failed = Ibis could not check for updates. Try again.
 about-check-newest = You have the newest version.
 about-check-busy = Ibis is already checking, or an update is waiting for your answer.
 about-copied = Copied
+about-copy-version = Copy Version
+about-version-copied = Version copied.
 about-copy-failed = The version could not be copied.
 about-version = Version { $version }
 about-mission = One shortcut to cite from your library in any app.
@@ -885,8 +911,8 @@ canvas-hovered = Hovered
 canvas-pressed = Pressed
 canvas-focused = Keyboard focus
 
-general-small-surprises-label = Bird facts and milestones
-general-small-surprises-description = A fact when you click the bird in About, and a short note when you reach a milestone.
+general-small-surprises-label = Small surprises
+general-small-surprises-description = Show a short note when you reach a milestone.
 settings-surprises-words = delight easter egg fun
 delight-name = Named for the bird ancient Egyptians linked with Thoth, god of writing and keeper of records.
 delight-fact-touch = White ibises find food by touch as they probe the mud.
@@ -1110,12 +1136,14 @@ onboarding-paste-title =
     { $platform ->
         [macos] Let Ibis paste for you
         [windows] Ibis pastes for you
+        [linux] Let Ibis paste for you
        *[other] You paste with Ctrl+V
     }
 onboarding-paste-line =
     { $platform ->
         [macos] macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.
         [windows] Return pastes the citation into the app you came from. Alt+Return copies it instead.
+        [linux] On Wayland, your desktop asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press Ctrl+V.
        *[other] Ibis copies the citation, and you press Ctrl+V where you’re typing.
     }
 onboarding-shortcut-title = Open Ibis from any app
@@ -1125,13 +1153,14 @@ onboarding-shortcut-line =
        *[other] Press the shortcut wherever you write. Choose another if an app already uses it.
     }
 onboarding-try-title = Try it
+onboarding-try-shortcut = Press { $value } in any app.
 onboarding-try-line =
     { $platform ->
         [macos] Type a few words of a title or an author, then press Return.
        *[other] Type a few words of a title or an author, then press Enter.
     }
 onboarding-try-label = Search your library
-onboarding-try-help = Opens Ibis, as the shortcut does.
+onboarding-try-help = Opens the picker so you can try a search.
 setup-own-library = Use Your Own Library
 setup-own-library-help = Choose Zotero or a library file instead of samples
 setup-empty-line = Add references to it, or choose another library.
@@ -1235,6 +1264,12 @@ picker-using-shorthand = Using { $value }
 picker-apply = Apply
 # $word: a word that finds the person’s own cited reference, never a sample one.
 picker-shorthand-hint = “{ $word } 417” for a page, “see { $word }” for “see”.
+picker-tip-page = Next time, press { $key } to edit the page.
+picker-tip-add = Next time, press { $key } to add a reference.
+picker-tip-actions = Next time, press { $key } to open Actions.
+picker-tip-author = Type a: before a name to search by author.
+picker-tip-year = Type y: before a year to narrow your search.
+picker-tip-commands = Type > to find a command.
 picker-kept-words = Kept as words. For a page, add a comma: “room, 22”.
 picker-practice-offer = Try a paste here first: press Enter.
 # $citation: exactly what Enter would paste.
@@ -1534,6 +1569,7 @@ library-opening = Opening { $name }…
 library-opening-unnamed = Opening library…
 library-reloading = Reloading { $name }…
 library-reloading-unnamed = Reloading library…
+library-reloaded = Reloaded { $name }
 library-zotero-not-read = { $name } could not be read. { $reason }
 library-open-zotero-then-reload = Open Zotero, then reload.
 library-file-not-opened = The library could not be opened: { $name }. { $reason } Choose it again or reconnect the drive.
@@ -1702,10 +1738,23 @@ palette-recent = Recent
 palette-citation = This citation
 palette-library = This library
 palette-ibis = Ibis
+picker-online-lookup = Look Up Identifier
+picker-online-retraction = Check for Retraction or Correction
+picker-online-dead-link = Check Link
+picker-online-archive = Find Wayback Snapshot
+picker-online-save = Request a Public Wayback Snapshot
+picker-online-bibtex = Add to Current BibTeX File
+picker-online-zotero = Add to Zotero
+picker-online-undo = Undo BibTeX Addition
+picker-online-copy = Copy Online Result
 palette-peek = Peek at Reference
 palette-actions-title = Actions
 palette-search-actions = Search actions
 palette-no-actions = No matching actions
+palette-open-reference = Open Reference
+palette-open-at-page = Open at Page
+palette-reveal-in-zotero = Reveal in Zotero
+palette-page-example = Select a PDF reference, then type >open at page 42.
 picker-format-title = Format
 palette-search-formats = Search formats
 palette-no-formats = No matching formats
@@ -1918,6 +1967,7 @@ app-command-bibliography-unsupported = This style can’t write these references
 ## MCP validation facts.
 mcp-error-arguments = arguments must be an object.
 mcp-error-query = query must be a few words: an author surname, title words, a year or a key.
+mcp-error-search-filter = give a name or key for { $name }.
 mcp-error-shorthand = shorthand must be true or false.
 mcp-error-reference = ref must be a ref from search, as text.
 mcp-error-items = items must be a list of objects, each with a ref from search.
@@ -2122,6 +2172,9 @@ cli-read-printed-page = [file page { $page }, printed page { $label }]
 cli-read-more = More text: { $command }
 cli-find-in-none = No passage holds those words.
 cli-find-in-more = The first { $count } passages; add words to narrow it.
+quote-found-printed-page = Found on PDF page { $page }, printed page { $label }.
+quote-found-unknown-page = Found on PDF page { $page }. Check the printed page before citing.
+quote-found-supplied-page = Found on PDF page { $page }. Printed page unknown. Citing page { $label } as supplied.
 cli-entry-no-original = This reference has no original BibTeX entry here: only a .bib library keeps one, and Zotero, CSL-JSON, RIS and CSV libraries don’t. To write an entry from its fields, run ibis cite KEY --format bibtex, or export it from your reference manager in your project’s dialect, keeping its key.
 cli-entry-changed = The library file changed or could not be read. Reload it and try again.
 cli-entry-repeated = The library file repeats this key, so Ibis cannot tell which entry to give.
@@ -2210,6 +2263,9 @@ cli-project-key-missing = Missing from { $name }
 cli-project-key-unchecked = Couldn’t check { $name }
 cli-project-key-repeated = Key appears more than once (lines { $lines })
 cli-check-summary = Citations read: { $citations }. Keys: { $keys }. Problems: { $problems }.
+cli-check-markers-pandoc = Read Pandoc citation markers such as [@key, p. 12].
+cli-check-markers-latex = Read LaTeX citation commands such as \cite.
+cli-check-markers-typst = Read Typst citation markers such as @key.
 cli-check-incomplete = Part of the manuscript was not read, so this check does not pass.
 cli-check-document-unreadable = Couldn’t read the manuscript: { $reason }.
 cli-check-set-unreadable = Couldn’t read the reference set: { $reason }.
@@ -2319,7 +2375,7 @@ picker-native-resumed-minutes =
 picker-native-format = Format
 picker-native-cite-highlight = Cite This Page
 picker-native-format-value = Format, { $format }
-picker-native-search-hint = Search by title, author, year or key.
+picker-native-search-hint = Search by title, author, year or key. Type > for actions.
 picker-native-choose-title = Choose a library
 picker-native-sample-intro = Try one citation here before choosing a library.
 picker-native-practice-confirm = Practice Citation
@@ -2351,6 +2407,7 @@ picker-native-select-reference = Select a reference first.
 picker-native-no-citation = Select a reference to cite.
 picker-native-order-unavailable = Keeping your order requires two added references and a citation style.
 picker-native-nothing-to-undo = There’s nothing to undo.
+picker-native-nothing-to-redo = There’s nothing to redo.
 picker-native-no-draft = There’s no resumed citation.
 picker-native-no-missing-file = There’s no missing library file to find.
 picker-native-text-limit = The picker is at its text size limit.
@@ -2374,7 +2431,11 @@ picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-text-reset = Default Text Size
 picker-native-density = Row density
-picker-native-copied = Copied. Press ⌘V to paste.
+picker-native-copied =
+    { $platform ->
+        [windows] Copied. Press Ctrl+V to paste.
+       *[other] Copied. Press ⌘V to paste.
+    }
 picker-native-paste-off = Pasting is off in Settings.
 picker-native-paste-no-target = There’s no app to paste into.
 picker-native-paste-copy-only = Automatic paste is unavailable in this app.
@@ -2390,14 +2451,25 @@ picker-native-paste-ctrl-held = Pasted, but Ibis couldn’t release Ctrl. Press 
 picker-native-paste-v-held = Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.
 picker-native-paste-ctrl-and-v-held = Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.
 picker-native-paste-no-permission = Ibis needs your OK to paste.
-# Windows: snip part of the screen and search the library for its text.
-picker-native-search-from-screen = Search from Screen…
-picker-native-snip-no-text = No text found in the snip.
+# macOS and Windows: search the library for text recognized on screen.
+picker-native-search-from-screen = Search from Screen
+picker-native-snip-no-text = No text found in that area.
+# Windows: the snipping overlay would not open.
+picker-native-snip-unavailable = Windows could not open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.
+picker-native-screen-recording-required = To draw a box, allow Screen Recording for Ibis in System Settings. You can also copy a screenshot with Control-Shift-Command-4, then choose Search from Screen again and select Use Copied Screenshot.
+picker-allow-screen-recording = Open Screen Recording Settings
+picker-use-copied-screenshot = Use Copied Screenshot
+picker-native-copied-screenshot = From your copied screenshot.
+picker-native-reading-screen-text = Reading…
 picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
 picker-allow-paste = Turn On Pasting…
 picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.
 picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
-picker-native-copied-with-reason = Copied. { $reason } Press ⌘V to paste.
+picker-native-copied-with-reason =
+    { $platform ->
+        [windows] Copied. { $reason } Press Ctrl+V to paste.
+       *[other] Copied. { $reason } Press ⌘V to paste.
+    }
 picker-native-access-title = Allow { $app } to paste
 picker-native-access-why = { $app } needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.
 picker-native-access-turn-on = Turn on { $app } in the list
@@ -2425,7 +2497,11 @@ picker-native-before-example = see
 picker-native-after-example = emphasis added
 picker-native-form-narrative = Name in the text
 picker-native-copy-citation = Copy Citation
+picker-native-copy-references = Copy References
+picker-native-format-preview = Preview
+picker-native-format-preview-unavailable = No preview available
 picker-native-paste-short = Paste
+picker-native-linux-paste-destination = the previous app
 picker-native-no-matches-in = No matches in { $name }
 
 picker-native-remember-format = Remember for { $app }

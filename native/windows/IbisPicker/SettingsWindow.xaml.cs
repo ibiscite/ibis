@@ -20,15 +20,16 @@ public sealed partial class SettingsWindow : Window
     private readonly Dictionary<SettingsPageId, (NavigationViewItem Item, StackPanel Content)> pages = [];
     private readonly Dictionary<SettingsRowId, SearchHit> rows = [];
     private readonly Func<string, Task<SettingsHit[]?>> search;
+    private static SettingsPageId? lastPage;
     private long searchRevision;
     internal SettingsRows Rows { get; }
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, bool shortcutRegistered, Func<string, Task<SettingsHit[]?>> search)
+        Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile)
     {
         InitializeComponent();
         this.search = search;
-        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, shortcutRegistered);
+        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile: openFile);
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
         BuildPages();
@@ -105,13 +106,15 @@ public sealed partial class SettingsWindow : Window
             Navigation.MenuItems.Add(item);
             pages[page.Id] = (item, content);
         }
-        Navigation.SelectedItem = Navigation.MenuItems.FirstOrDefault();
+        Navigation.SelectedItem = lastPage is { } id && pages.TryGetValue(id, out var pageToShow)
+            ? pageToShow.Item : Navigation.MenuItems.FirstOrDefault();
     }
 
     private void PageSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (args.SelectedItem is NavigationViewItem { Tag: SettingsPageId id })
         {
+            lastPage = id;
             Layout.Content = pages[id].Content;
             Layout.ChangeView(null, 0, null, disableAnimation: true);
         }
@@ -222,9 +225,45 @@ public sealed partial class SettingsWindow : Window
         Rows.ChooseLibraryWhenReady();
     }
 
+    private string? version;
+    private string? buildCommit;
+
     internal void ShowVersion(SettingsResult state)
     {
-        Version.Text = string.IsNullOrWhiteSpace(state.Version) ? "" : $"Engine version {state.Version}";
-        Version.Visibility = Version.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        string? shown = string.IsNullOrWhiteSpace(state.Version) ? null : state.Version;
+        // Settings rereads often; a fresh "Version copied." stays until the version changes.
+        if (shown == version && state.BuildCommit == buildCommit && Version.Text.Length > 0)
+            return;
+        version = shown;
+        buildCommit = state.BuildCommit;
+        Version.Text = version is null ? "" : $"Engine version {version}";
+        Version.Visibility = CopyVersionButton.Visibility = version is null ? Visibility.Collapsed : Visibility.Visible;
+        CopyVersionButton.Content = SettingsDeclaration.Text("copyVersion");
+    }
+
+    /// <summary>One line for a bug report, as the Mac's Copy Version gives.</summary>
+    private void CopyVersionClicked(object sender, RoutedEventArgs args)
+    {
+        if (version is null)
+            return;
+        bool copied;
+        try
+        {
+            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            string suffix = $"+{buildCommit}";
+            string text = version.EndsWith(suffix, StringComparison.Ordinal) ? version[..^suffix.Length] : version;
+            data.SetText(buildCommit is null ? version : $"{text} ({buildCommit})");
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            copied = true;
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            copied = false;
+        }
+        string notice = SettingsDeclaration.Text(copied ? "versionCopied" : "versionCopyFailed");
+        CopyVersionButton.Content = notice;
+        if (Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(CopyVersionButton) is { } peer)
+            peer.RaiseNotificationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.ActionCompleted,
+                Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing.ImportantMostRecent, notice, "CopyVersion");
     }
 }

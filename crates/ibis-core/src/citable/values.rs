@@ -53,8 +53,8 @@ fn public_host(url: &url::Url) -> bool {
         return false;
     }
     match url.host() {
-        Some(url::Host::Ipv4(address)) => global_address(address.into()),
-        Some(url::Host::Ipv6(address)) => global_address(address.into()),
+        Some(url::Host::Ipv4(address)) => is_global_address(address.into()),
+        Some(url::Host::Ipv6(address)) => is_global_address(address.into()),
         Some(url::Host::Domain(host)) => {
             let host = host.trim_end_matches('.');
             host.contains('.')
@@ -69,10 +69,9 @@ fn public_host(url: &url::Url) -> bool {
     }
 }
 
-// RFC 6890 special-purpose ranges, including multicast and reserved space.
-// IPv6 output is restricted to native global unicast: transition addresses
-// must not smuggle a private IPv4 address through a globally shaped prefix.
-fn global_address(address: IpAddr) -> bool {
+/// Exclude RFC 6890 special-purpose ranges, multicast and reserved space.
+/// IPv6 is restricted to native global unicast, excluding transition addresses.
+pub fn is_global_address(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(address) => {
             let [a, b, c, d] = address.octets();
@@ -101,50 +100,10 @@ pub struct DoiLink {
 
 impl DoiLink {
     pub fn new(value: &str) -> Option<Self> {
-        let mut doi = value.trim();
-        while let Some(bare) = [
-            "https://doi.org/",
-            "http://doi.org/",
-            "https://dx.doi.org/",
-            "http://dx.doi.org/",
-            "doi.org/",
-            "dx.doi.org/",
-            "doi:",
-        ]
-        .iter()
-        .find_map(|prefix| {
-            doi.get(..prefix.len())
-                .filter(|head| head.eq_ignore_ascii_case(prefix))
-                .map(|_| doi[prefix.len()..].trim())
-        }) {
-            doi = bare;
-        }
-        let (prefix, suffix) = doi.split_once('/')?;
-        let registrant = prefix.strip_prefix("10.")?;
-        let suffix = super::text::decode_for_privacy(suffix)?;
-        if doi.len() > 64 * 1024
-            || registrant.len() < 4
-            || !registrant
-                .split('.')
-                .all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
-            || suffix.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
-            || suffix.split('/').any(|segment| matches!(segment, "" | "." | ".."))
-            || super::points_to_device(&suffix)
-        {
-            return None;
-        }
-        let mut link = String::from("https://doi.org/");
-        for byte in doi.bytes() {
-            if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
-                link.push(char::from(byte));
-            } else {
-                use std::fmt::Write;
-                let _ = write!(link, "%{byte:02X}");
-            }
-        }
+        let doi = crate::identifier::doi_body(value)?;
         Some(Self {
             identifier: doi.into(),
-            link,
+            link: crate::identifier::doi_link(doi),
         })
     }
 

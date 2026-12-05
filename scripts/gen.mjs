@@ -43,9 +43,14 @@ export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "sett
   "chooseLibraryFile", "openLibrary", "findLibrary", "useZotero", "usePreviousZotero", "noLibrarySelected", "chooseHint",
   "settingsReplaceLibrary", "missingShortcut", "tryAgain", "disconnected", "requestFailed", "settingsSaveFailed",
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
-  "recordShortcut", "shortcutNotAssigned", "paste", "copied", "copiedWithReason",
+  "recordShortcut", "shortcutNotAssigned", "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr",
+  "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "copiedCtrlV", "copiedWithReasonCtrlV", "copiedElevatedApp", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreview", "formatPreviewUnavailable", "copyVersion", "versionCopied", "versionCopyFailed",
   "copiedClipboardChanged", "pasteOff", "pasteNoTarget", "pasteCopyOnly", "pasteTargetChanged", "pasteSecureField",
-  "pasteUnavailable", "pasteCtrlHeld", "pasteVHeld", "pasteCtrlAndVHeld", "searchFromScreen", "snipNoText"];
+  "pasteUnavailable", "pasteCtrlHeld", "pasteVHeld", "pasteCtrlAndVHeld", "searchFromScreen", "snipNoText",
+  "snipUnavailable", "useCopiedScreenshot", "readingScreenText", "copiedScreenshot",
+  "best", "closest", "citedHere", "recentlyAdded", "pasted", "cited", "removedToken", "referenceCount", "token",
+  "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
+  "showAs", "formatDefault", "formatForOne", "formatForget", "formatLibraryUsual", "formatRememberFor"];
 
 /** What each derived file should hold, from the folder the writers filled. */
 export function derived(folder, read = (path) => readFileSync(join(root, path), "utf8"), target = "all") {

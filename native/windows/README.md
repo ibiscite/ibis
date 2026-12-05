@@ -36,8 +36,8 @@ library button. The chosen source reopens on the next launch. If it moves,
 use **Find…** to choose a replacement. Settings keeps the last known source
 readable when the engine disconnects and offers **Reconnect engine**.
 Appearance saves the search field symbol. General shows the opening shortcut
-when registered and the bundled engine version. Press Escape to close Settings and return to the control that
-opened it.
+when registered and the bundled engine version. **Copy Version** includes the
+build commit when available. Press Escape to close Settings and return focus.
 
 ## Build and open
 
@@ -56,8 +56,9 @@ This is an unpackaged build with the Windows App SDK runtime beside it. The
 bundled CLI relays the picker session to the warm engine, or runs one of its
 own when none can be reached, so search, preview, checked delivery and
 acknowledgement share one turn sequence. The relay holds the engine's delivery
-fence until the paste has finished. Each showing opens a new search for the
-app then in front. An installed MSIX package is future work.
+fence until the paste has finished. Each showing captures the app then in
+front and can resume a recently dismissed draft. An installed MSIX package
+is future work.
 
 ## Compare the two transports
 

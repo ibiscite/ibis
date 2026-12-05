@@ -113,6 +113,7 @@ impl Server {
                     continue;
                 }
                 let inventory = request.contains("format=versions");
+                let collections = request.contains("/collections?");
                 // Group 99 does not exist.
                 let missing = request.contains("groups/99/");
                 let empty = request.contains("groups/7/") && empty.load(Ordering::Relaxed);
@@ -132,7 +133,9 @@ impl Server {
                     item["dateModified"] = json!("2026-10-27T12:00:00Z");
                     item
                 });
-                let mut body = if request.contains("/users/0/groups?") {
+                let mut body = if collections {
+                    json!([])
+                } else if request.contains("/users/0/groups?") {
                     json!([{"id":7,"data":{"name":"Invented readers"}}])
                 } else if request.contains("itemType=annotation") {
                     let highlight = if request.contains("/groups/7/") {
@@ -181,6 +184,7 @@ impl Server {
                     json!([{"key":"SYNTH234","version":1,"data":{"key":"SYNTH234","version":1,"itemType":"book","title":*item_title.lock().unwrap(),"date":"2026","citationKey":"Synthetic2026","creators":[],"dateModified":"2026-10-26T12:00:00Z"}}])
                 };
                 if !inventory
+                    && !collections
                     && !children
                     && !fulltext
                     && request.contains("groups/7/")
@@ -190,7 +194,7 @@ impl Server {
                 }
                 let total = match &body {
                     serde_json::Value::Object(versions) if inventory && second.is_some() => versions.len(),
-                    serde_json::Value::Array(items) if items.len() > 1 => items.len(),
+                    serde_json::Value::Array(items) => items.len(),
                     _ => usize::from(!empty),
                 };
                 let body = serde_json::to_vec(&body).unwrap();

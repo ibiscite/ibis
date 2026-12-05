@@ -157,66 +157,22 @@ pub struct CitationItem {
     pub expected_annotation_cite: Option<Fingerprint>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum KeySyntax {
-    Pandoc,
-    Biblatex,
-    Natbib,
-    Latex,
-    Context,
-    Typst,
-    OrgCite,
-    Myst,
-    MultiMarkdown,
-    AsciiDoc,
-    Jupyter,
-    JekyllScholar,
-    ScannableCite,
-    Keys,
-    CslJson,
-    Bibtex,
-    DoiLinks,
-    CaywJson,
-}
-
-impl KeySyntax {
-    pub const ALL: [Self; 18] = [
-        Self::Pandoc,
-        Self::Biblatex,
-        Self::Natbib,
-        Self::Latex,
-        Self::Context,
-        Self::Typst,
-        Self::OrgCite,
-        Self::Myst,
-        Self::MultiMarkdown,
-        Self::AsciiDoc,
-        Self::Jupyter,
-        Self::JekyllScholar,
-        Self::ScannableCite,
-        Self::Keys,
-        Self::CslJson,
-        Self::Bibtex,
-        Self::DoiLinks,
-        Self::CaywJson,
-    ];
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum OutputSpec {
     Key {
-        syntax: KeySyntax,
+        syntax: String,
         /// A command name for syntaxes that support it; engines validate its grammar.
         #[serde(default)]
         command: Option<String>,
     },
+    Template {
+        name: String,
+    },
     Csl {
         style: String,
     },
-    /// An output by its id in the engine's `outputs` list: a key syntax or a
-    /// common style. The engine writes it as that entry's own output.
+    /// An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.
     Preset {
         name: String,
     },
@@ -597,6 +553,15 @@ impl CitationResult {
 
     pub fn with_language(mut self, language: String) -> Self {
         self.language = Some(language);
+        self
+    }
+
+    /// Keep the plain representation and bind its own clipboard hash.
+    pub fn plain_only(mut self) -> Self {
+        self.html = None;
+        self.rtf = None;
+        self.content_hash = content_hash(&self.text, None, None);
+        self.receipt = None;
         self
     }
 

@@ -22,6 +22,17 @@ pub(super) fn text(tool: &str, data: &Value) -> String {
         "outline" => outline(data),
         "read" => read(data),
         "find_in" => find_in(data),
+        "quote" => [
+            "notice",
+            if data.get("text").is_some_and(Value::is_string) {
+                "text"
+            } else {
+                "quote"
+            },
+        ]
+        .into_iter()
+        .filter_map(|key| data.get(key).and_then(Value::as_str).map(line))
+        .collect(),
         "propose_add" | "propose_change" | "propose_tags" => proposed(data),
         "proposals" => proposals(data),
         _ => vec![],
@@ -128,6 +139,16 @@ fn search(data: &Map<String, Value>) -> Vec<String> {
         (count, true) => format!("{count} references match."),
         (count, false) => format!("{count} references shown; more match, so use more distinctive words."),
     }];
+    for issue in array(data, "ignored") {
+        if let Ok(issue) = serde_json::from_value::<ibis_core::search::query::QueryIssue>(issue.clone()) {
+            lines.push(format!("{} {}", issue.message(), line(&issue.token)));
+        }
+    }
+    for found in array(data, "collections") {
+        if let Ok(found) = serde_json::from_value(found.clone()) {
+            lines.push(crate::human::collection_match(&found));
+        }
+    }
     for hit in hits.iter().filter_map(Value::as_object) {
         let mut entry = record_line(hit, AUTHORS_SHOWN);
         if hit.get("partial").and_then(Value::as_bool) == Some(true) {
@@ -142,6 +163,7 @@ fn search(data: &Map<String, Value>) -> Vec<String> {
     if !missing.is_empty() {
         lines.push(format!("Not in the library: {}.", missing.join(", ")));
     }
+    lines.extend(strings(data.get("public_links")));
     if let Some(cited) = data.get("cited_with").and_then(Value::as_object) {
         let parts: Vec<String> = ["prefix", "locator"]
             .iter()
@@ -376,8 +398,8 @@ fn outline(data: &Map<String, Value>) -> Vec<String> {
     let attachments = array(data, "attachments");
     let mut lines = vec![match attachments.len() {
         0 => "This reference has no attachments.".to_owned(),
-        1 => "1 attachment; pass its id to read or find_in.".to_owned(),
-        count => format!("{count} attachments; pass an id to read or find_in."),
+        1 => "1 attachment; pass its id to read, find_in or quote.".to_owned(),
+        count => format!("{count} attachments; pass an id to read, find_in or quote."),
     }];
     for attachment in attachments {
         let mut parts = vec![attachment["id"].as_str().unwrap_or_default().to_owned()];
@@ -398,6 +420,7 @@ fn outline(data: &Map<String, Value>) -> Vec<String> {
             Some("not-local") => "no text: not a plain file on this computer".to_owned(),
             Some("not-pdf") => "no text: the file is not a PDF".to_owned(),
             Some("damaged") => "no text: the PDF is damaged".to_owned(),
+            Some("no-text") => ibis_engine::catalogue::text("reason-no-pdf-text", None, &[]).unwrap_or_default(),
             Some("timed-out") => "no text: reading the PDF took too long".to_owned(),
             _ => "no text: Ibis cannot read this file yet".to_owned(),
         });

@@ -10,24 +10,39 @@ struct PickerNoticeLine: View {
     let focus: FocusState<PickerControl?>.Binding
 
     var body: some View {
-        HStack(spacing: grid.title - grid.edge - grid.icon) {
-            Image(systemName: symbol)
-                .symbolRenderingMode(.multicolor)
-                .frame(width: grid.icon)
-                .accessibilityHidden(true)
-            Text(text)
-                .lineLimit(PickerNoticeLine.maximumLines)
-                .fixedSize(horizontal: false, vertical: true)
-                .help(text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if notice != nil {
-                ForEach(store.shownNoticeCommands, id: \.self) { command in
-                    if command == .dismissNotice, notice?.prompt == .openAtLogin {
-                        action(command).accessibilityIdentifier("ibis.picker.login-offer.not-now")
-                    } else {
-                        action(command)
+        let screenFixes = store.screenRecordingFixes
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: grid.title - grid.edge - grid.icon) {
+                Image(systemName: symbol)
+                    .symbolRenderingMode(.multicolor)
+                    .frame(width: grid.icon)
+                    .accessibilityHidden(true)
+                Text(text)
+                    .lineLimit(screenFixes.isEmpty ? Self.maximumLines : nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if notice != nil {
+                    ForEach(store.shownNoticeCommands, id: \.self) { command in
+                        if command == .dismissNotice, notice?.prompt == .openAtLogin {
+                            action(command).accessibilityIdentifier("ibis.picker.login-offer.not-now")
+                        } else {
+                            action(command)
+                        }
                     }
                 }
+            }
+            if !screenFixes.isEmpty {
+                HStack(spacing: 8 * grid.s) {
+                    ForEach(screenFixes, id: \.self) { fix in
+                        let word: PickerWord = fix == .useCopiedScreenshot ? .useCopiedScreenshot : .allowScreenRecording
+                        PickerTextAction(PickerWords.text(word), grid: grid) { store.runFix(fix) }
+                            .pickerKeyboardFocus()
+                            .focused(focus, equals: .screenRecordingFix(fix))
+                    }
+                }
+                .padding(.leading, grid.title - grid.edge)
+                .frame(height: grid.status)
             }
         }
         .pickerText(.quiet, grid)
@@ -41,7 +56,8 @@ struct PickerNoticeLine: View {
     /// A notice wraps rather than cut its own fix short. The band's height comes from laying
     /// the words out in the room the buttons leave at the panel's real width. Buttons are
     /// measured generously, so the words never get more room than they will have.
-    static func height(text: String, actions: [String], dismiss: Bool, grid: PickerGrid, width: CGFloat) -> CGFloat {
+    static func height(text: String, actions: [String], dismiss: Bool, grid: PickerGrid, width: CGFloat,
+                       lineLimit: Int? = maximumLines) -> CGFloat {
         let font = grid.fieldFont(.quiet)
         let actionFont = NSFont.systemFont(ofSize: max(12, 13 * grid.s), weight: .medium)
         let gap = grid.title - grid.edge - grid.icon
@@ -54,8 +70,8 @@ struct PickerNoticeLine: View {
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
         )
         let line = ceil(font.ascender - font.descender + font.leading)
-        let lines = min(maximumLines, max(1, Int((laidOut.height / line).rounded(.up))))
-        return grid.status + CGFloat(lines - 1) * line
+        let lines = max(1, Int((laidOut.height / line).rounded(.up)))
+        return grid.status + CGFloat(min(lineLimit ?? lines, lines) - 1) * line
     }
 
     private func action(_ command: PickerCommand) -> some View {
@@ -91,8 +107,9 @@ struct PickerNoticeLine: View {
         case .problem: "exclamationmark.triangle.fill"
         case .removal, .resumedDraft: "arrow.uturn.backward"
         case .copy: "doc.on.clipboard"
-        case .offer: "info.circle"
+        case .offer, .onlineResult: "info.circle"
         case .tip: "lightbulb"
+        case .remark: "info.circle"
         }
     }
 }

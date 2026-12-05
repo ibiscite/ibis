@@ -1,0 +1,236 @@
+use super::{EngineError, State, library_name};
+use crate::{Cancellation, Engine};
+use ibis_core::{
+    contract::{Collection, ItemRef, LibraryId, LibraryObject, Snapshot},
+    search::{
+        MatchField, SearchScope, normalize,
+        query::{FieldKind, Filter, Holding, ParsedQuery},
+    },
+};
+use ibis_os::sync::MutexExt;
+use ibis_sources::zotero_source::{ChildKind, LocalZotero};
+use std::collections::{BTreeMap, HashSet};
+
+pub(super) fn collections<'a>(
+    snapshot: &'a Snapshot,
+    value: &str,
+    libraries: Option<&[LibraryId]>,
+) -> Vec<&'a Collection> {
+    let value = value.trim();
+    let qualified = value.split_once('/');
+    let name = normalize(value);
+    let (mut names, mut keys) = (Vec::new(), Vec::new());
+    for item in snapshot.objects() {
+        if let LibraryObject::Collection(collection) = &item.object {
+            let id = &collection.id;
+            if libraries.is_some_and(|ids| !ids.contains(&id.library)) {
+                continue;
+            }
+            let key = collection_key(id);
+            if key.eq_ignore_ascii_case(value)
+                || qualified
+                    .is_some_and(|(library, wanted)| id.library.as_str() == library && key.eq_ignore_ascii_case(wanted))
+            {
+                keys.push(collection);
+            } else if normalize(&collection.name) == name {
+                names.push(collection);
+            }
+        }
+    }
+    if keys.is_empty() { names } else { keys }
+}
+
+pub(super) fn collection_key(id: &ItemRef) -> &str {
+    id.key.strip_prefix("collection:").unwrap_or(&id.key)
+}
+
+pub(super) fn filter_items<'a>(
+    engine: &Engine,
+    state: &'a State,
+    query: &ParsedQuery<'_>,
+    scope: SearchScope<'a>,
+    cancel: &Cancellation,
+) -> Result<Option<HashSet<&'a ItemRef>>, EngineError> {
+    if query.filters.is_empty() {
+        return Ok(None);
+    }
+    let snapshot = state.index.snapshot();
+    let matches = |filter: &Filter| -> Result<HashSet<&'a ItemRef>, EngineError> {
+        let mut items = HashSet::new();
+        match filter {
+            Filter::Collection(value) => {
+                items.extend(
+                    collections(snapshot, value, scope.libraries)
+                        .into_iter()
+                        .flat_map(|c| &c.items),
+                );
+            }
+            Filter::Library(value) => {
+                let needle = normalize(value);
+                let sources = engine.shared.sources.recover_lock();
+                let ids: HashSet<_> = state
+                    .libraries
+                    .values()
+                    .filter(|info| {
+                        let name = library_name(info, sources.file_path(&info.id).as_deref());
+                        info.id.as_str() == value
+                            || !needle.is_empty()
+                                && (normalize(&name).contains(&needle)
+                                    || info.zotero == Some(super::ZoteroLibrary::User)
+                                        && "my library".contains(&needle))
+                    })
+                    .map(|info| &info.id)
+                    .collect();
+                items.extend(
+                    snapshot
+                        .objects()
+                        .iter()
+                        .map(|item| item.object.id())
+                        .filter(|id| ids.contains(&id.library)),
+                );
+            }
+            _ => {
+                for item in snapshot.objects() {
+                    cancel.check()?;
+                    match (filter, &item.object) {
+                        (Filter::Type(types), LibraryObject::Record(record))
+                            if record
+                                .csl
+                                .get("type")
+                                .and_then(serde_json::Value::as_str)
+                                .is_some_and(|kind| {
+                                    types.iter().any(|wanted| {
+                                        wanted == kind || wanted == "article" && kind.starts_with("article-")
+                                    })
+                                }) =>
+                        {
+                            items.insert(&record.id);
+                        }
+                        (Filter::Has(Holding::Doi), LibraryObject::Record(record))
+                            if ibis_core::identifier::record_doi(record).is_some() =>
+                        {
+                            items.insert(&record.id);
+                        }
+                        (Filter::Has(Holding::Pdf), LibraryObject::Attachment(attachment))
+                            if attachment.media_type.eq_ignore_ascii_case("application/pdf") =>
+                        {
+                            items.extend(attachment.parent.as_ref());
+                        }
+                        (Filter::Has(Holding::Notes), LibraryObject::Note(note)) => {
+                            items.extend(note.parent.as_ref());
+                        }
+                        (Filter::Has(Holding::Notes), LibraryObject::Record(record))
+                            if record
+                                .csl
+                                .get("note")
+                                .and_then(serde_json::Value::as_str)
+                                .is_some_and(|note| !note.trim().is_empty()) =>
+                        {
+                            items.insert(&record.id);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let kind = match filter {
+            Filter::Has(Holding::Pdf) => Some(ChildKind::Pdf),
+            Filter::Has(Holding::Notes) => Some(ChildKind::Note),
+            _ => None,
+        };
+        if let Some(kind) = kind
+            && let Ok((zotero, port)) = engine.zotero_reading()
+        {
+            let mut transport = LocalZotero::on_port(port);
+            for info in state
+                .libraries
+                .values()
+                .filter(|info| info.zotero.is_some() && scope.libraries.is_none_or(|ids| ids.contains(&info.id)))
+            {
+                let parents = zotero.holding_parents(&mut transport, &info.id, kind, &|| cancel.is_cancelled());
+                cancel.check()?;
+                if let Ok(parents) = parents {
+                    items.extend(snapshot.objects().iter().filter_map(|object| {
+                        let id = object.object.id();
+                        (id.library == info.id && parents.contains(&id.key)).then_some(id)
+                    }));
+                }
+            }
+        }
+        Ok(items)
+    };
+    let mut selected: HashSet<_> = snapshot
+        .objects()
+        .iter()
+        .filter_map(|object| match &object.object {
+            LibraryObject::Record(record)
+                if scope.libraries.is_none_or(|ids| ids.contains(&record.id.library))
+                    && scope.items.is_none_or(|items| items.contains(&record.id)) =>
+            {
+                Some(&record.id)
+            }
+            _ => None,
+        })
+        .collect();
+    for (filter, negated) in &query.filters {
+        let matched = matches(filter)?;
+        selected.retain(|item| matched.contains(item) != *negated);
+    }
+    Ok(Some(selected))
+}
+
+pub(super) fn hints(
+    snapshot: &Snapshot,
+    query: &ParsedQuery<'_>,
+    scope: SearchScope<'_>,
+    cancel: &Cancellation,
+) -> Result<Vec<(String, usize)>, EngineError> {
+    let Some(field) = query.hint else { return Ok(Vec::new()) };
+    let mut counts: BTreeMap<String, HashSet<ItemRef>> = BTreeMap::new();
+    let mut add = |name: String, id: &ItemRef| {
+        if name.trim().is_empty() {
+            return;
+        }
+        counts.entry(name).or_default().insert(id.clone());
+    };
+    let in_scope = |id: &ItemRef| {
+        scope.libraries.is_none_or(|ids| ids.contains(&id.library)) && scope.items.is_none_or(|ids| ids.contains(id))
+    };
+    for object in snapshot.objects() {
+        cancel.check()?;
+        match (&object.object, field.kind) {
+            (LibraryObject::Record(record), FieldKind::Text(MatchField::Author)) if in_scope(&record.id) => {
+                for author in record.summary().authors.into_iter().filter(|author| !author.others) {
+                    add(author.name, &record.id);
+                }
+            }
+            (LibraryObject::Record(record), FieldKind::Text(MatchField::Container)) if in_scope(&record.id) => {
+                if let Some(journal) = record.csl.get("container-title").and_then(serde_json::Value::as_str) {
+                    add(ibis_core::model::strip_markup(journal), &record.id);
+                }
+            }
+            (LibraryObject::Record(record), FieldKind::Text(MatchField::Keyword)) if in_scope(&record.id) => {
+                if let Some(keywords) = record.csl.get("keyword").and_then(serde_json::Value::as_str) {
+                    for tag in keywords.split([',', ';']) {
+                        add(tag.trim().to_owned(), &record.id);
+                    }
+                }
+            }
+            (LibraryObject::Tag(tag), FieldKind::Text(MatchField::Keyword)) => {
+                for id in tag.items.iter().filter(|id| in_scope(id)) {
+                    add(tag.name.clone(), id);
+                }
+            }
+            (LibraryObject::Collection(collection), FieldKind::Collection) => {
+                for id in collection.items.iter().filter(|id| in_scope(id)) {
+                    add(collection.name.clone(), id);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut counts: Vec<_> = counts.into_iter().map(|(name, items)| (name, items.len())).collect();
+    counts.sort_by_key(|(name, count)| (std::cmp::Reverse(*count), normalize(name)));
+    counts.truncate(5);
+    Ok(counts)
+}

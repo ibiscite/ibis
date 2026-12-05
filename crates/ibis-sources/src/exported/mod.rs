@@ -63,10 +63,10 @@ pub(crate) fn date_parts(year: &str, month: Option<&str>, day: Option<&str>) -> 
 /// The DOI as written when it is one; `None` drops it with a warning.
 pub(crate) fn doi(text: &str) -> Option<String> {
     match ibis_core::identifier::parse_query(text)? {
-        ibis_core::identifier::Identifier::Doi(canonical) => Some(if text.trim().starts_with("10.") {
+        identifier if identifier.kind == "doi" => Some(if text.trim().starts_with("10.") {
             text.trim().to_owned()
         } else {
-            canonical
+            identifier.value
         }),
         _ => None,
     }
@@ -113,7 +113,7 @@ impl Serial {
         match self {
             Self::Isbn => matches!(
                 ibis_core::identifier::parse_query(token),
-                Some(ibis_core::identifier::Identifier::Isbn(_))
+                Some(id) if id.kind == "isbn"
             ),
             // Seven digits and a check digit (or X), weighted 8 down to 1, mod 11.
             Self::Issn => {

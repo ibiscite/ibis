@@ -29,5 +29,5 @@ fn word_clients_cite_edit_and_refresh_in_zotero_fields() {
         "{report}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(report.lines().any(|line| line == "# pass 5"), "{report}");
+    assert!(report.lines().any(|line| line == "# pass 14"), "{report}");
 }

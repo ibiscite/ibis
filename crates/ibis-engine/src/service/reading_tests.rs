@@ -244,6 +244,14 @@ fn find_in_ignores_case_and_line_breaks_and_gives_short_one_line_passages() {
     assert!(found.chars().count() <= PASSAGE_CHARS + 2);
 }
 
+#[test]
+fn a_find_match_preserves_punctuation_and_case_and_rejoins_wrapped_words() {
+    let text = paged(&["The “surprisingly eﬃ‐ \n  cient” lantern warms the room."]);
+    let query = passage_query("“surprisingly efficient”").unwrap();
+    let (passages, _) = find_passages(&text, &query, &Cancellation::default()).unwrap();
+    assert_eq!(passages[0].quote, "“surprisingly efficient”");
+}
+
 #[cfg(unix)]
 fn engine_with(source: &str) -> (Engine, tempfile::TempDir, std::path::PathBuf) {
     let directory = tempfile::tempdir().unwrap();

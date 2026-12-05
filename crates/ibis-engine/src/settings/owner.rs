@@ -2,7 +2,7 @@
 use ibis_os::sync::MutexExt;
 use ibis_os::sync::attempt;
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -137,6 +137,39 @@ pub struct Owner {
     watch: Arc<Mutex<WatchState>>,
     /// Durable writes' starts and ends, so odd while one runs; see [`writing`].
     writes: Arc<AtomicU64>,
+    reset: Mutex<Option<Reset>>,
+}
+
+pub(super) const RESET_UNDO_SECONDS: u32 = 8;
+
+struct Reset {
+    token: u64,
+    until: std::time::Instant,
+    prior: Resettable,
+}
+
+/// The choices reset in Settings. Library selection and device capabilities
+/// live outside this snapshot so Undo can coexist with other engine activity.
+#[derive(Clone, Default, PartialEq)]
+struct Resettable {
+    portable: settings::Portable,
+    windows: BTreeMap<String, settings::PickerWindow>,
+    app_outputs: Vec<settings::AppOutput>,
+    unknown: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Resettable {
+    fn replace(self, saved: &mut Settings) -> Self {
+        let library = saved.portable.library.take();
+        let prior = Self {
+            portable: std::mem::replace(&mut saved.portable, self.portable),
+            windows: std::mem::replace(&mut saved.device.picker_windows, self.windows),
+            app_outputs: std::mem::replace(&mut saved.device.app_outputs, self.app_outputs),
+            unknown: std::mem::replace(&mut saved.unknown, self.unknown),
+        };
+        saved.portable.library = library;
+        prior
+    }
 }
 
 /// Dropping this guard or closing its owner stops native watching.
@@ -364,6 +397,7 @@ impl Owner {
             worker: Mutex::new(worker),
             watch,
             writes: Arc::default(),
+            reset: Mutex::default(),
         }
     }
 
@@ -516,9 +550,46 @@ impl Owner {
             )
         })
     }
-    /// Prepare a file for the external editor, leaving existing contents alone.
+    /// Prepare the local file and schema for the external editor.
     pub fn ensure_file(&self) -> Result<(), SettingsError> {
         self.in_turn(|path| path.and_then(settings::ensure_file))
+    }
+
+    pub(super) fn reset_all(&self) -> Result<(Settings, Option<u64>), SettingsError> {
+        static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
+        self.in_turn(|path| {
+            let (saved, prior) = settings::transaction(path?, |saved| {
+                Ok::<_, SettingsError>(Resettable::default().replace(saved))
+            })?;
+            let reset = (prior != Resettable::default()).then(|| Reset {
+                token: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
+                until: std::time::Instant::now() + Duration::from_secs(u64::from(RESET_UNDO_SECONDS)),
+                prior,
+            });
+            let token = reset.as_ref().map(|reset| reset.token);
+            *self.reset.recover_lock() = reset;
+            Ok((saved, token))
+        })
+    }
+
+    pub(super) fn undo_reset(&self, token: u64) -> Result<Settings, SettingsError> {
+        self.in_turn(|path| {
+            let mut pending = self.reset.recover_lock();
+            let reset = pending
+                .as_ref()
+                .filter(|reset| reset.token == token && std::time::Instant::now() < reset.until)
+                .ok_or(SettingsError::Changed)?;
+            let (saved, ()) = settings::transaction_with_backup(path?, true, |saved| {
+                let current = Resettable::default().replace(saved);
+                if current != Resettable::default() {
+                    return Err(SettingsError::Changed);
+                }
+                reset.prior.clone().replace(saved);
+                Ok(())
+            })?;
+            *pending = None;
+            Ok(saved)
+        })
     }
 
     /// Restores exactly the previewed settings, preserving this device's state.
