@@ -171,6 +171,8 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Format => &["Control+Shift+f"],
         Undo if mac => &["Command+z"],
         Undo => &["Control+z"],
+        Redo if mac => &["Shift+Command+z"],
+        Redo => &[],
         ClearSearch if mac => &["Control+Backspace"],
         ClearSearch => &["Escape"],
         RespondToNotice if mac => &["Alt+Command+Return"],
@@ -219,6 +221,7 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         Format => PickerFix::ChooseFormat.label_id(),
         KeepOrder => "picker-keep-my-order",
         Undo => "picker-undo",
+        Redo => "picker-redo",
         StartOver => "picker-native-start-over",
         ClearSearch => PickerFix::ClearSearch.label_id(),
         RespondToNotice => "settings-key-notice-action",
@@ -275,7 +278,6 @@ fn reserved(binding: &Binding, system: System) -> bool {
             "Command+v",
             "Command+x",
             "Command+a",
-            "Shift+Command+z",
             "Command+Backspace",
             "Alt+Backspace",
             "Command+Left",
@@ -358,7 +360,7 @@ pub fn check(
 }
 
 /// Every picker command, in the Actions menu's order.
-pub const COMMANDS: [PickerActionId; 24] = {
+pub const COMMANDS: [PickerActionId; 25] = {
     use PickerActionId::*;
     [
         FocusFooter,
@@ -368,6 +370,7 @@ pub const COMMANDS: [PickerActionId; 24] = {
         Format,
         KeepOrder,
         Undo,
+        Redo,
         StartOver,
         ClearSearch,
         RespondToNotice,

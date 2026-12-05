@@ -459,6 +459,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case format = "format"
     case keepOrder = "keep-order"
     case undo = "undo"
+    case redo = "redo"
     case startOver = "start-over"
     case library = "library"
     case openSource = "open-source"
@@ -650,6 +651,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case keepOrder(on: Bool)
     case useFormat(id: String?)
     case undo
+    case redo
     case clearSearch
     case noticeContext(completedDeliveries: UInt64?, offers: [NoticePrompt], tip: Bool)
     case presentation(presentation: PickerPresentation)
@@ -710,6 +712,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encodeIfPresent(id, forKey: .id)
         case .undo:
             try container.encode("undo", forKey: .intent)
+        case .redo:
+            try container.encode("redo", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
         case let .noticeContext(completedDeliveries, offers, tip):
@@ -951,6 +955,7 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case noSelection = "no-selection"
     case orderUnavailable = "order-unavailable"
     case nothingToUndo = "nothing-to-undo"
+    case nothingToRedo = "nothing-to-redo"
     case noDraft = "no-draft"
     case noMissingFile = "no-missing-file"
     case textSizeLimit = "text-size-limit"
@@ -1052,6 +1057,7 @@ enum PickerSectionKind: String, Codable, Hashable, Sendable {
 
 struct PickerState: Codable, Hashable, Sendable {
     let canKeepOrder: Bool
+    let canRedo: Bool
     let canUndo: Bool
     let citation: [PickerEntry]
     let citationDecided: Bool
@@ -1074,6 +1080,7 @@ struct PickerState: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case canKeepOrder = "can_keep_order"
+        case canRedo = "can_redo"
         case canUndo = "can_undo"
         case citation = "citation"
         case citationDecided = "citation_decided"
@@ -1347,6 +1354,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyFormat = "key-format"
     case keyKeepOrder = "key-keep-order"
     case keyUndo = "key-undo"
+    case keyRedo = "key-redo"
     case keyStartOver = "key-start-over"
     case keyClearSearch = "key-clear-search"
     case keyRespondToNotice = "key-respond-to-notice"

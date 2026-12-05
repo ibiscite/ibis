@@ -201,6 +201,37 @@ fn undoing_removed_reference_retires_its_notice_when_replaced() {
 }
 
 #[test]
+fn redo_puts_back_what_undo_took_until_the_citation_changes() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let id = added.citation[0].row.id.clone();
+    let removed = act(&mut picker, &engine, json!({"intent":"remove","item":id}));
+    assert!(!removed.notice.unwrap().text.contains('⌘'));
+    assert!(!removed.can_redo);
+    let undone = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(undone.citation.len(), 1);
+    assert!(undone.can_redo);
+    let redone = act(&mut picker, &engine, json!({"intent":"redo"}));
+    assert!(redone.citation.is_empty());
+    assert!(redone.can_undo && !redone.can_redo);
+    let back = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(back.citation.len(), 1);
+    let edited = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","item":id,"details":{"suffix":"under glass"}}),
+    );
+    assert!(!edited.can_redo, "editing restored details ends the redo");
+    act(&mut picker, &engine, json!({"intent":"remove","item":id}));
+    act(&mut picker, &engine, json!({"intent":"undo"}));
+    act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
+    let changed = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(!changed.can_redo, "a new change ends the redo");
+}
+
+#[test]
 fn only_the_cited_file_can_withhold_picker_delivery() {
     let dir = tempfile::tempdir().unwrap();
     let a = dir.path().join("lantern.bib");

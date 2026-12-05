@@ -35,6 +35,9 @@ extension PickerGrid {
 
     private func pointSize(_ style: TextStyle) -> CGFloat { max(12, style.size * s) }
 
+    /// Larger Text moves controls to the system's larger size rather than scaling them.
+    var controlSize: ControlSize { s >= 1.4 ? .large : .regular }
+
     static var selectionFill: Color { Color(nsColor: .selectedContentBackgroundColor) }
 
     func textColor(_ style: TextStyle, selected: Bool = false) -> Color {

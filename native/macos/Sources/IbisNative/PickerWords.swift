@@ -223,6 +223,7 @@ enum PickerWord {
     case pickerNativeTextLarger
     case pickerNativeTextReset
     case pickerNativeTextSmaller
+    case pickerRedo
     case pickerReloadLibrary
     case pickerUndo
     case settingsAdvancedTitle
@@ -520,6 +521,7 @@ enum PickerWords {
             .pickerNativeTextLarger: "Larger Text",
             .pickerNativeTextReset: "Default Text Size",
             .pickerNativeTextSmaller: "Smaller Text",
+            .pickerRedo: "Redo",
             .pickerReloadLibrary: "Reload Library",
             .pickerUndo: "Undo",
             .settingsAdvancedTitle: "Advanced",

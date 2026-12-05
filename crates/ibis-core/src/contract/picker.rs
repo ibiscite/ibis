@@ -130,6 +130,7 @@ pub enum PickerProblemKind {
     NoSelection,
     OrderUnavailable,
     NothingToUndo,
+    NothingToRedo,
     NoDraft,
     NoMissingFile,
     TextSizeLimit,
@@ -324,6 +325,7 @@ pub enum PickerActionId {
     Format,
     KeepOrder,
     Undo,
+    Redo,
     StartOver,
     Library,
     OpenSource,
@@ -437,6 +439,8 @@ pub enum PickerIntent {
         id: Option<String>,
     },
     Undo,
+    /// Puts back what the last Undo took away.
+    Redo,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
     /// Notice offers and delivery history supplied by the shell.
@@ -483,6 +487,7 @@ pub struct PickerState {
     pub keep_order: bool,
     pub can_keep_order: bool,
     pub can_undo: bool,
+    pub can_redo: bool,
     pub format_scope: Option<PickerFormatScope>,
     /// The format the citation is rendered in, and whether it is used once.
     pub format: Option<String>,

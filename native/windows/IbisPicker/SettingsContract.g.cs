@@ -173,6 +173,17 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Redo),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyRedo,
+                            "picker-redo",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
                             new SettingsBinding.PickerKey(PickerActionId.StartOver),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
@@ -540,6 +551,7 @@ internal static partial class SettingsDeclaration {
             ["picker-native-text-larger"] = "Larger Text",
             ["picker-native-text-reset"] = "Default Text Size",
             ["picker-native-text-smaller"] = "Smaller Text",
+            ["picker-redo"] = "Redo",
             ["picker-reload-library"] = "Reload Library",
             ["picker-undo"] = "Undo",
             ["settings-density-words"] = "rows spacing compact comfortable list size",

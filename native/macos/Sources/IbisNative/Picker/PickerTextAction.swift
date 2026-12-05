@@ -1,26 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// A text button on picker glass: a small bordered button for an action in a notice or an
-/// empty state, the default button, or a borderless footer command.
+/// A system button for a notice, an empty state, or a footer menu.
 struct PickerTextAction: View {
-    enum Style { case bordered, prominent, command, menu }
-
-    @Environment(\.isEnabled) private var isEnabled
+    enum Style { case bordered, prominent, menu }
 
     let title: String
     let grid: PickerGrid
     let style: Style
-    let icon: NSImage?
     let perform: () -> Void
 
     /// Keys are never drawn beside a button: they live in its help tag and in menus.
-    init(_ title: String, grid: PickerGrid, style: Style = .bordered,
-         icon: NSImage? = nil, perform: @escaping () -> Void) {
+    init(_ title: String, grid: PickerGrid, style: Style = .bordered, perform: @escaping () -> Void) {
         self.title = title
         self.grid = grid
         self.style = style
-        self.icon = icon
         self.perform = perform
     }
 
@@ -30,31 +24,23 @@ struct PickerTextAction: View {
             button.buttonStyle(.bordered).controlSize(.small)
         case .prominent:
             button.buttonStyle(.borderedProminent).tint(PickerGrid.selectionFill)
-        case .command, .menu:
-            button.buttonStyle(.borderless)
+        case .menu:
+            button.buttonStyle(.bordered)
         }
     }
 
     private var button: some View {
         Button(action: perform) {
-            HStack(spacing: (style == .menu ? 3 : 5) * grid.s) {
-                if let icon {
-                    Image(nsImage: icon).resizable().frame(width: 16 * grid.s, height: 16 * grid.s)
-                        .accessibilityHidden(true)
-                }
-                label
-                if style == .menu {
+            if style == .menu {
+                HStack(spacing: 3 * grid.s) {
+                    Text(title).lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down")
                         .pickerSymbol(.chevron, grid)
                         .accessibilityHidden(true)
                 }
+            } else {
+                Text(title).font(grid.textFont(.action)).lineLimit(1)
             }
         }
     }
-    @ViewBuilder private var label: some View {
-        let text = Text(title).font(grid.textFont(.action)).lineLimit(1)
-        if style == .prominent || style == .bordered { text }
-        else { text.foregroundStyle(grid.textColor(isEnabled ? .action : .quiet)) }
-    }
-
 }

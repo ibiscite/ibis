@@ -269,6 +269,17 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
+                            binding: .pickerKey(command: .redo),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyRedo,
+                            label: "picker-redo",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
                             binding: .pickerKey(command: .startOver),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
@@ -706,22 +717,23 @@ enum SettingsDeclaration {
     static let keyFormat = pages[2].groups[1].rows[2]
     static let keyKeepOrder = pages[2].groups[1].rows[3]
     static let keyUndo = pages[2].groups[1].rows[4]
-    static let keyStartOver = pages[2].groups[1].rows[5]
-    static let keyClearSearch = pages[2].groups[1].rows[6]
-    static let keyRespondToNotice = pages[2].groups[1].rows[7]
-    static let keyDismissNotice = pages[2].groups[1].rows[8]
-    static let keyLibrary = pages[2].groups[1].rows[9]
-    static let keyOpenSource = pages[2].groups[1].rows[10]
-    static let keyLocateLibrary = pages[2].groups[1].rows[11]
-    static let keyChooseLibrary = pages[2].groups[1].rows[12]
-    static let keyReload = pages[2].groups[1].rows[13]
-    static let keyLargerText = pages[2].groups[1].rows[14]
-    static let keySmallerText = pages[2].groups[1].rows[15]
-    static let keyResetTextSize = pages[2].groups[1].rows[16]
-    static let keySettings = pages[2].groups[1].rows[17]
-    static let keyActions = pages[2].groups[1].rows[18]
-    static let keyCopy = pages[2].groups[1].rows[19]
-    static let keyPractice = pages[2].groups[1].rows[20]
+    static let keyRedo = pages[2].groups[1].rows[5]
+    static let keyStartOver = pages[2].groups[1].rows[6]
+    static let keyClearSearch = pages[2].groups[1].rows[7]
+    static let keyRespondToNotice = pages[2].groups[1].rows[8]
+    static let keyDismissNotice = pages[2].groups[1].rows[9]
+    static let keyLibrary = pages[2].groups[1].rows[10]
+    static let keyOpenSource = pages[2].groups[1].rows[11]
+    static let keyLocateLibrary = pages[2].groups[1].rows[12]
+    static let keyChooseLibrary = pages[2].groups[1].rows[13]
+    static let keyReload = pages[2].groups[1].rows[14]
+    static let keyLargerText = pages[2].groups[1].rows[15]
+    static let keySmallerText = pages[2].groups[1].rows[16]
+    static let keyResetTextSize = pages[2].groups[1].rows[17]
+    static let keySettings = pages[2].groups[1].rows[18]
+    static let keyActions = pages[2].groups[1].rows[19]
+    static let keyCopy = pages[2].groups[1].rows[20]
+    static let keyPractice = pages[2].groups[1].rows[21]
     static let permissionsPage = pages[3]
     static let pasteAccess = pages[3].groups[0].rows[0]
     static let updatesPage = pages[4]
@@ -917,6 +929,7 @@ enum SettingsDeclaration {
         "picker-native-text-larger": .pickerNativeTextLarger,
         "picker-native-text-reset": .pickerNativeTextReset,
         "picker-native-text-smaller": .pickerNativeTextSmaller,
+        "picker-redo": .pickerRedo,
         "picker-reload-library": .pickerReloadLibrary,
         "picker-undo": .pickerUndo,
         "settings-advanced-title": .settingsAdvancedTitle,

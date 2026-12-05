@@ -70,6 +70,7 @@ extension PickerStore {
         case .format: openFormatMenu()
         case .keepOrder: keepOrder(!(state?.keepOrder ?? false))
         case .undo: undo()
+        case .redo: redo()
         case .startOver: startOver()
         case .library: panel?.openLibrary?()
         case .openSource: panel?.openSource()

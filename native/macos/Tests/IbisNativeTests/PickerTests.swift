@@ -205,7 +205,7 @@ final class PickerTests: XCTestCase {
         XCTAssertNotNil(store.state?.readsAs)
         XCTAssertTrue(store.state?.preview?.text.contains("12") == true)
 
-        // Tab adds it and clears the field; the citation stays while browsing.
+        // Adding clears the field; the citation stays while browsing.
         store.add()
         XCTAssertEqual(store.query, "")
         try await eventually { store.settled && store.added.count == 1 }
@@ -228,6 +228,14 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.added.count == 1 }
         store.undo()
         try await eventually { store.settled && store.added.count == 2 }
+        let redo = try XCTUnwrap(store.matchingAction("z", modifiers: [.command, .shift]))
+        XCTAssertEqual(redo, .redo)
+        let item = try XCTUnwrap(store.actionsMenu { _ in }.item(withTitle: store.title(redo)))
+        XCTAssertEqual(item.keyEquivalent, "z")
+        XCTAssertEqual(item.keyEquivalentModifierMask, [.command, .shift])
+        XCTAssertTrue(store.run(redo))
+        try await eventually { store.settled && store.added.count == 1 }
+        XCTAssertFalse(store.canRun(.redo))
     }
 
     @MainActor

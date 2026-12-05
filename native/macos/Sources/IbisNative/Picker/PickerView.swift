@@ -648,17 +648,18 @@ private struct Footer: View {
             .layoutPriority(1)
             .anchor(.delivery)
 
-            PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command,
-                             perform: store.openActionsMenu)
+            Button(PickerWords.text(.actionsTitle), action: store.openActionsMenu)
+            .buttonStyle(.bordered)
             .disabled(store.isOpening)
             .pickerKeyboardFocus(activate: store.openActionsMenu)
             .fixedSize()
             .focused(focus, equals: .actions)
-            .help(PickerWords.text(.actionsTitle) + "  ⌘K")
+            .help(PickerActionKey.help(PickerWords.text(.actionsTitle), glyph: store.key(for: .actions)?.glyph))
             .accessibilityLabel(PickerWords.text(.actionsTitle))
             .anchor(.actions)
         }
-        .pickerText(.body, grid)
+        .font(grid.textFont(.body))
+        .controlSize(grid.controlSize)
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
         .frame(height: grid.footer)
@@ -670,7 +671,18 @@ private struct Footer: View {
     }
 
     private func deliveryButton(_ title: String) -> some View {
-        PickerTextAction(title, grid: grid, style: .command, icon: store.destinationIcon, perform: deliver)
+        Button(action: deliver) {
+            Label {
+                Text(title).lineLimit(1)
+            } icon: {
+                if let icon = store.destinationIcon {
+                    Image(nsImage: icon).resizable().frame(width: 16 * grid.s, height: 16 * grid.s)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .keyboardShortcut(.defaultAction)
         .fixedSize()
         .help([store.deliveryTitle, store.deliveryKey].compactMap { $0 }.joined(separator: "  "))
         .disabled(!store.canRun(store.optionHeld ? .copy : .deliver))

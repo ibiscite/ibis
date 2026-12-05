@@ -52,6 +52,8 @@ pub struct PickerSession {
     added: Vec<(PickerRow, PickerDetails)>,
     keep_order: bool,
     undo: Option<PickerUndo>,
+    /// What the last Undo took away, until the citation changes again.
+    redo: Option<PickerUndo>,
     rendered: Option<(Vec<PickerEntry>, String, bool, PickerPreviewResult)>,
     problem: Option<PickerStatus>,
     revision: u64,
@@ -239,6 +241,7 @@ impl PickerSession {
             .collect();
         self.keep_order = keep_order;
         self.undo = None;
+        self.redo = None;
         self.rendered = None;
     }
 
@@ -246,6 +249,7 @@ impl PickerSession {
     pub fn delivered(&mut self) {
         self.added.clear();
         self.undo = None;
+        self.redo = None;
         self.rendered = None;
         self.query.clear();
         self.clear_selection();
@@ -361,6 +365,9 @@ impl PickerSession {
             Details { item, details } => {
                 let details = tidy(details);
                 if let Some((_, current)) = self.added.iter_mut().find(|(row, _)| row.id == item) {
+                    if *current != details {
+                        self.redo = None;
+                    }
                     *current = details;
                 } else if self.pending().iter().any(|(row, _, _)| row.id == item) {
                     // Changing a typed or highlighted reference keeps it and
@@ -388,6 +395,7 @@ impl PickerSession {
             Undo => {
                 self.removal_notice = None;
                 if let Some(undo) = self.undo.take() {
+                    self.redo = Some(self.snapshot());
                     match undo {
                         PickerUndo::Selection { added, keep_order } => {
                             self.added = added;
@@ -395,6 +403,14 @@ impl PickerSession {
                         }
                         PickerUndo::Removal { index, entry } => self.added.insert(index, *entry),
                     }
+                    self.retain_supported_forms();
+                }
+            }
+            Redo => {
+                if let Some(PickerUndo::Selection { added, keep_order }) = self.redo.take() {
+                    self.undo = Some(self.snapshot());
+                    self.added = added;
+                    self.keep_order = keep_order;
                     self.retain_supported_forms();
                 }
             }
@@ -497,10 +513,15 @@ impl PickerSession {
 
     fn save_undo(&mut self) {
         self.removal_notice = None;
-        self.undo = Some(PickerUndo::Selection {
+        self.redo = None;
+        self.undo = Some(self.snapshot());
+    }
+
+    fn snapshot(&self) -> PickerUndo {
+        PickerUndo::Selection {
             added: self.added.clone(),
             keep_order: self.keep_order,
-        });
+        }
     }
 
     /// The typed signal and locator belong to the highlighted reference.
@@ -653,6 +674,7 @@ impl PickerSession {
         let (row, details) = self.added.remove(index);
         let name = row.first_author.clone().unwrap_or_else(|| row.title.clone());
         let text = word(self.language, "undo-removed", &[("reference", &name)]);
+        self.redo = None;
         self.undo = Some(PickerUndo::Removal {
             index,
             entry: Box::new((row, details)),
@@ -823,6 +845,7 @@ impl PickerSession {
             entries: &entries,
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),
+            can_redo: self.redo.is_some(),
             resumed: self.resumed.is_some(),
             scope: self.scope.as_ref(),
             format: format.as_deref(),
@@ -854,6 +877,7 @@ impl PickerSession {
             keep_order,
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),
+            can_redo: self.redo.is_some(),
             format_scope: self.scope.clone(),
             format,
             format_held: self.held.is_some(),
