@@ -1980,22 +1980,32 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":null}));
     grants.set_choice(&editor, AppPaste::CopyOnly, None).unwrap();
     assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":"copy-only"}));
-    grants
-        .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
-        .unwrap();
-    assert_eq!(
-        policy(&unlisted, Some(&identity)),
-        json!({"enabled":true,"preference":"paste"})
-    );
-    assert_eq!(
-        policy(&unlisted, Some(&other_identity)),
-        json!({"enabled":true,"preference":null})
-    );
-    save(false);
-    assert_eq!(
-        policy(&unlisted, Some(&identity)),
-        json!({"enabled":false,"preference":"paste"})
-    );
+    // Linux paste permission is desktop-wide: no single program is approved.
+    if ibis_engine::SYSTEM == System::Linux {
+        assert!(
+            grants
+                .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
+                .is_err()
+        );
+        save(false);
+    } else {
+        grants
+            .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
+            .unwrap();
+        assert_eq!(
+            policy(&unlisted, Some(&identity)),
+            json!({"enabled":true,"preference":"paste"})
+        );
+        assert_eq!(
+            policy(&unlisted, Some(&other_identity)),
+            json!({"enabled":true,"preference":null})
+        );
+        save(false);
+        assert_eq!(
+            policy(&unlisted, Some(&identity)),
+            json!({"enabled":false,"preference":"paste"})
+        );
+    }
 
     fs::write(
         settings.with_extension("json.bak"),
