@@ -32,7 +32,9 @@ try {
 
     $focused = $a::FocusedElement
     $ownsFocus = $focused -and $focused.Current.ProcessId -eq $Owner -and $focused.Current.HasKeyboardFocus
-    $search = Find-Named 'Search library'
+    # WinUI exposes several elements with the search box's accessible name.
+    $searchId = [System.Windows.Automation.PropertyCondition]::new($a::AutomationIdProperty, 'Search')
+    $search = $root.FindFirst($descendants, $searchId)
     if ($search -and $search.Current.ControlType.ProgrammaticName -ceq 'ControlType.Edit' -and
         -not $search.Current.IsOffscreen -and $search.Current.IsEnabled) {
         $evidence.search = $true

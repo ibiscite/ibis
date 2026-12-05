@@ -1,7 +1,7 @@
 name: Preview builds
 
-# Builds the native Mac app and command line with checksums and
-# build-provenance attestations.
+# Builds native Mac packages and a Windows x64 zip with checksums and
+# build-provenance attestations. The Windows zip ships in the rolling Nightly.
 #
 # - At 02:07 UTC the rolling "nightly" pre-release is rebuilt from main's head,
 #   if its push CI passed and the nightly does not have it yet. Main's CI is
@@ -22,10 +22,9 @@ name: Preview builds
 # the identity can persist across updates. The publishing job signs Nightly
 # Sparkle updates.
 #
-# Builds from a v tag are the app "Ibis". Every other build is "Ibis Nightly",
-# a separate app with a version such as
-# 0.1.1-nightly.20261019223000 and its own update feed. Only the native Mac
-# app and its command line are built for Nightly.
+# Mac builds from a v tag are the app "Ibis". Every other Mac build is
+# "Ibis Nightly", a separate app with a version such as
+# 0.1.1-nightly.20261019223000 and its own update feed.
 
 on:
   push:
@@ -341,6 +340,99 @@ jobs:
     defaults: *bash-defaults
     steps: *build-steps
 
+  build-windows:
+    name: Build (Windows x64)
+    needs: *build-needs
+    if: *build-if
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions: *attest-permissions
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Verify provenance source commit
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) {
+            throw 'Release and workflow commits differ. Rebuild from the release tag as described in RELEASING.md.'
+          }
+
+      - name: Add the Rust target
+        run: rustup target add $env:TARGET
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Select .NET 8 and check Python
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet new globaljson --sdk-version 8.0.100 --roll-forward latestFeature
+          dotnet --version
+          python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 'Python 3.11 or later is required')"
+
+      - name: Download the notices
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: third-party-notices
+          path: target/notices
+
+      - name: Build the engine and paste library
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = node scripts/release-version.mjs expected $env:GITHUB_REF
+          $env:IBIS_VERSION = $version
+          if ($env:GITHUB_REF -notlike 'refs/tags/v*') {
+            $env:IBIS_VERSION = "$version+$($env:GITHUB_SHA.Substring(0, 7))"
+          }
+          cargo build --locked -p ibis -p ibis-native-ffi --release --target $env:TARGET
+
+      - name: Build and verify the Windows zip
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zip = 'dist/Ibis-Windows-x64.zip'
+          python native/windows/package/package.py build "target/$env:TARGET/release/ibis.exe" target/notices $zip
+          Expand-Archive $zip target/windows-package
+          python native/windows/package/package.py check target/windows-package
+          & ./target/windows-package/ibis.exe cite accents2021 --file fixtures/bibtex/fidelity.bib --style apa
+          python -B native/windows/qualification/check-picker.py --allow-headless target/windows-package/IbisPicker.exe
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          "$hash  Ibis-Windows-x64.zip`n" | Set-Content -Encoding ascii -NoNewline dist/SHA256SUMS-Windows.txt
+
+      - name: Write the SBOM
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo fetch --locked
+          $version = node scripts/release-version.mjs expected $env:GITHUB_REF
+          python scripts/sbom.py sbom $env:TARGET $version target/windows-package
+
+      - name: Keep the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-x86_64-pc-windows-msvc
+          path: sbom/Ibis-Windows.cdx.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Keep the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ibis-x86_64-pc-windows-msvc
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
   release-checks:
     name: Release checks (Linux)
     if: startsWith(github.ref, 'refs/tags/v')
@@ -631,8 +723,8 @@ jobs:
   # the SBOM files to the release (#50). Holds no secret.
   sbom:
     name: Attest SBOMs (${{ matrix.name }})
-    needs: [build-macos-intel, build-apple-silicon, sign-macos-intel, sign-apple-silicon]
-    if: ${{ !cancelled() && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success' }}
+    needs: [build-macos-intel, build-apple-silicon, build-windows, sign-macos-intel, sign-apple-silicon]
+    if: ${{ !cancelled() && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success' && needs.build-windows.result == 'success' }}
     runs-on: *linux
     timeout-minutes: 10
     permissions:
@@ -645,12 +737,14 @@ jobs:
         include:
           - { name: macOS (Apple silicon), target: aarch64-apple-darwin, platform: macOS-Apple-silicon }
           - { name: macOS (Intel), target: x86_64-apple-darwin, platform: macOS-Intel }
+          - { name: Windows x64, target: x86_64-pc-windows-msvc, platform: Windows }
     env:
       APPLE_SILICON_SIGNING: ${{ needs.sign-apple-silicon.result }}
       INTEL_SIGNING: ${{ needs.sign-macos-intel.result }}
     steps:
       # Unsigned macOS packages after a signing failure must not be attested.
       - name: Require the signed macOS packages
+        if: matrix.platform != 'Windows'
         env:
           SIGNING: ${{ matrix.target == 'aarch64-apple-darwin' && env.APPLE_SILICON_SIGNING || env.INTEL_SIGNING }}
         run: |
@@ -681,7 +775,10 @@ jobs:
         env:
           REF: ${{ github.ref }}
           PLATFORM: ${{ matrix.platform }}
-        run: python3 scripts/sbom.py --check "$(node scripts/release-version.mjs expected "$REF")" "sbom/Ibis-$PLATFORM.cdx.json" "sbom/ibis-$PLATFORM-cli.cdx.json"
+        run: |
+          files=("sbom/Ibis-$PLATFORM.cdx.json")
+          if [ "$PLATFORM" != Windows ]; then files+=("sbom/ibis-$PLATFORM-cli.cdx.json"); fi
+          python3 scripts/sbom.py --check "$(node scripts/release-version.mjs expected "$REF")" "${files[@]}"
 
       - name: Attest the app packages' SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -690,6 +787,7 @@ jobs:
           sbom-path: sbom/Ibis-${{ matrix.platform }}.cdx.json
 
       - name: Attest the command line's SBOM
+        if: matrix.platform != 'Windows'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/ibis-${{ matrix.platform }}.*
@@ -763,10 +861,11 @@ jobs:
     if: >-
       ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
       && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
+      && needs.build-windows.result == 'success'
       && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success'
       && needs.sbom.result == 'success' && needs.install.result == 'success'
       && needs.release-checks.result == 'success' && needs.style-changes.result == 'success' }}
-    needs: [build-macos-intel, build-apple-silicon, verify-macos-intel, verify-apple-silicon,
+    needs: [build-macos-intel, build-apple-silicon, build-windows, verify-macos-intel, verify-apple-silicon,
             sbom, install, release-checks, style-changes]
     # The Latest read and publish must not interleave.
     concurrency:
@@ -797,14 +896,15 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
-          pattern: ibis-*
+          # Numbered releases publish the Mac packages.
+          pattern: ibis-*-apple-darwin
           merge-multiple: true
 
       - name: Download the SBOMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: sbom
-          pattern: sbom-*
+          pattern: sbom-*-apple-darwin
           merge-multiple: true
 
       - name: Download the style changes
@@ -841,9 +941,10 @@ jobs:
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
       && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
+      && needs.build-windows.result == 'success'
       && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success'
       && needs.sbom.result == 'success' && needs.install.result == 'success' }}
-    needs: [build-macos-intel, build-apple-silicon, verify-macos-intel, verify-apple-silicon, sbom, install]
+    needs: [build-macos-intel, build-apple-silicon, build-windows, verify-macos-intel, verify-apple-silicon, sbom, install]
     runs-on: *macos
     timeout-minutes: 15
     # Holds the Sparkle update signing key.

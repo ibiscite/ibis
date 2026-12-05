@@ -29,7 +29,7 @@ GNOME.
 | Platform | Current scope | Automated native checks |
 | --- | --- | --- |
 | macOS | Apple silicon on macOS 26 and 27. Intel on macOS 26. | Installed Nightly journey on Apple silicon. The Intel build is cross-built and verified from its package. |
-| Windows | [WinUI development build](../native/windows/README.md) | Build and engine contract checks on Windows Server 2025. See [qualification](../native/windows/qualification/README.md) for desktop evidence. |
+| Windows | [Unsigned x64 Nightly zip](../native/windows/package/README.md) | Package and startup checks on Windows Server 2025. See [qualification](../native/windows/qualification/README.md) for desktop evidence. |
 | Linux | [GTK development build](../native/linux/README.md) | GTK picker and clipboard checks on Ubuntu 26.04. |
 
 Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.

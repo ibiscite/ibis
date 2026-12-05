@@ -36,6 +36,7 @@ def load_driver():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
+    parser.add_argument("--allow-headless", action="store_true", help="check process startup if the session cannot activate the picker")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("the WinUI journey runs in an interactive Windows session")
@@ -56,16 +57,18 @@ def main():
     system = sys.getwindowsversion()
     print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
     with tempfile.TemporaryDirectory(prefix="ibis-winui-proof-") as profile:
-        return run_picker(executable, profile)
+        return run_picker(executable, profile, args.allow_headless)
 
 
-def run_picker(executable, profile):
+def run_picker(executable, profile, allow_headless):
     module = load_driver()
     try:
         driver = module.Windows()
     except module.Unavailable as error:
         print(f"Unavailable ({error.code}): {error}")
-        return 2
+        if not allow_headless:
+            return 2
+        driver = None
 
     # Windows PowerShell has the system UIAutomationClient assembly.
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
@@ -79,6 +82,14 @@ def run_picker(executable, profile):
     def live():
         if process.poll() is not None:
             raise AssertionError(f"WinUI process exited before proof: 0x{process.returncode & 0xffffffff:08X}")
+
+    def check_start():
+        try:
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            print("Headless start check passed. IbisPicker.exe stayed running for 8 seconds.", flush=True)
+            return 0
+        raise AssertionError(f"WinUI process exited during startup: 0x{process.returncode & 0xffffffff:08X}")
 
     def wait(check, description, timeout=32):
         deadline = monotonic() + timeout
@@ -165,6 +176,8 @@ def run_picker(executable, profile):
 
     titles = ("Maps of islands that drift", "Lantern gardens and the rhythm of imaginary cities")
     try:
+        if driver is None:
+            return check_start()
         window = wait(lambda: next((candidate for candidate in driver.windows()
                                     if driver.owner(candidate) == process.pid and
                                     driver.title(candidate) == "Ibis Picker"), None),
@@ -173,7 +186,13 @@ def run_picker(executable, profile):
         front = foreground()
         print(f"Foreground at the first visible observation: {front}", flush=True)
         if not front:
-            bring_forward(window)
+            try:
+                bring_forward(window)
+            except Refused as error:
+                if not allow_headless:
+                    raise
+                print(f"Interactive check unavailable: {error}.", flush=True)
+                return check_start()
         wait(lambda: focused(snapshot(), ""), "foreground window and its empty search with UIA keyboard focus")
         print("UIA verified the picker opened ready to type", flush=True)
 

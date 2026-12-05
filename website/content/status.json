@@ -67,8 +67,8 @@
   ],
   "nightly": [
     {
-      "text": "Nightly is Mac only for now",
-      "note": "Windows and Linux users can install Ibis 0.3.13 until native Nightlies are available."
+      "text": "A native picker for Windows x64",
+      "note": "Extract the unsigned Nightly zip and open IbisPicker.exe. To update, quit the picker and extract the latest zip."
     },
     {
       "text": "Automatic updates for Mac Nightly",
