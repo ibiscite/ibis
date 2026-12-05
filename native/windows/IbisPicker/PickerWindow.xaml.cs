@@ -38,7 +38,7 @@ public sealed partial class PickerWindow : Window
     private bool applying;
     private bool active;
     private bool opening;
-    private bool formatMenuOpen;
+    private bool menuOpen;
     private string inputQuery = "";
     private long shownQueryRevision = -1;
     private long queryRevision;
@@ -50,11 +50,12 @@ public sealed partial class PickerWindow : Window
         InitializeComponent();
         dispatcher = DispatcherQueue;
         ConfigurePopup();
+        ConfigureCommands();
         SetInitialSize();
-        FormatMenu.Opened += (_, _) => formatMenuOpen = true;
+        FormatMenu.Opened += (_, _) => menuOpen = true;
         FormatMenu.Closed += (_, _) =>
         {
-            formatMenuOpen = false;
+            menuOpen = false;
             dispatcher.TryEnqueue(HideIfInactive);
         };
         usualFormat.Click += (_, _) => SelectFormat(null);
@@ -198,6 +199,7 @@ public sealed partial class PickerWindow : Window
         if (closing.IsCancellationRequested)
             return;
 
+        opening = false;
         bool ready = opened?.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready;
         copyConfirmation = opened?.CopyConfirmation;
 
@@ -218,11 +220,11 @@ public sealed partial class PickerWindow : Window
         else
         {
             openedLibrary = null;
+            ShowScreen(null);
             SetNotice(null);
             Status.Text = problem ?? "";
         }
 
-        opening = false;
         if (active && AppWindow.IsVisible && settingsWindow is null && captured == capture)
             FocusPicker();
 
@@ -266,6 +268,7 @@ public sealed partial class PickerWindow : Window
     private void BeginLibraryOpen()
     {
         opening = true;
+        ShowScreen(null);
         SetLibraryEmpty(null);
         libraryRevision++;
         queryRevision++;
@@ -296,29 +299,8 @@ public sealed partial class PickerWindow : Window
 
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        const VirtualKey comma = (VirtualKey)0xBC; // VK_OEM_COMMA
-        if (args.Key == comma && !formatMenuOpen &&
-            Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
-                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
-        {
+        if (RunKey(args))
             args.Handled = true;
-            OpenSettings(FocusManager.GetFocusedElement(Layout.XamlRoot) as Control ?? OpenSettingsButton);
-        }
-        else if (args.Key == VirtualKey.Enter && libraryEmpty is { ReturnRunsPrimary: true } &&
-            OpenSettingsButton.FocusState == FocusState.Unfocused && EmptyPrimary.IsEnabled)
-        {
-            args.Handled = true;
-            RunEmptyPrimary();
-        }
-        else if (args.Key == VirtualKey.Enter &&
-            FormatChooser.FocusState == FocusState.Unfocused &&
-            OpenSettingsButton.FocusState == FocusState.Unfocused && !formatMenuOpen)
-        {
-            args.Handled = true;
-            // Alt+Return copies instead of pasting.
-            SubmitCopy(copyOnly: Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
-                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
-        }
         else if (Search.FocusState != FocusState.Unfocused && (args.Key is VirtualKey.Up or VirtualKey.Down))
         {
             args.Handled = true;
@@ -335,25 +317,16 @@ public sealed partial class PickerWindow : Window
 
     private void SettingsClicked(object sender, RoutedEventArgs args) => OpenSettings(OpenSettingsButton);
 
-    private void EmptyPrimaryClicked(object sender, RoutedEventArgs args) => RunEmptyPrimary();
-
-    private void NoticeFindClicked(object sender, RoutedEventArgs args) => LocatePickerLibrary();
+    private void EmptyPrimaryClicked(object sender, RoutedEventArgs args)
+    {
+        if (libraryEmpty?.Primary is { } primary && CanRun(primary.Id))
+            Run(primary.Id, EmptyPrimary);
+    }
 
     private void LocatePickerLibrary()
     {
         if (openedLibrary?.File is { } missing)
             ChooseLibraryFile(this, missing: missing);
-    }
-
-    private void RunEmptyPrimary()
-    {
-        if (libraryEmpty?.Primary?.Id == PickerActionId.LocateLibrary)
-        {
-            LocatePickerLibrary();
-            return;
-        }
-        OpenSettings(EmptyPrimary);
-        settingsWindow?.ChooseLibraryWhenReady();
     }
 
     private void FocusPicker()
@@ -620,6 +593,7 @@ public sealed partial class PickerWindow : Window
 
             if (currentInput)
             {
+                ShowScreen(state.Screen);
                 if (state.Format is { } id && formats.TryGetValue(id, out var format))
                     format.IsChecked = true;
                 FormatLabel.Text = state.Screen.FormatName;
@@ -653,12 +627,16 @@ public sealed partial class PickerWindow : Window
 
     private void SetNotice(PickerNotice? notice, PickerStatus? libraryRecovery = null, PickerAction? primary = null)
     {
-        string? find = notice is { Command: PickerActionId.LocateLibrary } ? notice.ActionLabel :
-            notice is null && libraryRecovery is not null && primary is { Id: PickerActionId.LocateLibrary } ? primary.Label : null;
-        NoticeFind.Content = find;
-        NoticeFind.Visibility = find is null ? Visibility.Collapsed : Visibility.Visible;
+        this.notice = notice;
+        var action = NoticeButton();
+        if (notice is null && libraryRecovery is not null && primary is { Id: PickerActionId.LocateLibrary, Enabled: true })
+        {
+            noticeAction.Content = primary.Label;
+            action = noticeAction;
+        }
         bool warning = notice?.Kind == PickerNoticeKind.Problem || (notice is null && libraryRecovery is not null);
-        SetNoticeBar(notice?.Text ?? libraryRecovery?.Text, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational);
+        SetNoticeBar(notice?.Text ?? libraryRecovery?.Text, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, action);
+        NoticeBar.IsClosable = notice is { Dismissible: true, Prompt: not null };
     }
 
     private void ClearCopyConfirmation()
@@ -667,15 +645,19 @@ public sealed partial class PickerWindow : Window
             SetNoticeBar(null);
     }
 
-    private void SetNoticeBar(string? message, InfoBarSeverity severity = InfoBarSeverity.Informational)
+    private void SetNoticeBar(string? message, InfoBarSeverity severity = InfoBarSeverity.Informational,
+        Microsoft.UI.Xaml.Controls.Primitives.ButtonBase? action = null)
     {
         if (message is null)
         {
             NoticeBar.IsOpen = false;
+            NoticeBar.ActionButton = null;
             NoticeBar.Visibility = Visibility.Collapsed;
             return;
         }
 
+        NoticeBar.ActionButton = action;
+        NoticeBar.IsClosable = false;
         if (NoticeBar.IsOpen && NoticeBar.Message == message && NoticeBar.Severity == severity)
             return;
 
@@ -705,6 +687,7 @@ public sealed partial class PickerWindow : Window
         Search.IsEnabled = false;
         FormatChooser.IsEnabled = false;
         InvalidatePreview();
+        ShowScreen(null);
         SetNotice(null);
         Results.ItemsSource = null;
         Preview.Text = "";

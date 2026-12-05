@@ -51,14 +51,22 @@
                             IsHitTestVisible="False"
                             AutomationProperties.AccessibilityView="Raw" />
             </Grid>
-            <Button x:Name="OpenSettingsButton"
-                    Grid.Column="1" VerticalAlignment="Center"
-                    AutomationProperties.Name="Settings"
-                    AutomationProperties.AcceleratorKey="Ctrl+,"
-                    ToolTipService.ToolTip="Settings (Ctrl+,)"
-                    Click="SettingsClicked">
-                <SymbolIcon Symbol="Setting" />
-            </Button>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Button x:Name="ActionsButton"
+                        AutomationProperties.Name="Actions"
+                        AutomationProperties.AcceleratorKey="Ctrl+K"
+                        ToolTipService.ToolTip="Actions (Ctrl+K)"
+                        Click="ActionsClicked">
+                    <SymbolIcon Symbol="More" />
+                </Button>
+                <Button x:Name="OpenSettingsButton"
+                        AutomationProperties.Name="Settings"
+                        AutomationProperties.AcceleratorKey="Ctrl+,"
+                        ToolTipService.ToolTip="Settings (Ctrl+,)"
+                        Click="SettingsClicked">
+                    <SymbolIcon Symbol="Setting" />
+                </Button>
+            </StackPanel>
         </Grid>
         <ListView x:Name="Results"
                   Grid.Row="1"
@@ -150,11 +158,6 @@
         </Border>
         <InfoBar x:Name="NoticeBar" Grid.Row="3" Visibility="Collapsed"
                  AutomationProperties.AutomationId="PickerNotice"
-                 IsClosable="False" IsTabStop="False">
-            <InfoBar.ActionButton>
-                <Button x:Name="NoticeFind" AutomationProperties.AutomationId="NoticeFind"
-                        Visibility="Collapsed" Click="NoticeFindClicked" />
-            </InfoBar.ActionButton>
-        </InfoBar>
+                 IsClosable="False" IsTabStop="False" />
     </Grid>
 </Window>

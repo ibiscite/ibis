@@ -1,7 +1,9 @@
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 
 namespace IbisPicker;
 
@@ -12,8 +14,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal sealed record RenderedRow(SettingsCard Card, Control? Focus);
 
     private sealed record PreferenceRow(SettingsCondition? EnabledWhen, Control Control, Action<SettingsPreferences> Show);
+    private sealed record KeyRow(PickerActionId Command, SettingsCard Card, Button Record, Button Reset, string HelpLine)
+    {
+        internal string Shown { get; set; } = Text("shortcutNotAssigned");
+    }
 
     private readonly List<PreferenceRow> preferences = [];
+    private readonly List<KeyRow> keys = [];
     private readonly MenuFlyout libraryChoices = new();
     private SettingsResult? saved;
     private SettingsCard? libraryCard;
@@ -33,6 +40,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private bool closed;
     private bool chooseWhenReady;
     private int pendingPreferences;
+    private PickerActionId? recording;
+    private PickerActionId? pendingKey;
 
     private static string Text(string id) => SettingsDeclaration.Text(id);
 
@@ -89,6 +98,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             },
             onShortcut: shortcut =>
             {
+                if (row.Binding is SettingsBinding.PickerKey { Command: var command })
+                {
+                    focus = KeyControls(command, card, label, helpLine);
+                    return;
+                }
                 // Windows shows the registered opening shortcut.
                 if (row.Binding is not SettingsBinding.Native { Key: SettingsNative.OpeningShortcut })
                     return;
@@ -131,6 +145,85 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) => run();
         return button;
+    }
+
+    private Button KeyControls(PickerActionId command, SettingsCard card, string label, string helpLine)
+    {
+        var record = new Button { Content = Text("shortcutNotAssigned"), MinWidth = 120, IsEnabled = false };
+        AutomationProperties.SetName(record, label);
+        var reset = Button(Text("shortcuts-use-default"), () => ChangeKey(command, null));
+        reset.Visibility = Visibility.Collapsed;
+        reset.IsEnabled = false;
+        keys.Add(new KeyRow(command, card, record, reset, helpLine));
+        record.Click += (_, _) =>
+        {
+            if (pendingKey is null && pendingPreferences == 0)
+                Record(recording == command ? null : command);
+        };
+        record.LostFocus += (_, _) =>
+        {
+            if (recording == command)
+                Record(null);
+        };
+        record.PreviewKeyDown += RecordKey;
+        card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { reset, record } };
+        return record;
+    }
+
+    private void Record(PickerActionId? command)
+    {
+        recording = command;
+        foreach (var row in keys)
+        {
+            string label = command == row.Command ? Text("recordShortcut") : row.Shown;
+            row.Record.Content = label;
+            AutomationProperties.SetItemStatus(row.Record, label);
+        }
+    }
+
+    private void RecordKey(object sender, KeyRoutedEventArgs args)
+    {
+        if (recording is not { } command)
+            return;
+        args.Handled = true;
+        if (PickerKeys.IsModifier(args.Key) || args.KeyStatus.WasKeyDown)
+            return;
+        string? pressed = PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode);
+        if (pressed == "Escape")
+            Record(null);
+        else
+            ChangeKey(command, pressed ?? args.Key.ToString());
+    }
+
+    private void ChangeKey(PickerActionId command, string? binding)
+    {
+        Record(null);
+        if (closed || !editable || pendingKey is not null || pendingPreferences != 0)
+            return;
+        pendingKey = command;
+        ShowProblem(null);
+        submit(this, new SettingsChangeRequestSetKey(command, binding));
+    }
+
+    private void UpdateKeys()
+    {
+        foreach (var row in keys)
+        {
+            var key = saved?.Keys.FirstOrDefault(key => key.Command == row.Command);
+            row.Shown = key?.Keys.FirstOrDefault() is { } primary ? PickerKeys.Shown(primary) : Text("shortcutNotAssigned");
+            bool custom = key?.Custom == true;
+            if (!custom && row.Reset.FocusState != FocusState.Unfocused)
+                row.Record.Focus(FocusState.Programmatic);
+            row.Reset.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+            row.Record.IsEnabled = row.Reset.IsEnabled = editable;
+            if (pendingKey is { } requested)
+                row.Card.Description = requested == row.Command ? saved?.KeyRefusal ?? row.HelpLine : row.HelpLine;
+        }
+        if (pendingKey is not null && saved?.KeyRefusal is { } refusal &&
+            FrameworkElementAutomationPeer.FromElement(status) is { } peer)
+            peer.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantMostRecent, refusal, "SettingsKey");
+        if (keys.Count != 0)
+            Record(editable ? recording : null);
     }
 
     private Button LibraryButton(SettingsCard card)
@@ -227,6 +320,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (!connected)
         {
             pendingPreferences = 0;
+            pendingKey = null;
             if (libraryRequestPending)
                 choosing = libraryRequestPending = false;
         }
@@ -240,6 +334,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             previousZotero = false;
 
         UpdatePreferences();
+        UpdateKeys();
         UpdateLibrary();
         OfferRequestedChoice();
     }
@@ -274,6 +369,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             pendingPreferences = Math.Max(0, pendingPreferences - 1);
             if (!closed)
                 UpdatePreferences();
+            ShowProblem(problem);
+        }
+        else if (request is SettingsChangeRequestSetKey)
+        {
+            pendingKey = null;
             ShowProblem(problem);
         }
         else

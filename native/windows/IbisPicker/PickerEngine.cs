@@ -100,6 +100,9 @@ internal sealed class PickerEngine : IDisposable
     public Task<SettingsResult> ChangeSettingsAsync(SettingsChangeRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsChange, request, cancellation);
 
+    public Task<SettingsSearchResult> SearchSettingsAsync(string query, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsSearch, new SettingsSearchRequest(query), cancellation);
+
     public Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
         DeliverAsync(preview, paste: false, grant => write(grant.Text) ? 1u : 0u, _ => Task.CompletedTask, cancellation);
 

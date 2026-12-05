@@ -18,13 +18,16 @@ namespace IbisPicker;
 public sealed partial class SettingsWindow : Window
 {
     private readonly Dictionary<SettingsPageId, (NavigationViewItem Item, StackPanel Content)> pages = [];
-    private readonly List<SearchHit> rows = [];
+    private readonly Dictionary<SettingsRowId, SearchHit> rows = [];
+    private readonly Func<string, Task<SettingsHit[]?>> search;
+    private long searchRevision;
     internal SettingsRows Rows { get; }
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, bool shortcutRegistered)
+        Action reloadLibrary, bool shortcutRegistered, Func<string, Task<SettingsHit[]?>> search)
     {
         InitializeComponent();
+        this.search = search;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, shortcutRegistered);
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
@@ -42,7 +45,7 @@ public sealed partial class SettingsWindow : Window
     }
 
     /// <summary>A row the search finds, and what it brings into view.</summary>
-    private sealed record SearchHit(SettingsPageId Page, string Label, string PageTitle, string Words, FrameworkElement Card, Control? Focus)
+    private sealed record SearchHit(SettingsPageId Page, string Label, FrameworkElement Card, Control? Focus)
     {
         public override string ToString() => Label;
     }
@@ -78,10 +81,7 @@ public sealed partial class SettingsWindow : Window
                     if (Rows.Add(row, content) is not { } rendered)
                         continue;
 
-                    string label = Text(row.Label);
-                    string words = string.Join(' ', new[] { label, Text(row.Help), Text(row.HelpLine), title }
-                        .Concat(row.SearchWords.Select(Text))).ToLowerInvariant();
-                    rows.Add(new SearchHit(page.Id, label, title, words, rendered.Card, rendered.Focus));
+                    rows[row.Id] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus);
                 }
                 if (group.Footer is { } footer)
                 {
@@ -123,26 +123,32 @@ public sealed partial class SettingsWindow : Window
             Navigation.SelectedItem = page.Item;
     }
 
-    private void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    /// <summary>The engine ranks the rows a search finds, the same way on every system.</summary>
+    private async void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
             return;
+        // Typing moves on from any search submitted before.
+        long revision = ++searchRevision;
         string query = sender.Text.Trim();
         if (query.Length == 0)
         {
             sender.ItemsSource = null;
             return;
         }
-        var hits = Search(query).ToList();
+        var hits = await Search(query);
+        // A later search has the list.
+        if (Rows.IsClosed || revision != searchRevision || sender.Text.Trim() != query)
+            return;
         sender.ItemsSource = hits.Count > 0
             ? hits
             : new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query) };
     }
 
-    private IEnumerable<SearchHit> Search(string query)
+    private async Task<List<SearchHit>> Search(string query)
     {
-        var terms = query.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return rows.Where(row => terms.All(row.Words.Contains));
+        var hits = await search(query) ?? [];
+        return hits.Select(hit => rows.GetValueOrDefault(hit.Row)).OfType<SearchHit>().ToList();
     }
 
     private void SearchChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
@@ -151,18 +157,37 @@ public sealed partial class SettingsWindow : Window
             sender.Text = "";
     }
 
-    private void SearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    private async void SearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        var hit = args.ChosenSuggestion as SearchHit ?? Search(args.QueryText.Trim()).FirstOrDefault();
-        if (hit is null)
+        long revision = ++searchRevision;
+        var hit = args.ChosenSuggestion as SearchHit;
+        if (hit is null && args.QueryText.Trim() is { Length: > 0 } query)
+            hit = (await Search(query)).FirstOrDefault();
+        // Only the latest search moves the page and the keyboard.
+        if (hit is null || Rows.IsClosed || revision != searchRevision)
             return;
         ShowPage(hit.Page);
-        DispatcherQueue.TryEnqueue(() =>
+        if (hit.Card.IsLoaded)
+            DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
+        else
         {
-            hit.Card.StartBringIntoView();
-            if (hit.Focus is not { IsEnabled: true } control || !control.Focus(FocusState.Programmatic))
-                FocusPage();
-        });
+            // A page just shown lays out its rows first.
+            void Loaded(object sender, RoutedEventArgs loaded)
+            {
+                hit.Card.Loaded -= Loaded;
+                DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
+            }
+            hit.Card.Loaded += Loaded;
+        }
+    }
+
+    private void Reveal(SearchHit hit, long revision)
+    {
+        if (Rows.IsClosed || revision != searchRevision)
+            return;
+        hit.Card.StartBringIntoView();
+        if (hit.Focus is not { IsEnabled: true } control || !control.Focus(FocusState.Programmatic))
+            FocusPage();
     }
 
     private void SizeOnOpen(object sender, RoutedEventArgs args)

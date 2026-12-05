@@ -111,7 +111,7 @@ public sealed partial class PickerWindow
         }
 
         Control? returnFocus = AppWindow.IsVisible ? origin : null;
-        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, shortcutRegistered);
+        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, shortcutRegistered, SearchSettings);
         settingsWindow = window;
         window.Activated += (_, args) =>
         {
@@ -195,6 +195,37 @@ public sealed partial class PickerWindow
         }
     }
 
+    private async Task<SettingsHit[]?> SearchSettings(string query)
+    {
+        if (engine is null || closing.IsCancellationRequested)
+            return null;
+
+        var found = new TaskCompletionSource<SettingsHit[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Enqueue(async client =>
+        {
+            try
+            {
+                found.TrySetResult((await client.SearchSettingsAsync(query, closing.Token)).Hits);
+            }
+            catch (PickerRequestException)
+            {
+                // A refused search has no results.
+            }
+            finally
+            {
+                found.TrySetResult(null);
+            }
+        });
+        try
+        {
+            return await found.Task.WaitAsync(TimeSpan.FromSeconds(5), closing.Token);
+        }
+        catch (Exception error) when (error is TimeoutException or OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
     private void ConfirmSettings(SettingsResult state, bool discovered = false)
     {
         if (closing.IsCancellationRequested)
@@ -231,7 +262,7 @@ public sealed partial class PickerWindow
 
     private void SubmitSettingsChange(SettingsRows origin, SettingsChangeRequest request)
     {
-        if (request is SettingsChangeRequestSet && ReferenceEquals(settingsWindow?.Rows, origin))
+        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetKey) && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
         Enqueue(async client =>
         {
@@ -305,7 +336,7 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestSet || closing.IsCancellationRequested)
+        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetKey || closing.IsCancellationRequested)
             return null;
 
         if (showPicker && !AppWindow.IsVisible)
