@@ -1178,6 +1178,15 @@ fn picker_words_reject_transport_diagnostics() {
 }
 
 #[test]
+fn an_elevated_app_refusal_names_the_app_and_the_windows_paste_key() {
+    let words = shell_words(Language::English);
+    assert_eq!(
+        words["copiedElevatedApp"].replace("{IBIS_VALUE}", "Word"),
+        "Copied. Word runs as administrator; press Ctrl+V there."
+    );
+}
+
+#[test]
 fn a_format_owner_is_named_by_its_app_never_its_id() {
     let (_dir, engine) = two_books();
     for (id, named) in [
