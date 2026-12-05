@@ -222,6 +222,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -1812,6 +1823,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -2105,77 +2127,21 @@
             ]
           },
           "Identifier": {
+            "additionalProperties": false,
             "description": "A recognized identifier in canonical form.",
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "doi",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+            "properties": {
+              "kind": {
+                "type": "string"
               },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "isbn",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "arxiv",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "pmid",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+              "value": {
+                "type": "string"
               }
-            ]
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "type": "object"
           },
           "ItemRef": {
             "additionalProperties": false,
@@ -2453,9 +2419,16 @@
             "type": "object"
           },
           "PastedList": {
-            "description": "Missing explicit citation keys in a recognized pasted list.",
+            "description": "Unmatched citation keys and identifiers in a recognized paste.",
             "properties": {
               "missing": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "public_links": {
+                "description": "Public resolver addresses for unmatched identifiers.",
                 "items": {
                   "type": "string"
                 },
@@ -3626,6 +3599,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -3919,77 +3903,21 @@
             ]
           },
           "Identifier": {
+            "additionalProperties": false,
             "description": "A recognized identifier in canonical form.",
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "doi",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+            "properties": {
+              "kind": {
+                "type": "string"
               },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "isbn",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "arxiv",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "pmid",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+              "value": {
+                "type": "string"
               }
-            ]
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "type": "object"
           },
           "ItemRef": {
             "additionalProperties": false,
@@ -5010,6 +4938,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -5984,29 +5923,6 @@
             ],
             "type": "object"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -6082,12 +5998,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -6110,7 +6043,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -6841,6 +6774,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -7232,29 +7176,6 @@
             ],
             "type": "object"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -7429,12 +7350,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -7457,7 +7395,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -8160,6 +8098,659 @@
     },
     {
       "contract": 1,
+      "method": "lookup",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [
+        "query"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "identifier": {
+            "description": "DOI, PMID (digits, pmid: or a PubMed link), or a recognized arXiv ID.",
+            "type": "string"
+          },
+          "style": {
+            "description": "CSL style ID. Defaults to APA.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "identifier"
+        ],
+        "title": "LookupRequest",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "citation": {
+            "type": "string"
+          },
+          "record": true
+        },
+        "required": [
+          "record",
+          "citation"
+        ],
+        "title": "LookupResult",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "add-lookup",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [],
+      "params": {
+        "$defs": {
+          "Destination": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "bibtex",
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "path"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "zotero",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "$ref": "#/$defs/Destination"
+          },
+          "record": true
+        },
+        "required": [
+          "record",
+          "destination"
+        ],
+        "title": "AddRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "BibUndo": {
+            "additionalProperties": false,
+            "properties": {
+              "appended": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "file": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "key": {
+                "type": "string"
+              },
+              "length": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "offset": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "key",
+              "file",
+              "offset",
+              "length",
+              "appended"
+            ],
+            "type": "object"
+          },
+          "Fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "properties": {
+              "destination": {
+                "const": "bibtex",
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "undo": {
+                "$ref": "#/$defs/BibUndo"
+              }
+            },
+            "required": [
+              "destination",
+              "key",
+              "undo"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "destination": {
+                "const": "zotero",
+                "type": "string"
+              }
+            },
+            "required": [
+              "destination"
+            ],
+            "type": "object"
+          }
+        ],
+        "title": "Added"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "undo-lookup",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [],
+      "params": {
+        "$defs": {
+          "BibUndo": {
+            "additionalProperties": false,
+            "properties": {
+              "appended": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "file": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "key": {
+                "type": "string"
+              },
+              "length": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "offset": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "key",
+              "file",
+              "offset",
+              "length",
+              "appended"
+            ],
+            "type": "object"
+          },
+          "Fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "undo": {
+            "$ref": "#/$defs/BibUndo"
+          }
+        },
+        "required": [
+          "path",
+          "undo"
+        ],
+        "title": "UndoRequest",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "Undone",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "retraction-check",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [
+        "query",
+        "reference"
+      ],
+      "params": {
+        "$defs": {
+          "CheckScope": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "scope": {
+                    "const": "one",
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "library": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LibraryId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "scope": {
+                    "const": "library",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "document": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "const": "manuscript",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "document"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "LibraryId": {
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "$ref": "#/$defs/CheckScope"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "title": "CheckOnlineRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "RetractionCheck": {
+            "properties": {
+              "doi": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/RetractionStatus"
+              },
+              "updates": {
+                "items": {
+                  "$ref": "#/$defs/WorkUpdate"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "doi",
+              "status",
+              "updates"
+            ],
+            "type": "object"
+          },
+          "RetractionStatus": {
+            "enum": [
+              "updates-listed",
+              "no-updates-listed",
+              "no-crossref-record",
+              "could-not-check",
+              "invalid-doi"
+            ],
+            "type": "string"
+          },
+          "UpdateKind": {
+            "enum": [
+              "retracted",
+              "partially-retracted",
+              "withdrawn",
+              "corrected",
+              "concern",
+              "reinstated"
+            ],
+            "type": "string"
+          },
+          "WorkUpdate": {
+            "properties": {
+              "is_notice": {
+                "description": "True when the DOI checked is itself a notice about another work.",
+                "type": "boolean"
+              },
+              "kind": {
+                "$ref": "#/$defs/UpdateKind"
+              },
+              "related_doi": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "is_notice"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/$defs/RetractionCheck"
+            },
+            "type": "array"
+          },
+          "unresolved_citations": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checks",
+          "unresolved_citations"
+        ],
+        "title": "RetractionResult",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "dead-link-check",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [
+        "query",
+        "reference"
+      ],
+      "params": {
+        "$defs": {
+          "CheckScope": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "scope": {
+                    "const": "one",
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "library": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/LibraryId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "scope": {
+                    "const": "library",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "document": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "const": "manuscript",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope",
+                  "document"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "LibraryId": {
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "$ref": "#/$defs/CheckScope"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "title": "CheckOnlineRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "LinkCheck": {
+            "properties": {
+              "final_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "http_status": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/$defs/LinkStatus"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "status"
+            ],
+            "type": "object"
+          },
+          "LinkStatus": {
+            "enum": [
+              "alive",
+              "redirected",
+              "dead",
+              "could-not-check",
+              "invalid-url"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/$defs/LinkCheck"
+            },
+            "type": "array"
+          },
+          "unresolved_citations": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checks",
+          "unresolved_citations"
+        ],
+        "title": "LinkResult",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
+      "method": "archive-link",
+      "needs": "nothing",
+      "network": "opt-in",
+      "palette": [
+        "query",
+        "reference"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "save": {
+            "default": false,
+            "description": "Explicitly allow Wayback to take a public snapshot if none exists.",
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ArchiveRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "ArchiveStatus": {
+            "enum": [
+              "existing",
+              "no-snapshot",
+              "saved",
+              "requested"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "snapshot_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/$defs/ArchiveStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ArchiveResult",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
       "method": "records",
       "needs": "nothing",
       "network": "offline",
@@ -8174,29 +8765,6 @@
               "year-only",
               "full",
               "bibliography-only"
-            ],
-            "type": "string"
-          },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
             ],
             "type": "string"
           },
@@ -8270,12 +8838,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -8298,7 +8883,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -9066,6 +9651,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -9457,29 +10053,6 @@
             ],
             "type": "object"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -9654,12 +10227,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -9682,7 +10272,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -10466,6 +11056,17 @@
           "ErrorReason": {
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
+              {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
               {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
@@ -11575,6 +12176,17 @@
           "ErrorReason": {
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
+              {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
               {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
@@ -12858,6 +13470,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -13912,6 +14535,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -14900,6 +15534,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -15875,6 +16520,17 @@
           "ErrorReason": {
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
+              {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
               {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
@@ -16867,6 +17523,17 @@
           "ErrorReason": {
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
+              {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
               {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
@@ -17900,6 +18567,17 @@
           "ErrorReason": {
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
+              {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
               {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
@@ -19817,29 +20495,6 @@
             ],
             "type": "string"
           },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
-          },
           "OutputInfo": {
             "description": "One output, as the `outputs` method lists it.",
             "properties": {
@@ -19915,12 +20570,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -19943,7 +20615,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -20004,6 +20676,12 @@
               "show",
               "zotero-link",
               "cite",
+              "lookup",
+              "add-lookup",
+              "undo-lookup",
+              "retraction-check",
+              "dead-link-check",
+              "archive-link",
               "records",
               "project",
               "check",
@@ -20049,6 +20727,12 @@
               "show",
               "zotero-link",
               "cite",
+              "lookup",
+              "add-lookup",
+              "undo-lookup",
+              "retraction-check",
+              "dead-link-check",
+              "archive-link",
               "records",
               "project",
               "check",
@@ -20153,6 +20837,11 @@
                 "type": "string"
               },
               {
+                "const": "opt-in",
+                "description": "Only on explicit request, while Online actions is enabled.",
+                "type": "string"
+              },
+              {
                 "const": "as-called",
                 "description": "As the method it calls does.",
                 "type": "string"
@@ -20169,7 +20858,13 @@
             "description": "A selection ⌘K can offer a method for.",
             "oneOf": [
               {
-                "const": "reference",
+                "enum": [
+                  "reference"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "query",
                 "description": "One reference.",
                 "type": "string"
               },
@@ -20209,6 +20904,12 @@
               "show",
               "zotero-link",
               "cite",
+              "lookup",
+              "add-lookup",
+              "undo-lookup",
+              "retraction-check",
+              "dead-link-check",
+              "archive-link",
               "records",
               "project",
               "check",
@@ -20245,6 +20946,42 @@
       },
       "result": {
         "$defs": {
+          "Added": {
+            "oneOf": [
+              {
+                "properties": {
+                  "destination": {
+                    "const": "bibtex",
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "undo": {
+                    "$ref": "#/$defs/BibUndo"
+                  }
+                },
+                "required": [
+                  "destination",
+                  "key",
+                  "undo"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "destination": {
+                    "const": "zotero",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "destination"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "Annotation": {
             "properties": {
               "comment": {
@@ -20300,6 +21037,32 @@
               "id"
             ],
             "type": "object"
+          },
+          "ArchiveResult": {
+            "properties": {
+              "snapshot_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/$defs/ArchiveStatus"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          "ArchiveStatus": {
+            "enum": [
+              "existing",
+              "no-snapshot",
+              "saved",
+              "requested"
+            ],
+            "type": "string"
           },
           "Attachment": {
             "properties": {
@@ -20415,6 +21178,38 @@
               "unknown"
             ],
             "type": "string"
+          },
+          "BibUndo": {
+            "additionalProperties": false,
+            "properties": {
+              "appended": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "file": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "key": {
+                "type": "string"
+              },
+              "length": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "offset": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "key",
+              "file",
+              "offset",
+              "length",
+              "appended"
+            ],
+            "type": "object"
           },
           "Checked": {
             "description": "A result with the health of the sources it consulted.",
@@ -21737,6 +22532,17 @@
             "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
             "oneOf": [
               {
+                "enum": [
+                  "online-actions-off",
+                  "online-service",
+                  "online-not-found",
+                  "online-input",
+                  "online-zotero",
+                  "online-bib"
+                ],
+                "type": "string"
+              },
+              {
                 "const": "strict-citation",
                 "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
                 "type": "string"
@@ -22403,77 +23209,21 @@
             ]
           },
           "Identifier": {
+            "additionalProperties": false,
             "description": "A recognized identifier in canonical form.",
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "doi",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+            "properties": {
+              "kind": {
+                "type": "string"
               },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "isbn",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "arxiv",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "kind": {
-                    "const": "pmid",
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "type": "object"
+              "value": {
+                "type": "string"
               }
-            ]
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "type": "object"
           },
           "ItemOutcome": {
             "oneOf": [
@@ -22672,29 +23422,6 @@
                 "type": "object"
               }
             ]
-          },
-          "KeySyntax": {
-            "enum": [
-              "pandoc",
-              "biblatex",
-              "natbib",
-              "latex",
-              "context",
-              "typst",
-              "org-cite",
-              "myst",
-              "multi-markdown",
-              "ascii-doc",
-              "jupyter",
-              "jekyll-scholar",
-              "scannable-cite",
-              "keys",
-              "csl-json",
-              "bibtex",
-              "doi-links",
-              "cayw-json"
-            ],
-            "type": "string"
           },
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
@@ -22944,6 +23671,66 @@
               }
             ]
           },
+          "LinkCheck": {
+            "properties": {
+              "final_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "http_status": {
+                "format": "uint16",
+                "maximum": 65535,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/$defs/LinkStatus"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "status"
+            ],
+            "type": "object"
+          },
+          "LinkResult": {
+            "properties": {
+              "checks": {
+                "items": {
+                  "$ref": "#/$defs/LinkCheck"
+                },
+                "type": "array"
+              },
+              "unresolved_citations": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "checks",
+              "unresolved_citations"
+            ],
+            "type": "object"
+          },
+          "LinkStatus": {
+            "enum": [
+              "alive",
+              "redirected",
+              "dead",
+              "could-not-check",
+              "invalid-url"
+            ],
+            "type": "string"
+          },
           "LocaleInfo": {
             "properties": {
               "english": {
@@ -23014,6 +23801,19 @@
               "volume"
             ],
             "type": "string"
+          },
+          "LookupResult": {
+            "properties": {
+              "citation": {
+                "type": "string"
+              },
+              "record": true
+            },
+            "required": [
+              "record",
+              "citation"
+            ],
+            "type": "object"
           },
           "Loss": {
             "properties": {
@@ -23146,6 +23946,12 @@
               "show",
               "zotero-link",
               "cite",
+              "lookup",
+              "add-lookup",
+              "undo-lookup",
+              "retraction-check",
+              "dead-link-check",
+              "archive-link",
               "records",
               "project",
               "check",
@@ -23247,6 +24053,11 @@
               {
                 "const": "offline",
                 "description": "Never.",
+                "type": "string"
+              },
+              {
+                "const": "opt-in",
+                "description": "Only on explicit request, while Online actions is enabled.",
                 "type": "string"
               },
               {
@@ -23379,12 +24190,29 @@
                     "type": "string"
                   },
                   "syntax": {
-                    "$ref": "#/$defs/KeySyntax"
+                    "type": "string"
                   }
                 },
                 "required": [
                   "kind",
                   "syntax"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "template",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
                 ],
                 "type": "object"
               },
@@ -23407,7 +24235,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "An output by its id in the engine's `outputs` list: a key syntax or a\ncommon style. The engine writes it as that entry's own output.",
+                "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
                 "properties": {
                   "kind": {
                     "const": "preset",
@@ -23533,9 +24361,16 @@
             "type": "object"
           },
           "PastedList": {
-            "description": "Missing explicit citation keys in a recognized pasted list.",
+            "description": "Unmatched citation keys and identifiers in a recognized paste.",
             "properties": {
               "missing": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "public_links": {
+                "description": "Public resolver addresses for unmatched identifiers.",
                 "items": {
                   "type": "string"
                 },
@@ -24340,6 +25175,58 @@
               }
             ]
           },
+          "RetractionCheck": {
+            "properties": {
+              "doi": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/RetractionStatus"
+              },
+              "updates": {
+                "items": {
+                  "$ref": "#/$defs/WorkUpdate"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "doi",
+              "status",
+              "updates"
+            ],
+            "type": "object"
+          },
+          "RetractionResult": {
+            "properties": {
+              "checks": {
+                "items": {
+                  "$ref": "#/$defs/RetractionCheck"
+                },
+                "type": "array"
+              },
+              "unresolved_citations": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "checks",
+              "unresolved_citations"
+            ],
+            "type": "object"
+          },
+          "RetractionStatus": {
+            "enum": [
+              "updates-listed",
+              "no-updates-listed",
+              "no-crossref-record",
+              "could-not-check",
+              "invalid-doi"
+            ],
+            "type": "string"
+          },
           "SavedSearch": {
             "properties": {
               "conditions": {
@@ -24504,7 +25391,13 @@
             "description": "A selection ⌘K can offer a method for.",
             "oneOf": [
               {
-                "const": "reference",
+                "enum": [
+                  "reference"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "query",
                 "description": "One reference.",
                 "type": "string"
               },
@@ -24983,6 +25876,28 @@
             ],
             "type": "object"
           },
+          "Undone": {
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "type": "object"
+          },
+          "UpdateKind": {
+            "enum": [
+              "retracted",
+              "partially-retracted",
+              "withdrawn",
+              "corrected",
+              "concern",
+              "reinstated"
+            ],
+            "type": "string"
+          },
           "UpstreamRelease": {
             "properties": {
               "commit": {
@@ -25181,6 +26096,28 @@
             ],
             "type": "string"
           },
+          "WorkUpdate": {
+            "properties": {
+              "is_notice": {
+                "description": "True when the DOI checked is itself a notice about another work.",
+                "type": "boolean"
+              },
+              "kind": {
+                "$ref": "#/$defs/UpdateKind"
+              },
+              "related_doi": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "is_notice"
+            ],
+            "type": "object"
+          },
           "WritingName": {
             "additionalProperties": false,
             "description": "The writing that chose a format.",
@@ -25298,6 +26235,24 @@
               "$ref": "#/$defs/MethodSchema"
             },
             "type": "array"
+          },
+          {
+            "$ref": "#/$defs/LookupResult"
+          },
+          {
+            "$ref": "#/$defs/Added"
+          },
+          {
+            "$ref": "#/$defs/Undone"
+          },
+          {
+            "$ref": "#/$defs/RetractionResult"
+          },
+          {
+            "$ref": "#/$defs/LinkResult"
+          },
+          {
+            "$ref": "#/$defs/ArchiveResult"
           }
         ],
         "description": "One method's result, as `call` answers it.",

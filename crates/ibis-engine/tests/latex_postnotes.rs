@@ -19,8 +19,8 @@ fn bibtex_file_to_final_latex_keeps_a_numeric_suffix_literal() {
     assert_eq!(opened.exit_code, ExitCode::Ok);
     let item = engine.snapshot().unwrap().objects()[0].object.id().clone();
     for (syntax, expected) in [
-        (KeySyntax::Biblatex, r"\autocite[12\nopp]{Example2026}"),
-        (KeySyntax::Latex, r"\cite[12\relax]{Example2026}"),
+        ("biblatex", r"\autocite[12\nopp]{Example2026}"),
+        ("latex", r"\cite[12\relax]{Example2026}"),
     ] {
         let request: CitationRequest = serde_json::from_value(json!({
             "items":[{"item":item,"suffix":[{"text":"12"}]}],

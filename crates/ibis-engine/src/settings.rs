@@ -288,6 +288,7 @@ impl std::fmt::Debug for EditorEndpoint {
 /// the same values through its generated bindings.
 pub struct Defaults {
     pub paste: bool,
+    pub online_actions: bool,
     pub menu_bar: bool,
     pub recent_citations: bool,
     pub small_surprises: bool,
@@ -298,6 +299,7 @@ pub struct Defaults {
 }
 pub const DEFAULTS: Defaults = Defaults {
     paste: true,
+    online_actions: false,
     menu_bar: true,
     recent_citations: true,
     small_surprises: true,
@@ -459,6 +461,8 @@ pub struct Portable {
     /// means on; `false` only copies.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paste: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub online_actions: Option<bool>,
     /// Whether a Mac paste puts back what was copied before. `None` means off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub give_back_clipboard: Option<bool>,
@@ -566,6 +570,10 @@ impl Settings {
 }
 
 impl Portable {
+    pub fn online_actions(&self) -> bool {
+        self.online_actions.unwrap_or(DEFAULTS.online_actions)
+    }
+
     /// This system's custom picker keys.
     pub fn keys_here(&self) -> BTreeMap<ibis_core::contract::picker::PickerActionId, String> {
         self.keys
@@ -615,6 +623,7 @@ impl Default for Portable {
             give_back_clipboard: None,
             menu_bar: None,
             recent_citations: None,
+            online_actions: None,
         }
     }
 }

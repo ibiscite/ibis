@@ -72,9 +72,15 @@ fn offered(engine: &Engine, formats: &Formats) -> bool {
 /// The tools this session offers under the current settings.
 pub(in crate::mcp) fn offered_list(engine: &Engine, formats: &Formats, writes: bool) -> Value {
     let reading = offered(engine, formats);
+    let enabled = engine.online_actions_enabled();
     let tools = TOOLS
         .iter()
         .chain(READING_TOOLS.iter().filter(|_| reading))
+        .chain(
+            online::TOOLS
+                .iter()
+                .filter(|tool| enabled && (writes || !online::writes(tool))),
+        )
         .chain(super::writing::WRITING_TOOLS.iter().filter(|_| writes));
     Value::Array(tools.map(entry).collect())
 }
@@ -95,6 +101,7 @@ pub(in crate::mcp) fn resolve_tool(
     }
     Ok(TOOLS
         .iter()
+        .chain(online::TOOLS.iter())
         .chain(super::writing::WRITING_TOOLS.iter().filter(|_| writes))
         .find(|tool| Some(tool.name) == name))
 }

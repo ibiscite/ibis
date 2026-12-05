@@ -91,7 +91,7 @@ struct PickerNoticeLine: View {
         case .problem: "exclamationmark.triangle.fill"
         case .removal, .resumedDraft: "arrow.uturn.backward"
         case .copy: "doc.on.clipboard"
-        case .offer: "info.circle"
+        case .offer, .onlineResult: "info.circle"
         case .tip: "lightbulb"
         }
     }

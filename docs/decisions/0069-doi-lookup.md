@@ -4,6 +4,9 @@
 round for the native Mac app. It is the first network use beyond updates and
 feedback, so it is recorded here and in [PRIVACY.md](../../PRIVACY.md).
 
+Superseded by the maintainer's 2026-12-05 approval of shared online actions.
+See [0008 Offline by default](0008-offline-by-default.md#online-actions-approved-2026-12-05).
+
 ## The decision
 
 1. A DOI or `doi.org` link pasted or typed into the picker is looked for in

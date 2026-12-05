@@ -3,6 +3,43 @@
 `ibis` searches libraries and prepares citations without the desktop app.
 `ibis --help` and `ibis COMMAND --help` describe the installed version.
 
+## Templates, identifiers and saved links
+
+```sh
+ibis cite atlas-study --file fixtures/bookmarks/invented-references.json --format markdown-link
+ibis cite atlas-study --file fixtures/bookmarks/invented-references.json --format wikipedia
+ibis search 'RFC 999999' --file fixtures/bookmarks/invented-references.json
+ibis search aurora --source bookmarks=fixtures/bookmarks/invented.html
+```
+
+`ibis outputs` also lists `url` and `developer`. In search, paste a DOI, PMID,
+PMCID, arXiv ID, ISBN, RFC number, US/EP/WO patent number or public URL. Ibis
+finds matching records in the library and prints public links for unmatched
+identifiers without contacting the resolver. JSON includes these in
+`data.list.public_links`. For public HTTP(S) bookmarks, Ibis keeps the date added and the folder
+path as a tag, such as `--tag 'Fieldwork / Observatories'`.
+
+To add a format, place a UTF-8 file such as `short-reference.txt` in the
+`templates/` subfolder of the [Ibis config folder](source-adapters.md#finding-an-adapter)
+and restart Ibis. The filename stem is the format id. Use a lowercase letter
+followed by lowercase letters, digits or hyphens, up to 32 characters.
+Built-in format ids are reserved.
+
+```text
+name: Short reference
+escape: plain
+require: title
+
+${title}${?year} (${year})${/}${?link} <${link}>${/}
+```
+
+After the blank line, `${field}` inserts a CSL field, `${?field}…${/}`
+includes text when the field has a value, and `${?type=book}…${:}…${/}`
+chooses between two branches. `year` comes from `issued`, and `link` picks
+the DOI resolver or public URL. Optional `require` lists fields that every
+rendered record must have. Choose `plain`, `markdown`, `html`, `wikitext`
+or `latex` escaping for inserted fields. Malformed files are skipped.
+
 ## Install
 
 The Mac app includes the matching `ibis` command. Install a standalone copy
@@ -262,7 +299,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
 | `--request` | Read the whole request from stdin as JSON; see: ibis schema cite |
 | `--records` | Cite every CSL-JSON record in the array on stdin, with no library; see: ibis schema records |
-| `--format FORMAT` | Output to write: a key syntax or a common style [default: pandoc]; list them with: ibis outputs |
+| `--format FORMAT` | Output to write: a key syntax, a template or a common style [default: pandoc]; list them with: ibis outputs |
 | `--style STYLE_ID` | Format with any CSL style instead; list them with: ibis styles |
 | `--project NAME` | Use this project's output and bibliography; list names with: ibis projects list |
 | `--nightly` | Read the project or the app's formats from Ibis Nightly's settings |
@@ -277,6 +314,49 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--prefix TEXT` | Text before the key before it, such as "see" |
 | `--suffix TEXT` | Text after the key before it |
 | `--omit-author` | Leave out the author of the key before it |
+
+**`ibis lookup`**:  Look up a DOI, PubMed ID or arXiv ID and format its reference. Sends only the identifier.
+
+| Option | Does |
+| --- | --- |
+| `DOI_OR_PMID` |  |
+| `--style STYLE` | CSL style ID, default APA |
+
+**`ibis add-lookup`**:  Append a reference to an existing BibTeX file or send it to Zotero on this computer.
+
+| Option | Does |
+| --- | --- |
+| `--bib FILE` |  |
+| `--to-zotero` |  |
+
+**`ibis undo-lookup`**:  Remove the unchanged BibTeX entry that a previous add appended.
+
+| Option | Does |
+| --- | --- |
+| `--bib FILE` |  |
+
+**`ibis retraction-check`**:  Check a DOI, library or manuscript for updates listed by Crossref.
+
+| Option | Does |
+| --- | --- |
+| `DOI` |  |
+| `--library` | Check every open library |
+| `--document FILE` | Check a manuscript and the references it cites |
+
+**`ibis dead-link-check`**:  Check links for availability and follow public web redirects.
+
+| Option | Does |
+| --- | --- |
+| `URL` |  |
+| `--library` | Check every open library |
+| `--document FILE` | Check a manuscript and the references it cites |
+
+**`ibis archive-link`**:  Find a Wayback snapshot, or explicitly ask Wayback to save the link.
+
+| Option | Does |
+| --- | --- |
+| `URL` |  |
+| `--save` | Ask Wayback to make a public snapshot if none exists |
 
 **`ibis project`**: Check citation keys against a project's own .bib, read-only
 
@@ -353,7 +433,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--offset N` | Skip the first N styles |
 | `--locales` | List citation languages instead of styles |
 
-**`ibis outputs`**: List the outputs cite writes: key syntaxes, then the common styles
+**`ibis outputs`**: List the outputs cite writes: key syntaxes, templates and common styles
 
 **`ibis schema`**: Print the JSON Schema of each method
 
@@ -665,6 +745,48 @@ fields.
 The [Word runners and Office add-in](../plugins/word/README.md) drive Word through
 Apple Events, COM or Office.js. The [LibreOffice Writer runner](../plugins/libreoffice/README.md)
 opens and saves an `.odt` in headless Writer through UNO using a temporary profile.
+
+### Online actions
+
+Turn on **Online actions** in **Settings → Permissions**. The CLI and MCP read
+the same app setting. For a headless profile, set `"online_actions": true`
+in its `settings.json`. Ibis makes these requests when you run the action.
+
+```sh
+ibis lookup DOI --style apa --json
+ibis lookup pmid:1234567
+ibis retraction-check DOI
+ibis retraction-check --library --file references.bib
+ibis dead-link-check https://example.com/
+ibis dead-link-check --document manuscript.md --file references.bib
+ibis archive-link https://example.com/
+ibis archive-link https://example.com/ --save
+```
+
+Use `--library` with `--file`, `--zotero`, or `--app-libraries` to check every
+open library. A manuscript check includes identifiers and links written in
+the manuscript and in the references it cites from the open libraries.
+Crossref can list retractions, corrections, expressions of concern, and
+notices about other works. An empty Crossref update list means only that
+Crossref listed no updates. A link check reports whether a public link is
+alive, redirected, dead, or could not be checked. With `--json`, a Wayback
+result provides `data.snapshot_url` when it has a snapshot URL. Save asks
+Wayback to make a public snapshot only if the check finds none.
+
+Pipe a lookup's `data.record` to add it to an existing BibTeX file, or use
+`--to-zotero` to send it to a running Zotero. Save the addition's JSON output
+if you want to undo it. The undo receipt removes the bytes appended by that
+addition as long as they still match.
+
+```sh
+ibis lookup DOI --json | jq '.data.record' |
+  ibis add-lookup --bib references.bib --json > addition.json
+jq '.data.undo' addition.json | ibis undo-lookup --bib references.bib
+ibis lookup DOI --json | jq '.data.record' | ibis add-lookup --to-zotero
+```
+
+See [Privacy](../PRIVACY.md#network-and-diagnostics) for the destinations and
+data each action sends.
 
 ### Checking a manuscript
 
@@ -1028,7 +1150,7 @@ read-only tools over stdio:
 | --- | --- |
 | `search` | `query`, optional `limit` (1–25, default 10), `shorthand` for a signal and locator; short hits with checked `ref` values, `complete` and `source_health`; shorthand adds `cited_with` and `searched_for`. |
 | `show` | `ref`; bibliographic fields and `source_health`. |
-| `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key-syntax `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
+| `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key or template `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
 | `check` | A manuscript's `text` and its `kind` (`markdown`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
 | `styles` | Optional `query`, `limit` and `offset`; matching styles, total and locales. |
 | `outline` | `ref`; the reference's attachments, each with an `id` for `read`, `find_in` and `quote` and whether its text can be read. |
@@ -1122,6 +1244,15 @@ in-text citation and a reference entry, and copy the result. The card asks for
 no network and only for clipboard writing; it shows library text as text, never
 as markup. Every other client gets the same answers as text and
 `structuredContent`.
+
+### Online tools
+
+With **Online actions** enabled, MCP offers `lookup`, `retraction_check`,
+`dead_link_check`, and `archive_link`. Use them when the person requests
+the action. The tool schemas use the same arguments and results as the
+engine methods. Saving a public snapshot, `add_lookup`, and `undo_lookup`
+also require the server to be started with `--allow-writes`. See
+[Privacy](../PRIVACY.md#network-and-diagnostics) for what leaves the computer.
 
 ### MCP Bundle and Registry listing
 

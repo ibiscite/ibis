@@ -1,7 +1,7 @@
 //! Requests recorded from real Cite as You Write clients reach the picker with
 //! the output they asked for (#42; fixtures/cayw/README.md).
 #![cfg(test)]
-use ibis_core::contract::{CitationForm, KeySyntax, OutputSpec};
+use ibis_core::contract::{CitationForm, OutputSpec};
 use ibis_engine::cayw::{self, CaywRequest};
 use serde_json::Value;
 
@@ -28,16 +28,16 @@ fn the_vs_code_citation_picker_gets_each_format_it_offers() {
     let requests = recorded("vscode-zotero-citation-picker.json");
     let key = |syntax, command: Option<&str>| {
         Some(OutputSpec::Key {
-            syntax,
+            syntax: syntax.into(),
             command: command.map(str::to_owned),
         })
     };
     let expected = [
-        (key(KeySyntax::Pandoc, Some("bare")), CitationForm::Normal),
-        (key(KeySyntax::Pandoc, Some("bare")), CitationForm::Normal),
-        (key(KeySyntax::Biblatex, Some("autocite")), CitationForm::Normal),
-        (key(KeySyntax::Latex, Some("cite")), CitationForm::Normal),
-        (key(KeySyntax::Typst, None), CitationForm::Normal),
+        (key("pandoc", Some("bare")), CitationForm::Normal),
+        (key("pandoc", Some("bare")), CitationForm::Normal),
+        (key("biblatex", Some("autocite")), CitationForm::Normal),
+        (key("latex", Some("cite")), CitationForm::Normal),
+        (key("typst", None), CitationForm::Normal),
         (None, CitationForm::Normal),
         (None, CitationForm::BibliographyOnly),
     ];

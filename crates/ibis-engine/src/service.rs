@@ -157,10 +157,13 @@ pub struct SearchHit {
     /// nothing matches every term.
     pub partial: bool,
 }
-/// Missing explicit citation keys in a recognized pasted list.
+/// Unmatched citation keys and identifiers in a recognized paste.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PastedList {
     pub missing: Vec<String>,
+    /// Public resolver addresses for unmatched identifiers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub public_links: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchResult {
@@ -256,6 +259,12 @@ pub enum Reply {
     Styles(StylesResult),
     Outputs(crate::outputs::OutputsResult),
     Schema(Vec<answers::MethodSchema>),
+    Lookup(crate::online::LookupResult),
+    Added(crate::online::Added),
+    Undone(crate::online::Undone),
+    Retractions(crate::online::RetractionResult),
+    Links(crate::online::LinkResult),
+    Archive(crate::online::ArchiveResult),
 }
 impl DispatchResult<health::Checked<CitationResult>> {
     pub fn citation(
@@ -411,6 +420,9 @@ pub struct Engine {
     external_sources: Arc<BTreeMap<String, std::path::PathBuf>>,
     source_directory: Option<std::path::PathBuf>,
     attachment_text_outside_library: bool,
+    online_settings: Option<std::path::PathBuf>,
+    #[cfg(test)]
+    pub(crate) online_test_http: Option<Arc<crate::online::http::Http>>,
 }
 impl Engine {
     /// Connections with different selections can reuse the same immutable file records.
@@ -424,6 +436,42 @@ impl Engine {
             Snapshot::new(vec![]).map_err(|_| error(ErrorCode::Internal))?,
         )))
     }
+    /// Choose the local settings profile that controls explicit online requests.
+    pub fn with_online_settings(mut self, path: std::path::PathBuf) -> Self {
+        self.online_settings = Some(path);
+        self
+    }
+
+    /// Check the current, usable setting at the point of a request.
+    pub fn online_actions_enabled(&self) -> bool {
+        self.online_settings.as_deref().is_some_and(|path| {
+            crate::settings::load(path)
+                .cites()
+                .is_ok_and(|settings| settings.portable.online_actions())
+        })
+    }
+
+    pub(crate) fn online_permission(&self, cancel: &Cancellation) -> Result<&std::path::Path, EngineError> {
+        cancel.check()?;
+        self.online_settings
+            .as_deref()
+            .filter(|_| self.online_actions_enabled())
+            .ok_or_else(crate::online::off)
+    }
+
+    pub fn check_online_actions(&self, cancel: &Cancellation) -> Result<(), EngineError> {
+        self.online_permission(cancel).map(|_| ())
+    }
+
+    pub(crate) fn online_http(&self, cancel: &Cancellation) -> Result<&crate::online::http::Http, EngineError> {
+        self.online_permission(cancel)?;
+        #[cfg(test)]
+        if let Some(http) = &self.online_test_http {
+            return Ok(http);
+        }
+        Ok(crate::online::http::Http::shared())
+    }
+
     /// One-shot callers read files without installing background watches.
     pub fn without_file_watches(mut self) -> Self {
         self.watch_files = false;
@@ -511,6 +559,9 @@ impl Engine {
             external_sources: Arc::default(),
             source_directory: None,
             attachment_text_outside_library: false,
+            online_settings: None,
+            #[cfg(test)]
+            online_test_http: None,
         }
     }
     /// An isolated IPv4-loopback transport for synthetic clients.
@@ -640,7 +691,7 @@ impl Engine {
         let parsed = ParsedQuery::parse(&request.query, &stop).ok_or_else(cancelled)?;
         let jumped = state
             .index
-            .jump(&request.query, base_scope, &stop)
+            .exact_key_hits(&request.query, base_scope, &stop)
             .ok_or_else(cancelled)?;
         let pasted = if jumped.is_empty() {
             state
@@ -679,7 +730,14 @@ impl Engine {
             }
             (Some(list), _) => {
                 let total = list.hits.len();
-                (list.hits, total, Some(PastedList { missing: list.missing }))
+                (
+                    list.hits,
+                    total,
+                    Some(PastedList {
+                        missing: list.missing,
+                        public_links: list.public_links,
+                    }),
+                )
             }
             (None, Some((hits, total))) => (hits, total, None),
             (None, None) => {
@@ -871,7 +929,7 @@ impl Engine {
         Ok(CitationRequest {
             strict: request.strict,
             items,
-            keep_order: request.keep_order || matches!(output, OutputSpec::Key { .. }),
+            keep_order: request.keep_order || matches!(output, OutputSpec::Key { .. } | OutputSpec::Template { .. }),
             output,
             form: request.form,
             input_language: None,
@@ -976,7 +1034,7 @@ impl Engine {
         let citation = CitationRequest {
             strict: request.strict,
             items,
-            keep_order: matches!(output, OutputSpec::Key { .. }),
+            keep_order: matches!(output, OutputSpec::Key { .. } | OutputSpec::Template { .. }),
             output,
             form: request.form,
             input_language: None,
@@ -1040,20 +1098,16 @@ impl Engine {
         };
         // Both marker formats accept only their own fixed locator vocabulary.
         if matches!(
-            request.output,
+            &request.output,
             OutputSpec::Key {
-                syntax: KeySyntax::AsciiDoc | KeySyntax::ScannableCite,
-                ..
-            }
+                syntax, ..
+            } if matches!(syntax.as_str(), "ascii-doc" | "scannable-cite")
         ) && request.items.iter().any(is_timestamp)
         {
             return Err(key_error(CitationError::UnsupportedTimestamp));
         }
         let mut result = match &request.output {
-            OutputSpec::Key {
-                syntax: KeySyntax::ScannableCite,
-                ..
-            } => {
+            OutputSpec::Key { syntax, .. } if syntax == "scannable-cite" => {
                 // Which Zotero library each reference came from is the engine's
                 // own record of what it read; an id names one library for good.
                 ibis_core::syntax::scannable::cite(snapshot, request, |library| context.zotero.get(library).copied())
@@ -1062,6 +1116,10 @@ impl Engine {
             OutputSpec::Key { .. } => {
                 ibis_core::syntax::cite_with_fields(snapshot, request, project_fields).map_err(key_error)?
             }
+            OutputSpec::Template { name } => crate::outputs::template(name)
+                .ok_or_else(|| error(ErrorCode::Internal))?
+                .cite(snapshot, request, project_fields)
+                .map_err(key_error)?,
             OutputSpec::Csl { .. } => self.formatted(
                 snapshot,
                 request,

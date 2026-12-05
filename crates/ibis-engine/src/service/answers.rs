@@ -229,8 +229,8 @@ pub(crate) fn schema(_: &Engine, request: SchemaRequest, cancel: &Cancellation) 
             network: method.network(),
             palette: method.palette().to_vec(),
             contract: ibis_core::contract::CONTRACT_VERSION,
-            params: (method.row().params)(),
-            result: (method.row().result)(),
+            params: method.params_schema(),
+            result: method.result_schema(),
         })
         .collect();
     catalogue(schemas, cancel)

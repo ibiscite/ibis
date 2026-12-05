@@ -1,0 +1,5 @@
+name: Markdown link
+escape: markdown
+require: title link
+
+[${title}](${link})

@@ -91,7 +91,7 @@ impl Proposals {
     /// Hold this until the returned file drops: one change to proposals or a
     /// library at a time, across Ibis processes. The operating system lets go
     /// of it when the holder ends, so a crash never leaves it held.
-    pub(super) fn lock(&self) -> Result<fs::File, WriteError> {
+    pub(crate) fn lock(&self) -> Result<fs::File, WriteError> {
         self.folder()?;
         let file = fs::OpenOptions::new()
             .create(true)

@@ -1,7 +1,7 @@
 //! Literal key reading paired with `render`: no document evaluation or note interpretation.
 use std::borrow::Cow;
 
-use super::{CAPABILITIES, KeySyntax};
+use super::CAPABILITIES;
 use crate::scan::{Stopped, Work};
 
 pub(crate) struct Citation<'a> {
@@ -46,31 +46,23 @@ fn select<'a>(text: &'a str, work: &mut Work<'_>) -> Option<Citation<'a>> {
             return None;
         }
         let read = match caps.syntax {
-            KeySyntax::Biblatex | KeySyntax::Latex => caps.command.and_then(|command| {
+            "biblatex" | "latex" => caps.command.and_then(|command| {
                 tex(text, command, false, work).or_else(|| {
-                    (caps.syntax == KeySyntax::Biblatex)
+                    (caps.syntax == "biblatex")
                         .then(|| tex(text, command, true, work))
                         .flatten()
                 })
             }),
-            KeySyntax::Natbib => ["citep", "citet", "citeauthor", "citeyearpar"]
+            "natbib" => ["citep", "citet", "citeauthor", "citeyearpar"]
                 .into_iter()
                 .find_map(|command| tex(text, command, false, work)),
-            KeySyntax::Typst => typst(text, work),
-            KeySyntax::OrgCite => org(text, work),
-            KeySyntax::Myst => myst(text, work),
-            KeySyntax::AsciiDoc => asciidoc(text, work),
-            KeySyntax::Jupyter => html(text, work),
-            KeySyntax::JekyllScholar => jekyll(text, work),
-            KeySyntax::Context
-            | KeySyntax::Pandoc
-            | KeySyntax::MultiMarkdown
-            | KeySyntax::Keys
-            | KeySyntax::ScannableCite
-            | KeySyntax::Bibtex
-            | KeySyntax::DoiLinks
-            | KeySyntax::CslJson
-            | KeySyntax::CaywJson => None,
+            "typst" => typst(text, work),
+            "org-cite" => org(text, work),
+            "myst" => myst(text, work),
+            "ascii-doc" => asciidoc(text, work),
+            "jupyter" => html(text, work),
+            "jekyll-scholar" => jekyll(text, work),
+            _ => None,
         };
         if read.is_some() {
             return read;

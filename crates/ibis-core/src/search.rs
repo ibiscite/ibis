@@ -417,9 +417,10 @@ fn by_identifier<'r, 'i, T: SearchDocument + 'r>(
     let Some(wanted) = identifier::parse_query(query) else {
         return Some(None);
     };
-    let field = match wanted {
-        Identifier::Doi(_) => MatchField::Doi,
-        _ => MatchField::Identifier,
+    let field = if wanted.kind == "doi" {
+        MatchField::Doi
+    } else {
+        MatchField::Identifier
     };
     let mut hits = Vec::new();
     for (n, (reference, ids)) in docs.enumerate() {
@@ -1441,7 +1442,7 @@ mod tests {
         ] {
             first.csl.insert(name.into(), value);
         }
-        first.identifiers.push(Identifier::Arxiv("2101.00001".into()));
+        first.identifiers.push(Identifier::new("arxiv", "2101.00001".into()));
         let mut refs = vec![first];
         for n in 0..3 {
             let mut r = refs[0].clone();
@@ -1599,7 +1600,7 @@ mod tests {
         pmid.csl
             .insert("URL".into(), json!("https://pubmed.ncbi.nlm.nih.gov/12345/"));
         let mut old = reference("old", "Strings", "Example", 1997);
-        old.identifiers.push(Identifier::Arxiv("hep-th/9711200".into()));
+        old.identifiers.push(Identifier::new("arxiv", "hep-th/9711200".into()));
         let refs = vec![
             doi,
             isbn,

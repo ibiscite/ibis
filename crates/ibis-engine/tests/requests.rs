@@ -16,6 +16,14 @@ fn every_method_refuses_a_field_it_does_not_know() {
         Method::Show | Method::Entry => json!({"item":{"by":"key","value":"one"}}),
         Method::ZoteroLink => json!({"item":{"by":"key","value":"one"},"target":{"kind":"reveal"}}),
         Method::Cite => json!({"items":[{"item":item}],"output":{"kind":"key","syntax":"pandoc"}}),
+        Method::Lookup => json!({"identifier":"10.5555/invented"}),
+        Method::AddLookup => json!({"record":{"id":"one","type":"book"},"destination":{"kind":"zotero"}}),
+        Method::UndoLookup => json!({"path":"invented.bib","undo":{
+            "key":"one","file":"0".repeat(64),"offset":0,"length":1,"appended":"0".repeat(64)
+        }}),
+        Method::RetractionCheck => json!({"target":{"scope":"one","value":"10.5555/invented"}}),
+        Method::DeadLinkCheck => json!({"target":{"scope":"one","value":"https://example.invalid/"}}),
+        Method::ArchiveLink => json!({"url":"https://example.invalid/"}),
         Method::Records => json!({"records":[{"id":"one","type":"book"}],"output":{"kind":"preset","name":"apa"}}),
         Method::Project => json!({"path":"/synthetic/refs.bib","keys":[]}),
         Method::Check => json!({"document":"/synthetic/draft.md","set":"/synthetic/references.json","quotes":true}),

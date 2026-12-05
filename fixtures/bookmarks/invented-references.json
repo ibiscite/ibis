@@ -1,0 +1,27 @@
+[
+  {
+    "id": "atlas-study",
+    "citation-key": "atlas-study",
+    "type": "article-journal",
+    "title": "Synthetic cloud atlas",
+    "author": [
+      {
+        "given": "Iona",
+        "family": "Vale"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2035
+        ]
+      ]
+    },
+    "container-title": "Journal of Invented Surveys",
+    "volume": "8",
+    "page": "12–18",
+    "DOI": "10.5555/ibis-invented-atlas",
+    "URL": "https://example.org/atlas",
+    "PMID": "999000111"
+  }
+]

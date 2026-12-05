@@ -32,10 +32,10 @@ fn records_expose_identifiers_from_every_field() {
           number={arXiv:2101.00001}}");
     let ids = of_record(&records[0]);
     for id in [
-        Identifier::Doi("10.48550/arxiv.2101.00001".into()),
-        Identifier::Isbn("9780306406157".into()),
-        Identifier::Arxiv("2101.00001".into()),
-        Identifier::Pmid("12345".into()),
+        Identifier::new("doi", "10.48550/arxiv.2101.00001".into()),
+        Identifier::new("isbn", "9780306406157".into()),
+        Identifier::new("arxiv", "2101.00001".into()),
+        Identifier::new("pmid", "12345".into()),
     ] {
         assert!(ids.contains(&id), "{id:?} in {ids:?}");
     }
@@ -47,8 +47,8 @@ fn an_arxiv_eprint_is_searchable_but_never_printed() {
         "@article{a, title={A}, journal={J}, number={4}, eprint={2101.00001}, eprinttype={arxiv}}
          @techreport{b, title={B}, institution={I}, number={TR-7}, eprint={2101.00002}, archivePrefix={arXiv}}",
     );
-    assert!(of_record(&records[0]).contains(&Identifier::Arxiv("2101.00001".into())));
-    assert!(of_record(&records[1]).contains(&Identifier::Arxiv("2101.00002".into())));
+    assert!(of_record(&records[0]).contains(&Identifier::new("arxiv", "2101.00001".into())));
+    assert!(of_record(&records[1]).contains(&Identifier::new("arxiv", "2101.00002".into())));
     // Citation processors see the same item as without the eprint.
     let csl = &records[0].csl;
     assert_eq!(csl.get("number"), None);
@@ -67,9 +67,9 @@ fn extra_identifiers_require_explicit_valid_labels_and_deduplicate() {
     assert_eq!(
         of_record(&record),
         [
-            Identifier::Doi("10.48550/arxiv.2101.00001".into()),
-            Identifier::Arxiv("2101.00001".into()),
-            Identifier::Pmid("555".into())
+            Identifier::new("doi", "10.48550/arxiv.2101.00001".into()),
+            Identifier::new("arxiv", "2101.00001".into()),
+            Identifier::new("pmid", "555".into())
         ]
     );
 }

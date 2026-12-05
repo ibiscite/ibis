@@ -5,7 +5,8 @@ use ibis_core::contract::picker::PickerActionId;
 use ibis_engine::keys::Binding;
 
 /// Engine commands this picker runs from a key, and the application action each runs.
-pub const ACTIONS: [(PickerActionId, &str); 3] = [
+pub const ACTIONS: [(PickerActionId, &str); 4] = [
+    (PickerActionId::Actions, "app.actions"),
     (PickerActionId::Settings, "app.settings"),
     (PickerActionId::Copy, "app.copy"),
     (PickerActionId::ChooseLibrary, "app.choose-library"),

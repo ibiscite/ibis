@@ -28,6 +28,7 @@ pub struct RecordHit<'a> {
 pub struct PastedList<'a> {
     pub hits: Vec<RecordHit<'a>>,
     pub missing: Vec<String>,
+    pub public_links: Vec<String>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -268,6 +269,13 @@ impl SnapshotIndex {
             return Some(None);
         }
         let mut work = Work::new(query.len(), stop);
+        if let Some(value) = identifier::parse_query(query) {
+            let entry = pasted::Entry::Identifier {
+                text: query.trim(),
+                value,
+            };
+            return self.resolve_list(pasted::Entries { entries: vec![entry] }, scope, stop, false);
+        }
         let parsed = (|| {
             let known = |key: &str| self.snapshot.has_key(key);
             if let Some(raw) = pasted::raw_entries(query, &mut work, &known)?
@@ -330,7 +338,7 @@ impl SnapshotIndex {
                 for &entry in identifiers.get(id).into_iter().flatten() {
                     mark(
                         entry,
-                        if matches!(id, identifier::Identifier::Doi(_)) {
+                        if id.kind == "doi" {
                             MatchField::Doi
                         } else {
                             MatchField::Identifier
@@ -369,6 +377,7 @@ impl SnapshotIndex {
         }
         let mut hits = Vec::new();
         let mut missing = Vec::new();
+        let mut public_links = Vec::new();
         let mut missing_keys = BTreeSet::new();
         let mut missing_identifiers = BTreeSet::new();
         for (position, (entry, found)) in parsed.entries.iter().zip(matches).enumerate() {
@@ -387,6 +396,11 @@ impl SnapshotIndex {
                 };
                 if first {
                     missing.push(entry.text().to_owned());
+                    if let pasted::Entry::Identifier { value, .. } = entry
+                        && let Some(link) = value.public_link()
+                    {
+                        public_links.push(link);
+                    }
                 }
             }
             for (n, field) in found {
@@ -399,7 +413,11 @@ impl SnapshotIndex {
                 });
             }
         }
-        Some(Some(PastedList { hits, missing }))
+        Some(Some(PastedList {
+            hits,
+            missing,
+            public_links,
+        }))
     }
     /// Scope and identifiers are applied before limits; cancelled searches return no partial list.
     pub fn search(
@@ -449,12 +467,18 @@ impl SnapshotIndex {
         )
     }
 
-    /// A pasted key or exact web URL selects only the records carrying it.
-    pub fn jump(&self, query: &str, scope: SearchScope<'_>, stop: &dyn Fn() -> bool) -> Option<Vec<RecordHit<'_>>> {
+    /// An exact citation key takes precedence over interpreting the query as a paste.
+    pub fn exact_key_hits(
+        &self,
+        query: &str,
+        scope: SearchScope<'_>,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Vec<RecordHit<'_>>> {
         let query = query.trim();
-        let url =
-            (query.starts_with("https://") || query.starts_with("http://")) && !query.contains(char::is_whitespace);
-        if !url && !self.snapshot.has_key(query) {
+        if stop() {
+            return None;
+        }
+        if !self.snapshot.has_key(query) {
             return Some(Vec::new());
         }
         let exact: String = query.chars().flat_map(lower).collect();
@@ -463,29 +487,17 @@ impl SnapshotIndex {
             if n % super::STOP_CHECK_INTERVAL == 0 && stop() {
                 return None;
             }
-            if !scope.allows(entry) {
+            if !scope.allows(entry) || !entry.exact_key(&exact) {
                 continue;
             }
-            let item = &self.snapshot.objects()[entry.position];
-            let field = if entry.exact_key(&exact) {
-                MatchField::Citekey
-            } else if url
-                && matches!(&item.object, LibraryObject::Record(record)
-                if record.csl.get("URL").and_then(serde_json::Value::as_str) == Some(query))
-            {
-                MatchField::Identifier
-            } else {
-                continue;
-            };
             hits.push(RecordHit {
-                item,
+                item: &self.snapshot.objects()[entry.position],
                 score: 3000,
-                matched: vec![field],
+                matched: vec![MatchField::Citekey],
                 typo: false,
                 partial: false,
             });
         }
-        hits.sort_by_key(|hit| hit.matched[0] != MatchField::Citekey);
         Some(hits)
     }
     /// Rank only records with a playback position for an unlabelled time.

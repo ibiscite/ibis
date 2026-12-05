@@ -28,6 +28,7 @@ mod attachments;
 mod bibtex;
 /// Edits to a `.bib` file that keep every byte they do not change (decision 0055).
 pub use bibtex::edit as bibtex_edit;
+pub mod bookmarks;
 mod candidates;
 mod child;
 mod csl_json;

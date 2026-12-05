@@ -99,7 +99,7 @@ pub fn validate(writings: &[Writing]) -> Result<(), WritingError> {
         }
         let format = crate::outputs::resolve(&writing.format).map_err(|_| WritingError::Invalid)?;
         match &format {
-            OutputSpec::Csl { style } | OutputSpec::Preset { name: style }
+            OutputSpec::Csl { style } | OutputSpec::Preset { name: style } | OutputSpec::Template { name: style }
                 if style.is_empty() || style.len() > 256 || style.chars().any(char::is_control) =>
             {
                 return Err(WritingError::Invalid);

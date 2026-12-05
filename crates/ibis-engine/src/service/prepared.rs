@@ -268,7 +268,10 @@ fn sample_marked(result: CitationResult, items: usize) -> Result<CitationResult,
 /// the order it was given.
 fn resolve(request: &CitationRequest) -> Result<crate::outputs::ResolvedRequest, EngineError> {
     let mut resolved = crate::outputs::resolve_request(request)?;
-    resolved.request.keep_order |= matches!(resolved.request.output, OutputSpec::Key { .. });
+    resolved.request.keep_order |= matches!(
+        resolved.request.output,
+        OutputSpec::Key { .. } | OutputSpec::Template { .. }
+    );
     Ok(resolved)
 }
 #[derive(Debug, thiserror::Error)]

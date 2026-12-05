@@ -346,7 +346,7 @@ fn command() -> Command {
                         .value_name("FORMAT")
                         .help_heading(OUTPUT)
                         .help(format!(
-                            "Output to write: a key syntax or a common style [default: {}]; list them with: ibis outputs",
+                            "Output to write: a key syntax, a template or a common style [default: {}]; list them with: ibis outputs",
                             ibis_engine::outputs::DEFAULT
                         ))
                         .hide_possible_values(true)
@@ -631,6 +631,27 @@ fn command() -> Command {
                         .value_name("LOCALE")
                         .help("Language of the reading list, such as de-DE; default the style's own"),
                 ),
+            Method::Lookup => subcommand.about(method.docs())
+                .arg(Arg::new("identifier").value_name("DOI_OR_PMID").required(true))
+                .arg(Arg::new("style").long("style").value_name("STYLE").help("CSL style ID, default APA")),
+            Method::RetractionCheck | Method::DeadLinkCheck => subcommand.about(method.docs())
+                .group(clap::ArgGroup::new("check-target").args(["value", "library", "document"]).required(true))
+                .arg(Arg::new("value").value_name(if method == Method::RetractionCheck { "DOI" } else { "URL" }))
+                .arg(Arg::new("library").long("library").action(ArgAction::SetTrue).help("Check every open library"))
+                .arg(Arg::new("document").long("document").value_name("FILE")
+                    .value_parser(clap::value_parser!(PathBuf)).help("Check a manuscript and the references it cites")),
+            Method::ArchiveLink => subcommand.about(method.docs())
+                .arg(Arg::new("url").value_name("URL").required(true))
+                .arg(Arg::new("save").long("save").action(ArgAction::SetTrue)
+                    .help("Ask Wayback to make a public snapshot if none exists")),
+            Method::AddLookup => subcommand.about(method.docs())
+                .after_help("Read one CSL-JSON record from stdin.")
+                .group(clap::ArgGroup::new("lookup-destination").args(["bib", "to-zotero"]).required(true))
+                .arg(Arg::new("bib").long("bib").value_name("FILE").value_parser(clap::value_parser!(PathBuf)))
+                .arg(Arg::new("to-zotero").long("to-zotero").action(ArgAction::SetTrue)),
+            Method::UndoLookup => subcommand.about(method.docs())
+                .after_help("Read the undo receipt from stdin.")
+                .arg(Arg::new("bib").long("bib").value_name("FILE").value_parser(clap::value_parser!(PathBuf)).required(true)),
             Method::Styles => subcommand
                 .about("Find bundled CSL styles and citation languages")
                 .after_help("Examples:\n  ibis styles            # the common styles first\n  ibis styles nature\n  ibis styles \"gb/t 7714\"\n  ibis styles --locales")
@@ -663,7 +684,7 @@ fn command() -> Command {
                         .help("List citation languages instead of styles"),
                 ),
             Method::Outputs => subcommand
-                .about("List the outputs cite writes: key syntaxes, then the common styles")
+                .about("List the outputs cite writes: key syntaxes, templates and common styles")
                 .after_help("Each id is what --format takes. Any other bundled style: ibis styles"),
             Method::Schema => subcommand
                 .about("Print the JSON Schema of each method")
@@ -2250,6 +2271,28 @@ fn run_method<R: BufRead>(
             "page": args.get_one::<String>("page"),
             "style": args.get_one::<String>("style"),
         }),
+        Method::Lookup => {
+            json!({"identifier": args.get_one::<String>("identifier"), "style": args.get_one::<String>("style")})
+        }
+        Method::RetractionCheck | Method::DeadLinkCheck => {
+            let target = if let Some(value) = args.get_one::<String>("value") {
+                json!({"scope":"one", "value":value})
+            } else if let Some(document) = args.get_one::<PathBuf>("document") {
+                json!({"scope":"manuscript", "document":document})
+            } else {
+                json!({"scope":"library"})
+            };
+            json!({"target":target})
+        }
+        Method::ArchiveLink => json!({"url": args.get_one::<String>("url"), "save": args.get_flag("save")}),
+        Method::AddLookup => {
+            let destination = args.get_one::<PathBuf>("bib").map_or_else(
+                || json!({"kind":"zotero"}),
+                |path| json!({"kind":"bibtex", "path":path}),
+            );
+            json!({"record":stdin_json(input)?, "destination":destination})
+        }
+        Method::UndoLookup => json!({"path":args.get_one::<PathBuf>("bib"), "undo":stdin_json(input)?}),
         Method::Styles => {
             let words: Vec<&str> = args
                 .get_many::<String>("query")
@@ -2414,7 +2457,7 @@ fn output_name(output: &OutputSpec) -> String {
     match (ibis_engine::outputs::named(output), output) {
         (Some(entry), _) => entry.name.clone(),
         (None, OutputSpec::Csl { style }) => style.clone(),
-        (None, OutputSpec::Preset { name }) => name.clone(),
+        (None, OutputSpec::Preset { name } | OutputSpec::Template { name }) => name.clone(),
         (None, OutputSpec::Key { syntax, .. }) => serde_json::to_value(syntax)
             .ok()
             .and_then(|syntax| syntax.as_str().map(str::to_owned))

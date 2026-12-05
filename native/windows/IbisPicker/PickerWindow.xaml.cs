@@ -694,7 +694,8 @@ public sealed partial class PickerWindow : Window
         }
         bool warning = notice?.Kind == PickerNoticeKind.Problem || (notice is null && libraryRecovery is not null);
         SetNoticeBar(notice?.Text ?? libraryRecovery?.Text, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, action);
-        NoticeBar.IsClosable = notice is { Dismissible: true, Prompt: not null };
+        NoticeBar.IsClosable = notice is { Dismissible: true }
+            && (notice.Prompt is not null || notice.Kind == PickerNoticeKind.OnlineResult);
     }
 
     private void ClearCopyConfirmation()
