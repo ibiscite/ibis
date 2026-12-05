@@ -26,8 +26,8 @@ class Refused(Exception):
 
 
 def load_driver():
-    script = ROOT / "scripts" / "smoke-native.py"
-    spec = importlib.util.spec_from_file_location("smoke_native", script)
+    script = Path(__file__).with_name("win32.py")
+    spec = importlib.util.spec_from_file_location("ibis_win32", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -46,7 +46,7 @@ def main():
     fixture = executable.with_name("sample.bib")
     if not fixture.is_file() or fixture.read_bytes() != (ROOT / "fixtures/website/sample.bib").read_bytes():
         parser.error("sample.bib must match the repository's invented library")
-    for name in ("IbisPicker.exe", "IbisPicker.dll", "ibis.exe", "sample.bib"):
+    for name in ("IbisPicker.exe", "IbisPicker.dll", "ibis.exe", "ibis_native_ffi.dll", "sample.bib"):
         path = executable.with_name(name)
         if not path.is_file():
             parser.error(f"the stage is missing {name}")
@@ -62,7 +62,7 @@ def main():
 def run_picker(executable, profile):
     module = load_driver()
     try:
-        driver = module.Windows(executable.parent)
+        driver = module.Windows()
     except module.Unavailable as error:
         print(f"Unavailable ({error.code}): {error}")
         return 2

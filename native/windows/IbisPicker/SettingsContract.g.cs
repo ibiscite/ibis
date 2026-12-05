@@ -3,79 +3,85 @@
 
 namespace IbisPicker;
 
-internal enum SettingsAction { ChooseLibrary }
+internal sealed record Onboarding(string Back, string Done, string Next, string Progress, OnboardingStep[] Steps, string Title);
+internal sealed record OnboardingStep(OnboardingStepId Id, string Line, SettingsRow[] Rows, string Title);
+internal enum OnboardingStepId { Library, Paste, Shortcut, Try }
+internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker }
 internal abstract record SettingsBinding {
-    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction);
+    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction) => onPreference(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPreference(this);
     }
     internal sealed record Native(SettingsNative Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction) => onNative(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onNative(this);
     }
     internal sealed record Action(SettingsAction Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction) => onAction(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onAction(this);
+    }
+    internal sealed record PickerKey(PickerActionId Command) : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance }
+internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates, SettingsFile }
+internal enum SettingsChoiceStyle { Menu, Segmented }
+internal abstract record SettingsCondition {
+    internal abstract void Match(System.Action<On> onOn);
+    internal sealed record On(SettingsPreference Key) : SettingsCondition {
+        internal override void Match(System.Action<On> onOn) => onOn(this);
+    }
+}
 internal abstract record SettingsControl {
-    internal abstract void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice);
-    internal sealed record ShortcutStatus : SettingsControl {
-        internal override void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice) => onShortcutStatus(this);
+    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction);
+    internal sealed record Toggle(bool Default) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onToggle(this);
     }
-    internal sealed record LibraryList : SettingsControl {
-        internal override void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice) => onLibraryList(this);
+    internal sealed record Choice(string Default, SettingsOption[] Options, SettingsChoiceStyle Style) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onChoice(this);
     }
-    internal sealed record SearchGlyphChoice(string Default, SettingsOption[] Options) : SettingsControl {
-        internal override void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice) => onSearchGlyphChoice(this);
+    internal sealed record Shortcut(bool Recordable, string? Unavailable) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onShortcut(this);
+    }
+    internal sealed record Library : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onLibrary(this);
+    }
+    internal sealed record Status(SettingsStatusState[] States) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onStatus(this);
+    }
+    internal sealed record Text(string? Placeholder) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onText(this);
+    }
+    internal sealed record Action(string Button) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onAction(this);
     }
 }
-internal sealed record SettingsGroup(string Id, SettingsRow[] Rows, string? Title);
-internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem }
+internal sealed record SettingsGroup(string? Footer, string Id, SettingsRow[] Rows, string? Title);
+internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem, Updates, AutomaticUpdates }
 internal sealed record SettingsOption(string Id, string Label);
-internal enum SettingsPageId { General, Libraries, Appearance }
-internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, string Help, SettingsRowId Id, string Label, string[] SearchWords);
-internal enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Appearance, SearchGlyph, Density, LargerText }
-internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Title);
+internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords);
+internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
+internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
+internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Symbol, string Title);
 
 internal static partial class SettingsDeclaration {
     internal static readonly SettingsPage[] Pages = [
         new SettingsPage(
             [
                 new SettingsGroup(
-                    "opening",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.OpeningShortcut),
-                            SettingsCapability.Always,
-                            new SettingsControl.ShortcutStatus(),
-                            "shortcuts-action-open",
-                            SettingsRowId.Shortcut,
-                            "picker-native-open",
-                            ["settings-shortcut-words", "shortcuts-use-default"]
-                        )
-                    ],
-                    "settings-shortcuts"
-                )
-            ],
-            SettingsPageId.General,
-            "settings-general"
-        ),
-        new SettingsPage(
-            [
-                new SettingsGroup(
+                    null,
                     "source",
                     [
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.ChooseLibrary),
                             SettingsCapability.Always,
-                            new SettingsControl.LibraryList(),
+                            new SettingsControl.Library(),
+                            null,
+                            "picker-native-settings-library-description",
                             "picker-native-settings-library-description",
                             SettingsRowId.Library,
                             "picker-library-region",
                             [
                                 "picker-find-source-unnamed",
                                 "picker-native-settings-replace-library",
-                                "picker-native-settings-session-source",
                                 "palette-words-choose-source"
                             ]
                         )
@@ -84,67 +90,509 @@ internal static partial class SettingsDeclaration {
                 )
             ],
             SettingsPageId.Libraries,
+            "Library",
             "picker-native-settings-libraries"
         ),
         new SettingsPage(
             [
                 new SettingsGroup(
+                    null,
+                    "opening",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.OpeningShortcut),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-shortcut-edge",
+                            "settings-shortcut-edge-line",
+                            SettingsRowId.Shortcut,
+                            "picker-native-open",
+                            ["settings-shortcut-words", "shortcuts-use-default"]
+                        )
+                    ],
+                    null
+                ),
+                new SettingsGroup(
+                    null,
+                    "picker-keys",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Page),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyPage,
+                            "picker-native-edit-page",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Peek),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyPeek,
+                            "palette-peek",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Format),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyFormat,
+                            "picker-change-format",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.KeepOrder),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyKeepOrder,
+                            "picker-keep-my-order",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Undo),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyUndo,
+                            "picker-undo",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Redo),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyRedo,
+                            "picker-redo",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.StartOver),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyStartOver,
+                            "picker-native-start-over",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.ClearSearch),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyClearSearch,
+                            "picker-clear-search",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.RespondToNotice),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyRespondToNotice,
+                            "settings-key-notice-action",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.DismissNotice),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyDismissNotice,
+                            "picker-native-notice-dismiss",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Library),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyLibrary,
+                            "picker-library-region",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.OpenSource),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyOpenSource,
+                            "picker-native-open-source",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.LocateLibrary),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyLocateLibrary,
+                            "picker-native-locate-file",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.ChooseLibrary),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyChooseLibrary,
+                            "picker-choose-library-menu",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Reload),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyReload,
+                            "picker-reload-library",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.LargerText),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyLargerText,
+                            "picker-native-text-larger",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.SmallerText),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeySmallerText,
+                            "picker-native-text-smaller",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.ResetTextSize),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyResetTextSize,
+                            "picker-native-text-reset",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Settings),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeySettings,
+                            "app-tray-settings",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Actions),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyActions,
+                            "palette-actions-title",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Copy),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyCopy,
+                            "picker-native-copy-citation",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Practice),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyPractice,
+                            "setup-samples",
+                            ["settings-key-words"]
+                        )
+                    ],
+                    "settings-picker-keys"
+                )
+            ],
+            SettingsPageId.Shortcuts,
+            "Keyboard",
+            "settings-shortcuts"
+        ),
+        new SettingsPage(
+            [
+                new SettingsGroup(
+                    null,
                     "picker",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.SearchGlyph),
+                            new SettingsBinding.Preference(SettingsPreference.Density),
                             SettingsCapability.Always,
-                            new SettingsControl.SearchGlyphChoice(
-                                "bird",
+                            new SettingsControl.Choice(
+                                "comfortable",
                                 [
-                                    new SettingsOption("bird", "picker-native-search-glyph-bird"),
-                                    new SettingsOption("magnifier", "picker-native-search-glyph-magnifier"),
-                                    new SettingsOption("none", "picker-native-search-glyph-none")
-                                ]
+                                    new SettingsOption("comfortable", "general-density-comfortable"),
+                                    new SettingsOption("compact", "general-density-compact")
+                                ],
+                                SettingsChoiceStyle.Menu
                             ),
-                            "picker-native-search-glyph-help",
-                            SettingsRowId.SearchGlyph,
-                            "picker-native-search-glyph",
-                            ["picker-native-search-glyph-words"]
+                            null,
+                            "general-rows-description",
+                            "general-rows-description",
+                            SettingsRowId.Density,
+                            "picker-native-density",
+                            ["settings-density-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowAuthors),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-authors-line",
+                            "settings-row-authors-line",
+                            SettingsRowId.RowAuthors,
+                            "settings-row-authors",
+                            ["settings-row-details-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowYear),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-year-line",
+                            "settings-row-year-line",
+                            SettingsRowId.RowYear,
+                            "settings-row-year",
+                            ["settings-row-details-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowVenue),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-venue-line",
+                            "settings-row-venue-line",
+                            SettingsRowId.RowVenue,
+                            "settings-row-venue",
+                            ["settings-row-details-words"]
                         )
                     ],
                     "picker-native-settings-picker"
                 )
             ],
             SettingsPageId.Appearance,
+            "Font",
             "settings-look"
         ),
     ];
 
+    internal static readonly Onboarding Onboarding = new Onboarding(
+        "onboarding-back",
+        "onboarding-done",
+        "onboarding-next",
+        "onboarding-progress",
+        [
+            new OnboardingStep(
+                OnboardingStepId.Library,
+                "setup-sources-line",
+                [
+                    new SettingsRow(
+                        new SettingsBinding.Action(SettingsAction.ChooseLibrary),
+                        SettingsCapability.Always,
+                        new SettingsControl.Library(),
+                        null,
+                        "picker-native-settings-library-description",
+                        "picker-native-settings-library-description",
+                        SettingsRowId.Library,
+                        "picker-library-region",
+                        [
+                            "picker-find-source-unnamed",
+                            "picker-native-settings-replace-library",
+                            "palette-words-choose-source"
+                        ]
+                    )
+                ],
+                "setup-sources-title"
+            ),
+            new OnboardingStep(
+                OnboardingStepId.Paste,
+                "onboarding-paste-line",
+                [],
+                "onboarding-paste-title"
+            ),
+            new OnboardingStep(
+                OnboardingStepId.Shortcut,
+                "onboarding-shortcut-line",
+                [
+                    new SettingsRow(
+                        new SettingsBinding.Native(SettingsNative.OpeningShortcut),
+                        SettingsCapability.Always,
+                        new SettingsControl.Shortcut(true, null),
+                        null,
+                        "settings-shortcut-edge",
+                        "settings-shortcut-edge-line",
+                        SettingsRowId.Shortcut,
+                        "picker-native-open",
+                        ["settings-shortcut-words", "shortcuts-use-default"]
+                    )
+                ],
+                "onboarding-shortcut-title"
+            ),
+            new OnboardingStep(
+                OnboardingStepId.Try,
+                "onboarding-try-line",
+                [
+                    new SettingsRow(
+                        new SettingsBinding.Action(SettingsAction.OpenPicker),
+                        SettingsCapability.Always,
+                        new SettingsControl.Action("picker-native-open"),
+                        null,
+                        "onboarding-try-help",
+                        "onboarding-try-help",
+                        SettingsRowId.OpenPicker,
+                        "onboarding-try-label",
+                        []
+                    )
+                ],
+                "onboarding-try-title"
+            )
+        ],
+        "onboarding-title"
+    );
+
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
         ["en-US"] = new() {
+            ["app-tray-settings"] = "Settings…",
+            ["general-density-comfortable"] = "Comfortable",
+            ["general-density-compact"] = "Compact",
+            ["general-rows-description"] = "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
+            ["onboarding-back"] = "Back",
+            ["onboarding-done"] = "Done",
+            ["onboarding-next"] = "Continue",
+            ["onboarding-paste-line"] = "Return pastes the citation into the app you came from. Alt+Return copies it instead.",
+            ["onboarding-paste-title"] = "Ibis pastes for you",
+            ["onboarding-progress"] = "Step {IBIS_VALUE} of {IBIS_COUNT}",
+            ["onboarding-shortcut-line"] = "Press the shortcut wherever you write. Choose another if an app already uses it.",
+            ["onboarding-shortcut-title"] = "Open Ibis from any app",
+            ["onboarding-title"] = "Welcome to Ibis",
+            ["onboarding-try-help"] = "Opens Ibis, as the shortcut does.",
+            ["onboarding-try-label"] = "Search your library",
+            ["onboarding-try-line"] = "Type a few words of a title or an author, then press Enter.",
+            ["onboarding-try-title"] = "Try it",
+            ["palette-actions-title"] = "Actions",
+            ["palette-peek"] = "Peek at Reference",
             ["palette-words-choose-source"] = "library file bib zotero open switch change",
+            ["picker-change-format"] = "Change Format…",
+            ["picker-choose-library-menu"] = "Choose Library…",
+            ["picker-clear-search"] = "Clear Search",
             ["picker-find-source-unnamed"] = "Find…",
+            ["picker-keep-my-order"] = "Keep My Order",
             ["picker-library-region"] = "Library",
+            ["picker-native-copy-citation"] = "Copy Citation",
+            ["picker-native-density"] = "Row density",
+            ["picker-native-edit-page"] = "Edit Page or Locator",
+            ["picker-native-locate-file"] = "Find File…",
+            ["picker-native-notice-dismiss"] = "Dismiss Notice",
             ["picker-native-open"] = "Open Ibis",
-            ["picker-native-search-glyph"] = "Search field symbol",
-            ["picker-native-search-glyph-bird"] = "Ibis bird",
-            ["picker-native-search-glyph-help"] = "Choose the symbol shown at the start of the picker’s search field.",
-            ["picker-native-search-glyph-magnifier"] = "Magnifying glass",
-            ["picker-native-search-glyph-none"] = "None",
-            ["picker-native-search-glyph-words"] = "icon logo bird magnifier search bar",
+            ["picker-native-open-source"] = "Open Source",
             ["picker-native-settings-libraries"] = "Libraries",
             ["picker-native-settings-library-description"] = "Choose the library Ibis searches.",
             ["picker-native-settings-picker"] = "Picker",
             ["picker-native-settings-replace-library"] = "Replace Library…",
-            ["picker-native-settings-session-source"] = "Library for this session",
-            ["settings-general"] = "General",
+            ["picker-native-start-over"] = "Start Over",
+            ["picker-native-text-larger"] = "Larger Text",
+            ["picker-native-text-reset"] = "Default Text Size",
+            ["picker-native-text-smaller"] = "Smaller Text",
+            ["picker-redo"] = "Redo",
+            ["picker-reload-library"] = "Reload Library",
+            ["picker-undo"] = "Undo",
+            ["settings-density-words"] = "rows spacing compact comfortable list size",
+            ["settings-key-help"] = "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
+            ["settings-key-line"] = "Works while the picker is open.",
+            ["settings-key-notice-action"] = "Notice Action",
+            ["settings-key-words"] = "shortcut key keyboard hotkey accelerator binding",
             ["settings-look"] = "Appearance",
+            ["settings-picker-keys"] = "In the picker",
+            ["settings-row-authors"] = "Show authors",
+            ["settings-row-authors-line"] = "Each result names who wrote it under its title.",
+            ["settings-row-details-words"] = "row details byline authors year date journal venue website site show hide",
+            ["settings-row-venue"] = "Show journal or site",
+            ["settings-row-venue-line"] = "Each result names where it appeared, such as its journal or website.",
+            ["settings-row-year"] = "Show year",
+            ["settings-row-year-line"] = "Each result shows its date at the end of its row.",
+            ["settings-shortcut-edge"] = "Ctrl+Shift+Y also opens Collections in Microsoft Edge; Ibis takes it while running. Change it here if you use Collections.",
+            ["settings-shortcut-edge-line"] = "Ctrl+Shift+Y also opens Edge Collections; change it here if you use them.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
             ["settings-shortcuts"] = "Shortcuts",
-            ["shortcuts-action-open"] = "From any app",
-            ["shortcuts-refusal-unavailable"] = "Another app may be using this shortcut. Open Ibis from the Start menu.",
+            ["setup-samples"] = "Try Sample References",
+            ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
+            ["setup-sources-title"] = "Where do your references live?",
             ["shortcuts-use-default"] = "Use Default",
-            ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
             ["open"] = "Open Ibis",
             ["choose"] = "Choose Library…",
             ["settings"] = "Settings…",
             ["quit"] = "Quit Ibis",
+            ["paste"] = "Paste into {IBIS_VALUE}",
+            ["copied"] = "Copied. Press ⌘V to paste.",
+            ["copiedWithReason"] = "Copied. {IBIS_VALUE} Press ⌘V to paste.",
+            ["copiedClipboardChanged"] = "Copied. The clipboard changed since. Copy the citation again.",
+            ["pasteOff"] = "Pasting is off in Settings.",
+            ["pasteNoTarget"] = "There’s no app to paste into.",
+            ["pasteCopyOnly"] = "Automatic paste is unavailable in this app.",
+            ["pasteTargetChanged"] = "The target app or window changed.",
+            ["pasteSecureField"] = "This field hides what you type.",
+            ["pasteUnavailable"] = "Ibis couldn’t confirm where the text would go.",
+            ["pasteCtrlHeld"] = "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
+            ["pasteVHeld"] = "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
+            ["pasteCtrlAndVHeld"] = "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
         },
     };
 }

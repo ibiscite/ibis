@@ -30,6 +30,13 @@ enum ReviewState: String, CaseIterable {
 
     case reloading
     case permissionGuide = "permission-guide"
+    case settingsSearch = "settings-search"
+    case settingsUpdates = "settings-updates"
+    case settingsUpdatesReady = "settings-updates-ready"
+    case welcomeLibrary = "welcome-library"
+    case welcomePaste = "welcome-paste"
+    case welcomeShortcut = "welcome-shortcut"
+    case welcomeTry = "welcome-try"
 
     private enum Surface: String {
         case picker, settings
@@ -70,13 +77,25 @@ enum ReviewState: String, CaseIterable {
         if settingsPane != nil { return .settings }
         switch self {
         case .choose, .practice, .permission, .permissionGuide: return .firstRun
-        default: return .picker
+        default: return welcomeStep == nil ? .picker : .firstRun
+        }
+    }
+
+    /// The Welcome window's step a state shows.
+    private var welcomeStep: OnboardingStepId? {
+        switch self {
+        case .welcomeLibrary: .library
+        case .welcomePaste: .paste
+        case .welcomeShortcut: .shortcut
+        case .welcomeTry: .try
+        default: nil
         }
     }
 
     private var fixture: Fixture {
         switch self {
-        case .choose, .practice, .permission, .permissionGuide: return .none
+        case .choose, .practice, .permission, .permissionGuide,
+             .welcomeLibrary, .welcomePaste, .welcomeShortcut, .welcomeTry: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
         case .settingsEngineFailure: return .blockedProfile
@@ -84,7 +103,7 @@ enum ReviewState: String, CaseIterable {
         }
     }
 
-    private var capture: Capture { settingsPane == nil ? .rect : .window }
+    private var capture: Capture { settingsPane == nil && welcomeStep == nil ? .rect : .window }
 
     static let requested: ReviewState? = {
         let arguments = CommandLine.arguments
@@ -124,11 +143,25 @@ enum ReviewState: String, CaseIterable {
 
     private var settingsPane: SettingsPane? {
         switch self {
-        case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast: .general
+        case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
+             .settingsSearch: .general
         case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .appearance
         case .settingsLibrary, .settingsLibraryLarger: .libraries
+        case .settingsUpdates, .settingsUpdatesReady: .updates
         default: nil
         }
+    }
+
+    /// An invented updater for the Updates review states: builds without Sparkle have none.
+    var updateStatus: UpdateStatus? {
+        let phase: UpdateStatus.Phase
+        switch self {
+        case .settingsUpdates: phase = .downloading(version: "0.5", fraction: 0.4)
+        case .settingsUpdatesReady: phase = .ready(version: "0.5")
+        default: return nil
+        }
+        return UpdateStatus(phase: phase, automatic: true, check: { false }, install: {}, restart: { false },
+                            canRestart: { true }, setAutomatic: { _ in })
     }
 
     private var largerSettings: Bool {
@@ -138,7 +171,7 @@ enum ReviewState: String, CaseIterable {
         }
     }
 
-    func run(panel: PickerPanel, settings: NativeSettingsWindow) async {
+    func run(panel: PickerPanel, settings: NativeSettingsWindow, welcome: () -> WelcomeWindow) async {
         trace("start")
         // Every shot on the built-in display, at its 2x scale.
         let screen = NSScreen.screens.first { screen in
@@ -178,6 +211,22 @@ enum ReviewState: String, CaseIterable {
             }
             return
         }
+        if let welcomeStep {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            let welcome = welcome()
+            welcome.showWindow(nil)
+            welcome.progress.index = welcome.progress.steps.firstIndex { $0.id == welcomeStep } ?? 0
+            guard let window = welcome.window else { return }
+            if let area = screen?.visibleFrame {
+                window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
+                                              y: area.midY - window.frame.height / 2))
+            }
+            await waitFor("the Welcome window to load", timeout: .seconds(30)) { welcome.loadForReview() }
+            _ = await readyWindows { [window] }
+            report("\(window.windowNumber)")
+            return
+        }
         if let settingsPane {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
@@ -207,6 +256,11 @@ enum ReviewState: String, CaseIterable {
                 }
                 settings.useLargerTextForReview()
                 await waitFor("Larger Text to apply", timeout: .seconds(30)) { settings.reviewTextSize == true }
+            }
+            if self == .settingsSearch {
+                // A query that finds rows on more than one pane.
+                settings.searchForReview("paste")
+                await waitFor("search results") { !settings.reviewMatches.isEmpty }
             }
             _ = await readyWindows { [window] }
             report("\(window.windowNumber)")

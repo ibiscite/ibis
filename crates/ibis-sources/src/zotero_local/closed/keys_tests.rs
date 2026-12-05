@@ -78,6 +78,16 @@ fn better_bibtex_files_that_cannot_be_copied_never_fail_the_library() {
 }
 
 #[test]
+fn a_store_zotero_8_has_not_taken_over_says_its_keys_are_not_moved_yet() {
+    let dir = fixture(8);
+    last_run(dir.path(), "8.0.1");
+    store(dir.path(), KEYS);
+    let snapshot = read(dir.path());
+    assert!(snapshot.better_bibtex_unknown && snapshot.better_bibtex_unmoved);
+    assert_eq!(keys(&snapshot), [Vec::<String>::new(), vec![]]);
+}
+
+#[test]
 fn read_only_keys_fill_only_items_without_their_own_key() {
     let dir = fixture(8);
     last_run(dir.path(), "8.0.1");

@@ -2,7 +2,7 @@ use super::{PickerStatus, word};
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::{
     NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction, PickerNoticeCopyReason,
-    PickerNoticeKind,
+    PickerNoticeKind, PickerProblemKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -14,7 +14,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
             .as_ref()
             .and_then(|status| status.fix)
             .map(|fix| fix.label_id()),
-        Some(PickerNoticeAction::StartOver) => Some("picker-native-start-over"),
+        Some(PickerNoticeAction::Undo) => Some("picker-undo"),
         Some(PickerNoticeAction::Respond) => match notice.prompt {
             Some(NoticePrompt::OpenAtLogin) => Some("picker-native-login-offer-turn-on"),
             Some(NoticePrompt::RestartToUpdate) => Some("picker-native-notice-restart-action"),
@@ -23,7 +23,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
         None => None,
     };
     notice.command = match notice.action {
-        Some(PickerNoticeAction::StartOver) => Some(PickerActionId::StartOver),
+        Some(PickerNoticeAction::Undo) => Some(PickerActionId::Undo),
         Some(PickerNoticeAction::Respond) => Some(PickerActionId::RespondToNotice),
         Some(PickerNoticeAction::Fix) => notice
             .status
@@ -36,6 +36,8 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
                 PickerFix::ClearSearch => PickerActionId::ClearSearch,
                 PickerFix::ChooseFormat => PickerActionId::Format,
                 PickerFix::EditLocator | PickerFix::EditCitation => PickerActionId::Page,
+                PickerFix::OpenZotero => PickerActionId::OpenSource,
+                PickerFix::AllowPaste => PickerActionId::AllowPaste,
             }),
         None => None,
     };
@@ -60,7 +62,8 @@ pub(super) fn removal(text: String) -> PickerNotice {
     PickerNotice {
         text,
         kind: PickerNoticeKind::Removal,
-        action: None,
+        // A button the shell keeps in view however long the reference's name is.
+        action: Some(PickerNoticeAction::Undo),
         action_label: None,
         command: None,
         status: None,
@@ -93,7 +96,8 @@ pub(super) fn resumed(text: String) -> PickerNotice {
     PickerNotice {
         text,
         kind: PickerNoticeKind::ResumedDraft,
-        action: Some(PickerNoticeAction::StartOver),
+        // Start Over lives in the menu only.
+        action: None,
         action_label: None,
         command: None,
         status: None,
@@ -116,13 +120,27 @@ pub(super) fn copy_notice(reason: PickerNoticeCopyReason, language: Language) ->
         PickerNoticeCopyReason::SelectionNotShown => "picker-native-paste-selection-not-shown",
         PickerNoticeCopyReason::Unavailable => "picker-native-paste-unavailable",
     };
+    let text = word(language, key, &[]);
+    // Only the person can allow pasting; the notice offers the way.
+    let allow = matches!(
+        reason,
+        PickerNoticeCopyReason::NoPermission | PickerNoticeCopyReason::AccessibilityRequired
+    );
+    let status = allow.then(|| PickerStatus {
+        kind: PickerProblemKind::PasteNotAllowed.kind(),
+        cause: PickerProblemKind::PasteNotAllowed,
+        subject: None,
+        text: text.clone(),
+        fix: Some(PickerFix::AllowPaste),
+        item: None,
+    });
     PickerNotice {
-        text: word(language, key, &[]),
+        text,
         kind: PickerNoticeKind::Copy,
-        action: None,
+        action: allow.then_some(PickerNoticeAction::Fix),
         action_label: None,
         command: None,
-        status: None,
+        status,
         dismissible: false,
         prompt: None,
         opening: 0,
@@ -202,6 +220,13 @@ impl NoticeMemory {
         !self.previous_opening_offered && self.retired.is_empty()
     }
 
+    /// A restart is answered for one update only. Once the app stops offering
+    /// one, Ibis runs that update, and the next update may offer a restart
+    /// again. True when this forgets an answer, so the caller saves it.
+    pub fn offered(&mut self, offers: &[NoticePrompt]) -> bool {
+        !offers.contains(&NoticePrompt::RestartToUpdate) && self.retired.remove(&NoticePrompt::RestartToUpdate)
+    }
+
     pub fn record(&mut self, prompt: NoticePrompt, feedback: NoticeFeedback) {
         if prompt != NoticePrompt::ShorthandTip {
             self.previous_opening_offered = true;
@@ -270,6 +295,29 @@ mod tests {
         assert_eq!(second.choose(restart(), "", &memory), None);
         let mut third = NoticeOpening::begin(&mut memory);
         assert_eq!(third.choose(restart(), "", &memory), Some("restart"));
+    }
+
+    #[test]
+    fn a_dismissed_restart_returns_for_the_next_update() {
+        let mut memory = NoticeMemory::default();
+        memory.record(RestartToUpdate, NoticeFeedback::Dismissed);
+        memory.record(OpenAtLogin, NoticeFeedback::Dismissed);
+        // While the same update waits, the answer stands.
+        assert!(!memory.offered(&[RestartToUpdate, OpenAtLogin]));
+        let restart = || NoticeCandidates {
+            offers: vec![(RestartToUpdate, "restart")],
+            ..Default::default()
+        };
+        memory.previous_opening_offered = false;
+        assert_eq!(NoticeOpening::begin(&mut memory).choose(restart(), "", &memory), None);
+        // Ibis restarted into it: the app offers no restart, so the next update may.
+        assert!(memory.offered(&[OpenAtLogin]));
+        assert!(!memory.offered(&[]));
+        assert_eq!(memory.retired, BTreeSet::from([OpenAtLogin]));
+        assert_eq!(
+            NoticeOpening::begin(&mut memory).choose(restart(), "", &memory),
+            Some("restart")
+        );
     }
 
     #[test]

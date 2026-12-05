@@ -1,16 +1,8 @@
 name: Native Mac installed update
 
+# Pull requests run only the fast Linux checks, and macOS runners are the
+# merge queue's bottleneck, so the installed update runs after each merge.
 on:
-  pull_request:
-    paths:
-      - 'native/macos/**'
-      - 'crates/ibis-native-ffi/**'
-      - 'scripts/native-macos.sh'
-      - 'scripts/macos-sign.sh'
-      - 'scripts/sparkle.sh'
-      - 'scripts/sign-sparkle-nightly.mjs'
-      - 'scripts/mac-update-e2e.*'
-      - '.github/workflows/mac-update-e2e.yml'
   push:
     branches: [main]
 
@@ -32,5 +24,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
+          # Pull request caches are never shared; they only evict main's.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build, install and update Ibis
         run: bash scripts/mac-update-e2e.sh

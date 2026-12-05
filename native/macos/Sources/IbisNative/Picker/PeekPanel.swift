@@ -59,7 +59,7 @@ private struct PeekView: View {
         VStack(alignment: .leading, spacing: grid.rowInset) {
             Label(row.kindLabel, systemImage: row.kind.symbol)
                 .pickerText(.heading, grid)
-            Text(row.title ?? PickerWords.text(.untitled))
+            Text(row.title)
                 .pickerText(.panelTitle, grid)
                 .fixedSize(horizontal: false, vertical: true)
             if !row.authors.isEmpty {

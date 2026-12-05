@@ -21,7 +21,7 @@ use ibis_core::contract::{
     Fingerprint, ItemOutcome, ItemRef, KeySyntax, LocatorTerm, OutputSpec,
 };
 use ibis_core::contract::{
-    Cite, LibraryObject, MAX_TEXT_BYTES, Manuscript, Place, ScanProblem, SnapshotObject, TextKind,
+    Cite, Cited, LibraryObject, MAX_TEXT_BYTES, Manuscript, Place, ScanFinding, ScanProblem, SnapshotObject, TextKind,
 };
 use ibis_sources::document::Refusal;
 use schemars::JsonSchema;
@@ -44,7 +44,7 @@ const CSL_JSON: OutputSpec = OutputSpec::Key {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckRequest {
-    /// The manuscript: Markdown, Quarto, R Markdown, LaTeX or Typst.
+    /// The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument.
     pub document: PathBuf,
     /// A reference set (a CSL-JSON file `export` wrote) the cited records
     /// must still match: a lock file for co-authors and builds.
@@ -60,7 +60,7 @@ pub struct CheckRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportRequest {
-    /// The manuscript: Markdown, Quarto, R Markdown, LaTeX or Typst.
+    /// The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument.
     pub document: PathBuf,
     /// A record export from `outputs`: `csl-json` writes a reference set.
     pub output: OutputSpec,
@@ -113,10 +113,34 @@ pub struct Checked {
     pub read: Read,
 }
 
+/// What a manuscript is written in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ManuscriptKind {
+    Markdown,
+    Latex,
+    Typst,
+    /// A Word file with Pandoc markers such as `[@key, p. 4]` in its body.
+    /// Its places count the body's paragraphs as lines.
+    Docx,
+    /// An OpenDocument text, read as a Word file is.
+    Odt,
+}
+
+impl From<TextKind> for ManuscriptKind {
+    fn from(kind: TextKind) -> Self {
+        match kind {
+            TextKind::Markdown => Self::Markdown,
+            TextKind::Latex => Self::Latex,
+            TextKind::Typst => Self::Typst,
+        }
+    }
+}
+
 /// What reading a manuscript found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Read {
-    pub kind: TextKind,
+    pub kind: ManuscriptKind,
     /// Citations read.
     pub citations: usize,
     /// Different keys cited.
@@ -205,6 +229,9 @@ pub enum Problem {
     QuotePageUnknown,
     /// The cited reference has no attachment whose text could be read.
     QuoteUnchecked,
+    /// A quotation is cited without a page or other locator, which every
+    /// common style asks for.
+    QuoteWithoutLocator,
 }
 
 impl From<ScanProblem> for Problem {
@@ -233,7 +260,7 @@ fn key_problem(failure: &EngineError) -> Problem {
 /// A manuscript's citations, and which of its keys the libraries hold.
 struct Scanned {
     state: Arc<State>,
-    kind: TextKind,
+    kind: ManuscriptKind,
     manuscript: Manuscript,
     /// Each different key, in first-citation order, with the key its record
     /// goes by now, or why the libraries cannot give it.
@@ -318,21 +345,69 @@ fn write_export(input: &Path, destination: &Path, bytes: &[u8], cancel: &Cancell
 }
 
 impl Engine {
-    /// Read `document` and look up every key it cites.
+    /// Read `document` and look up every key it cites. Word and OpenDocument
+    /// files are read by the same child that `ibis format` uses.
     fn scan_manuscript(&self, document: &Path, cancel: &Cancellation) -> Result<Result<Scanned, Refusal>, EngineError> {
-        let Some(kind) = TextKind::of(document) else {
+        let Some(reader) = &self.documents else {
+            return Ok(Err(Refusal::Unavailable));
+        };
+        if let Some(kind) = TextKind::of(document) {
+            return match ibis_sources::document::read_text(document, MAX_TEXT_BYTES as u64, stop(cancel)) {
+                Ok(text) => self.scan(kind, &text, cancel),
+                Err(refusal) => {
+                    cancel.check()?;
+                    Ok(Err(refusal))
+                }
+            };
+        }
+        let Some(kind) = ibis_sources::document::Kind::of(document) else {
             return Ok(Err(Refusal::Unsupported));
         };
-        if self.documents.is_none() {
-            return Ok(Err(Refusal::Unavailable));
-        }
-        match ibis_sources::document::read_text(document, MAX_TEXT_BYTES as u64, stop(cancel)) {
-            Ok(text) => self.scan(kind, &text, cancel),
-            Err(refusal) => {
-                cancel.check()?;
-                Ok(Err(refusal))
-            }
-        }
+        let read = ibis_sources::document::read(document, ibis_sources::document::MAX_OFFICE_BYTES, stop(cancel))
+            .and_then(|bytes| reader.scan_office(&bytes, &*stop(cancel)));
+        cancel.check()?;
+        let office = match read {
+            Ok(office) if office.kind == kind => office,
+            Ok(_) => return Ok(Err(Refusal::Unsupported)),
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let place = |place: &ibis_sources::document::OfficePlace| Place {
+            line: place.paragraph,
+            column: place.column,
+        };
+        let manuscript = Manuscript {
+            citations: office
+                .citations
+                .iter()
+                .map(|cited| Cited {
+                    place: place(&cited.place),
+                    narrative: cited.narrative,
+                    cites: cited.cites.clone(),
+                    quote: cited.quote.clone(),
+                })
+                .collect(),
+            problems: office
+                .problems
+                .iter()
+                .filter_map(|problem| match problem.issue {
+                    ibis_sources::document::OfficeIssue::Marker { problem: kind }
+                        if problem.place.part == ibis_sources::document::Part::Body =>
+                    {
+                        Some(ScanFinding {
+                            place: place(&problem.place),
+                            kind,
+                        })
+                    }
+                    _ => None,
+                })
+                .collect(),
+            cites_everything: false,
+        };
+        let kind = match kind {
+            ibis_sources::document::Kind::Docx => ManuscriptKind::Docx,
+            ibis_sources::document::Kind::Odt => ManuscriptKind::Odt,
+        };
+        self.resolve(kind, manuscript, cancel)
     }
 
     /// Scan a manuscript's text in the document child and look up every key it cites.
@@ -342,10 +417,19 @@ impl Engine {
         };
         let read = reader.scan_text(kind, text, &*stop(cancel));
         cancel.check()?;
-        let manuscript = match read {
-            Ok(manuscript) => manuscript,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
+        match read {
+            Ok(manuscript) => self.resolve(kind.into(), manuscript, cancel),
+            Err(refusal) => Ok(Err(refusal)),
+        }
+    }
+
+    /// Look up every key a manuscript cites, and name what is wrong.
+    fn resolve(
+        &self,
+        kind: ManuscriptKind,
+        manuscript: Manuscript,
+        cancel: &Cancellation,
+    ) -> Result<Result<Scanned, Refusal>, EngineError> {
         let state = self.state()?;
         let snapshot = state.index.snapshot();
         let mut findings: Vec<Finding> = manuscript
@@ -402,6 +486,21 @@ impl Engine {
                 });
             }
         }
+        // A quotation needs to say where it is in the reference.
+        for cited in &manuscript.citations {
+            if cited.quote.is_some()
+                && let Some(first) = cited.cites.first()
+                && cited.cites.iter().all(|cite| cite.locator.is_none())
+            {
+                findings.push(Finding {
+                    place: Some(cited.place),
+                    key: Some(first.key.clone()),
+                    current: None,
+                    problem: Problem::QuoteWithoutLocator,
+                    pages: Vec::new(),
+                });
+            }
+        }
         findings.sort_by_key(|finding| finding.place);
         Ok(Ok(Scanned {
             state,
@@ -433,6 +532,18 @@ impl Engine {
             }),
         };
         self.checked(scanned, set, request.quotes, cancel)
+    }
+
+    /// Check the manuscript at `document` against a reference set's records,
+    /// sent rather than read from a file. Quotations are not looked up.
+    pub fn check_file(
+        &self,
+        document: &Path,
+        set: Option<Vec<Value>>,
+        cancel: &Cancellation,
+    ) -> Result<health::Checked<CheckResult>, EngineError> {
+        let scanned = self.scan_manuscript(document, cancel)?;
+        self.checked(scanned, set.map(Ok), false, cancel)
     }
 
     /// Check a manuscript's text, sent rather than read from a file, and
@@ -851,12 +962,14 @@ fn by_key(text: &str) -> BTreeMap<String, Value> {
 }
 
 mod copy;
+mod fields;
 mod format;
+pub use fields::{
+    Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult,
+    KeptField, KeptReason,
+};
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 
 #[cfg(test)]
 #[path = "document_tests.rs"]
 mod tests;
-
-mod word;
-pub use word::{WordEdit, WordError, WordReport, WordSelection};

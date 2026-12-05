@@ -42,9 +42,10 @@ mod reading;
 mod share;
 mod shorthand;
 pub use document::{
-    CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Finding, FormatIssue,
-    FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, Problem as DocumentProblem,
-    Read as DocumentRead, Which, WordEdit, WordError, WordReport, WordSelection,
+    CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Field, FieldCite, FieldEdit,
+    FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
+    FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField, KeptReason, ManuscriptKind,
+    Problem as DocumentProblem, Read as DocumentRead, Which,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
@@ -223,6 +224,7 @@ pub enum Reply {
     Read(health::Checked<ReadResult>),
     FindIn(health::Checked<FindInResult>),
     Share(health::Checked<ShareResult>),
+    Fields(FieldsResult),
     Styles(StylesResult),
     Outputs(crate::outputs::OutputsResult),
     Schema(Vec<answers::MethodSchema>),
@@ -529,6 +531,25 @@ impl Engine {
     /// only read a profile choice affects.
     pub fn zotero_read_closed(&self) -> bool {
         self.resources.read_closed()
+    }
+    /// The libraries, by name, whose references answer to this key.
+    pub fn key_sources(&self, key: &str) -> Result<Vec<String>, EngineError> {
+        let state = self.state()?;
+        let sources = self.shared.sources.recover_lock();
+        let mut names = Vec::new();
+        for item in state.index.snapshot().objects() {
+            if let LibraryObject::Record(record) = &item.object
+                && record.answers_to(key)
+                && let Some(info) = state.libraries.get(&record.id.library)
+            {
+                let name = library_name(info, sources.file_path(&record.id.library).as_deref());
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        names.sort();
+        Ok(names)
     }
     pub fn libraries(&self) -> Result<LibrariesResult, EngineError> {
         Ok(self.libraries_checked()?.value)
@@ -1161,6 +1182,32 @@ fn ensure_budget(value: &impl Serialize) -> Result<(), EngineError> {
         .map(|_| ())
         .map_err(|_| error(ErrorCode::ResourceLimit))
 }
+/// A library's file name, or its kind when it has none worth showing.
+fn library_name(info: &LibraryInfo, path: Option<&std::path::Path>) -> String {
+    if let Some(ZoteroLibrary::Group(id)) = info.zotero {
+        return format!("Zotero group {id}");
+    }
+    let name: String = path
+        .and_then(std::path::Path::file_name)
+        .map(|name| name.to_string_lossy())
+        .unwrap_or_default()
+        .chars()
+        .filter(|&ch| !ibis_core::model::is_hidden(ch) && !ch.is_control())
+        .take(120)
+        .collect();
+    if !name.trim().is_empty() {
+        return name;
+    }
+    match info.kind {
+        LibraryKind::File => "Bibliography file",
+        LibraryKind::Zotero => "Zotero",
+        LibraryKind::Snapshot => "Library",
+        LibraryKind::Adapter => "Reference manager",
+        LibraryKind::Folder => "PDF folder",
+    }
+    .to_owned()
+}
+
 fn select<'a>(
     snapshot: &'a Snapshot,
     libraries: &BTreeMap<LibraryId, LibraryInfo>,
@@ -1192,7 +1239,14 @@ fn select<'a>(
                     error(ErrorCode::NotFound)
                 }
             })?;
-            if matches.next().is_some() {
+            // Copies of one work in several libraries resolve to the first; only
+            // different works make the key ambiguous.
+            let LibraryObject::Record(first) = &found.object else {
+                unreachable!("only records answer to keys")
+            };
+            if matches
+                .any(|other| !matches!(&other.object, LibraryObject::Record(other) if first.same_work_as(other, key)))
+            {
                 return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
             }
             Ok(found)

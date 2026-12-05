@@ -62,7 +62,7 @@ struct PickerView: View {
                 if let empty = store.screen?.empty {
                     Divider().frame(height: 1)
                     EmptyStateView(state: empty, store: store, grid: grid)
-                        .frame(height: store.emptyViewport(empty.kind, in: geometry.size, grid: grid))
+                        .frame(height: store.emptyViewport(in: geometry.size, grid: grid))
                         .anchor(.results)
                 } else if store.showsList {
                     Divider().frame(height: 1)
@@ -122,16 +122,13 @@ private struct SearchHeader: View {
         let label = PickerWords.text(.search)
         let placeholder = store.screen.map { $0.searchPrompt ?? "" } ?? label
         HStack(spacing: 0) {
-            if store.searchGlyph != .none {
-                SearchFieldGlyph(kind: store.searchGlyph, grid: grid)
-                    .contentShape(Rectangle())
-                    .gesture(drag)
-                    .simultaneousGesture(LongPressGesture().onEnded { _ in store.panel?.resetPosition() },
-                                         isEnabled: store.searchGlyph == .bird)
-                    .allowsWindowActivationEvents()
-                    .anchor(.glyph)
-                    .padding(.trailing, grid.title - grid.edge - grid.icon)
-            }
+            SearchFieldGlyph(grid: grid)
+                .contentShape(Rectangle())
+                .gesture(drag)
+                .simultaneousGesture(LongPressGesture().onEnded { _ in store.panel?.resetPosition() })
+                .allowsWindowActivationEvents()
+                .anchor(.glyph)
+                .padding(.trailing, grid.title - grid.edge - grid.icon)
             NativeTextField(
                 text: store.query,
                 selectAllOnChange: store.selectionSeed,
@@ -160,26 +157,16 @@ private struct SearchHeader: View {
     }
 }
 
-/// The search field's symbol in the icon column, centred above the rows'
-/// symbols: the colour bird by default, or the magnifying glass (Settings ›
-/// Appearance). With none, the query starts on the grid's edge.
+/// The search field's colour bird in the icon column, centred above the rows' symbols.
 struct SearchFieldGlyph: View {
-    let kind: SearchGlyph
     let grid: PickerGrid
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Group {
-            switch kind {
-            case .bird:
-                if let image = PickerArt.image(scheme == .dark ? "pickerMark-dark" : "pickerMark") {
-                    Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-                        .frame(height: 28 * grid.s)
-                }
-            case .magnifier:
-                Image(systemName: "magnifyingglass").pickerText(.query, grid)
-            case .none:
-                EmptyView()
+            if let image = PickerArt.image(scheme == .dark ? "pickerMark-dark" : "pickerMark") {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                    .frame(height: 28 * grid.s)
             }
         }
         .frame(width: grid.icon)
@@ -377,28 +364,23 @@ struct ResultRow: View {
 
     func titleLine(hovered: Bool) -> some View {
         let actionCount = (actions.toggle == nil ? 0 : 1) + (actions.peek == nil ? 0 : 1)
-        let showsActions = hovered && actionCount > 0
         let actionWidth = CGFloat(actionCount) * HoverButton.width(grid) + CGFloat(max(0, actionCount - 1)) * actionGap
-        return Text(row.title ?? PickerWords.text(.untitled))
-            .pickerText(.title, grid, selected: emphasized)
-            .lineLimit(1)
-            .anchor(.rowTitle, if: marksColumns)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 18 * grid.s)
-            .mask {
-                HStack(spacing: 0) {
-                    Rectangle().fill(.white)
-                    if showsActions {
-                        LinearGradient(colors: [.white, .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: 16 * grid.s)
-                        Color.clear.frame(width: actionWidth)
-                    }
-                }
+        // The buttons keep their own room beside the title, so they never cover its words and
+        // the title does not move when they appear. The tooltip holds the whole title.
+        return HStack(spacing: actionGap) {
+            Text(row.title)
+                .pickerText(.title, grid, selected: emphasized)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .anchor(.rowTitle, if: marksColumns)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if hovered, actionCount > 0 {
+                hoverButtons.fixedSize()
+            } else if actionCount > 0 {
+                Color.clear.frame(width: actionWidth, height: 1)
             }
-            // The actions sit over the already-sized title line.
-            .overlay(alignment: .trailing) {
-                if showsActions { hoverButtons }
-            }
+        }
+        .frame(height: 18 * grid.s)
     }
 
     private var actionGap: CGFloat { 6 * grid.s }
@@ -419,7 +401,7 @@ struct ResultRow: View {
     }
 
     private var tooltip: String {
-        let parts: [String] = [row.title ?? "", row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
+        let parts: [String] = [row.title, row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -437,7 +419,7 @@ struct ResultRow: View {
     }
 
     var spokenLabel: String {
-        var parts = [row.title ?? PickerWords.text(.untitled)] + row.authors
+        var parts = [row.title] + row.authors
         parts += [row.journal, bylineKind, note].compactMap { $0 }
         parts += row.matchReasons
         if let date = row.dateText { parts.append(date) }
@@ -559,7 +541,7 @@ private struct EmptyStateView: View {
                     Text(state.title).pickerText(.panelTitle, grid)
                     if let detail = state.detail { Text(detail).pickerText(.quiet, grid) }
                     HStack(spacing: 12 * grid.s) { actions }
-                        .font(grid.textFont(.body))
+                        .pickerText(.body, grid)
                 }
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, grid.edge)
@@ -579,9 +561,9 @@ private struct EmptyStateView: View {
         } description: {
             if let detail = state.detail { Text(detail).pickerText(.quiet, grid) }
         } actions: {
-            actions.font(grid.textFont(.body))
+            actions.pickerText(.body, grid)
         }
-        .controlSize(grid.controlSize)
+        .controlSize(grid.s >= 1.4 ? .large : .regular)
         // A library file dragged from Finder opens as the chooser would open it.
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard state.kind == .choose || state.kind == .practiceOffer, let provider = providers.first else { return false }
@@ -594,22 +576,14 @@ private struct EmptyStateView: View {
     }
 
     @ViewBuilder private var actions: some View {
-        // Return runs the primary only when the engine says so; only then is it the default button.
         if let primary = state.primary {
-            if state.returnRunsPrimary {
-                Button(primary.label) { store.run(primary.id) }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!primary.enabled)
-            } else {
-                Button(primary.label) { store.run(primary.id) }
-                    .buttonStyle(.bordered)
-                    .disabled(!primary.enabled)
+            PickerTextAction(primary.label, grid: grid, style: store.isKey ? .prominent : .bordered) {
+                store.run(primary.id)
             }
+            .disabled(!primary.enabled)
         }
         if let secondary = state.secondary {
-            Button(secondary.label) { store.run(secondary.id) }
-                .buttonStyle(.bordered)
+            PickerTextAction(secondary.label, grid: grid) { store.run(secondary.id) }
                 .disabled(!secondary.enabled)
         }
     }
@@ -641,7 +615,7 @@ private struct Footer: View {
 
     var body: some View {
         HStack(spacing: 12 * grid.s) {
-            PickerMenuButton(formatName, grid: grid, perform: store.openFormatMenu)
+            PickerTextAction(formatName, grid: grid, style: .menu, perform: store.openFormatMenu)
                 .disabled(!store.canRun(.format))
                 .pickerKeyboardFocus(enabled: canHoldFocus(.format),
                                      activate: store.openFormatMenu)
@@ -680,11 +654,10 @@ private struct Footer: View {
             .pickerKeyboardFocus(activate: store.openActionsMenu)
             .fixedSize()
             .focused(focus, equals: .actions)
-            .help(PickerActionKey.help(PickerWords.text(.actionsTitle), glyph: "⌘K"))
+            .help(PickerActionKey.help(PickerWords.text(.actionsTitle), glyph: store.key(for: .actions)?.glyph))
             .accessibilityLabel(PickerWords.text(.actionsTitle))
             .anchor(.actions)
         }
-        // Buttons draw their own ink; the citation sets its own.
         .font(grid.textFont(.body))
         .controlSize(grid.controlSize)
         .padding(.leading, grid.edge)
@@ -697,7 +670,6 @@ private struct Footer: View {
         store.deliver(copyOnly: store.optionHeld)
     }
 
-    /// The window's default button: Return delivers what it names.
     private func deliveryButton(_ title: String) -> some View {
         Button(action: deliver) {
             Label {
@@ -705,12 +677,14 @@ private struct Footer: View {
             } icon: {
                 if let icon = store.destinationIcon {
                     Image(nsImage: icon).resizable().frame(width: 16 * grid.s, height: 16 * grid.s)
+                        .accessibilityHidden(true)
                 }
             }
         }
         .buttonStyle(.borderedProminent)
         .keyboardShortcut(.defaultAction)
         .fixedSize()
+        .help([store.deliveryTitle, store.deliveryKey].compactMap { $0 }.joined(separator: "  "))
         .disabled(!store.canRun(store.optionHeld ? .copy : .deliver))
         .accessibilityLabel(store.deliveryTitle)
         .accessibilityHint(store.action(store.optionHeld ? .copy : .deliver)?.refusal?.text ?? PickerWords.text(.returnKey))
@@ -744,7 +718,7 @@ private struct CitationPreview: View {
                 .accessibilityLabel(PickerWords.text(.token, preview.text))
             }
             if store.canHoldFocus(.references, focused: focus.wrappedValue) {
-                PickerMenuButton(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid,
+                PickerTextAction(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid, style: .menu,
                                  perform: store.openCitationMenu)
                 .pickerKeyboardFocus()
                 .focused(focus, equals: .references)

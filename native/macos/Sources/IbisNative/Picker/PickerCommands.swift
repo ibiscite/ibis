@@ -8,12 +8,13 @@ extension PickerStore {
     }
 
     func key(for id: PickerActionId) -> PickerActionKey? {
-        PickerActionKey(action(id)?.macosKey)
+        PickerActionKey(action(id)?.keys.first)
     }
 
     func matchingAction(_ character: String?, modifiers: NSEvent.ModifierFlags) -> PickerActionId? {
         screen?.actions.first { action in
-            action.group != nil && PickerActionKey(action.macosKey)?.matches(character, modifiers: modifiers) == true
+            (action.group != nil || action.id == .actions)
+                && action.keys.contains { PickerActionKey($0)?.matches(character, modifiers: modifiers) == true }
         }?.id
     }
 
@@ -35,10 +36,25 @@ extension PickerStore {
         return [notice.command, notice.dismissible ? .dismissNotice : nil].compactMap { $0 }
     }
 
+    /// The notice's buttons that can act now.
+    var shownNoticeCommands: [PickerActionId] {
+        noticeCommands.filter { canHoldFocus(.notice($0), focused: nil) }
+    }
+
+    func noticeHeight(_ grid: PickerGrid) -> CGFloat {
+        guard let text = engineNotice?.text ?? clientProblem else { return 0 }
+        let commands = engineNotice == nil ? [] : shownNoticeCommands
+        // The close button is a symbol, except on the login offer, where it reads Not Now.
+        let dismiss = commands.contains(.dismissNotice) && engineNotice?.prompt != .openAtLogin
+        let titled = commands.filter { $0 != .dismissNotice || !dismiss }.map { title($0) }
+        return PickerNoticeLine.height(text: text, actions: titled, dismiss: dismiss, grid: grid,
+                                       width: panel.map { $0.frame.width > 0 ? $0.frame.width : grid.width } ?? grid.width)
+    }
+
     @discardableResult
     func run(_ command: PickerCommand, repeating: Bool = false) -> Bool {
         guard canRun(command) else { return false }
-        if repeating, command != .largerText, command != .smallerText { return true }
+        if repeating { return true }
         if let notice = engineNotice, notice.command == command {
             actOnNotice(notice)
             return true
@@ -61,12 +77,15 @@ extension PickerStore {
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()
         case .reload: reload()
-        case .largerText: changeSize(10)
-        case .smallerText: changeSize(-10)
+        case .largerText: changeSize(1)
+        case .smallerText: changeSize(-1)
+        case .resetTextSize: resetSize()
         case .settings: panel?.openSettings?()
+        case .actions: openActionsMenu()
         case .practice: startPractice()
         case .copy: deliver(copyOnly: true)
         case .deliver: deliver()
+        case .allowPaste: PermissionHelper.shared.show()
         }
         return true
     }
@@ -79,6 +98,8 @@ extension PickerStore {
         case .clearSearch: clearSearch()
         case .chooseFormat: openFormatMenu()
         case .editLocator, .editCitation: edit(status.item)
+        case .openZotero: panel?.openSource()
+        case .allowPaste: PermissionHelper.shared.show()
         case nil: break
         }
     }
@@ -122,7 +143,7 @@ extension PickerStore {
                 group = heading
             }
             let item = PickerMenuItem(action.label) { onSelect(action.id) }
-            if let key = PickerActionKey(action.macosKey) {
+            if let key = PickerActionKey(action.keys.first) {
                 item.keyEquivalent = key.key
                 item.keyEquivalentModifierMask = key.modifiers
             }
@@ -137,7 +158,7 @@ extension PickerStore {
         let menu = NSMenu()
         let entries = citation
         for (index, entry) in entries.enumerated() {
-            let title = [entry.row.title ?? PickerWords.text(.untitled), entry.note].compactMap { $0 }
+            let title = [entry.row.title, entry.note].compactMap { $0 }
                 .joined(separator: " · ")
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             let actions = NSMenu()

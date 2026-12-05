@@ -9,8 +9,8 @@ use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::PickerOpening;
 use super::actions::ScreenInput;
+use super::{PickerChoices, PickerOpening};
 
 mod notice;
 pub use notice::NoticeMemory;
@@ -67,14 +67,16 @@ pub struct PickerSession {
     notice_generation: u64,
     notice_prompt: Option<NoticePrompt>,
     removal_notice: Option<(Instant, String)>,
+    choices: PickerChoices,
 }
 
 impl PickerSession {
-    pub(super) fn open_practice(engine: &Engine, language: Language) -> (Self, PickerState) {
+    pub(super) fn open_practice(engine: &Engine, language: Language, choices: PickerChoices) -> (Self, PickerState) {
         // Practice has no format scope, so the normal preview cannot publish a ticket.
         let mut session = Self {
             language,
             practice: true,
+            choices,
             ..Self::default()
         };
         let state = session.refresh(engine);
@@ -111,15 +113,12 @@ impl PickerSession {
         });
         let revision = self.revision;
         let notice_memory = std::mem::take(&mut self.notice_memory);
+        let choices = std::mem::take(&mut self.choices);
         let notice_opening = std::mem::take(&mut self.notice_opening);
         let notice_generation = self.notice_generation;
         let ready = opening.ready();
         *self = Self {
             language,
-            presentation: PickerPresentation {
-                text_percent: opening.text_percent,
-                ..PickerPresentation::default()
-            },
             opening,
             recent,
             scope: Some(scope),
@@ -131,12 +130,33 @@ impl PickerSession {
             notice_memory,
             notice_generation,
             revision,
+            choices,
             ..Self::default()
         };
         if ready {
             self.restore_citation(engine, citation);
         }
         self.refresh(engine)
+    }
+
+    /// What settings choose for this picker. Rows already found take other
+    /// details at once; the preview and its ticket stay as they are.
+    pub fn set_choices(&mut self, engine: &Engine, choices: PickerChoices) {
+        let rows_changed = self.choices.details != choices.details;
+        self.choices = choices;
+        if rows_changed && self.found.is_some() {
+            // A failed search keeps the old rows until the next one.
+            let _ = self.search(engine);
+        }
+    }
+
+    pub(super) fn choices(&self) -> &PickerChoices {
+        &self.choices
+    }
+
+    /// What this opening remembers of answered notices.
+    pub fn notice_memory(&self) -> &NoticeMemory {
+        &self.notice_memory
     }
 
     /// Only a fresh summon consumes the previous opening's offer cooldown.
@@ -272,6 +292,7 @@ impl PickerSession {
                 tip,
                 completed_deliveries,
             } => {
+                self.notice_memory.offered(&offers);
                 self.notice_offers = offers;
                 self.notice_tip = tip;
                 self.notice_completed_deliveries = completed_deliveries;
@@ -290,7 +311,7 @@ impl PickerSession {
                 self.notice_memory.record(prompt, feedback);
             }
             Type { query } => {
-                if query.len() > 64 * 1024 {
+                if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
                 }
                 self.query = query;
@@ -344,6 +365,9 @@ impl PickerSession {
             Details { item, details } => {
                 let details = tidy(details);
                 if let Some((_, current)) = self.added.iter_mut().find(|(row, _)| row.id == item) {
+                    if *current != details {
+                        self.redo = None;
+                    }
                     *current = details;
                 } else if self.pending().iter().any(|(row, _, _)| row.id == item) {
                     // Changing a typed or highlighted reference keeps it and
@@ -432,6 +456,7 @@ impl PickerSession {
             &self.query,
             &self.recent,
             self.language,
+            self.choices.details,
             &Cancellation::default(),
         )?;
         let rows: Vec<_> = found.sections.iter().flat_map(|section| &section.rows).collect();
@@ -647,12 +672,7 @@ impl PickerSession {
             return false;
         };
         let (row, details) = self.added.remove(index);
-        let name = row
-            .first_author
-            .as_ref()
-            .or(row.title.as_ref())
-            .cloned()
-            .unwrap_or_else(|| word(self.language, "picker-native-untitled", &[]));
+        let name = row.first_author.clone().unwrap_or_else(|| row.title.clone());
         let text = word(self.language, "undo-removed", &[("reference", &name)]);
         self.redo = None;
         self.undo = Some(PickerUndo::Removal {
@@ -815,6 +835,12 @@ impl PickerSession {
             target_app: self.opening.target_app.as_deref(),
             query: &self.query,
             has_rows: self.rows().next().is_some(),
+            library_empty: engine.snapshot().is_ok_and(|snapshot| {
+                !snapshot
+                    .objects()
+                    .iter()
+                    .any(|object| matches!(object.object, ibis_core::contract::LibraryObject::Record(_)))
+            }),
             highlight: self.highlight.as_ref(),
             entries: &entries,
             can_keep_order: self.can_keep_order(),
@@ -827,6 +853,8 @@ impl PickerSession {
             can_deliver,
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),
+            keys: &self.choices.keys,
+            text_size: self.choices.text_size,
         }
         .screen();
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
@@ -858,4 +886,9 @@ impl PickerSession {
             status,
         }
     }
+}
+
+/// Whether a typed query is short enough to search.
+pub(crate) fn accepts_query(query: &str) -> bool {
+    query.len() <= 64 * 1024
 }

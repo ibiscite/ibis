@@ -14,33 +14,33 @@ pub struct OptionLabel {
 
 // The same variants define validation, storage ids and the labels in Settings.
 macro_rules! declared_choice {
-    ($name:ident,$first:ident => ($first_id:literal, $first_label:literal),
+    ($name:ident, default $default:ident,
      $($variant:ident => ($id:literal, $label:literal)),+ $(,)?) => {
-        #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
         pub enum $name {
-            #[default]
-            #[serde(rename = $first_id)]
-            $first,
             $(#[serde(rename = $id)] $variant,)+
         }
 
+        impl Default for $name {
+            fn default() -> Self {
+                Self::DEFAULT
+            }
+        }
+
         impl $name {
-            pub const DEFAULT: Self = Self::$first;
+            pub const DEFAULT: Self = Self::$default;
             pub const OPTIONS: &'static [OptionLabel] = &[
-                OptionLabel { id: $first_id, label: $first_label },
                 $(OptionLabel { id: $id, label: $label },)+
             ];
 
             pub const fn id(self) -> &'static str {
                 match self {
-                    Self::$first => $first_id,
                     $(Self::$variant => $id,)+
                 }
             }
 
             pub fn from_id(id: &str) -> Option<Self> {
                 match id {
-                    $first_id => Some(Self::$first),
                     $($id => Some(Self::$variant),)+
                     _ => None,
                 }
@@ -71,10 +71,12 @@ macro_rules! declared_choice {
 macro_rules! preference_table {
     ($then:ident) => {
         $then! {
-            SearchGlyph search_glyph: SearchGlyph,
             Appearance appearance: Appearance,
             Density density: Density,
-            LargerText larger_text: bool,
+            TextSize text_size: TextSize,
+            RowAuthors row_authors: bool,
+            RowYear row_year: bool,
+            RowVenue row_venue: bool,
             Paste paste: bool,
             GiveBackClipboard give_back_clipboard: bool,
         }
@@ -144,23 +146,23 @@ macro_rules! wire_preferences {
 preference_table!(wire_preferences);
 
 declared_choice! {
-    SearchGlyph,
-    Bird => ("bird", "picker-native-search-glyph-bird"),
-    Magnifier => ("magnifier", "picker-native-search-glyph-magnifier"),
-    None => ("none", "picker-native-search-glyph-none"),
-}
-
-declared_choice! {
-    Appearance,
+    Appearance, default System,
     System => ("system", "look-system"),
     Light => ("light", "look-light"),
     Dark => ("dark", "look-dark"),
 }
 
 declared_choice! {
-    Density,
-    Compact => ("compact", "general-density-compact"),
+    Density, default Comfortable,
     Comfortable => ("comfortable", "general-density-comfortable"),
+    Compact => ("compact", "general-density-compact"),
+}
+
+declared_choice! {
+    TextSize, default Default,
+    Smaller => ("smaller", "look-text-smaller"),
+    Default => ("default", "look-default-text"),
+    Larger => ("larger", "look-larger-text"),
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
@@ -182,11 +184,20 @@ pub enum SettingsChangeRequest {
     SetShortcut {
         binding: Option<String>,
     },
+    /// Save one picker command's key here; none returns to the default.
+    /// The engine refuses a key the system or another Ibis key uses.
+    SetKey {
+        command: super::picker::PickerActionId,
+        binding: Option<String>,
+    },
     ChooseFile {
         file: String,
     },
     ChooseZotero {},
     RestoreNightly {},
+    /// Put every setting back as it came, keeping the library, this
+    /// computer's grants and writing data. Keys Ibis does not know go too.
+    ResetAll {},
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -200,6 +211,12 @@ pub enum PreviousNightlyZotero {
 pub struct SettingsResult {
     pub preferences: Preferences,
     pub shortcut: Option<String>,
+    /// Each picker command's keys on this system, primary first: a custom
+    /// key or the default, then fixed aliases. Empty means menu only.
+    pub keys: Vec<SettingsKey>,
+    /// Why the key just asked for was not saved; nothing changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_refusal: Option<String>,
     /// The saved libraries: one today, or none before one is chosen.
     pub libraries: Vec<SettingsLibrary>,
     pub library_extensions: Vec<String>,
@@ -207,8 +224,24 @@ pub struct SettingsResult {
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_nightly_zotero: Option<PreviousNightlyZotero>,
+    pub file: SettingsFile,
     pub version: String,
 }
+
+/// The one file every setting lives in.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsFile {
+    pub path: String,
+    /// What Ibis cannot use in the file: a mistake it cannot read, or settings it does not know.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// `settings/file`: write the settings file if it is not there yet and name
+/// it for an editor. It answers even when the file cannot be read.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsFileRequest {}
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsLibrary {
@@ -216,6 +249,25 @@ pub struct SettingsLibrary {
     pub file: Option<String>,
     /// A missing file is distinct from an unreadable source. This read does not open it.
     pub missing: bool,
+    /// One short line on the library's state, such as "Ready · 1,204 references".
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<SettingsFix>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsKey {
+    pub command: super::picker::PickerActionId,
+    pub keys: Vec<String>,
+    /// The primary key is a custom one; Reset returns to the default.
+    pub custom: bool,
+}
+
+/// The one action that repairs a library row, with the words for its button.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsFix {
+    pub id: super::picker::PickerFix,
+    pub label: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

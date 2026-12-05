@@ -13,25 +13,21 @@ namespace IbisPicker;
 
 public sealed partial class SettingsWindow : Window
 {
-    private readonly Action<SearchGlyph> saveGlyph;
     private readonly Action<SettingsWindow, string> saveLibrary;
     private readonly Action reloadLibrary;
-    private ComboBoxItem? savedGlyph;
     private PickerLibrary? library;
     private string[] libraryExtensions = [];
     private string? sourceProblem;
     private string? choiceProblem;
     private string? settingsProblem;
-    private bool applying;
     private bool canEdit;
     private bool connected;
     private bool opening;
     private bool choosing;
     private bool closed;
     private bool chooseLibraryWhenReady;
-    internal SettingsWindow(Action<SearchGlyph> saveGlyph, Action<SettingsWindow, string> saveLibrary, Action reloadLibrary, bool shortcutRegistered)
+    internal SettingsWindow(Action<SettingsWindow, string> saveLibrary, Action reloadLibrary, bool shortcutRegistered)
     {
-        this.saveGlyph = saveGlyph;
         this.saveLibrary = saveLibrary;
         this.reloadLibrary = reloadLibrary;
         InitializeComponent();
@@ -62,32 +58,32 @@ public sealed partial class SettingsWindow : Window
             {
                 var label = SettingsDeclaration.Text(row.Label);
                 var help = SettingsDeclaration.Text(row.Help);
+                // One renderer per kind; the engine declares here only the kinds this window draws.
                 row.Control.Match(
-                    onShortcutStatus: _ =>
+                    onToggle: _ => { },
+                    onChoice: _ => { },
+                    onShortcut: shortcut =>
                     {
+                        // Picker key rows wait for a key recorder; this pane draws the opening shortcut.
+                        if (row.Binding is SettingsBinding.PickerKey) return;
                         GeneralHeading.Text = title;
                         ShortcutLabel.Text = label;
                         ToolTipService.SetToolTip(ShortcutLabel, help);
-                        Shortcut.Text = shortcutRegistered ? "Ctrl+Shift+Y" : SettingsDeclaration.Text("shortcuts-refusal-unavailable");
+                        Shortcut.Text = shortcutRegistered || shortcut.Unavailable is not { } refusal
+                            ? "Ctrl+Shift+Y"
+                            : SettingsDeclaration.Text(refusal);
                         Panes.Children.Add(GeneralPane);
                     },
-                    onLibraryList: _ =>
+                    onLibrary: _ =>
                     {
                         LibraryHeading.Text = title;
                         AutomationProperties.SetName(LibraryPane, label);
                         ToolTipService.SetToolTip(LibraryPane, help);
                         Panes.Children.Add(LibraryPane);
                     },
-                    onSearchGlyphChoice: choice =>
-                    {
-                        AppearanceHeading.Text = title;
-                        Glyph.Header = label;
-                        AutomationProperties.SetName(Glyph, label);
-                        ToolTipService.SetToolTip(Glyph, help);
-                        foreach (var option in choice.Options)
-                            Glyph.Items.Add(new ComboBoxItem { Content = SettingsDeclaration.Text(option.Label), Tag = option.Id });
-                        Panes.Children.Add(AppearancePane);
-                    });
+                    onStatus: _ => { },
+                    onText: _ => { },
+                    onAction: _ => { });
             }
         }
     }
@@ -100,18 +96,9 @@ public sealed partial class SettingsWindow : Window
         FocusScrollWhenReadOnly();
     }
 
-    private void GlyphChanged(object sender, SelectionChangedEventArgs args)
-    {
-        if (applying || !Glyph.IsEnabled || Glyph.SelectedItem is not ComboBoxItem { Tag: string choice } ||
-            SearchGlyphConverter.Parse(choice) is not { } glyph)
-            return;
-        Glyph.IsEnabled = false;
-        saveGlyph(glyph);
-    }
-
     private void SettingsKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Escape && !Glyph.IsDropDownOpen)
+        if (args.Key == VirtualKey.Escape)
         {
             args.Handled = true;
             Close();
@@ -231,7 +218,7 @@ public sealed partial class SettingsWindow : Window
 
     private void FocusScrollWhenReadOnly()
     {
-        if (!LibraryAction.IsEnabled && !Glyph.IsEnabled)
+        if (!LibraryAction.IsEnabled)
             Layout.Focus(FocusState.Programmatic);
     }
 
@@ -241,7 +228,6 @@ public sealed partial class SettingsWindow : Window
         libraryExtensions = state.LibraryExtensions;
         Version.Text = state.Version;
         VersionRow.Visibility = string.IsNullOrWhiteSpace(state.Version) ? Visibility.Collapsed : Visibility.Visible;
-        savedGlyph = Glyph.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag is string id && id == SearchGlyphConverter.Wire(state.Preferences.SearchGlyph));
         ShowSelection("", editable: true);
     }
 
@@ -264,12 +250,8 @@ public sealed partial class SettingsWindow : Window
     private void ShowSelection(string message, bool editable)
     {
         canEdit = editable;
-        applying = true;
-        Glyph.SelectedItem = savedGlyph;
-        Glyph.IsEnabled = editable;
         Status.Text = message;
         Status.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        applying = false;
         UpdateLibraryView();
     }
 }

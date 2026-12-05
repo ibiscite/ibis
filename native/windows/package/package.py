@@ -14,7 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "native/windows/IbisPicker"
 NOTICE_FILES = ("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt")
-NATIVE_FILES = ("IbisPicker.exe", "ibis.exe", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.UI.Xaml.dll")
+NATIVE_FILES = ("IbisPicker.exe", "ibis.exe", "ibis_native_ffi.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.UI.Xaml.dll")
 
 
 def check(folder):
@@ -72,8 +72,8 @@ def copy_nuget_notices(stage):
 def build(engine, notices, output):
     if output.suffix.lower() != ".zip":
         raise ValueError("The output file must have a .zip extension")
-    if not engine.is_file():
-        raise ValueError("Pass a Windows x64 ibis.exe built from this checkout")
+    if not engine.is_file() or not engine.with_name("ibis_native_ffi.dll").is_file():
+        raise ValueError("Pass a Windows x64 ibis.exe built from this checkout, with ibis_native_ffi.dll beside it")
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ibis-winui-", dir=output.parent) as scratch:
@@ -87,6 +87,8 @@ def build(engine, notices, output):
         # always add the app index to dotnet publish's file list.
         shutil.copyfile(output_dir / "IbisPicker.pri", stage / "IbisPicker.pri")
         shutil.copyfile(engine, stage / "ibis.exe")
+        # The picker's paste library, built by the same cargo build as the engine.
+        shutil.copyfile(engine.with_name("ibis_native_ffi.dll"), stage / "ibis_native_ffi.dll")
         for name in NOTICE_FILES:
             shutil.copyfile(notices / name, stage / name)
         copy_nuget_notices(stage)
@@ -105,7 +107,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     pack = commands.add_parser("build", help="publish WinUI and write the development zip")
-    pack.add_argument("engine", type=Path, help="ibis.exe built from this checkout for Windows x64")
+    pack.add_argument("engine", type=Path, help="ibis.exe built from this checkout for Windows x64, beside ibis_native_ffi.dll")
     pack.add_argument("notices", type=Path, help="notices generated for this checkout")
     pack.add_argument("output", type=Path, help="destination zip file")
     commands.add_parser("check", help="verify an extracted development package").add_argument("folder", type=Path)

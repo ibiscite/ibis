@@ -3,13 +3,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { derived } from "./gen.mjs";
+import { derived, WINDOWS_PICKER_WORDS } from "./gen.mjs";
 import { OUTPUTS } from "./generated-paths.mjs";
 
 function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   writeFileSync(join(folder, "picker-schema.json"), "[]");
-  writeFileSync(join(folder, "picker-words.json"), '{"en-US":{"requestFailed":"The request could not finish.","open":"Open Ibis","choose":"Choose Library…","settings":"Settings…","quit":"Quit Ibis"}}');
-  for (const schema of ["settings-schema.json", "settings-desktop-schema.json"]) {
+  const pickerWords = Object.fromEntries(WINDOWS_PICKER_WORDS.map((id) => [id, `Word ${id}`]));
+  writeFileSync(join(folder, "picker-words.json"),
+    JSON.stringify({ "en-US": { ...pickerWords, requestFailed: "The request could not finish.", open: "Open Ibis" } }));
+  for (const schema of ["settings-schema.json"]) {
     writeFileSync(join(folder, schema), '{"title":"SettingsPage","type":"object","properties":{}}');
   }
   writeFileSync(join(folder, "settings-declarations.json"), JSON.stringify({
@@ -26,6 +28,9 @@ import { swiftBindings, swiftWords } from "./gen-swift.mjs";
 // a string enum, an alias and every property shape.
 const contract = (reply = {}) => [{
   method: "picker/act",
+  turn: "change",
+  docs: "One intent.",
+  error: { title: "Refusal", type: "object", properties: { text: { type: "string" } }, required: ["text"] },
   params: {
     title: "Intent",
     oneOf: [
@@ -54,10 +59,11 @@ const contract = (reply = {}) => [{
 test("one schema reader feeds the Swift and C# contracts", () => {
   const swift = swiftBindings(contract());
   assert.match(swift, /typealias Reply = State/);
+  assert.match(swift, /\/\/\/ One intent.\nenum PickerActMethod: PickerRPC \{/);
   assert.match(swift, /case copyOnly = "copy-only"/);
   assert.match(swift, /let shown: Bool\?/);
   const csharp = csharpBindings(contract());
-  assert.match(csharp, /EngineMethod<Intent, State> PickerAct \{ get; \} =\n\s+new\("picker\/act", EngineContractJson.Default.Intent, EngineContractJson.Default.State\);/);
+  assert.match(csharp, /EngineMethod<Intent, State> PickerAct \{ get; \} =\n\s+new\("picker\/act", false, EngineContractJson.Default.Intent, EngineContractJson.Default.State\);/);
   assert.match(csharp, /public enum Glyph \{ Bird, CopyOnly \}/);
   assert.match(csharp, /"copy-only" => Glyph.CopyOnly,/);
   assert.match(csharp, /\[property: JsonPropertyName\("ticket"\), JsonRequired\] string Ticket,/);
@@ -67,6 +73,16 @@ test("one schema reader feeds the Swift and C# contracts", () => {
   assert.match(csharp, /public sealed partial record IntentType\(\n.*string Query\) : Intent;/);
   assert.match(csharp, /public sealed partial record IntentUndo : Intent;/);
   assert.doesNotMatch(csharp, /record Ticket|enum Ticket/);
+});
+
+test("only a read may be sent again after a reconnect, and every method says which it is", () => {
+  const read = contract();
+  read[0].turn = "read";
+  assert.match(swiftBindings(read), /enum PickerActMethod: ReconnectableRPC \{/);
+  assert.match(csharpBindings(read), /new\("picker\/act", true,/);
+  const unsaid = contract();
+  delete unsaid[0].turn;
+  assert.throws(() => swiftBindings(unsaid), /picker\/act needs a turn/);
 });
 
 test("a value of distinct scalar kinds decodes by kind in Swift and C#", () => {
@@ -115,6 +131,17 @@ test("a Settings control variant is emitted for both native languages", () => {
   assert.match(nativeSettings(schema, pages, {}, true), /Match\(System\.Action<Choice> onChoice, System\.Action<Switch> onSwitch\)/);
   row.control.default = "true";
   assert.throws(() => nativeSettings(schema, pages, {}), /invalid settings boolean/);
+  row.control.default = true;
+
+  // The Welcome window's steps reuse the rows, in one value beside the pages.
+  const onboarding = { title: "welcome", steps: [{ id: "library", rows: [row] }] };
+  assert.throws(() => nativeSettings(schema, pages, {}, false, new Set(), onboarding), /needs the Onboarding type/);
+  schema.$defs.Onboarding = record({ title: string, steps: array(ref("OnboardingStep")) });
+  schema.$defs.OnboardingStep = record({ id: string, rows: array(ref("SettingsRow")) });
+  assert.match(nativeSettings(schema, pages, {}, false, new Set(), onboarding),
+    /static let onboarding = Onboarding\(\s*title: "welcome",\s*steps: \[\s*OnboardingStep\(/);
+  assert.match(nativeSettings(schema, pages, {}, true, new Set(), onboarding),
+    /internal static readonly Onboarding Onboarding = new Onboarding\(\s*"welcome",\s*\[\s*new OnboardingStep\(/);
 });
 
 test("Swift words reject distinct ids with the same generated identifier", () => {
@@ -163,7 +190,7 @@ test("generation includes the native Settings words and CLI files", () => {
     assert.equal(files["fixtures/engine-contract.schema.json"], "{}\n");
     assert.match(files["native/macos/Sources/IbisNative/PickerWords.swift"], /\.testSettingLabel: "Mac label"/);
     assert.match(files["native/windows/IbisPicker/SettingsContract.g.cs"], /\["test-setting-label"\] = "Windows label"/);
-    assert.match(files["native/windows/IbisPicker/SettingsContract.g.cs"], /\["requestFailed"\] = "The request could not finish\."/);
+    assert.doesNotMatch(files["native/windows/IbisPicker/SettingsContract.g.cs"], /requestFailed/);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

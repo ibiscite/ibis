@@ -17,7 +17,7 @@ dates fit in the date column, with the full date available to screen readers
 and in a tooltip. The status line names the library when a search finds no
 matches or a file fails to open.
 
-Settings shows the opening shortcut, Library, and the Search field symbol.
+Settings shows the opening shortcut and the library with its status.
 
 Install the GTK 4 and libadwaita development packages
 (`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu). The repository build needs

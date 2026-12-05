@@ -1,7 +1,8 @@
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-use crate::engine::{Format, Screen};
+use crate::engine::action;
+use ibis_core::contract::picker::{PickerActionId, PickerFormat, PickerScreen};
 
 pub struct Selector {
     pub button: gtk::MenuButton,
@@ -42,7 +43,7 @@ impl Selector {
         true
     }
 
-    pub fn load(&self, formats: &[Format], search: &gtk::Entry) {
+    pub fn load(&self, formats: &[PickerFormat], search: &gtk::Entry) {
         let choices = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(6)
@@ -92,11 +93,11 @@ impl Selector {
         self.button.set_popover(Some(&popover));
     }
 
-    pub fn confirm(&self, id: Option<&str>, screen: &Screen) {
+    pub fn confirm(&self, id: Option<&str>, screen: &PickerScreen) {
         self.action.set_state(&id.unwrap_or_default().to_variant());
         self.button.set_label(&screen.format_name);
         self.button
-            .set_sensitive(screen.action("format").is_some_and(|action| action.enabled));
+            .set_sensitive(action(screen, PickerActionId::Format).is_some_and(|action| action.enabled));
         self.button.set_tooltip_text(screen.format_context.as_deref());
         self.button
             .update_property(&[gtk::accessible::Property::Label(&screen.format_accessibility_label)]);

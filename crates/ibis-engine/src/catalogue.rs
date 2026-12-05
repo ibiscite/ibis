@@ -125,6 +125,19 @@ pub fn text_in(language: Language, id: &str, attribute: Option<&str>, args: &[(&
     format_in(language, id, attribute, &values)
 }
 
+/// [`text`] with numeric `counts`, so Fluent applies the language's plural
+/// categories to them.
+pub fn counted(id: &str, args: &[(&str, &str)], counts: &[(&str, usize)]) -> Option<String> {
+    let mut values = FluentArgs::new();
+    for (name, value) in args {
+        values.set(*name, FluentValue::from(*value));
+    }
+    for (name, count) in counts {
+        values.set(*name, *count);
+    }
+    format_in(language(), id, None, &values)
+}
+
 /// Whether `id`, what every audience is told to do and the app's Settings
 /// wording format in every language with only `args`: a variable or selector
 /// the caller does not supply is a failure, as the app's interface treats it.
@@ -285,6 +298,16 @@ mod tests {
     use ibis_core::contract::{CitationError, CitationForm, CitationWarningCode, ErrorReason, LossField, Notice};
     use schemars::JsonSchema;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn counts_choose_their_plural_form() {
+        let kept = |count| {
+            let counts = [("kept", count), ("unread", 0), ("retry", 0)];
+            counted("cli-folder-kept", &[("folder", "invented")], &counts).unwrap_or_default()
+        };
+        assert!(kept(1).contains("kept 1 PDF in"), "{}", kept(1));
+        assert!(kept(2).contains("kept 2 PDFs in"), "{}", kept(2));
+    }
 
     #[test]
     fn recovery_messages_resolve_without_source_text_or_missing_arguments() {

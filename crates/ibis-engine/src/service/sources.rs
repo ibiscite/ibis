@@ -187,16 +187,19 @@ pub(super) fn source_error(error: SourceError) -> EngineError {
         SourceError::PermissionDenied => {
             return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FilePermission);
         }
-        SourceError::UnknownFormat => return EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat),
+        // A folder, a file that is not text, or text that is not reference data
+        // is not a library Ibis reads, whatever its name says.
+        SourceError::UnknownFormat
+        | SourceError::NotRegular
+        | SourceError::Unreadable
+        | SourceError::Incomplete
+        | SourceError::InvalidData => return EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat),
         SourceError::CsvTemplate => return EngineError::because(ErrorCode::BadInput, ErrorReason::CsvTemplate),
         SourceError::AttachmentOutsideLibrary => {
             return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::AttachmentOutsideLibrary);
         }
         SourceError::Cancelled => ErrorCode::Cancelled,
         SourceError::TooLarge => ErrorCode::ResourceLimit,
-        SourceError::NotRegular | SourceError::Unreadable | SourceError::Incomplete | SourceError::InvalidData => {
-            ErrorCode::BadInput
-        }
         SourceError::Unavailable | SourceError::WatchUnavailable => ErrorCode::SourceUnavailable,
     })
 }
