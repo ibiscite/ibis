@@ -4,6 +4,7 @@ mod desktop_focus;
 mod details;
 mod engine;
 mod format;
+mod icons;
 mod keys;
 mod portal;
 mod settings;
@@ -36,11 +37,7 @@ fn word(id: &str) -> String {
 }
 
 fn application_id() -> &'static str {
-    if cfg!(feature = "nightly") {
-        include_str!("../deb/nightly-id").trim_end()
-    } else {
-        "org.ibiscite.Ibis.Development"
-    }
+    env!("IBIS_GTK_APPLICATION_ID")
 }
 
 fn main() -> ExitCode {
@@ -111,13 +108,16 @@ struct PickerApplication {
 
 impl PickerApplication {
     fn start(self: &Rc<Self>, app: &adw::Application) {
+        icons::register();
         let state = Rc::downgrade(self);
         let application = app.downgrade();
         glib::spawn_future_local(async move {
-            let Ok(Some((_connection, mut actions))) = tray::start().await else {
+            let Ok(Some((_connection, mut actions, panel))) = tray::start().await else {
                 return;
             };
             if let (Some(owner), Some(app)) = (state.upgrade(), application.upgrade()) {
+                let panel = Cell::new(panel);
+                app.connect_shutdown(move |_| drop(panel.take()));
                 owner.tray_available.set(true);
                 if owner.hold.borrow().is_none() {
                     owner.hold.replace(Some(app.hold()));
@@ -203,12 +203,10 @@ impl PickerApplication {
         app.add_action(&welcome);
         let about = gio::SimpleAction::new("about", None);
         about.connect_activate(glib::clone!(
-            #[weak(rename_to = state)]
-            self,
+            #[weak]
+            app,
             move |_, _| {
-                if let Some(window) = state.window.borrow().as_ref() {
-                    about::show(&window.window, ibis_core::VERSION);
-                }
+                about::show(&app, ibis_core::VERSION);
             }
         ));
         app.add_action(&about);
@@ -637,15 +635,10 @@ impl Picker {
             .build();
         content.append(&shortcut_status);
 
-        let menu = gio::Menu::new();
-        menu.append(Some(&word("picker-settings")), Some("app.settings"));
-        menu.append(Some(&word("onboarding-title")), Some("app.welcome"));
-        menu.append(Some(&word("settings-about")), Some("app.about"));
-        menu.append(Some(&word("shortcuts-command-quit")), Some("app.quit"));
         let menu_button = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
             .tooltip_text(word("palette-actions-title"))
-            .menu_model(&menu)
+            .popover(&actions_menu(app))
             .build();
         let online_actions = gtk::MenuButton::builder()
             .label(word("palette-actions-title"))
@@ -2298,9 +2291,119 @@ fn set_search_mark(search: &gtk::Entry, dark: bool) {
     }
 }
 
+fn actions_menu(app: &adw::Application) -> gtk::PopoverMenu {
+    let items = [
+        ("picker-settings", "app.settings"),
+        ("onboarding-title", "app.welcome"),
+        ("settings-about", "app.about"),
+        ("shortcuts-command-quit", "app.quit"),
+    ];
+    let model = gio::Menu::new();
+    for (_, action) in items {
+        let item = gio::MenuItem::new(None, None);
+        item.set_attribute_value("custom", Some(&action.to_variant()));
+        model.append_item(&item);
+    }
+    let menu = gtk::PopoverMenu::from_model(Some(&model));
+    for (label, action) in items {
+        let name = word(label);
+        let label = gtk::Label::builder().label(&name).hexpand(true).xalign(0.0).build();
+        let shortcut = gtk::ShortcutLabel::builder()
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .css_classes(["dim-label"])
+            .build();
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+        row.append(&label);
+        row.append(&shortcut);
+        let button = gtk::Button::builder()
+            .accessible_role(gtk::AccessibleRole::MenuItem)
+            .action_name(action)
+            .css_classes(["flat"])
+            .child(&row)
+            .build();
+        button.update_property(&[gtk::accessible::Property::Label(&name)]);
+        button.connect_clicked(glib::clone!(
+            #[weak]
+            menu,
+            move |_| menu.popdown()
+        ));
+        assert!(menu.add_child(&button, action));
+        menu.connect_show(glib::clone!(
+            #[weak]
+            app,
+            move |_| {
+                let keys = app.accels_for_action(action);
+                shortcut.set_accelerator(keys.first().map_or("", |key| key.as_str()));
+                if let Some((key, modifiers)) = keys.first().and_then(gtk::accelerator_parse) {
+                    button.update_property(&[gtk::accessible::Property::KeyShortcuts(&gtk::accelerator_get_label(
+                        key, modifiers,
+                    ))]);
+                } else {
+                    button.reset_property(gtk::AccessibleProperty::KeyShortcuts);
+                }
+            }
+        ));
+    }
+    menu
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn actions_menu_exposes_named_items_and_their_shortcuts() {
+        adw::init().unwrap();
+        let app = adw::Application::new(Some("org.ibiscite.Test.Actions"), gio::ApplicationFlags::NON_UNIQUE);
+        app.register(gio::Cancellable::NONE).unwrap();
+        app.set_accels_for_action("app.settings", &["<Control>comma"]);
+        app.set_accels_for_action("app.quit", &["<Control>q"]);
+        let window = gtk::ApplicationWindow::new(&app);
+        let menu = actions_menu(&app);
+        let opener = gtk::MenuButton::builder().popover(&menu).build();
+        window.set_child(Some(&opener));
+        for action in ["settings", "welcome", "about", "quit"] {
+            app.add_action(&gio::SimpleAction::new(action, None));
+        }
+        window.present();
+        opener.popup();
+
+        fn menu_items(widget: &gtk::Widget, items: &mut Vec<gtk::Button>) {
+            if widget.accessible_role() == gtk::AccessibleRole::MenuItem {
+                items.push(widget.clone().downcast().unwrap());
+            }
+            let mut child = widget.first_child();
+            while let Some(widget) = child {
+                menu_items(&widget, items);
+                child = widget.next_sibling();
+            }
+        }
+
+        let mut items = Vec::new();
+        menu_items(menu.upcast_ref(), &mut items);
+        assert_eq!(items.len(), 4);
+        for (item, (name, shortcut)) in items.into_iter().zip([
+            ("Settings…", true),
+            ("Welcome to Ibis", false),
+            ("About Ibis", false),
+            ("Quit Ibis", true),
+        ]) {
+            let label = item
+                .child()
+                .unwrap()
+                .first_child()
+                .and_downcast::<gtk::Label>()
+                .unwrap();
+            assert_eq!(label.text(), name);
+            assert!(gtk::test_accessible_has_property(&item, gtk::AccessibleProperty::Label));
+            assert_eq!(
+                gtk::test_accessible_has_property(&item, gtk::AccessibleProperty::KeyShortcuts),
+                shortcut
+            );
+        }
+        window.close();
+    }
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]

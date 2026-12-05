@@ -256,7 +256,7 @@ impl Welcome {
     }
 
     pub fn set_shortcut(&self, shortcut: Option<&str>, status: Option<&str>) {
-        show_shortcut(&self.shortcut, status);
+        show_shortcut(&self.shortcut, shortcut.or(status));
         if let Some(key) = shortcut {
             self.try_it
                 .line
@@ -339,7 +339,9 @@ mod tests {
             }
         }
         assert!(!next.is_visible());
-        welcome.set_shortcut(Some("Ctrl+Alt+Space"), Some("Ctrl+Alt+Space"));
+        welcome.set_shortcut(Some("Ctrl+Alt+Space"), Some("Open Ibis (Ctrl+Alt+Space)"));
+        assert_eq!(welcome.shortcut.title(), "Open Ibis");
+        assert_eq!(welcome.shortcut.subtitle().as_deref(), Some("Ctrl+Alt+Space"));
         assert_eq!(welcome.try_it.line.text(), "Press Ctrl+Alt+Space in any app.");
         assert!(!welcome.try_it.row.get_visible());
         welcome.set_shortcut(
