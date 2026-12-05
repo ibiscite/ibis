@@ -349,7 +349,7 @@ public sealed partial class PickerWindow
         // Resolve the highlighted command after queued input and navigation reach the engine.
         Enqueue(engine => palette is { } shown && IsCurrent(source, input)
             ? RunPalette(engine, shown, source, input, origin)
-            : Copy(engine, source, input, copyOnly: false, waiting, seen));
+            : Copy(engine, source, input, copyOnly: false, waiting, seen, shownState?.Screen.DeliveryPlan));
     }
 
     private async Task RunPalette(PickerEngine engine, PickerPalette shown, long source, long input, Control? origin)
@@ -367,7 +367,8 @@ public sealed partial class PickerWindow
         {
             case PickerActionId.Copy:
             case PickerActionId.Deliver:
-                await Copy(engine, source, input, action == PickerActionId.Copy, waiting: false, shownState?.Highlight);
+                await Copy(engine, source, input, action == PickerActionId.Copy, waiting: false, shownState?.Highlight,
+                    shownState?.Screen.DeliveryPlan);
                 return;
             case PickerActionId.Settings or PickerActionId.ChooseLibrary or PickerActionId.Format or PickerActionId.WhyFormat or PickerActionId.Reload:
             case PickerActionId.CopyOnlineResult or PickerActionId.SearchFromScreen:
