@@ -94,6 +94,14 @@ pub struct Field {
 pub enum FieldSet {
     Citation(Vec<FieldCite>),
     Bibliography,
+    /// Rewrite one reference in an existing citation. A null locator removes it.
+    Revise {
+        index: usize,
+        item: Option<ItemSelector>,
+        locator: Option<Locator>,
+    },
+    /// Restore the formatted text using the references carried by the citation.
+    Fix,
 }
 
 /// One reference in a citation, from the open libraries.
@@ -294,9 +302,7 @@ fn refresh(
         .zip(&reads)
         .map(|(field, read)| match (&field.set, read) {
             (Some(FieldSet::Citation(cites)), _) => cites.len(),
-            (None, Read::Citation { json, .. }) => {
-                json.get("citationItems").and_then(Value::as_array).map_or(0, Vec::len)
-            }
+            (_, Read::Citation { json, .. }) => json.get("citationItems").and_then(Value::as_array).map_or(0, Vec::len),
             _ => 0,
         })
         .sum();
@@ -304,19 +310,17 @@ fn refresh(
     let mut fresh: BTreeMap<String, Value> = BTreeMap::new();
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
-        let (Some(FieldSet::Citation(cites)), Read::Citation { json, .. }) = (&field.set, read) else {
+        let Some(set) = &field.set else {
             continue;
         };
-        match new_items(engine, cites) {
-            Ok(new) => {
-                for item in &new {
-                    if let (Some(uri), Some(data)) = (first_uri(item), item.get("itemData")) {
-                        fresh.insert(uri, data.clone());
-                    }
-                }
-                json.insert("citationItems".into(), Value::Array(new));
-                json.insert("properties".into(), json!({}));
-            }
+        if matches!(set, FieldSet::Bibliography) {
+            continue;
+        }
+        let Read::Citation { json, .. } = read else {
+            return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
+        };
+        match revise(engine, set, json) {
+            Ok(new) => fresh.extend(new),
             Err(Err(problem)) => {
                 return Ok(Err(FieldsRefusal::Reference {
                     field: field.id.clone(),
@@ -566,6 +570,64 @@ fn refresh(
         edits,
         kept,
     }))
+}
+
+/// Change an existing field while preserving the references and affixes it carries.
+fn revise(
+    engine: &Engine,
+    set: &FieldSet,
+    json: &mut Map<String, Value>,
+) -> Result<Vec<(String, Value)>, Result<EngineError, KeyProblem>> {
+    let new = match set {
+        FieldSet::Citation(cites) => {
+            let new = new_items(engine, cites)?;
+            json.insert("citationItems".into(), Value::Array(new.clone()));
+            json.insert("properties".into(), json!({}));
+            new
+        }
+        FieldSet::Revise { index, item, locator } => {
+            let entry = json
+                .get_mut("citationItems")
+                .and_then(Value::as_array_mut)
+                .and_then(|items| items.get_mut(*index))
+                .and_then(Value::as_object_mut)
+                .ok_or(Ok(error(ErrorCode::BadInput)))?;
+            let mut new = Vec::new();
+            if let Some(item) = item {
+                new = new_items(
+                    engine,
+                    &[FieldCite {
+                        item: item.clone(),
+                        locator: None,
+                        prefix: String::new(),
+                        suffix: String::new(),
+                        suppress_author: false,
+                    }],
+                )?;
+                entry.remove("uri");
+                if let Some(replacement) = new.first().and_then(Value::as_object) {
+                    entry.extend(replacement.clone());
+                }
+            }
+            entry.remove("locator");
+            entry.remove("label");
+            if let Some(locator) = locator {
+                entry.insert("locator".into(), Value::String(locator.value.clone()));
+                entry.insert("label".into(), Value::String(label_name(locator.term)));
+            }
+            new
+        }
+        FieldSet::Fix | FieldSet::Bibliography => Vec::new(),
+    };
+    if let Some(properties) = json.get_mut("properties").and_then(Value::as_object_mut) {
+        for key in ["custom", "dontUpdate", "plainCitation", "formattedCitation"] {
+            properties.remove(key);
+        }
+    }
+    Ok(new
+        .into_iter()
+        .filter_map(|item| Some((first_uri(&item)?, item.get("itemData")?.clone())))
+        .collect())
 }
 
 /// Citation items for new references: their share-safe CSL-JSON, carried in

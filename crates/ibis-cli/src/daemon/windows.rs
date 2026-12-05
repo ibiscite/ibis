@@ -18,8 +18,8 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::sync::watch;
 use windows_sys::Win32::{
     Foundation::{
-        ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, HANDLE, LocalFree, WAIT_OBJECT_0,
-        WAIT_TIMEOUT,
+        ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, GENERIC_WRITE, HANDLE,
+        INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0, WAIT_TIMEOUT,
     },
     Security::{
         Authorization::{
@@ -27,7 +27,7 @@ use windows_sys::Win32::{
         },
         GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
     },
-    Storage::FileSystem::SECURITY_IDENTIFICATION,
+    Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, SECURITY_IDENTIFICATION},
     System::{
         Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId},
         Threading::{
@@ -111,33 +111,62 @@ impl Address {
     }
 
     fn instance(&self, first: bool) -> io::Result<NamedPipeServer> {
-        // Protected DACL with exactly one ACE. The SID came from the process token.
-        let descriptor = wide(&format!("D:P(A;;GA;;;{})", self.sid));
-        let mut security = ptr::null_mut();
-        // SAFETY: the descriptor is NUL-terminated and the out pointer is writable.
-        check(unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                descriptor.as_ptr(),
-                SDDL_REVISION_1,
-                &mut security,
-                ptr::null_mut(),
-            )
-        })?;
-        let security = Local(security);
-        let mut attributes = SECURITY_ATTRIBUTES {
-            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: security.0,
-            bInheritHandle: 0,
-        };
         let _entered = runtime()?.enter();
-        // SAFETY: the attributes and security descriptor remain valid through creation.
-        unsafe {
+        user_only(&self.sid, |attributes| unsafe {
+            // SAFETY: user_only keeps the attributes and descriptor valid through creation.
             ServerOptions::new()
                 .first_pipe_instance(first)
                 .reject_remote_clients(true)
-                .create_with_security_attributes_raw(&self.name, ptr::from_mut(&mut attributes).cast())
-        }
+                .create_with_security_attributes_raw(&self.name, attributes.cast())
+        })
     }
+}
+
+fn user_only<T>(sid: &str, create: impl FnOnce(*mut SECURITY_ATTRIBUTES) -> io::Result<T>) -> io::Result<T> {
+    // A protected DACL with exactly one ACE for the process token's SID.
+    let descriptor = wide(&format!("D:P(A;;GA;;;{sid})"));
+    let mut security = ptr::null_mut();
+    // SAFETY: the descriptor is NUL-terminated and the out pointer is writable.
+    check(unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            descriptor.as_ptr(),
+            SDDL_REVISION_1,
+            &mut security,
+            ptr::null_mut(),
+        )
+    })?;
+    let security = Local(security);
+    create(&mut SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: security.0,
+        bInheritHandle: 0,
+    })
+}
+
+/// Exclusively create a file readable only by the current user, from its first byte.
+pub(crate) fn create_user_file(path: &Path) -> io::Result<File> {
+    let path: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: GetCurrentProcess returns a borrowed pseudohandle valid for this process.
+    let user = sid(unsafe { GetCurrentProcess() })?;
+    user_only(&user, |attributes| {
+        // SAFETY: the path and security attributes remain valid through creation.
+        let file = unsafe {
+            CreateFileW(
+                path.as_ptr(),
+                GENERIC_WRITE,
+                0,
+                attributes,
+                CREATE_NEW,
+                FILE_ATTRIBUTE_NORMAL,
+                ptr::null_mut(),
+            )
+        };
+        if file == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: CreateFileW returned a new owned file handle.
+        Ok(unsafe { File::from_raw_handle(file) })
+    })
 }
 
 pub(super) struct Listener {

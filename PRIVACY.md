@@ -162,6 +162,11 @@ sends them individually. Services see your IP address, the request URL, and a
 generic Ibis User-Agent. Ibis sends no cookies, email address, referrer, file
 path, document text, or library file with these requests.
 
+The Word pane sends searches and citation data only to Ibis on this computer
+over HTTPS on localhost. Ibis makes the certificate on this device. Ibis does
+not store document text or send it elsewhere. Word loads the Office.js runtime
+from Microsoft separately from these local requests.
+
 | Flow | Destination and consent |
 | --- | --- |
 | Running Zotero | `127.0.0.1:23119`, after choosing Zotero. Reads metadata and Better BibTeX keys; requests stay on this computer. |

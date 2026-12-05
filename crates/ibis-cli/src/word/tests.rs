@@ -1,0 +1,147 @@
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::CertificateDer};
+use std::fmt::Write as _;
+
+#[test]
+fn word_https_checks_requests_before_calling_the_engine() {
+    let directory = tempfile::tempdir().unwrap();
+    let (cert, key) = certificate::generate().unwrap();
+    std::fs::write(directory.path().join(CERT), &cert).unwrap();
+    std::fs::write(directory.path().join(KEY), key).unwrap();
+    let server = tls(directory.path()).unwrap();
+    let mut roots = RootCertStore::empty();
+    roots
+        .add(CertificateDer::from_pem_slice(cert.as_bytes()).unwrap())
+        .unwrap();
+    let client = Arc::new(
+        ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    );
+    let engine = Engine::new().unwrap().without_file_watches();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let port = address.port();
+    let host = format!("localhost:{port}");
+    let origin = format!("https://{host}");
+    let good = r#"{"method":"fields","params":{"app":"word","style":"apa","fields":[]}}"#;
+    let outside = r#"{"method":"libraries"}"#;
+    let setup = [
+        (
+            "POST",
+            "example.test",
+            Some(origin.as_str()),
+            "application/json",
+            good,
+            good.len(),
+            "403 Forbidden",
+            "host",
+        ),
+        (
+            "POST",
+            &host,
+            Some("https://example.test"),
+            "application/json",
+            good,
+            good.len(),
+            "403 Forbidden",
+            "origin",
+        ),
+        (
+            "POST",
+            &host,
+            None,
+            "application/json",
+            good,
+            good.len(),
+            "403 Forbidden",
+            "origin",
+        ),
+        (
+            "PUT",
+            &host,
+            Some(&origin),
+            "application/json",
+            good,
+            good.len(),
+            "405 Method Not Allowed",
+            "method",
+        ),
+        (
+            "POST",
+            &host,
+            Some(&origin),
+            "application/json",
+            outside,
+            outside.len(),
+            "403 Forbidden",
+            "rpc-method",
+        ),
+        (
+            "POST",
+            &host,
+            Some(&origin),
+            "text/plain",
+            good,
+            good.len(),
+            "415 Unsupported Media Type",
+            "content-type",
+        ),
+        (
+            "POST",
+            &host,
+            Some(&origin),
+            "application/json",
+            "",
+            protocol::MAX_REQUEST_BYTES + 1,
+            "413 Content Too Large",
+            "size",
+        ),
+        (
+            "POST",
+            &host,
+            Some(&origin),
+            "application/json",
+            good,
+            good.len(),
+            "200 OK",
+            "refreshed",
+        ),
+    ];
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for _ in &setup {
+                let socket = listener.accept().unwrap().0;
+                connection(socket, port, &engine, &server).unwrap();
+            }
+        });
+        for (method, host, origin, content_type, body, length, status, outcome) in &setup {
+            let mut request = format!(
+                "{method} /rpc HTTP/1.1\r\nHost: {host}\r\nContent-Length: {length}\r\nContent-Type: {content_type}\r\n"
+            );
+            if let Some(origin) = origin {
+                write!(request, "Origin: {origin}\r\n").unwrap();
+            }
+            write!(request, "\r\n{body}").unwrap();
+            let socket = TcpStream::connect(address).unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            let tls = ClientConnection::new(Arc::clone(&client), "localhost".try_into().unwrap()).unwrap();
+            let mut stream = StreamOwned::new(tls, socket);
+            stream.write_all(request.as_bytes()).unwrap();
+            stream.flush().unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            assert!(response.starts_with(&format!("HTTP/1.1 {status}\r\n")), "{response}");
+            let (_, body) = response.split_once("\r\n\r\n").unwrap();
+            let reply = serde_json::from_str::<serde_json::Value>(body).unwrap();
+            if *status == "200 OK" {
+                assert_eq!(reply["ok"], true);
+                assert_eq!(reply["data"]["outcome"], *outcome);
+            } else {
+                assert_eq!(reply, json!({"ok":false,"error":outcome}));
+            }
+        }
+    });
+}

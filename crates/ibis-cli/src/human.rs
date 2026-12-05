@@ -205,6 +205,7 @@ fn summary_reply(
         | Reply::Schema(_)
         | Reply::Share(_)
         | Reply::Fields(_)
+        | Reply::Clues(_)
         | Reply::Lookup(_)
         | Reply::Added(_)
         | Reply::Undone(_)
