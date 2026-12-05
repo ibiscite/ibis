@@ -407,6 +407,7 @@ pub(super) fn project_report(result: &ProjectResult) -> String {
 
 /// One line per problem, at its line and column, then what was read.
 fn check_report(result: &CheckResult) -> String {
+    use ibis_engine::ManuscriptKind;
     use ibis_sources::document::Refusal;
     let checked = match result {
         CheckResult::Refused { file, reason } => {
@@ -441,6 +442,14 @@ fn check_report(result: &CheckResult) -> String {
     ];
     let counts: Vec<_> = counts.iter().map(|(name, value)| (*name, value.as_str())).collect();
     report.push(cli("cli-check-summary", &counts));
+    report.push(cli(
+        match checked.kind {
+            ManuscriptKind::Markdown | ManuscriptKind::Docx | ManuscriptKind::Odt => "cli-check-markers-pandoc",
+            ManuscriptKind::Latex => "cli-check-markers-latex",
+            ManuscriptKind::Typst => "cli-check-markers-typst",
+        },
+        &[],
+    ));
     if !checked.complete {
         report.push(cli("cli-check-incomplete", &[]));
     }

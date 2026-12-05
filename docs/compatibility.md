@@ -173,7 +173,7 @@ text means; it is not certification of every writing app.
 | Markdown, Quarto, R Markdown (RStudio, Positron), Obsidian | Pandoc keys | Matching bibliography when building the document, or the [Ibis filter](#pandoc-quarto-and-obsidian). |
 | LaTeX (TeXShop, TeXstudio, Texifier), Overleaf | BibLaTeX, Natbib or LaTeX keys | Matching project `.bib`. |
 | Typst | Typst keys | Matching bibliography. |
-| Word, LibreOffice, Google Docs, Pages, email | Formatted text | Static citations; they do not join a managed bibliography or update with a document's style. |
+| Google Docs, Pages, email | Formatted text | Paste into the document or message. |
 | Zotero RTF/ODF Scan add-on | `scannable-cite` markers | References read from Zotero; the separate RTF/ODF Scan add-on, not Zotero's built-in RTF Scan, reads these five-field markers. Not yet qualified end to end. |
 
 The Before and After fields preserve literal `<` and `>` in LaTeX citation notes.
@@ -204,6 +204,20 @@ Google Docs, Gmail and Outlook on the web take formatted text, and a format you
 choose on any site is remembered for that site. Without the macOS
 Accessibility permission, on Linux, or when the site cannot be read, the
 browser is one app.
+
+### Word and LibreOffice
+
+Paste gives fixed text that never updates. Insert editable citation keeps
+citations and the bibliography updating.
+
+| What you have | How to insert editable citations |
+| --- | --- |
+| Only a `.bib` file | The Ibis script for Word on Mac writes Zotero fields from your `.bib`. [Script instructions](../plugins/word/README.md) |
+| Zotero | Use Zotero's toolbar in Word or LibreOffice. |
+| Zotero with Better BibTeX | Use the same Zotero toolbar. Better BibTeX supplies keys. Zotero edits the document. |
+
+Zotero's toolbar is the editable route today in Word for Windows and
+LibreOffice. An Ibis client for Word on Windows is in [PR #2649](https://github.com/ibiscite/ibis/pull/2649).
 
 ## Editors (Cite as You Write)
 
