@@ -258,6 +258,9 @@ struct SettingsRowView: View {
             if case let .pickerKey(command) = row.binding { keyRecorder(command) } else { shortcutRecorder }
         case .library:
             library
+        case let .appDeliveries(copyOnly, empty, forget, paste):
+            SettingsAppDeliveries(model: model, title: title, helpLine: helpLine, copyOnly: copyOnly,
+                                  empty: empty, forget: forget, paste: paste)
         case let .status(states):
             if let state = statusState(states) { status(state) }
         case let .action(button):
@@ -289,7 +292,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .pickerKey:
+        case .native, .action, .pickerKey, .appDeliveries:
             nil
         }
     }

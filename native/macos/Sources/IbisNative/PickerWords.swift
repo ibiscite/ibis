@@ -34,16 +34,9 @@ enum PickerWord {
     case closest
     case comfortable
     case compact
-    case copied
-    case copiedClipboardChanged
-    case copiedCtrlV
-    case copiedElevatedApp
     case copiedScreenshot
-    case copiedWithReason
-    case copiedWithReasonCtrlV
     case copyCitation
     case copyDiagnostics
-    case copyFailed
     case copyMode
     case copyVersion
     case dark
@@ -99,21 +92,8 @@ enum PickerWord {
     case page
     case panel
     case paste
-    case pasteAccessibilityRequired
-    case pasteCopyOnly
-    case pasteCtrlAndVHeld
-    case pasteCtrlHeld
     case pasteNeedsAccess
-    case pasteNoPermission
-    case pasteNoTarget
-    case pasteOff
-    case pasteSecureField
-    case pasteSecureInput
-    case pasteSelectionNotShown
-    case pasteTargetChanged
     case pasteTryAgain
-    case pasteUnavailable
-    case pasteVHeld
     case pasted
     case peek
     case practiceConfirm
@@ -231,6 +211,7 @@ enum PickerWord {
     case pickerNativeNoticeDismiss
     case pickerNativeOpen
     case pickerNativeOpenSource
+    case pickerNativePaste
     case pickerNativePasteCopyMode
     case pickerNativeSettingsGiveBack
     case pickerNativeSettingsGiveBackDescription
@@ -250,6 +231,12 @@ enum PickerWord {
     case pickerReloadLibrary
     case pickerUndo
     case settingsAdvancedTitle
+    case settingsAppDelivery
+    case settingsAppDeliveryCopyOnly
+    case settingsAppDeliveryEmpty
+    case settingsAppDeliveryForget
+    case settingsAppDeliveryHelp
+    case settingsAppDeliveryLine
     case settingsAppearanceWords
     case settingsDensityWords
     case settingsFile
@@ -359,16 +346,9 @@ enum PickerWords {
             .closest: "Closest matches",
             .comfortable: "Comfortable",
             .compact: "Compact",
-            .copied: "Copied. Press ⌘V to paste.",
-            .copiedClipboardChanged: "Copied. The clipboard changed since. Copy the citation again.",
-            .copiedCtrlV: "Copied. Press Ctrl+V to paste.",
-            .copiedElevatedApp: "Copied. {IBIS_VALUE} runs as administrator; press Ctrl+V there.",
             .copiedScreenshot: "From your copied screenshot.",
-            .copiedWithReason: "Copied. {IBIS_VALUE} Press ⌘V to paste.",
-            .copiedWithReasonCtrlV: "Copied. {IBIS_VALUE} Press Ctrl+V to paste.",
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
-            .copyFailed: "The clipboard changed or could not be written.",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .copyVersion: "Copy Version",
             .dark: "Dark",
@@ -424,21 +404,8 @@ enum PickerWords {
             .page: "Page",
             .panel: "Ibis, citation picker",
             .paste: "Paste into {IBIS_VALUE}",
-            .pasteAccessibilityRequired: "Ibis needs Accessibility access to paste safely.",
-            .pasteCopyOnly: "Automatic paste is unavailable in this app.",
-            .pasteCtrlAndVHeld: "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
-            .pasteCtrlHeld: "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
             .pasteNeedsAccess: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
-            .pasteNoPermission: "Ibis needs your OK to paste.",
-            .pasteNoTarget: "There’s no app to paste into.",
-            .pasteOff: "Pasting is off in Settings.",
-            .pasteSecureField: "This field hides what you type.",
-            .pasteSecureInput: "Secure Keyboard Entry is on.",
-            .pasteSelectionNotShown: "Ibis replaces only text it showed you.",
-            .pasteTargetChanged: "The target app or window changed.",
             .pasteTryAgain: "Return to your document and open Ibis again. Press Return to try again.",
-            .pasteUnavailable: "Ibis couldn’t confirm where the text would go.",
-            .pasteVHeld: "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .practiceConfirm: "Practice Citation",
@@ -556,6 +523,7 @@ enum PickerWords {
             .pickerNativeNoticeDismiss: "Dismiss Notice",
             .pickerNativeOpen: "Open Ibis",
             .pickerNativeOpenSource: "Open Source",
+            .pickerNativePaste: "Paste",
             .pickerNativePasteCopyMode: "Ibis copies citations. Press ⌘V to paste.",
             .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
             .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis are not put back. An app that is slow to read a paste could get your earlier copy instead.",
@@ -575,6 +543,12 @@ enum PickerWords {
             .pickerReloadLibrary: "Reload Library",
             .pickerUndo: "Undo",
             .settingsAdvancedTitle: "Advanced",
+            .settingsAppDelivery: "App delivery",
+            .settingsAppDeliveryCopyOnly: "Copy Only",
+            .settingsAppDeliveryEmpty: "Apps appear here after you deliver a citation.",
+            .settingsAppDeliveryForget: "Forget",
+            .settingsAppDeliveryHelp: "Choose what Enter does in each app. Forget removes the app’s saved choice.",
+            .settingsAppDeliveryLine: "Choose what Enter does in each app.",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsDensityWords: "rows spacing compact comfortable list size",
             .settingsFile: "Settings file",

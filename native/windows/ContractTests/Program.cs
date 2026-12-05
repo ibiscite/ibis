@@ -27,6 +27,7 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerChangeFormat.Name] = turn => Decode(EngineMethods.PickerChangeFormat, turn),
     [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
+    [EngineMethods.PickerDeliveryReceipt.Name] = turn => Decode(EngineMethods.PickerDeliveryReceipt, turn),
     [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
     [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
     [EngineMethods.SettingsSearch.Name] = turn => Decode(EngineMethods.SettingsSearch, turn),
@@ -104,11 +105,14 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         new PickerCapturePolicyRequest(App: "com.example.writer")),
     ["picker-deliver.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
         ContentHash: bridgePreview.ContentHash,
-        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: bridgePreview.Ticket)),
+        Delivery: "0123456789abcdef0123456789abcdef", Intent: new DeliveryIntentCopy(), Ticket: bridgePreview.Ticket)),
     ["picker-deliver.json turn 1"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
     ["picker-deliver.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
         ContentHash: afterDeliveryPreview.ContentHash,
-        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: afterDeliveryPreview.Ticket)),
+        Delivery: "0123456789abcdef0123456789abcdef", Intent: new DeliveryIntentCopy(), Ticket: afterDeliveryPreview.Ticket)),
+    ["picker-delivery-receipt.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliveryReceipt, id,
+        new PickerDeliveryReceiptRequest(AttemptedPaste: true, Effect: new DeliveryEffectPasteSent(),
+            Language: Language.EnUS, TargetLabel: "Invented Writer")),
     ["picker-format.json turn 0"] = (id, _) => Request(EngineMethods.PickerFormat, id, new PickerFormatRequest()),
     ["picker-change-format.json turn 0"] = (id, sent) => Request(EngineMethods.PickerChangeFormat, id,
         new PickerChangeFormatRequestRemember(
@@ -237,7 +241,9 @@ static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> fa
         "the highlight names exactly one row by value");
     var delivered = Reply(EngineMethods.PickerDeliver, "picker-deliver.json");
     Expect(delivered.Text == "[@lantern; @bridge]", "the delivered text");
-    Expect(!delivered.Paste, "the delivery copies");
+    Expect(delivered.Plan.Action == DeliveryAction.Copy, "the delivery copies");
+    var receipt = Reply(EngineMethods.PickerDeliveryReceipt, "picker-delivery-receipt.json");
+    Expect(receipt.Effect is DeliveryEffectPasteSent && receipt.Text == "Paste sent to Invented Writer.", "the paste receipt");
     var after = Reply(EngineMethods.PickerAct, "picker-deliver.json", turn: 1);
     Expect(after.Citation.Length == 1, "one reference after delivery");
     var practice = Reply(EngineMethods.PickerPractice, "picker-practice.complete.json");

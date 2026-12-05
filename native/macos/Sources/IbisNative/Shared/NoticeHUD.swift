@@ -11,14 +11,16 @@ final class NoticeHUD {
     private var hide: DispatchWorkItem?
 
     func show(_ text: String) {
-        let host = NSHostingView(rootView: NoticeView(text: text, symbol: "doc.on.clipboard"))
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let area = screen?.visibleFrame ?? .zero
+        let width = max(0, min(480, area.width - 32))
+        let notice = NoticeView(text: text, symbol: "doc.on.clipboard").frame(maxWidth: width)
+        let host = NSHostingView(rootView: notice)
         host.safeAreaRegions = []
         let size = host.fittingSize
         let panel = self.panel ?? Self.makePanel()
         self.panel = panel
         panel.contentView = SystemGlass(content: host, corner: size.height / 2)
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        let area = screen?.visibleFrame ?? .zero
         panel.setFrame(NSRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 48,
                               width: size.width, height: size.height), display: true)
         panel.alphaValue = 1
@@ -62,6 +64,6 @@ private struct NoticeView: View {
             .font(.body.weight(.medium))
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

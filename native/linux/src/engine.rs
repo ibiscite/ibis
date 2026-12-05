@@ -2,15 +2,17 @@
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    DeliveryId, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId, PickerDeliverRequest,
-    PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerNoticeCopyReason,
-    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPracticeOpenRequest, PickerPracticeRequest,
-    PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, ShellError,
+    DeliveryEffect, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
+    PickerActionId, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerFormatPreviewRequest,
+    PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerNoticeSurface, PickerOpenRequest,
+    PickerOpenResult, PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult, PickerPresentation,
+    PickerRow, PickerScreen, PickerState, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
     SettingsResult, ZoteroPresence,
 };
+use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -105,7 +107,7 @@ pub enum Turn {
     FormatPreview(PickerFormatPreviewRequest),
     RunPalette,
     Online(PickerActionId),
-    Copy(Preview, String, bool),
+    Copy(Preview, String, DeliveryIntent),
 }
 
 pub enum Reply {
@@ -213,11 +215,11 @@ impl Stream {
             Turn::FormatPreview(request) => self
                 .call::<shell_methods::FormatPreview>(&request)
                 .map(|result| Reply::FormatPreview(request, result)),
-            Turn::Copy(preview, delivery, paste) => {
+            Turn::Copy(preview, delivery, intent) => {
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
                     ticket: preview.ticket,
                     content_hash: preview.content_hash,
-                    paste,
+                    intent,
                     delivery: DeliveryId::try_from(delivery).map_err(|_| io::ErrorKind::InvalidData)?,
                 })?;
                 Ok(Reply::Copy(grant))
@@ -242,16 +244,16 @@ impl Stream {
             resume: true,
             summoned: Some(summoned),
         })?;
-        let paste = opened.paste_enabled && paste_ready;
         opened.state = self.call::<shell_methods::Act>(&PickerIntent::Presentation {
             presentation: PickerPresentation {
-                copy: (!paste).then_some(PickerNoticeCopyReason::CopyOnly),
-                notice_surface: if paste {
+                copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
+                paste_ready,
+                notice_surface: if opened.paste_enabled && paste_ready {
                     PickerNoticeSurface::Delivery
                 } else {
                     PickerNoticeSurface::CopyOnlyStatus
                 },
-                target_name: paste.then(|| crate::word("picker-native-linux-paste-destination")),
+                target_name: None,
                 zotero_presence: self.zotero,
                 has_previous_zotero: self.previous_zotero,
             },
@@ -274,8 +276,10 @@ impl Stream {
         decode(reply, self.id)
     }
 
-    pub fn acknowledge(&mut self, copied: bool) -> io::Result<()> {
-        protocol::write_frame(&mut self.input, &json!(copied)).map_err(io::Error::other)
+    pub fn acknowledge(&mut self, request: PickerDeliveryReceiptRequest) -> io::Result<DeliveryReceipt> {
+        let copied = !matches!(request.effect, DeliveryEffect::WriteFailed {});
+        protocol::write_frame(&mut self.input, &json!(copied)).map_err(io::Error::other)?;
+        self.call::<shell_methods::DeliveryReceipt>(&request)
     }
 }
 
@@ -307,7 +311,8 @@ mod tests {
     #[test]
     fn library_warning_stays_visible_with_a_copyable_match() {
         use ibis_core::contract::Language;
-        use ibis_core::contract::picker::{PickerIntent, PickerNoticeCopyReason, PickerPresentation};
+        use ibis_core::contract::picker::{PickerIntent, PickerPresentation};
+        use ibis_core::destination::CopyReason;
         use ibis_engine::picker::{PickerSession, open_result};
         use ibis_engine::{Cancellation, Engine};
 
@@ -331,7 +336,7 @@ mod tests {
                 &engine,
                 PickerIntent::Presentation {
                     presentation: PickerPresentation {
-                        copy: Some(PickerNoticeCopyReason::CopyOnly),
+                        copy: Some(CopyReason::CopyOnly),
                         notice_surface: PickerNoticeSurface::CopyOnlyStatus,
                         ..PickerPresentation::default()
                     },

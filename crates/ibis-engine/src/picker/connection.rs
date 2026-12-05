@@ -1,7 +1,7 @@
 //! One native shell's picker connection: the engine answers each turn of the
 //! shell method table. The transport frames requests and replies, holds the
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
-use super::{Drafts, PickerDraft, PickerPractice, PickerResume, PickerSession};
+use super::{Drafts, PickerDraft, PickerPractice, PickerResume, PickerSession, delivery};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
@@ -11,7 +11,7 @@ use crate::{Cancellation, Engine, PreparedFileReload, PreparedZoteroReload};
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ItemRef, Language};
-use ibis_core::destination::AppId;
+use ibis_core::destination::{AppId, CopyReason};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io;
@@ -97,6 +97,15 @@ pub enum Access<'a> {
         draining: &'a AtomicBool,
         unfenced: Option<&'a (dyn Fn() -> io::Result<bool> + Sync)>,
     },
+}
+
+impl Access<'_> {
+    fn permits_paste(&self) -> bool {
+        match self {
+            Self::Private { paste } => *paste,
+            Self::Warm { unfenced, .. } => unfenced.is_some(),
+        }
+    }
 }
 
 /// How a turn ended.
@@ -196,7 +205,6 @@ pub struct Connection<'a> {
     site: Option<AppId>,
     session: PickerSession,
     practice: Option<PickerPractice>,
-    paste_at_opening: bool,
     /// The language the shell last opened in, for the words of a refusal.
     language: Language,
     drafts: Drafts,
@@ -235,7 +243,6 @@ impl<'a> Connection<'a> {
             site: None,
             session: PickerSession::default(),
             practice: None,
-            paste_at_opening: false,
             language: Language::default(),
             saved: None,
             check: None,
@@ -449,6 +456,9 @@ impl<'a> Connection<'a> {
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
             }),
+            ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |request| {
+                Ok(delivery::receipt(crate::SYSTEM, request))
+            }),
             ShellMethod::Open => answer::<shell_methods::Open>(params, |request| self.open(request)),
             ShellMethod::PracticeOpen => {
                 answer::<shell_methods::PracticeOpen>(params, |request| self.open_practice(request))
@@ -559,7 +569,6 @@ impl<'a> Connection<'a> {
         self.language = request.language;
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
-        self.paste_at_opening = false;
         self.site = super::open_site(&request);
         self.target = super::open_destination(&request);
         self.target_identity = request.identity.clone();
@@ -620,6 +629,13 @@ impl<'a> Connection<'a> {
         if let Ok(saved) = saved.cites() {
             self.session.set_choices(&self.engine, saved.portable.picker_choices());
         }
+        let refusal = delivery::opening_refusal(
+            &self.settings,
+            crate::SYSTEM,
+            self.target.as_ref().map(|app| (app, self.target_identity.as_deref())),
+            saved.cites().is_ok_and(|saved| saved.portable.paste()),
+            self.access.permits_paste(),
+        );
         if resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
         }
@@ -644,7 +660,8 @@ impl<'a> Connection<'a> {
             source.as_ref(),
             error,
             request.language,
-            |scope, opening| {
+            |scope, mut opening| {
+                opening.paste_refusal = refusal;
                 let ready = opening.ready();
                 session.open(
                     engine,
@@ -699,7 +716,6 @@ impl<'a> Connection<'a> {
             let format = crate::format::choose(saved, last.as_ref()).id;
             result.state.zotero_highlight_pending = self.session.read_zotero_highlight(&self.engine, format);
         }
-        self.paste_at_opening = result.paste_enabled && ready;
         Ok(result)
     }
 
@@ -873,7 +889,7 @@ impl<'a> Connection<'a> {
             connection.services.problems.note(method, error);
             Ok(Turned::Reply(Err(connection.refusal(error))))
         };
-        let (_turn, may_paste) = match &self.access {
+        let _turn = match &self.access {
             Access::Warm {
                 turn,
                 draining,
@@ -889,29 +905,41 @@ impl<'a> Connection<'a> {
                 {
                     return refuse(self, ErrorCode::BadInput.into());
                 }
-                (Some(held), unfenced.is_some())
+                Some(held)
             }
-            Access::Private { paste } => (None, *paste),
+            Access::Private { .. } => None,
         };
         let Ok(request) = decode::<shell_methods::Deliver>(params) else {
             return refuse(self, ErrorCode::BadInput.into());
         };
         let mut pasting = false;
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
-        let delivered = super::deliver(
+        let target_label = session.delivery_target();
+        let delivered = delivery::deliver(
             &self.engine,
             &self.settings,
             request,
-            // A copy-only connection is never granted a paste, whatever it asks.
-            self.paste_at_opening && may_paste && !session.shares_references(),
-            target.map(|app| (app, self.target_identity.as_deref())),
+            delivery::Context {
+                system: crate::SYSTEM,
+                destination: target.map(|app| (app, self.target_identity.as_deref())),
+                target_label: target_label.as_deref(),
+                refusal: session.delivery_refusal().or_else(|| {
+                    if !self.access.permits_paste() {
+                        Some(CopyReason::UnsupportedSystem)
+                    } else {
+                        (!session.paste_ready()).then_some(CopyReason::PasteUnavailable)
+                    }
+                }),
+                shares_references: session.shares_references(),
+                language: self.language,
+            },
             |saved| {
                 session
                     .scope()
                     .is_some_and(|scope| super::scope_is_current(scope, saved, target, site))
             },
             |result: PickerDeliverResult| {
-                pasting = result.paste;
+                pasting = result.plan.action == DeliveryAction::Paste;
                 // The shell keeps the restart fence until its last native effect.
                 grant(&result)
             },
@@ -927,6 +955,9 @@ impl<'a> Connection<'a> {
                 if copied? {
                     let (settings, target) = (self.settings.clone(), self.target.clone());
                     self.history().record(&settings, target.as_ref(), &items);
+                    if let Some(app) = &target {
+                        crate::grants::Grants::beside(&settings).remember(app, self.target_identity.as_deref());
+                    }
                     let _ = self.owner().change(|saved| {
                         let surprises = saved.portable.small_surprises();
                         let delights = saved.device.delights.get_or_insert_default();

@@ -5,7 +5,7 @@
 //! Both are pure decisions on data the platform layer captures, so the app,
 //! the command line and agents agree (docs/architecture.md, "Pasting into the
 //! previous app"). Every refusal still leaves the citation on the clipboard,
-//! with a [`CopyReason`] the front end words for people.
+//! with a [`CopyReason`] the engine words for people.
 
 mod site;
 mod table;
@@ -173,6 +173,8 @@ pub enum CopyReason {
     SelectionNotShown,
     /// A changed citation replaces only the old citation, selected.
     CitationNotSelected,
+    /// A durable claim could already have sent paste for this Return.
+    PriorPaste,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

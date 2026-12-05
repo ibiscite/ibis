@@ -3,7 +3,7 @@
 //! them. Each type reads back what it writes.
 use super::settings::{Appearance, Density, TextSize, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
-use crate::destination::{AppPaste, FormatFrom};
+use crate::destination::{AppPaste, CopyReason, FormatFrom};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -47,7 +47,6 @@ pub struct PickerOpenResult {
     pub locators: Vec<PickerLocator>,
     pub library_extensions: Vec<String>,
     pub paste_enabled: bool,
-    pub copy_confirmation: String,
     pub appearance: Appearance,
     pub density: Density,
     pub text_size: TextSize,
@@ -288,7 +287,7 @@ pub struct PickerFormsRequest {
 pub struct PickerDeliverRequest {
     pub ticket: String,
     pub content_hash: String,
-    pub paste: bool,
+    pub intent: DeliveryIntent,
     /// New for each Return and kept when the shell asks again after a lost
     /// reply: only its first claim may paste ([`crate::delivered`]).
     pub delivery: DeliveryId,
@@ -299,9 +298,77 @@ pub struct PickerDeliverResult {
     pub text: String,
     pub html: Option<String>,
     pub rtf: Option<String>,
-    pub paste: bool,
+    pub plan: DeliveryPlan,
     /// A paste puts back what the clipboard held before, once the paste lands.
     pub give_back: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeliveryAction {
+    Copy,
+    Paste,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum DeliveryIntent {
+    /// Explicit Copy Citation, including Option+Return.
+    Copy {},
+    /// Return can downgrade the shown action if a proof fails, but cannot
+    /// turn a shown Copy into Paste, even when Return had to wait.
+    Return {
+        shown: DeliveryAction,
+        shown_reason: Option<CopyReason>,
+        refusal: Option<CopyReason>,
+    },
+}
+
+/// The action before Return, and the action granted with the checked citation.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DeliveryPlan {
+    pub action: DeliveryAction,
+    pub target_label: Option<String>,
+    pub reason: Option<CopyReason>,
+    pub recovery: Option<String>,
+    pub title: String,
+    pub short_title: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PasteUncertainty {
+    PartialInput,
+    CtrlHeld,
+    VHeld,
+    CtrlAndVHeld,
+}
+
+/// Observed native effects. Sending the paste keys does not prove insertion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum DeliveryEffect {
+    Copied { reason: Option<CopyReason> },
+    PasteSent {},
+    Unknown { uncertainty: PasteUncertainty },
+    WriteFailed {},
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct DeliveryReceipt {
+    pub effect: DeliveryEffect,
+    pub text: String,
+    pub fix: Option<PickerFix>,
+    pub counts_for_login: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerDeliveryReceiptRequest {
+    pub effect: DeliveryEffect,
+    pub target_label: Option<String>,
+    pub attempted_paste: bool,
+    pub language: Language,
 }
 
 #[derive(Default, Serialize, Deserialize, JsonSchema)]
@@ -311,7 +378,10 @@ pub struct PickerPresentation {
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(default)]
     pub has_previous_zotero: bool,
-    pub copy: Option<PickerNoticeCopyReason>,
+    pub copy: Option<CopyReason>,
+    /// The shell has the native ability to attempt paste for this opening.
+    #[serde(default)]
+    pub paste_ready: bool,
     #[serde(default)]
     pub notice_surface: PickerNoticeSurface,
 }
@@ -322,7 +392,7 @@ pub enum PickerNoticeSurface {
     /// Return may paste. The notice explains the current delivery.
     #[default]
     Delivery,
-    /// Return always copies. One line holds both library warnings and delivery notices.
+    /// While Return copies, a library warning takes precedence on the notice line.
     CopyOnlyStatus,
 }
 
@@ -336,10 +406,8 @@ pub struct PickerScreen {
     pub remembered_format_owner: Option<String>,
     pub format_name: String,
     pub format_accessibility_label: String,
-    pub bar_title: String,
-    pub bar_short_title: String,
+    pub delivery_plan: DeliveryPlan,
     pub copy_short_title: String,
-    pub paste: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
@@ -623,22 +691,6 @@ pub enum PickerNoticeAction {
     Fix,
     Undo,
     Respond,
-}
-
-/// The shell reports a capability; the engine chooses and localizes its message.
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerNoticeCopyReason {
-    PasteOff,
-    NoTarget,
-    CopyOnly,
-    TargetChanged,
-    SecureField,
-    SecureInput,
-    NoPermission,
-    AccessibilityRequired,
-    SelectionNotShown,
-    Unavailable,
 }
 
 /// Prompts that can be retired on this computer without retaining citation data.

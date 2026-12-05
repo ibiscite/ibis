@@ -12,7 +12,7 @@ pub(super) struct ScreenInput<'a> {
     pub library_problem_detail: Option<&'a str>,
     pub practice: bool,
     pub presentation: &'a PickerPresentation,
-    pub paste_allowed: bool,
+    pub delivery_plan: DeliveryPlan,
     pub target_app: Option<&'a str>,
     pub query: &'a str,
     pub has_rows: bool,
@@ -66,27 +66,12 @@ impl ScreenInput<'_> {
             format_owner.as_deref(),
             remembered_format_owner.as_deref(),
         );
-        let shares_references = self
-            .format
-            .and_then(outputs::find)
-            .is_some_and(|format| format.exports_records);
-        let paste_target = self
-            .presentation
-            .target_name
-            .as_deref()
-            .filter(|_| self.can_deliver && self.paste_allowed && !shares_references);
-        let copy = w(if shares_references {
-            "picker-native-copy-references"
+        let copy = if self.delivery_plan.action == DeliveryAction::Copy {
+            self.delivery_plan.title.clone()
         } else {
-            "picker-native-copy-citation"
-        });
-        let bar_title =
-            paste_target.map_or_else(|| copy.clone(), |app| word(lang, "picker-bar-paste", &[("app", app)]));
-        let bar_short_title = w(if paste_target.is_some() {
-            "picker-native-paste-short"
-        } else {
-            "key-copy"
-        });
+            super::delivery::copy_title(lang, false)
+        };
+        let bar_title = self.delivery_plan.title.clone();
         let selected = self.highlight.is_some() && ready;
         let locate = self.library.is_some_and(|library| library.file.is_some() && !ready);
         let opens_zotero = self
@@ -301,10 +286,8 @@ impl ScreenInput<'_> {
             remembered_format_owner,
             format_name,
             format_accessibility_label,
-            bar_title,
-            bar_short_title,
+            delivery_plan: self.delivery_plan.clone(),
             copy_short_title: w("key-copy"),
-            paste: paste_target.is_some(),
         }
     }
 

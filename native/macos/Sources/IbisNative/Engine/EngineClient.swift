@@ -194,6 +194,12 @@ final class EngineClient: @unchecked Sendable {
         try await changeSettings(.setKey(binding: binding, command: command))
     }
 
+    func setAppDelivery(_ app: String, _ choice: AppPaste?) async throws -> SettingsResult {
+        try await changeSettings(.setAppDelivery(app: app, choice: choice), confirming: {
+            $0.appDeliveries.first { $0.app == app }?.choice == choice
+        })
+    }
+
     func discoverZotero() async throws -> SettingsResult {
         try await readSettings(.discover)
     }
@@ -242,25 +248,37 @@ final class EngineClient: @unchecked Sendable {
     func deliver(
         _ request: PickerDeliverRequest,
         write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32
-    ) async throws -> IbisDelivery? {
+    ) async throws -> DeliveryReceipt {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
             let app = self.lastOpening?.app
             do {
-                let delivered = try socket.withDeliveryFence {
+                let facts = try socket.withDeliveryFence {
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
                     let receipt = DispatchQueue.main.sync { socket.peerIsOpen ? write(grant) : 0 }
-                    let result: IbisDelivery? = receipt == 0 ? nil : (grant.paste ? Self.paste(receipt, on: socket) : IbisCopied)
+                    let pasting = grant.plan.action == .paste
+                    let result: IbisDelivery? = receipt == 0 ? nil : (pasting ? Self.paste(receipt, on: socket) : IbisCopied)
+                    let effect: DeliveryEffect
+                    switch result {
+                    case nil: effect = .writeFailed
+                    case IbisPasted: effect = .pasteSent
+                    case let result?:
+                        effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : grant.plan.reason)
+                    }
                     do {
                         try socket.send(Data((receipt != 0 ? "true" : "false").utf8))
                     } catch {
                         // The effect already happened. Reconnect on the next read.
                         self.socket = nil
                     }
-                    return result
+                    self.deliveries.record(app: app, result: result)
+                    return PickerDeliveryReceiptRequest(attemptedPaste: pasting, effect: effect,
+                                                        language: self.lastOpening?.language ?? PickerWords.language,
+                                                        targetLabel: grant.plan.targetLabel)
                 }
-                self.deliveries.record(app: app, result: delivered)
-                return delivered
+                // Only the words are retryable. The clipboard and paste
+                // effects have ended, and the restart fence has been released.
+                return try self.read(PickerDeliveryReceiptMethod.self, facts, restoring: false)
             } catch is Rejected {
                 self.deliveries.record(app: app, result: nil)
                 throw DaemonError.changed

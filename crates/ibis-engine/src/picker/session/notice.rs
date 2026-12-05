@@ -1,8 +1,8 @@
 use super::{PickerStatus, word};
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::{
-    NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction, PickerNoticeCopyReason,
-    PickerNoticeKind, PickerProblemKind,
+    NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction, PickerNoticeKind,
+    PickerProblemKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -166,37 +166,19 @@ pub(super) fn resumed(text: String) -> PickerNotice {
     }
 }
 
-pub(super) fn copy_notice(reason: PickerNoticeCopyReason, language: Language) -> PickerNotice {
-    let key = match reason {
-        PickerNoticeCopyReason::PasteOff => "picker-native-paste-off",
-        PickerNoticeCopyReason::NoTarget => "picker-native-paste-no-target",
-        PickerNoticeCopyReason::CopyOnly => "picker-native-paste-copy-only",
-        PickerNoticeCopyReason::TargetChanged => "picker-native-paste-target-changed",
-        PickerNoticeCopyReason::SecureField => "picker-native-paste-secure-field",
-        PickerNoticeCopyReason::SecureInput => "picker-native-paste-secure-input",
-        PickerNoticeCopyReason::NoPermission => "picker-native-paste-no-permission",
-        PickerNoticeCopyReason::AccessibilityRequired => "picker-native-paste-accessibility-required",
-        PickerNoticeCopyReason::SelectionNotShown => "picker-native-paste-selection-not-shown",
-        PickerNoticeCopyReason::Unavailable => "picker-native-paste-unavailable",
-    };
-    let text = word(language, key, &[]);
-    // Only the person can allow pasting; the notice offers the way.
-    let allow = matches!(
-        reason,
-        PickerNoticeCopyReason::NoPermission | PickerNoticeCopyReason::AccessibilityRequired
-    );
-    let status = allow.then(|| PickerStatus {
+pub(super) fn copy_notice(text: String, fix: Option<PickerFix>) -> PickerNotice {
+    let status = fix.map(|fix| PickerStatus {
         kind: PickerProblemKind::PasteNotAllowed.kind(),
         cause: PickerProblemKind::PasteNotAllowed,
         subject: None,
         text: text.clone(),
-        fix: Some(PickerFix::AllowPaste),
+        fix: Some(fix),
         item: None,
     });
     PickerNotice {
         text,
         kind: PickerNoticeKind::Copy,
-        action: allow.then_some(PickerNoticeAction::Fix),
+        action: fix.map(|_| PickerNoticeAction::Fix),
         action_label: None,
         command: None,
         status,

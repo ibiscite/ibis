@@ -59,7 +59,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         panel.openLibrary = { [weak self] in self?.showLibrary() }
         store.needsPasteAccess = { PermissionHelper.shared.showAtPaste() }
         store.didDeliver = { [weak self] in self?.nod() }
-        store.didCopy = { NoticeHUD.shared.show($0) }
+        store.didReceiveDelivery = { NoticeHUD.shared.show($0) }
         store.didSaveSettings = { [weak self] saved in
             guard let self else { return }
             settingsWindow?.didSave(saved)

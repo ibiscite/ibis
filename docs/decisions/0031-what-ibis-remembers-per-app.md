@@ -3,8 +3,11 @@
 Formats and projects live in `settings.json`, resolved by
 [0042](0042-formats-apps-and-writings.md). `apps.json` holds at most 200 app
 entries: operating system, normalized app ID, delivery choice, identity binding
-and whether the plugin note was shown. Least recently chosen entries leave
-first. No document title, URL, text or citation is saved there.
+and whether the plugin note was shown. A clipboard write from a supported
+captured app can remember it for the App delivery list. Remembering an app
+keeps its existing rule and evicts only entries without an explicit delivery
+choice. Forget removes that app’s entry. No document title, URL, text or
+citation is saved there.
 
 A format chosen while a browser shows a website in the destination table is
 kept in `settings.json` for that table entry's site name alone (`overleaf.com`,
@@ -17,7 +20,8 @@ title or full address is kept, logged or sent. Paste choices, identity bindings
 and projects stay keyed to the browser.
 
 Unlisted-app Paste approval binds the OS app ID, platform and exact OS-reported
-app location with SHA-256. Only that fingerprint persists or crosses IPC; the
+app location with SHA-256. The remembered app can store that fingerprint so
+Settings can offer Paste. Only that fingerprint persists or crosses IPC; the
 raw path stays transient. No canonicalization, signing or executable-content
 read is needed. Missing or changed binding requires approval again; Copy only
 and format remain keyed by app ID. An update at the same location retains

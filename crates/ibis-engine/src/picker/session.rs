@@ -168,6 +168,30 @@ impl PickerSession {
         }
     }
 
+    pub(super) fn delivery_refusal(&self) -> Option<ibis_core::destination::CopyReason> {
+        use ibis_core::destination::CopyReason;
+        let policy = self.opening.paste_refusal;
+        let native = self.presentation.copy;
+        match (policy, native) {
+            (Some(CopyReason::PasteOff | CopyReason::UnsupportedSystem), _) => policy,
+            (_, Some(CopyReason::ElevatedApp | CopyReason::SecureField | CopyReason::SecureInput)) => native,
+            _ => policy.or(native),
+        }
+    }
+
+    pub(super) fn paste_ready(&self) -> bool {
+        self.presentation.paste_ready
+    }
+
+    pub(super) fn delivery_target(&self) -> Option<String> {
+        super::delivery::target_label(
+            self.language,
+            crate::SYSTEM,
+            self.opening.target_app.as_ref(),
+            self.presentation.target_name.as_deref(),
+        )
+    }
+
     pub(super) fn choices(&self) -> &PickerChoices {
         &self.choices
     }
@@ -1057,17 +1081,33 @@ impl PickerSession {
                 && !preview.text.is_empty()
         });
         let input = palette_input(&self.query);
-        let copy = self
-            .presentation
-            .copy
-            .filter(|_| can_deliver && input.is_none())
-            .map(|reason| notice::copy_notice(reason, language));
+        let shares = self.shares_references();
+        let delivery_plan = super::delivery::plan(
+            language,
+            crate::SYSTEM,
+            self.delivery_target(),
+            if shares { None } else { self.delivery_refusal() },
+            !can_deliver || !self.paste_ready(),
+            shares,
+        );
+        let copy = if can_deliver && input.is_none() {
+            delivery_plan.recovery.as_ref().map(|text| {
+                notice::copy_notice(
+                    text.clone(),
+                    super::delivery::permission_fix(crate::SYSTEM, delivery_plan.reason),
+                )
+            })
+        } else {
+            None
+        };
         let reload = status
             .iter()
             .find(|status| status.fix == Some(PickerFix::ReloadLibrary))
             .cloned()
             .map(notice::problem);
-        let copy = if self.presentation.notice_surface == PickerNoticeSurface::CopyOnlyStatus {
+        let copy = if self.presentation.notice_surface == PickerNoticeSurface::CopyOnlyStatus
+            && delivery_plan.action == DeliveryAction::Copy
+        {
             let library_warning = status
                 .iter()
                 .find(|status| status.cause == PickerProblemKind::LibraryWarnings);
@@ -1151,9 +1191,8 @@ impl PickerSession {
             library_problem_detail: self.opening.problem_detail.as_deref(),
             practice: self.practice,
             presentation: &self.presentation,
-            paste_allowed: self.presentation.notice_surface == PickerNoticeSurface::Delivery
-                && self.presentation.copy.is_none(),
-            target_app: self.opening.target_app.as_deref(),
+            delivery_plan,
+            target_app: self.opening.target_app.as_ref().map(|app| app.id.as_str()),
             query: &self.query,
             has_rows: input.is_some() || self.rows().next().is_some(),
             palette: input.is_some(),

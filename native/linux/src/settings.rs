@@ -171,7 +171,7 @@ impl Settings {
                             paste_access = Some(access);
                             shown
                         }
-                        Control::Status { .. } | Control::Text { .. } => continue,
+                        Control::Status { .. } | Control::Text { .. } | Control::AppDeliveries { .. } => continue,
                     };
                     section.add(&rendered);
                     if matches!(row.control, Control::Library)
@@ -761,6 +761,7 @@ impl PreferenceRow {
             }
             Control::Shortcut { .. }
             | Control::Library
+            | Control::AppDeliveries { .. }
             | Control::Status { .. }
             | Control::Text { .. }
             | Control::Action { .. } => return None,

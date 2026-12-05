@@ -69,6 +69,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         model.refreshPasteAccess()
         loginItem.refresh()
+        model.read()
     }
     func windowDidResignKey(_ notification: Notification) {
         shortcuts.cancelRecording()
@@ -250,6 +251,12 @@ final class SettingsModel: ObservableObject {
         guard saved != nil else { return }
         send(confirming: { $0.preferences.value(key) == value }) { [engine] in
             try await engine.setPreference(key, value)
+        }
+    }
+
+    func setAppDelivery(_ app: String, _ choice: AppPaste?) {
+        send(confirming: { $0.appDeliveries.first { $0.app == app }?.choice == choice }) { [engine] in
+            try await engine.setAppDelivery(app, choice)
         }
     }
 

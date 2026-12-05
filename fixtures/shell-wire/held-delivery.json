@@ -5,11 +5,11 @@
   {"engine": {"jsonrpc": "2.0", "id": 2, "result": {"libraries": [{"condition": "ready"}]}}},
   {"shell": {"jsonrpc": "2.0", "id": 3, "method": "picker/act", "params": {"intent": "type", "query": "lantern"}}},
   {"engine": {"jsonrpc": "2.0", "id": 3, "result": {"preview": {"ticket": "$ticket", "content_hash": "$hash", "text": "[@lantern]"}}}},
-  {"shell": {"jsonrpc": "2.0", "id": 4, "method": "picker/deliver", "params": {"ticket": "$ticket", "content_hash": "$hash", "paste": false, "delivery": "0123456789abcdef0123456789abcdef"}}},
-  {"engine": {"jsonrpc": "2.0", "id": 4, "result": {"text": "[@lantern]", "paste": false}}},
+  {"shell": {"jsonrpc": "2.0", "id": 4, "method": "picker/deliver", "params": {"ticket": "$ticket", "content_hash": "$hash", "intent": {"action": "copy"}, "delivery": "0123456789abcdef0123456789abcdef"}}},
+  {"engine": {"jsonrpc": "2.0", "id": 4, "result": {"text": "[@lantern]", "plan": {"action": "copy"}}}},
   {"shell": true},
   {"shell": {"jsonrpc": "2.0", "id": 5, "method": "picker/act", "params": {"intent": "type", "query": "bridge"}}},
   {"engine": {"jsonrpc": "2.0", "id": 5, "result": {"citation": [{"row": {"title": "Invented Bridge"}}], "preview": {"text": "[@bridge]"}}}},
-  {"shell": {"jsonrpc": "2.0", "id": 6, "method": "picker/deliver", "params": {"ticket": "$ticket", "content_hash": "$hash", "paste": false, "delivery": "0123456789abcdef0123456789abcdef"}}},
+  {"shell": {"jsonrpc": "2.0", "id": 6, "method": "picker/deliver", "params": {"ticket": "$ticket", "content_hash": "$hash", "intent": {"action": "copy"}, "delivery": "0123456789abcdef0123456789abcdef"}}},
   {"engine": {"jsonrpc": "2.0", "id": 6, "error": {"code": -32800, "data": {"code": "cancelled"}}}}
 ]}

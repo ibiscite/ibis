@@ -182,6 +182,13 @@ fn describe_capture(generation: u64, captured: Option<&Captured>, site: Option<&
         described["app"] = app.id.clone().into();
         described["identity"] = captured.app_identity.clone().into();
         described["name"] = captured.name.clone().into();
+        described["refusal"] = if captured.target.elevated {
+            serde_json::json!(CopyReason::ElevatedApp)
+        } else if captured.target.secure_field {
+            serde_json::json!(CopyReason::SecureField)
+        } else {
+            serde_json::Value::Null
+        };
         if let Some(site) = site {
             described["site"] = site.into();
         }
@@ -309,6 +316,8 @@ pub enum IbisDelivery {
     PastedCtrlHeld = 14,
     PastedVHeld = 15,
     PastedCtrlAndVHeld = 16,
+    PasteExpired = 17,
+    PartialInput = 19,
 }
 
 impl From<CopyReason> for IbisDelivery {
@@ -326,12 +335,13 @@ impl From<CopyReason> for IbisDelivery {
             CopyReason::SecureField | CopyReason::SecureInput => Self::SecureField,
             CopyReason::ClipboardChanged => Self::ClipboardChanged,
             CopyReason::ElevatedApp => Self::ElevatedApp,
+            CopyReason::PasteExpired => Self::PasteExpired,
             CopyReason::NoPermission
             | CopyReason::AccessibilityRequired
             | CopyReason::SelectionNotShown
             | CopyReason::CitationNotSelected
             | CopyReason::UnsupportedSystem
-            | CopyReason::PasteExpired
+            | CopyReason::PriorPaste
             | CopyReason::PasteUnavailable => Self::PasteUnavailable,
         }
     }
@@ -362,7 +372,7 @@ pub extern "C" fn ibis_native_paste(receipt: u32, peer_open: Option<IbisPeerOpen
         } => reason.into(),
         Delivered::Copied {
             reason: CopiedReason::Delivery(_),
-        } => IbisDelivery::PasteUnavailable,
+        } => IbisDelivery::PartialInput,
     }
 }
 

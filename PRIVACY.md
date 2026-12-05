@@ -111,8 +111,9 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **Settings:** `settings.json` holds library choices, formats, appearance,
   shortcuts, update consent, optional project names/paths and selections per
   app, and formats per app or website site name. Atomic saves use `.tmp`, `.bak` and a writer `.lock`. `apps.json` keeps
-  app paste choices, including an app-location fingerprint for unknown-app
-  approval, with an empty `apps.json.lock` that serializes changes between Ibis
+  remembered app IDs and paste choices. For an unlisted app it can keep a
+  fingerprint of its location so you can choose Paste in Settings. Forget
+  removes that app's entry. An empty `apps.json.lock` serializes changes between Ibis
   processes and shows the choices were once saved: if `apps.json` is then
   missing, Ibis pastes into no app until it is chosen again. [Backups](docs/moving-to-a-new-computer.md) exclude device-local
   choices and do not grant paste permission.

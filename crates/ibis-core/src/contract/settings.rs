@@ -192,6 +192,11 @@ pub enum SettingsChangeRequest {
         command: super::picker::PickerActionId,
         binding: Option<String>,
     },
+    /// Change a remembered app's choice, or forget it when the choice is absent.
+    SetAppDelivery {
+        app: String,
+        choice: Option<crate::destination::AppPaste>,
+    },
     ChooseFile {
         file: String,
     },
@@ -215,6 +220,7 @@ pub enum PreviousNightlyZotero {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
     pub preferences: Preferences,
+    pub app_deliveries: Vec<AppDelivery>,
     pub shortcut: Option<String>,
     /// Each picker command's keys on this system, primary first: a custom
     /// key or the default, then fixed aliases. Empty means menu only.
@@ -235,6 +241,15 @@ pub struct SettingsResult {
     pub version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build_commit: Option<String>,
+}
+
+/// A remembered app on this system. The editor never gets its identity binding.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AppDelivery {
+    pub app: String,
+    pub name: String,
+    pub choice: crate::destination::AppPaste,
+    pub can_paste: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
