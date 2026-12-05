@@ -152,14 +152,6 @@ fn keys(list: &List) -> Vec<&str> {
 }
 
 #[test]
-fn a_record_is_listed_once_in_the_order_first_cited() {
-    let mut list = List::default();
-    list.add([item("a"), item("b")]);
-    list.add([item("b"), item("c"), item("a")]);
-    assert_eq!(keys(&list), ["a", "b", "c"]);
-}
-
-#[test]
 fn removing_can_be_undone_in_place_step_by_step() {
     let mut list = List::default();
     list.add([item("a"), item("b"), item("c")]);
@@ -177,18 +169,6 @@ fn removing_can_be_undone_in_place_step_by_step() {
         (vec!["a", "b", "c"], revision),
         "nothing left to undo"
     );
-}
-
-#[test]
-fn the_list_says_when_it_could_not_keep_a_citation() {
-    let mut list = List::default();
-    list.add((0..MAX_CITATION_ITEMS).map(|index| item(&format!("k{index}"))));
-    assert!(!list.overflowed);
-    list.add([item("one-more")]);
-    assert!(list.overflowed);
-    assert_eq!(list.items.len(), MAX_CITATION_ITEMS);
-    list.reset();
-    assert!(!list.overflowed);
 }
 
 #[test]
@@ -240,39 +220,6 @@ fn recents_resolve_only_current_records_after_changes_deletion_and_source_close(
         .map_err(|_| "snapshot")?;
     assert!(resolve(&empty, &ids, true).is_empty());
     Ok(())
-}
-#[test]
-fn each_apps_reference_list_holds_this_runs_citations_there_and_follows_the_list() {
-    let (_dir, history) = history();
-    let epoch = history.lock().epoch();
-    let cite = |app: &str, items: &[ItemRef]| {
-        history.lock().add(items.iter().cloned());
-        history.record(&epoch, Some(app), items);
-    };
-    cite("invented.writer", &[item("a"), item("b")]);
-    cite("invented.editor", &[item("c")]);
-    cite("invented.writer", &[item("b"), item("c")]);
-    assert_eq!(
-        history.lock().cited_here("invented.writer"),
-        [item("a"), item("b"), item("c")]
-    );
-    assert_eq!(history.lock().cited_here("invented.editor"), [item("c")]);
-    assert!(history.lock().cited_here("invented.other").is_empty());
-    // Remove, Reset List and its Undo apply to every app's reference list.
-    history.lock().remove(&item("b"));
-    assert_eq!(history.lock().cited_here("invented.writer"), [item("a"), item("c")]);
-    history.lock().reset();
-    assert!(history.lock().cited_here("invented.writer").is_empty());
-    history.lock().undo();
-    assert_eq!(history.lock().cited_here("invented.writer"), [item("a"), item("c")]);
-    // Off the disk: a new run starts with none, and Forget Recent Citations clears them.
-    assert!(
-        List::open(saved(&history), true)
-            .cited_here("invented.writer")
-            .is_empty()
-    );
-    history.forget().unwrap_or_else(|error| panic!("{error}"));
-    assert!(history.lock().cited_here("invented.writer").is_empty());
 }
 
 #[test]

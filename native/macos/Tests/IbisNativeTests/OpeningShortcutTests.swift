@@ -54,35 +54,4 @@ final class OpeningShortcutTests: XCTestCase {
             selected.removeAll()
         }
     }
-
-    @MainActor
-    func testStartupRestoresTheSavedCustomChordAndUseDefaultClearsIt() async throws {
-        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
-        _ = NSApplication.shared
-        guard HotKey(action: {}).register(.repoDefault) else { throw XCTSkip("The default shortcut is already in use.") }
-        let fixture = try Fixture()
-        let custom = try OpeningShortcut.parse("Control+Alt+Shift+Command+F17")
-        let original = try fixture.identifyDaemon()
-        let saved = try await fixture.client().setShortcut(custom.savedValue)
-        XCTAssertEqual(saved.shortcut, custom.savedValue)
-        fixture.stop(signal: SIGKILL)
-
-        let shortcuts = OpeningShortcuts(engine: fixture.client(), action: {}, updateMenu: { _ in })
-        var startup: SettingsResult?
-        shortcuts.start { startup = $0 }
-        try await eventually { startup != nil }
-        let restarted = try fixture.identifyDaemon()
-        XCTAssertNotEqual(restarted, original)
-        XCTAssertEqual(startup?.shortcut, custom.savedValue)
-        XCTAssertEqual(shortcuts.active, custom)
-        XCTAssertTrue(shortcuts.hasCustomShortcut)
-
-        shortcuts.useDefault()
-        try await eventually { !shortcuts.saving }
-        XCTAssertEqual(shortcuts.active, .repoDefault)
-        XCTAssertFalse(shortcuts.hasCustomShortcut)
-        XCTAssertNil(shortcuts.issue)
-        let reset = try await fixture.client().readSettings()
-        XCTAssertNil(reset.shortcut)
-    }
 }

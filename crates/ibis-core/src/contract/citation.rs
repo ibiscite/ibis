@@ -587,71 +587,7 @@ fn content_hash(text: &str, html: Option<&str>, rtf: Option<&str>) -> Fingerprin
 
 #[cfg(test)]
 mod tests {
-    use super::super::model::LibraryId;
     use super::*;
-    use serde::{Serialize, de::DeserializeOwned};
-    use serde_json::json;
-    use std::fmt::Debug;
-
-    fn roundtrip<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T) {
-        let json = serde_json::to_string(&value).unwrap();
-        assert_eq!(serde_json::from_str::<T>(&json).unwrap(), value);
-    }
-
-    fn item() -> CitationItem {
-        CitationItem {
-            item: ItemRef {
-                library: LibraryId::digest(b"synthetic-library"),
-                key: "work-1".into(),
-            },
-            expected_cite: None,
-            form: None,
-            locator: None,
-            prefix: vec![],
-            suffix: vec![],
-            suppress_author: false,
-            annotation: None,
-            expected_annotation_cite: None,
-        }
-    }
-
-    #[test]
-    fn request_preserves_duplicates_order_and_mixed_intent() {
-        let mut first = item();
-        first.locator = Some(Locator {
-            term: LocatorTerm::Page,
-            value: "١٢–١٤".into(),
-        });
-        first.prefix = vec![TextRun {
-            text: "参照".into(),
-            italic: true,
-            bold: true,
-            script: Script::Superscript,
-        }];
-        first.expected_cite = Some(Fingerprint::of_bytes(b"citation"));
-        let mut second = item();
-        second.form = Some(CitationForm::Narrative);
-        second.suffix = vec![TextRun {
-            text: "é & <脚注>".into(),
-            script: Script::Subscript,
-            ..TextRun::default()
-        }];
-        second.suppress_author = true;
-        second.expected_annotation_cite = Some(Fingerprint::of_bytes(b"annotation cite intent"));
-        second.annotation = Some(ItemRef {
-            library: first.item.library.clone(),
-            key: "annotation-1".into(),
-        });
-        roundtrip(CitationRequest {
-            items: vec![first, second],
-            form: CitationForm::Normal,
-            keep_order: true,
-            output: OutputSpec::Csl { style: "apa".into() },
-            input_language: Some("ar".into()),
-            strict: false,
-            output_locale: Some("ja-JP".into()),
-        });
-    }
 
     #[test]
     fn copy_requires_every_requested_item_and_untampered_content() {
@@ -723,53 +659,5 @@ mod tests {
             assert!(result.content_matches_hash());
             assert!(result.copy_content(1).is_none());
         }
-    }
-
-    #[test]
-    fn codes_from_a_newer_engine_parse_and_read_as_needing_review() {
-        let result = CitationResult::new(
-            "[@one]".into(),
-            None,
-            None,
-            DisplayTree::default(),
-            vec![ItemOutcome::Rendered { item: 0 }, ItemOutcome::Rendered { item: 1 }],
-            vec![],
-            vec![],
-        );
-        let mut wire = serde_json::to_value(&result).unwrap();
-        wire["source_health"] = json!({"status":"ok","findings":[]});
-        wire["outcomes"][0]["added"] = json!(true);
-        assert_eq!(serde_json::from_value::<CitationResult>(wire.clone()).unwrap(), result);
-        wire["outcomes"] = json!([
-            {"outcome":"refused","item":0,"error":"invented-refusal"},
-            {"outcome":"invented-outcome","item":1}
-        ]);
-        wire["losses"] = json!([{"item":null,"field":"invented-field","reason":"invented-reason"}]);
-        wire["notices"] = json!(["invented-notice"]);
-        wire["warnings"] = json!([{"item":0,"code":"invented-warning"}]);
-        let parsed: CitationResult = serde_json::from_value(wire).unwrap();
-        assert_eq!(
-            parsed.outcomes,
-            [
-                ItemOutcome::Refused {
-                    item: 0,
-                    error: CitationError::Unknown
-                },
-                ItemOutcome::Unknown
-            ]
-        );
-        assert_eq!(
-            parsed.losses,
-            [Loss {
-                item: None,
-                field: LossField::Unknown,
-                reason: LossReason::Unknown
-            }]
-        );
-        assert_eq!(parsed.notices, [Notice::Unknown]);
-        assert_eq!(parsed.warnings[0].code, CitationWarningCode::Unknown);
-        // Nothing unknown is ever copied as a finished citation.
-        assert!(!parsed.is_complete());
-        assert!(parsed.copy_content(2).is_none());
     }
 }

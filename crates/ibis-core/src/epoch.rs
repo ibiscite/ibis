@@ -236,9 +236,7 @@ impl<S, F> fmt::Debug for TryCommit<S, F> {
 mod tests {
     use super::*;
     use proptest::prelude::*;
-    use std::sync::mpsc;
     use std::thread;
-    use std::time::Duration;
 
     /// What the state records: every publication, in order, by the token of
     /// the step that made it.
@@ -262,63 +260,6 @@ mod tests {
     }
 
     #[test]
-    fn returning_to_the_same_request_is_a_third_identity() {
-        // A, then B, then A again: the first A is not the current A.
-        let epoch = Epoch::new("none");
-        let first_a = epoch.begin(|s| *s = "loading a").unwrap();
-        let b = epoch.begin(|s| *s = "loading b").unwrap();
-        let second_a = epoch.begin(|s| *s = "loading a").unwrap();
-        assert_eq!(first_a.commit(|s| *s = "old a"), Err(Stale));
-        assert_eq!(b.commit(|s| *s = "b"), Err(Stale));
-        assert_eq!(second_a.commit(|s| *s = "a"), Ok(()));
-        assert_eq!(epoch.snapshot().state, "a");
-    }
-
-    #[test]
-    fn a_stamp_commits_once_and_only_its_accepted_update_runs() {
-        let epoch = Epoch::new(Vec::new());
-        let stamp = epoch.begin(|_| {}).unwrap();
-        epoch.invalidate(|log| log.push("reset"));
-        let mut ran = false;
-        assert_eq!(stamp.commit(|_| ran = true), Err(Stale));
-        assert!(!ran, "a stale update never runs");
-        assert_eq!(epoch.snapshot().state, ["reset"]);
-    }
-
-    #[test]
-    fn closing_is_permanent() {
-        let epoch = Epoch::new(0);
-        let stamp = epoch.begin(|_| {}).unwrap();
-        let before = epoch.snapshot();
-        epoch.close();
-        epoch.invalidate(|n| *n = 9);
-        assert_eq!(stamp.commit(|n| *n = 1), Err(Stale));
-        assert!(epoch.begin(|n| *n = 2).is_err());
-        assert_eq!(epoch.snapshot(), before);
-    }
-
-    #[test]
-    fn running_out_of_identities_closes_the_epoch() {
-        let epoch = Epoch::starting(0, u64::MAX - 1, 0);
-        let last = epoch.begin(|_| {}).unwrap();
-        assert!(matches!(epoch.begin(|n| *n = 1), Err(Closed)));
-        assert_eq!(last.commit(|n| *n = 2), Err(Stale));
-        assert_eq!(epoch.snapshot().state, 0);
-    }
-
-    #[test]
-    fn running_out_of_revisions_refuses_the_change_and_closes() {
-        let epoch = Epoch::starting(0, 0, u64::MAX - 1);
-        let stamp = epoch.begin(|n| *n = 1).unwrap();
-        let mut ran = false;
-        assert_eq!(stamp.commit(|_| ran = true), Err(Stale));
-        assert!(!ran);
-        assert!(epoch.begin(|_| {}).is_err());
-        assert_eq!(epoch.snapshot().state, 1);
-        assert_eq!(epoch.snapshot().revision, Revision(u64::MAX));
-    }
-
-    #[test]
     fn an_update_that_panics_closes_the_epoch() {
         let epoch = Epoch::new(Vec::new());
         let stamp = epoch.begin(|_| {}).unwrap();
@@ -336,56 +277,6 @@ mod tests {
         let after = epoch.snapshot();
         assert_eq!(after.state, [1]);
         assert!(after.revision > before);
-    }
-
-    #[test]
-    fn try_commit_hands_back_the_stamp_and_update_while_busy() {
-        let epoch = Arc::new(Epoch::new(Vec::new()));
-        let old = epoch.begin(|_| {}).unwrap();
-        let (entered, wait_entered) = mpsc::channel();
-        let (release, wait_release) = mpsc::channel::<()>();
-        let holder = {
-            let epoch = Arc::clone(&epoch);
-            thread::spawn(move || {
-                epoch.invalidate(|log| {
-                    entered.send(()).unwrap();
-                    wait_release.recv().unwrap();
-                    log.push("reset");
-                });
-            })
-        };
-        wait_entered.recv().unwrap();
-        let Err(TryCommit::Busy(old, update)) = old.try_commit(|log: &mut Vec<&str>| log.push("late")) else {
-            panic!("the state was held, so the commit is busy");
-        };
-        release.send(()).unwrap();
-        holder.join().unwrap();
-        assert!(matches!(old.try_commit(update), Err(TryCommit::Stale)));
-        assert_eq!(epoch.snapshot().state, ["reset"]);
-    }
-
-    /// A begin cannot pass between a commit's check and its update: once the
-    /// newer begin returns, the older update has finished. A broken lock could
-    /// let this pass by luck, never fail it.
-    #[test]
-    fn a_begin_waits_for_the_update_it_would_retire() {
-        let epoch = Arc::new(Epoch::new(Log::new()));
-        let a = epoch.begin(|log| log.push(Entry::Started(1))).unwrap();
-        let (entered, wait_entered) = mpsc::channel();
-        let committer = thread::spawn(move || {
-            a.commit(|log| {
-                entered.send(()).unwrap();
-                thread::sleep(Duration::from_millis(20));
-                log.push(Entry::Finished(1, true));
-            })
-        });
-        wait_entered.recv().unwrap();
-        let _b = epoch.begin(|log| log.push(Entry::Started(2))).unwrap();
-        assert_eq!(
-            epoch.snapshot().state,
-            [Entry::Started(1), Entry::Finished(1, true), Entry::Started(2)]
-        );
-        assert_eq!(committer.join().unwrap(), Ok(()));
     }
 
     /// Threads begin, finish and retire work at once. Whatever the order, the

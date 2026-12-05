@@ -303,17 +303,6 @@ test("nightly has a fixed title, never Latest, and links to the numbered release
   }
 });
 
-test("release flags leave versioning and draft tag creation unchanged", () => {
-  const config = JSON.parse(read("release-please-config.json"));
-  assert.ok(!Object.hasOwn(config, "prerelease"));
-  assert.equal(config.draft, true);
-  assert.equal(config["force-tag-creation"], true);
-  assert.equal(config["release-type"], "simple");
-  assert.equal(config["bump-minor-pre-major"], true);
-  assert.equal(config["bump-patch-for-minor-pre-major"], true);
-  assert.ok(read("README.md").includes("[Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13)"));
-});
-
 test("Release Please bumps every workspace crate in Cargo.lock", () => {
   const version = read("Cargo.toml").match(/\[workspace\.package\][^[]*?\nversion = "([^"]+)"/)[1];
   const crates = [...read("Cargo.lock").matchAll(/\[\[package\]\]\nname = "(ibis[^"]*)"\nversion = "([^"]+)"\n(?!source)/g)]

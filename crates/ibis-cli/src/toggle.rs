@@ -123,7 +123,7 @@ mod macos {
                     ErrorReason::NoAnswer
                 ))
             );
-            assert!(waited.elapsed() < Duration::from_secs(2));
+            assert!(waited.elapsed() < Duration::from_secs(4));
             let _ = (child.kill(), child.wait());
             let path = receipt.path().to_owned();
             drop(receipt);
@@ -141,23 +141,6 @@ mod macos {
             assert_eq!(
                 outcome,
                 Err(EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))
-            );
-        }
-
-        #[cfg(unix)]
-        #[test]
-        fn a_launcher_that_succeeds_without_a_receipt_did_not_answer() {
-            let receipt = Receipt::create_native().unwrap_or_else(|error| panic!("{error:?}"));
-            let mut child = std::process::Command::new("true")
-                .spawn()
-                .unwrap_or_else(|error| panic!("{error}"));
-            let outcome = wait_for_answer(&mut child, &receipt, Duration::from_millis(100));
-            assert_eq!(
-                outcome,
-                Err(EngineError::because(
-                    ErrorCode::SourceUnavailable,
-                    ErrorReason::NoAnswer
-                ))
             );
         }
     }

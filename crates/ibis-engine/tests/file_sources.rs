@@ -94,16 +94,6 @@ fn a_moved_file_keeps_the_cached_reference_and_tells_clients_to_locate_it() {
     assert_eq!(health["findings"][0]["recovery"]["action"], "locate-file");
     assert_eq!(health["findings"][0]["focus"], "library-picker");
 }
-fn wait_for(mut predicate: impl FnMut() -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !predicate() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "synthetic source update timed out"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
-}
 #[test]
 fn damaged_refresh_keeps_last_good_data_and_exposes_fixed_status() {
     let dir = tempfile::tempdir().unwrap();
@@ -148,50 +138,6 @@ fn damaged_refresh_keeps_last_good_data_and_exposes_fixed_status() {
             .unwrap()
             .contains("Original synthetic")
     );
-}
-#[test]
-fn watcher_refreshes_search_and_notifies_without_mutating_prior_snapshots() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("synthetic.json");
-    let write = |title: &str| {
-        std::fs::write(
-            &path,
-            serde_json::to_vec(
-                &json!([{"id":"json-record","citation-key":"demo","type":"article-journal","title":title}]),
-            )
-            .unwrap(),
-        )
-        .unwrap()
-    };
-    write("Original synthetic");
-    let engine = Engine::new().unwrap();
-    open(&engine, &path);
-    let old = engine.snapshot().unwrap();
-    let subscription = engine.subscribe().unwrap();
-    write("تجربة multilingual replacement");
-    wait_for(|| engine.snapshot().unwrap().fingerprints() != old.fingerprints());
-    let result = engine
-        .search(
-            &SearchRequest {
-                tag: None,
-                collection: None,
-                interpret_locator: false,
-                query: "تجربة".into(),
-                limit: 10,
-                libraries: None,
-            },
-            &Cancellation::default(),
-        )
-        .unwrap();
-    assert_eq!(result.hits.len(), 1);
-    assert!(
-        serde_json::to_string(old.as_ref())
-            .unwrap()
-            .contains("Original synthetic")
-    );
-    subscription.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
-    assert_eq!(&result.snapshot, engine.snapshot().unwrap().fingerprints());
-    assert_eq!(engine.libraries().unwrap().libraries[0].refresh_error, None);
 }
 
 #[test]

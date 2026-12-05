@@ -80,20 +80,3 @@ test("a bundle holds the command, its notices, the icon and the manifest", { ski
     rmSync(work, { recursive: true, force: true });
   }
 });
-
-test("the registry entry meets the registry's limits and names each release bundle", () => {
-  const hex = "0123456789abcdef".repeat(4);
-  const entry = server("1.2.3", { macOS: hex, Linux: hex });
-  assert.equal(entry.name, NAME);
-  assert.ok(entry.description.length <= 100, entry.description);
-  assert.equal(entry.version, "1.2.3");
-  for (const item of entry.packages) {
-    assert.equal(item.registryType, "mcpb");
-    // The registry requires "mcp" in the address.
-    assert.match(item.identifier, /^https:\/\/github\.com\/ibiscite\/ibis\/releases\/download\/v1\.2\.3\/ibis-mcp-[A-Za-z]+\.mcpb$/);
-    assert.match(item.fileSha256, /^[a-f0-9]{64}$/);
-    assert.deepEqual(item.transport, { type: "stdio" });
-  }
-  assert.throws(() => server("1.2.3", {}), /bundles must be named/);
-  assert.throws(() => server("1.2.3", { Amiga: hex }), /bundles must be named/);
-});

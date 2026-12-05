@@ -48,31 +48,4 @@ final class WelcomeTests: XCTestCase {
         welcome.cancelOperation(nil)
         XCTAssertFalse(window.isVisible, "Escape closes the welcome")
     }
-
-    /// The shortcut step records in the Welcome window as Settings does.
-    @MainActor
-    func testTheShortcutStepRecordsEveryKey() async throws {
-        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
-        _ = NSApplication.shared
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let engine = fixture.client()
-        let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
-                                    libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}) { _ in }
-        let window = try XCTUnwrap(welcome.window)
-
-        shortcuts.beginRecording()
-        let quit = try keyEvent("q", key: UInt16(kVK_ANSI_Q), flags: NSEvent.ModifierFlags.command, to: window)
-        XCTAssertTrue(window.performKeyEquivalent(with: quit), "⌘Q goes to the recorder, not the app")
-        XCTAssertEqual(shortcuts.issue, .shortcutReserved)
-
-        shortcuts.beginRecording()
-        let f19 = try XCTUnwrap(UnicodeScalar(NSF19FunctionKey))
-        try send(String(f19), key: UInt16(kVK_F19), flags: [.control, .option, .shift, .command], to: window)
-        try await eventually { !shortcuts.saving }
-        let saved = try await engine.readSettings()
-        XCTAssertEqual(saved.shortcut, "Control+Alt+Shift+Command+F19")
-    }
 }

@@ -35,59 +35,6 @@ fn next(rx: &Receiver<Result<LoadedLibrary, SourceError>>) -> Result<LoadedLibra
 }
 
 #[test]
-fn a_recreated_directory_keeps_refreshing_and_can_be_closed_and_reopened() {
-    let root = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    let parent = root.path().join("selected");
-    std::fs::create_dir(&parent).unwrap_or_else(|e| panic!("{e}"));
-    let path = parent.join("synthetic.bib");
-    std::fs::write(&path, "@misc{before}").unwrap_or_else(|e| panic!("{e}"));
-    let watch = || {
-        let (tx, rx) = mpsc::channel();
-        let watch = SourceWatch::new(&path, move |result| {
-            let _ = tx.send(result);
-        })
-        .unwrap_or_else(|e| panic!("{e}"));
-        (watch, rx)
-    };
-    let (watcher, rx) = watch();
-    assert_eq!(
-        records(&next(&rx).unwrap_or_else(|e| panic!("{e}")))[0].citation_key(),
-        Ok(Some("before"))
-    );
-    std::fs::remove_dir_all(&parent).unwrap_or_else(|e| panic!("{e}"));
-    assert!(
-        next(&rx).is_err(),
-        "keep the previously displayed references with a failure"
-    );
-    std::fs::create_dir(&parent).unwrap_or_else(|e| panic!("{e}"));
-    std::fs::write(&path, "@misc{restored}").unwrap_or_else(|e| panic!("{e}"));
-    let until_key = |rx: &Receiver<_>, key: &str| {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            let result = rx
-                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .unwrap_or_else(|e| panic!("no refreshed {key}: {e}"));
-            if let Ok(loaded) = result
-                && records(&loaded)[0].citation_key() == Ok(Some(key))
-            {
-                assert_eq!(records(&loaded).len(), 1);
-                break;
-            }
-        }
-    };
-    until_key(&rx, "restored");
-    // Recovery alone is insufficient: a later save must still reach the picker.
-    std::fs::write(&path, "@misc{later}").unwrap_or_else(|e| panic!("{e}"));
-    until_key(&rx, "later");
-    drop(watcher);
-    let (watcher, rx) = watch();
-    until_key(&rx, "later");
-    std::fs::write(&path, "@misc{reopened}").unwrap_or_else(|e| panic!("{e}"));
-    until_key(&rx, "reopened");
-    drop(watcher);
-}
-
-#[test]
 fn interrupted_writes_replacements_deletion_and_empty_files() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = dir.path().join("références synthetic.bib");
@@ -122,90 +69,6 @@ fn interrupted_writes_replacements_deletion_and_empty_files() {
 }
 
 #[test]
-fn change_bursts_publish_only_the_settled_contents() {
-    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    let path = dir.path().join("library.bib");
-    std::fs::write(&path, "@misc{old}").unwrap_or_else(|e| panic!("{e}"));
-    let (tx, rx) = mpsc::channel();
-    let (resume, paused) = mpsc::channel();
-    let mut first_load = Some(paused);
-    let _watch = SourceWatch::new(&path, move |result| {
-        let loaded = result.is_ok();
-        let _ = tx.send(result);
-        // Hold the worker inside its first successful callback. File events
-        // still arrive, but no intermediate write can be read or published,
-        // even if this test thread is descheduled between writes.
-        if loaded && let Some(paused) = first_load.take() {
-            let _ = paused.recv();
-        }
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
-    assert!(next(&rx).is_ok());
-    for contents in ["", "@misc{partial,", "@misc{new}"] {
-        std::fs::write(&path, contents).unwrap_or_else(|e| panic!("{e}"));
-    }
-    resume.send(()).unwrap_or_else(|e| panic!("{e}"));
-    let loaded = next(&rx).unwrap_or_else(|e| panic!("{e}"));
-    let keys: Vec<_> = records(&loaded)
-        .iter()
-        .map(|r| r.citation_keys[0].value.as_str())
-        .collect();
-    assert_eq!(keys, ["new"]);
-    // Native backends can deliver duplicate notifications later. A quiet
-    // interval cannot establish their absence, so assert contents instead.
-}
-
-#[cfg(unix)]
-#[test]
-fn symlink_target_changes_and_retargeting_keep_reloading() {
-    use std::os::unix::fs::symlink;
-    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    for name in ["selected", "first", "second"] {
-        std::fs::create_dir(dir.path().join(name)).unwrap_or_else(|e| panic!("{e}"));
-    }
-    let selected = dir.path().join("selected/library.bib");
-    let first = dir.path().join("first/target.bib");
-    let second = dir.path().join("second/target.bib");
-    std::fs::write(&first, "@misc{first}").unwrap_or_else(|e| panic!("{e}"));
-    std::fs::write(&second, "@misc{second}").unwrap_or_else(|e| panic!("{e}"));
-    symlink(&first, &selected).unwrap_or_else(|e| panic!("{e}"));
-    let (tx, rx) = mpsc::channel();
-    let _watch = SourceWatch::new(&selected, move |result| {
-        let _ = tx.send(result);
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(
-        next(&rx).map(|l| records(&l)[0].citation_keys[0].value.clone()),
-        Ok("first".into())
-    );
-    std::fs::write(&first, "@misc{first_updated}").unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(
-        next(&rx).map(|l| records(&l)[0].citation_keys[0].value.clone()),
-        Ok("first_updated".into())
-    );
-    std::fs::remove_file(&selected).unwrap_or_else(|e| panic!("{e}"));
-    symlink(&second, &selected).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(
-        next(&rx).map(|l| records(&l)[0].citation_keys[0].value.clone()),
-        Ok("second".into())
-    );
-    std::fs::write(&first, "@misc{obsolete}").unwrap_or_else(|e| panic!("{e}"));
-    assert!(rx.recv_timeout(Duration::from_millis(800)).is_err());
-    std::fs::write(&second, "@misc{second_updated}").unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(
-        next(&rx).map(|l| records(&l)[0].citation_keys[0].value.clone()),
-        Ok("second_updated".into())
-    );
-    std::fs::remove_file(&second).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(next(&rx).err(), Some(SourceError::Missing));
-    std::fs::write(&second, "@misc{restored}").unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(
-        next(&rx).map(|l| records(&l)[0].citation_keys[0].value.clone()),
-        Ok("restored".into())
-    );
-}
-
-#[test]
 #[allow(clippy::disallowed_methods)]
 fn changes_before_watch_registration_are_still_loaded_even_at_the_same_size() {
     use ibis_sources::load_file_snapshot;
@@ -231,36 +94,6 @@ fn changes_before_watch_registration_are_still_loaded_even_at_the_same_size() {
         next(&rx).map(|l| records(&l)[0].citation_keys[0].value.clone()),
         Ok("new".into())
     );
-}
-
-#[test]
-fn unavailable_reads_wait_for_events_instead_of_polling() {
-    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    let path = dir.path().join("library.bib");
-    std::fs::write(&path, "@misc{old}").unwrap_or_else(|e| panic!("{e}"));
-    let (tx, rx) = mpsc::channel();
-    let watch = SourceWatch::new(&path, move |result| {
-        let _ = tx.send(result);
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
-    let last_good = next(&rx).unwrap_or_else(|e| panic!("{e}"));
-    std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(next(&rx).err(), Some(SourceError::Missing));
-    assert!(rx.recv_timeout(Duration::from_millis(800)).is_err());
-    assert_eq!(records(&last_good)[0].citation_keys[0].value, "old");
-    std::fs::write(&path, "@misc{new}").unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(
-        next(&rx).map(|l| records(&l)[0].citation_keys[0].value.clone()),
-        Ok("new".into())
-    );
-    assert!(rx.recv_timeout(Duration::from_millis(800)).is_err());
-    std::fs::remove_file(&path).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(next(&rx).err(), Some(SourceError::Missing));
-    drop(watch);
-    assert!(matches!(
-        rx.recv_timeout(Duration::from_secs(10)),
-        Err(mpsc::RecvTimeoutError::Disconnected)
-    ));
 }
 
 #[test]

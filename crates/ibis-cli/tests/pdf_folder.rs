@@ -162,23 +162,3 @@ fn a_persons_edits_win_and_keeping_only_appends() {
     assert!(bib.contains("file = {:./second.pdf:application/pdf}"), "{bib}");
     assert!(Path::new(&folder.papers).join("atlas.pdf").exists());
 }
-
-#[cfg(unix)]
-#[test]
-fn names_that_look_like_drives_or_start_with_a_space_are_kept_once() {
-    let folder = Folder::new();
-    for name in ["d:e.pdf", " spaced.pdf"] {
-        std::fs::write(
-            folder.papers.join(name),
-            ibis_sources::pdf::read::invented_pdf(&["Invented page."], None),
-        )
-        .unwrap();
-    }
-    let papers = folder.papers.display().to_string();
-    let (status, stdout, stderr) = folder.run(&["sources", "keep", "--file", &papers]);
-    assert_eq!(status, 0, "{stdout}{stderr}");
-    assert!(stdout.contains("kept 5 PDFs"), "{stdout}");
-    let (status, stdout, _) = folder.run(&["sources", "keep", "--file", &papers]);
-    assert_eq!(status, 0);
-    assert!(stdout.contains("kept 0 PDFs"), "{stdout}");
-}

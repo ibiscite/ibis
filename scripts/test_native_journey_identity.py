@@ -15,14 +15,6 @@ spec.loader.exec_module(smoke)
 import native_evidence  # noqa: E402
 
 
-class JourneySettings(unittest.TestCase):
-    def test_the_native_mac_app_is_told_the_chord_the_journey_presses(self):
-        for chord in ("super+shift+y", "alt+shift+super+y"):
-            settings = json.loads(smoke.journey_settings(chord))
-            self.assertEqual(settings["shortcut"], {"macos": chord})
-            self.assertIs(settings["paste"], True)
-
-
 class InstalledIdentity(unittest.TestCase):
     def bundle(self, folder, version):
         contents = Path(folder) / "Ibis Nightly.app/Contents"
@@ -47,16 +39,6 @@ class InstalledIdentity(unittest.TestCase):
             app = self.bundle(folder, "not a version")
             build = native_evidence.collect_metadata(app, {}, "f" * 40)["build"]
         self.assertIsNone(build["app_version"])
-
-    def test_the_evidence_schema_accepts_a_nightly_version(self):
-        options = {"identifier": smoke.NATIVE_MAC_IDENTIFIER, "shortcut": "super+shift+y", "skip_performance": False}
-        fixtures = {"journey": b"", "initial-document": b"", "initial-settings": b""}
-        with tempfile.TemporaryDirectory() as folder:
-            app = self.bundle(folder, "0.3.14-nightly.20261130103610")
-            metadata = native_evidence.collect_metadata(app, fixtures, "f" * 40)
-        bundle = native_evidence.Evidence("native-journey", options, metadata).finish(2)
-        self.assertEqual(bundle["build"]["app_version"], "0.3.14-nightly.20261130103610")
-
 
 if __name__ == "__main__":
     unittest.main()

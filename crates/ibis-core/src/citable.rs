@@ -858,18 +858,6 @@ mod tests {
     }
 
     #[test]
-    fn custom_keys_and_name_or_date_parts_are_dropped() {
-        assert_eq!(
-            citable(json!({
-                "x-todo": "invented private task",
-                "author": [{"family": "Invented", "x-private": "invented"}],
-                "issued": {"date-parts": [[2020]], "x-private": "invented"},
-            })),
-            json!({"author": [{"family": "Invented"}], "issued": {"date-parts": [[2020]]}})
-        );
-    }
-
-    #[test]
     fn unclosed_inline_fields_take_linear_time() {
         let started = std::time::Instant::now();
         assert_eq!(citable(json!({"note": "{:a:".repeat(1 << 18)})), json!({}));

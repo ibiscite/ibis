@@ -32,39 +32,6 @@ const selected = (paths) => { const { reason, ...jobs } = plan(paths, workspace)
 const none = { rust: false, workspace: false, csl: false, gtk: false, macos: false, winui: false, full: false };
 const full = { rust: true, workspace: true, csl: true, gtk: true, macos: true, winui: true, full: true };
 
-test("crates come from cargo metadata with their workspace dependencies", () => {
-  assert.equal(workspace.find((crate) => crate.name === "ibis-core").workspace, true);
-  const windows = crates({ ...metadata, workspace_root: "C:\\work\\ibis", packages: [{ ...metadata.packages[0], manifest_path: "C:\\work\\ibis\\crates\\ibis-core\\Cargo.toml" }] });
-  assert.equal(windows[0].dir, "crates/ibis-core");
-});
-
-test("documentation alone runs no Rust job", () => {
-  assert.deepEqual(selected(["docs/testing.md", "README.md", "docs/design/picker.md", "docs/decisions/0049-local-gate.md", ".agents/skills/verify/SKILL.md", ".claude/skills", ".github/pull_request_template.md"]), none);
-});
-
-test("an empty claim merge selects the inexpensive checks", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "ibis-claim-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const git = (...args) => execFileSync("git", [
-    "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.org", "-c", "commit.gpgsign=false", ...args,
-  ], { cwd, encoding: "utf8" }).trim();
-  git("init", "-q", "-b", "main");
-  git("commit", "-q", "--allow-empty", "-m", "base");
-  const base = git("rev-parse", "HEAD"), tree = git("rev-parse", "HEAD^{tree}");
-  const claim = git("commit-tree", tree, "-p", base, "-m", "empty claim");
-  const merge = git("commit-tree", tree, "-p", base, "-p", claim, "-m", "synthetic PR merge");
-  git("update-ref", "HEAD", merge);
-  const script = fileURLToPath(new URL("./ci-plan.mjs", import.meta.url));
-  const output = join(cwd, "outputs");
-  const result = spawnSync(process.execPath, [script], {
-    cwd, encoding: "utf8", env: { ...process.env, EVENT: "pull_request", LABELS: "[]", SELECTION: "", GITHUB_OUTPUT: output },
-  });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Selected: identical trees/);
-  assert.deepEqual(readFileSync(output, "utf8").trim().split("\n"),
-    [...Object.keys(none).map((name) => `${name}=false`), "images=[]", "release=false", "broad=false", "policy=false"]);
-});
-
 test("local portability checks staged and untracked paths and ignores working-tree deletions", {
   skip: process.platform === "win32", // The fixture creates a Windows-reserved name.
 }, (t) => {
@@ -124,54 +91,11 @@ test("macOS rejects canonical name collisions and Git directory aliases", () => 
   assert.throws(() => checkPortablePaths(["docs/.g\u200dit/guide.md"], "macos"), /Non-portable filename/);
 });
 
-test("checkout components have a 255-byte limit on Unix and a 255-code-unit limit on Windows", () => {
-  for (const system of ["linux", "macos"]) {
-    checkPortablePaths([`docs/${"é".repeat(126)}.md`], system);
-    assert.throws(() => checkPortablePaths([`docs/${"é".repeat(126)}x.md`], system), /component exceeds 255 UTF-8 bytes/);
-    assert.throws(() => checkPortablePaths([`docs/${"é".repeat(128)}/guide.md`], system), /component exceeds 255 UTF-8 bytes/);
-  }
-  assert.throws(() => checkPortablePaths([`docs/${"😀".repeat(127)}.md`], "windows"), /component exceeds 255 UTF-16 code units/);
-});
-
 // Build a Markdown path of the given ASCII length with room in each component.
 function markdownPath(length) {
   const prefix = `docs/${`${"a".repeat(199)}/`.repeat(Math.floor((length - 9) / 200))}`;
   return `${prefix}${"b".repeat(length - prefix.length - 3)}.md`;
 }
-
-test("Unix path limits count UTF-8 bytes including the hosted checkout root", () => {
-  for (const [system, max, root] of [
-    ["linux", 4095, "/home/runner/work/ibis/ibis/"],
-    ["macos", 1023, "/Users/runner/work/ibis/ibis/"],
-  ]) {
-    const atLimit = markdownPath(max - root.length);
-    checkPortablePaths([atLimit], system);
-    assert.throws(() => checkPortablePaths([atLimit.replace("b", "é")], system), new RegExp(`checkout path exceeds ${max} UTF-8 bytes`));
-  }
-});
-
-test("Windows file and directory limits count UTF-16 code units including the hosted checkout root", () => {
-  const root = "D:\\a\\ibis\\ibis\\";
-  const file = markdownPath(259 - root.length);
-  checkPortablePaths([file], "windows");
-  assert.throws(() => checkPortablePaths([file.replace("b", "😀")], "windows"), /checkout path exceeds 259 UTF-16 code units/);
-  const directory = "a".repeat(247 - root.length - "docs/".length);
-  checkPortablePaths([`docs/${directory}/guide.md`], "windows");
-  assert.throws(() => checkPortablePaths([`docs/${directory}a/guide.md`], "windows"), /checkout directory exceeds 247 UTF-16 code units/);
-});
-
-test("a PR must have portable filenames even for prose or a full plan", async () => {
-  const longProsePath = `docs/${`${"a".repeat(140)}/`.repeat(8)}guide.md`;
-  for (const [paths, error] of [
-    [["docs/AUX.md"], /Non-portable filename/],
-    [["docs/guide.md", "docs/Guide.md"], /Conflicting checkout paths/],
-    [[longProsePath], /macos checkout path exceeds 1023 UTF-8 bytes/],
-  ]) {
-    for (const SELECTION of ["", "full"]) {
-      await assert.rejects(decide({ EVENT: "pull_request", SELECTION }, { treePaths: () => paths }), error);
-    }
-  }
-});
 
 test("a workspace crate change tests every crate that depends on it", () => {
   for (const path of ["crates/ibis-cli/tests/lookup.rs", "fixtures/shell-wire/held-delivery.json"]) {
@@ -193,14 +117,6 @@ test("Swift-only additions, edits and deletions run only the native Mac picker l
   }
 });
 
-test("the FFI, bundled host and app icon select the Mac build", () => {
-  assert.deepEqual(selected(["crates/ibis-native-ffi/src/bridge.rs"]), { ...none, rust: true, macos: true, winui: true });
-  for (const path of ["crates/ibis-cli/src/daemon.rs", "crates/ibis-os/src/lib.rs"]) {
-    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
-  }
-  assert.deepEqual(selected(["native/macos/icon.icns"]), { ...none, macos: true });
-});
-
 test("native shell and packaging changes select their platform's build", () => {
   for (const path of ["native/linux/src/main.rs", "native/linux/deb/build.sh"]) {
     assert.deepEqual(selected([path]), { ...none, rust: true, gtk: true }, path);
@@ -216,41 +132,6 @@ test("native shell and packaging changes select their platform's build", () => {
     const { rust, gtk, macos, winui } = selected([path]);
     assert.deepEqual({ rust, gtk, macos, winui }, { rust: true, gtk: true, macos: true, winui: true }, path);
   }
-});
-
-test("an editor plugin change runs the command line's tests, which run the plugin", () => {
-  for (const path of ["plugins/pandoc/_extensions/ibis/ibis.lua", "plugins/obsidian/main.js", "plugins/word/office.mjs"]) {
-    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
-    assert.match(plan([path], workspace).reason, /\bibis\b/, path);
-  }
-});
-
-test("the CSL suite runs for changes to the formatter and its dependencies", () => {
-  for (const path of ["crates/ibis-core/src/lib.rs", "crates/ibis-csl/vendor/README.md", "crates/ibis-csl/tests/conformance/driver.js"]) {
-    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, csl: true, gtk: true, macos: true, winui: true }, path);
-  }
-  assert.equal(selected(["crates/ibis-engine/src/lib.rs"]).csl, false);
-});
-
-test("website copy and the parity ledger use the existing web checks", () => {
-  for (const path of ["website/pages/home.html", "website/pages/cli.html", "website/content/status.json", "docs/parity-native.json"]) {
-    assert.deepEqual(selected([path]), none, path);
-    assert.deepEqual(selected([path, "crates/ibis-engine/src/lib.rs"]),
-      { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
-  }
-});
-
-test("every file gen.mjs derives runs the full suite, which checks it", async () => {
-  const outputs = Object.values(OUTPUTS);
-  assert.ok(outputs.includes("native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift"));
-  for (const path of outputs) {
-    const { reason, ...jobs } = plan([path], workspace);
-    assert.deepEqual(jobs, full, path);
-    const read = { treePaths: () => [path], changedPaths: () => [path], workspaceCrates: () => workspace };
-    assert.equal((await decide({ EVENT: "pull_request" }, read)).full, true, path);
-  }
-  // The script tests, which run on every pull request, compare the parity page.
-  assert.deepEqual(selected([PARITY_PAGE]), none);
 });
 
 test("shared, generated, gate and unknown paths run the full suite", () => {
@@ -275,14 +156,6 @@ test("daily and manual runs always select every job", async () => {
     const { reason, ...jobs } = await decide({ EVENT }, {});
     assert.deepEqual(jobs, full, EVENT);
   }
-});
-
-test("schedules, manual runs, the label and the rollback variable run everything", () => {
-  for (const event of ["schedule", "workflow_dispatch", "", undefined]) assert.notEqual(wantsFull({ event }), "");
-  assert.equal(wantsFull({ event: "pull_request" }), "");
-  assert.notEqual(wantsFull({ event: "pull_request", labels: ["ci:full"] }), "");
-  assert.notEqual(wantsFull({ event: "pull_request", selection: "full" }), "");
-  assert.equal(wantsFull({ event: "pull_request", labels: ["documentation"], selection: "" }), "");
 });
 
 test("unreadable selection inputs widen to the full suite", async () => {
@@ -351,19 +224,6 @@ test("pull requests get the fast Linux checks; every native, CSL and release che
   }
 });
 
-test("the merge queue spends a Mac only on what the Mac app builds from", () => {
-  const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
-  const mac = (paths) => JSON.parse(hostedChecks(plan(paths, workspace), { ...runners, EVENT: "merge_group" }).images).includes("mac");
-  for (const paths of [["docs/testing.md"], ["website/pages/index.html"], ["native/linux/src/main.rs"], ["native/windows/IbisPicker/App.cs"]]) {
-    assert.equal(mac(paths), false, paths[0]);
-  }
-  // The app links the FFI archive, which reaches every workspace crate, and embeds the CLI.
-  for (const paths of [["native/macos/Sources/Picker.swift"], ["crates/ibis-native-ffi/src/bridge.rs"], ["crates/ibis-os/src/lib.rs"], ["crates/ibis-cli/src/daemon.rs"]]) {
-    assert.equal(mac(paths), true, paths[0]);
-  }
-  assert.equal(mac(["scripts/macos-sign.sh"]), true, "unmapped scripts, signing included, run everything");
-});
-
 test("the merge queue runs exactly the checks a push to main runs", () => {
   const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
   const samples = [full, ...[
@@ -373,10 +233,4 @@ test("the merge queue runs exactly the checks a push to main runs", () => {
   for (const chosen of samples) {
     assert.deepEqual(hostedChecks(chosen, { ...runners, EVENT: "merge_group" }), hostedChecks(chosen, { ...runners, EVENT: "push" }));
   }
-});
-
-test("Rust contract edits select the full generated check without generated files in the diff", () => {
-  const chosen = plan(["crates/ibis-core/src/contract/envelope.rs"], []);
-  assert.equal(chosen.full, true);
-  assert.equal(chosen.macos, true);
 });

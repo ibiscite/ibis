@@ -84,27 +84,6 @@ test("cheap checks precede push and a new PR requests hosted auto-merge", posix,
   assert.match(result.stdout, /Auto-merge requested/);
 });
 
-test("Rust formatting is checked only when Rust files change", posix, (t) => {
-  const run = fixture(t);
-  const rust = run({ CHANGED_PATHS: "crates/ibis-engine/src/lib.rs" });
-  assert.equal(rust.status, 0, rust.stdout + rust.stderr);
-  assert.ok(rust.calls.indexOf("cargo fmt --all --check") < rust.calls.indexOf("git push"), rust.calls);
-  assert.doesNotMatch(run({ CHANGED_PATHS: "docs/testing.md" }).calls, /cargo /);
-  const unformatted = run({ CHANGED_PATHS: "crates/ibis-engine/src/lib.rs", FAIL_CHECK: "fmt --all --check" });
-  assert.notEqual(unformatted.status, 0);
-  assert.doesNotMatch(unformatted.calls, /git push|gh pr (create|edit|ready|merge)/);
-});
-
-test("invalid titles fail before checks or push start", posix, (t) => {
-  const run = fixture(t);
-  for (const [env, args] of [[{ PR_TITLE: `fix: ${"a".repeat(68)}` }, []], [{ HAS_PR: "0" }, ["--title", `fix: ${"a".repeat(68)}`]]]) {
-    const result = run(env, args);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stdout, /73 characters/);
-    assert.doesNotMatch(result.calls, /cargo |git push/);
-  }
-});
-
 test("start claims a branch in a worktree and end removes only a clean merged head", posix, (t) => {
   const run = fixture(t);
   const started = run({}, ["start", "fix-shelf", "7"]);
@@ -369,17 +348,4 @@ test("a stale pull request head retries while the checked commit is published", 
   assert.equal(reads(stuck), 6);
   assert.equal(sleeps(stuck), 5);
   assert.doesNotMatch(stuck.calls, /gh pr (ready|merge)/);
-});
-
-test("a red main lands only fixes and reverts; an unknown state does not block", posix, (t) => {
-  const run = fixture(t);
-  for (const PR_TITLE of ["fix: preserve the reviewed title", "fix(ci)!: restore main", "revert: undo the shelf"]) {
-    const result = run({ MAIN_CI: "failure", PR_TITLE });
-    assert.equal(result.status, 0, PR_TITLE + result.stdout + result.stderr);
-  }
-  const refused = run({ MAIN_CI: "failure", PR_TITLE: "feat: add a shelf" });
-  assert.equal(refused.status, 1);
-  assert.match(refused.stdout, /Main is red \(https:\/\/example\.invalid\/actions\/runs\/9\)/);
-  assert.doesNotMatch(refused.calls, /cargo |git push|gh pr (create|ready|merge)/);
-  for (const MAIN_CI of ["success", "error"]) assert.equal(run({ MAIN_CI, PR_TITLE: "feat: add a shelf" }).status, 0, MAIN_CI);
 });

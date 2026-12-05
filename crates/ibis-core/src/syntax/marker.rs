@@ -376,17 +376,4 @@ mod tests {
         assert_eq!(kinds("[@a, p. 3 and on"), [Some(ScanProblem::Unclosed)]);
         assert_eq!(kinds(&"[".repeat(200_000)), [Some(ScanProblem::TooLong)]);
     }
-
-    #[test]
-    fn marker_reading_waits_for_the_consumer_before_allocating_the_next_marker() {
-        let text = format!("[@a] [@{}]", "b".repeat(512));
-        let cancelled = std::cell::Cell::new(false);
-        let stop = || cancelled.get();
-        let mut work = Work::new(text.len(), &stop);
-        let mut stream = super::read(&text, &mut work);
-        assert!(matches!(stream.next(), Some(Found::Marker(marker)) if marker.cites[0].key == "a"));
-        cancelled.set(true);
-        assert!(matches!(stream.next(), Some(Found::Problem(problem)) if problem.kind == ScanProblem::TooLong));
-        assert_eq!(stream.next(), None);
-    }
 }

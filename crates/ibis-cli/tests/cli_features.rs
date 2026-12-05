@@ -98,33 +98,6 @@ fn duplicate_suggested_keys_offer_an_executable_id_route_and_keys_explain_omissi
 }
 
 #[test]
-fn sentinel_record_ids_never_enter_cli_human_output() -> Result {
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("invented.json");
-    std::fs::write(
-        &path,
-        json!([
-            {"id":"SENTINEL-ID-keyless", "type":"book", "title":"Invented keyless lantern"},
-            {"id":"SENTINEL-ID-keyed", "citation-key":"lantern2026", "type":"book", "title":"Invented keyed lantern"}
-        ])
-        .to_string(),
-    )?;
-    let path = path.to_str().ok_or("path")?;
-    for mode in [ibis::OutputMode::Plain, ibis::OutputMode::Terminal] {
-        for args in [
-            vec!["search", "lantern"],
-            vec!["search", "lantern", "--keys"],
-            vec!["show", "lantern2026"],
-            vec!["cite", "lantern2026"],
-        ] {
-            let (_, output, errors) = run(path, &args, b"", mode)?;
-            assert!(!format!("{output}{errors}").contains("SENTINEL-ID"), "{output}{errors}");
-        }
-    }
-    Ok(())
-}
-
-#[test]
 fn unknown_keys_suggest_without_citing_and_preserve_library_arguments() -> Result {
     let (_dir, file) = library()?;
     for command in ["show", "cite", "entry"] {

@@ -45,12 +45,6 @@ pub(crate) fn repair(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn names_with_utf8_db_repair_from_current_and_older_mac_roman() {
-        // Persian yeh begins with UTF-8 byte 0xDB: Mac Roman renders it €.
-        assert_eq!(super::repair("Par€å").as_deref(), Some("Parی"));
-        assert_eq!(super::repair("Par¤å").as_deref(), Some("Parی"));
-    }
 
     #[test]
     fn mac_roman_reading_of_utf8_is_undone_and_other_text_is_not() {

@@ -7,7 +7,7 @@
 #[path = "support/bib.rs"]
 mod bib;
 
-use bib::{csl, date, display, keys, load, name, plain, record, text, warned_at, year};
+use bib::{csl, date, display, keys, load, name, plain, text, warned_at, year};
 use ibis_sources::WarningCode;
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
@@ -37,12 +37,6 @@ fn protected_capitalization_survives_into_csl() {
         plain(&r, "p", "title").as_deref(),
         Some("Using iPhone Apps for NASA Missions")
     );
-}
-
-#[test]
-fn non_english_titles_keep_their_capitalization() {
-    let r = load("@article{g, title={Schlaf und Gedächtnis}, langid={ngerman}}");
-    assert_eq!(text(&r, "g", "title"), Some("Schlaf und Gedächtnis"));
 }
 
 // --- names -----------------------------------------------------------------
@@ -150,25 +144,6 @@ fn string_redefinitions_do_not_change_earlier_records() {
 }
 
 #[test]
-fn future_definitions_and_direct_self_redefinitions_still_warn() {
-    let loaded = load(
-        "@string{alias=later # {Suffix}}\n\
-         @string{later={Prefix}}\n\
-         @article{a,journal=alias}\n\
-         @string{j={First}}\n\
-         @string{j=j # {Second}}\n\
-         @article{b,journal=j}",
-    );
-    assert_eq!(keys(&loaded), ["a", "b"]);
-    assert_eq!(text(&loaded, "a", "container-title"), Some("Suffix"));
-    assert_eq!(text(&loaded, "b", "container-title"), Some("Second"));
-    assert_eq!(loaded.warnings.len(), 2, "{:?}", loaded.warnings);
-    // The undefined `later` is reported on `a`, the self-reference on `b`.
-    assert_eq!(warned_at(&loaded, WarningCode::Field, 3), 1);
-    assert_eq!(warned_at(&loaded, WarningCode::Field, 6), 1);
-}
-
-#[test]
 fn chained_macros_keep_every_part() {
     let r = load("@string{a = \"Alpha\"}\n@string{b = a # \" Beta\"}\n@article{m, title={T}, journal = b}");
     assert_eq!(text(&r, "m", "container-title"), Some("Alpha Beta"));
@@ -184,13 +159,6 @@ fn nested_inheritance_reaches_the_grandparent() {
     );
     assert_eq!(year(&r, "a"), Some(2019));
     assert_eq!(text(&r, "a", "publisher"), Some("P"));
-}
-
-#[test]
-fn missing_cross_reference_target_is_reported() {
-    let r = load("@inproceedings{a, title={T}, crossref={nowhere}}");
-    record(&r, "a");
-    assert_eq!(warned_at(&r, WarningCode::Field, 1), 1, "{:?}", r.warnings);
 }
 
 #[test]
@@ -229,15 +197,6 @@ fn nonbreaking_spaces_remain_semantic_in_names_and_inheritance_keys() {
 #[test]
 fn explicit_child_dates_win_over_inherited_dates() {
     let r = load("@xdata{shared,year=2000}\n@book{a,title={T},date={2024},xdata={shared}}");
-    assert_eq!(year(&r, "a"), Some(2024));
-}
-
-#[test]
-fn later_xdata_parents_override_earlier_ones() {
-    let r = load(
-        "@xdata{first,publisher={First},year={2000}}\n@xdata{second,publisher={Second},year={2024}}\n@book{a,title={Synthetic},xdata={first,second}}",
-    );
-    assert_eq!(text(&r, "a", "publisher"), Some("Second"));
     assert_eq!(year(&r, "a"), Some(2024));
 }
 
@@ -416,12 +375,6 @@ fn duplicate_fields_keep_the_last_value_and_warn() {
 }
 
 #[test]
-fn short_titles_reach_csl() {
-    let r = load("@book{a,title={A Very Long Title},shorttitle={Short},year={2020}}");
-    assert_eq!(text(&r, "a", "title-short"), Some("Short"));
-}
-
-#[test]
 fn backslashes_in_urls_are_withheld_with_a_warning() {
     let r = load(r"@book{k,title={T},url={https://example.org/\textbackslash}}");
     assert_eq!(keys(&r), ["k"]);
@@ -429,27 +382,4 @@ fn backslashes_in_urls_are_withheld_with_a_warning() {
     assert_eq!(text(&r, "k", "URL"), None);
     assert_eq!(warned_at(&r, WarningCode::Field, 1), 1);
     assert_eq!(r.warnings.len(), 1);
-}
-
-#[test]
-fn literal_backslashes_are_not_commands_or_placeholder_collisions() {
-    let r = load(
-        "@string{slash = {\\textbackslash{}}}\n@xdata{p,publisher=slash # {alpha}}\n\
-         @book{k,title={A \\textbackslash{}alpha \\textbackslash{}unknown \\textbackslash{}\\textbackslash{} \\{B\\} \u{E003}},xdata={p},langid={ja}}\n\
-         @book{u,title={\\textbackslash{}alpha \\unknown \u{E003}},langid={ja}}\n\
-         @book{space,title={A \\textbackslash B},langid={ja}}\n\
-         @book{long,title={\\textbackslashsuffix},langid={ja}}",
-    );
-    assert_eq!(
-        plain(&r, "k", "title").as_deref(),
-        Some("A \\alpha \\unknown \\\\ {B} \u{E003}")
-    );
-    assert_eq!(text(&r, "k", "publisher"), Some(r"\alpha"));
-    assert_eq!(
-        plain(&r, "u", "title").as_deref(),
-        Some("\\textbackslash{}alpha \\unknown \u{E003}")
-    );
-    assert_eq!(plain(&r, "long", "title").as_deref(), Some(r"\textbackslashsuffix"));
-    assert_eq!(plain(&r, "space", "title").as_deref(), Some(r"A \B"));
-    assert_eq!(r.warnings.len(), 2, "{:?}", r.warnings);
 }

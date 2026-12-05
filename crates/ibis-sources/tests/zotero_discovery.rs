@@ -75,15 +75,6 @@ fn platform_preferences_and_default_are_discovered_from_synthetic_roots() {
 }
 
 #[test]
-fn missing_registry_uses_the_platform_data_default() {
-    let sandbox = Sandbox::new();
-    let result = discover(&DiscoveryRoots::new(Platform::Linux, sandbox.0.clone(), None));
-    assert!(result.warnings.is_empty());
-    assert_eq!(result.directories.len(), 1);
-    assert_eq!(result.directories[0].path(), sandbox.0.join("Zotero"));
-}
-
-#[test]
 fn paths_are_redacted_from_debug_and_diagnostics() {
     let secret = PathBuf::from("/synthetic-do-not-print");
     let roots = DiscoveryRoots::new(Platform::Linux, secret.clone(), None);

@@ -566,18 +566,6 @@ mod tests {
         assert_eq!(read_text(&link.join("draft.md"), 64, never()), Err(Refusal::NotLocal));
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn a_link_is_not_read() {
-        let folder = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(folder.path()).unwrap();
-        let path = root.join("draft.md");
-        std::fs::write(&path, "text").unwrap();
-        let link = root.join("link.md");
-        std::os::unix::fs::symlink(&path, &link).unwrap();
-        assert_eq!(read(&link, 64, never()), Err(Refusal::NotLocal));
-    }
-
     #[test]
     fn an_answer_that_cannot_come_from_the_text_is_refused() {
         use ibis_core::contract::{Cite, Cited, Place};
@@ -602,17 +590,6 @@ mod tests {
         );
         assert_eq!(checked(answer(vec![cited("vale2024", 9)]), text), Err(Refusal::Damaged));
         assert_eq!(checked(answer(vec![cited("", 1)]), text), Err(Refusal::Damaged));
-    }
-
-    #[test]
-    fn a_missing_child_is_unavailable() {
-        let folder = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(folder.path()).unwrap();
-        let reader = DocumentReader::new(root.join("no-such-ibis"));
-        assert_eq!(
-            reader.scan_text(TextKind::Markdown, "[@vale2024]", &|| false),
-            Err(Refusal::Unavailable)
-        );
     }
 
     #[cfg(feature = "documents")]

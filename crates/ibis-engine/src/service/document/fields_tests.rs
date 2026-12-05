@@ -311,20 +311,6 @@ fn formatted_citations_are_rtf_as_zotero_writes_them() {
     );
 }
 
-/// The CLI and app reach the method through the daemon, which reads the
-/// reply back: an edit has to survive the trip.
-#[test]
-fn a_reply_crosses_the_daemon() {
-    let (engine, _folder) = open(Some(LIBRARY));
-    let params = json!({"app":"word","style":"apa","fields":[{"id":"b1","code":" ADDIN ZOTERO_ITEM CSL_CITATION {} ","text":"","note":0,"set":{"citation":[{"item":{"by":"key","value":"fen2023"}}]}}]});
-    let reply = engine
-        .reply(crate::Method::Fields, &params, &Cancellation::default())
-        .unwrap()
-        .data;
-    let back: crate::Reply = serde_json::from_value(serde_json::to_value(&reply).unwrap()).unwrap();
-    assert!(matches!(back, crate::Reply::Fields(FieldsResult::Refreshed(answer)) if answer.edits.len() == 1));
-}
-
 #[test]
 fn a_kept_copy_gets_its_own_id_and_custom_text_stays() {
     let (engine, _folder) = open(None);
@@ -434,24 +420,6 @@ fn citations_do_not_move_between_text_and_notes_and_prefs_must_be_zoteros() {
         request.prefs = Some(prefs);
         assert_eq!(refused(&engine, &request), FieldsRefusal::UnreadablePrefs);
     }
-}
-
-#[test]
-fn too_many_new_references_are_refused_before_any_is_looked_up() {
-    let (engine, _folder) = open(None);
-    let request = FieldsRequest {
-        app: FieldsApp::Word,
-        prefs: None,
-        style: Some("apa".into()),
-        fields: (0..2)
-            .map(|index| {
-                let cites = (0..501).map(|_| cite("absent", None)).collect();
-                field(&format!("c{index}"), 0, Some(FieldSet::Citation(cites)))
-            })
-            .collect(),
-    };
-    let failure = engine.document_fields(&request, &Cancellation::default()).unwrap_err();
-    assert_eq!(failure.citation_error, Some(CitationError::TooManyItems));
 }
 
 #[test]

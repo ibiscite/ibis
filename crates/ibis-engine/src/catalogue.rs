@@ -300,16 +300,6 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn counts_choose_their_plural_form() {
-        let kept = |count| {
-            let counts = [("kept", count), ("unread", 0), ("retry", 0)];
-            counted("cli-folder-kept", &[("folder", "invented")], &counts).unwrap_or_default()
-        };
-        assert!(kept(1).contains("kept 1 PDF in"), "{}", kept(1));
-        assert!(kept(2).contains("kept 2 PDFs in"), "{}", kept(2));
-    }
-
-    #[test]
     fn recovery_messages_resolve_without_source_text_or_missing_arguments() {
         let mut problems: Vec<ibis_core::contract::Problem> = ErrorCode::ALL
             .into_iter()

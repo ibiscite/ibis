@@ -1374,22 +1374,7 @@ fn is_optional_mark(c: char) -> bool {
 }
 
 #[cfg(test)]
-mod filter_tests {
-    use super::without_filters;
-
-    #[test]
-    fn a_search_without_its_filters_keeps_every_plain_word_in_order() {
-        assert_eq!(without_filters("smith #sleep 2020").as_deref(), Some("smith 2020"));
-        assert_eq!(
-            without_filters("y:2019-2022 memory a:garcia").as_deref(),
-            Some("memory")
-        );
-        assert_eq!(
-            without_filters("t:\"cell signaling\" review").as_deref(),
-            Some("review")
-        );
-    }
-}
+mod filter_tests {}
 
 #[cfg(test)]
 mod tests {

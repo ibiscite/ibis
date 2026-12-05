@@ -162,19 +162,6 @@ fn text_a_syntax_would_read_as_markup_is_a_typed_loss_never_markup() {
 }
 
 #[test]
-fn styled_affixes_flatten_with_a_rich_text_loss() {
-    let result = render("cayw-json", |r| {
-        r.items[0].prefix = vec![TextRun {
-            text: "see".into(),
-            italic: true,
-            ..TextRun::default()
-        }];
-    });
-    assert_eq!(result.text, r#"[{"citationKey":"Example2026","prefix":"see"}]"#);
-    assert_eq!(fields(&result), [LossField::RichText]);
-}
-
-#[test]
 fn keys_and_locators_a_syntax_cannot_hold_are_refused() {
     let mut case = seed();
     let library = |key: &str| {

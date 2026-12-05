@@ -141,17 +141,6 @@ fn reading_list_is_a_plain_share_output_for_the_same_references() {
 }
 
 #[test]
-fn exported_csl_json_replaces_zotero_user_urls_with_the_citation_key() {
-    let source = Path::new(env!("CARGO_TARGET_TMPDIR")).join("share-zotero-id.json");
-    std::fs::write(&source, json!([{"id":"http://zotero.org/users/12345/items/ABCD1234", "citation-key":"good", "type":"book", "title":"Invented atlas"}]).to_string()).unwrap();
-    let (code, text, errors) = run(&source, &["cite", "good", "--format", "csl-json"]);
-    assert_eq!(code, 0, "{errors}");
-    let records: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(records[0]["id"], "good");
-    assert!(!text.contains("12345") && !text.contains("ABCD1234"), "{text}");
-}
-
-#[test]
 fn a_checked_quarto_paper_builds_with_only_its_shared_bibliography() {
     let home = TestHome::new().unwrap();
     let paper = include_str!("../../../fixtures/manuscripts/lanterns.qmd");

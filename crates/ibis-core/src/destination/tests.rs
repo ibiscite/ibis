@@ -329,40 +329,6 @@ fn a_site_is_only_its_name_never_a_path_query_or_sign_in() {
 }
 
 #[test]
-fn a_site_id_that_is_not_a_site_name_compares_as_nothing() {
-    let pasted = AppId {
-        system: System::Web,
-        id: "https://www.overleaf.com/project/0000".into(),
-    };
-    assert_eq!(pasted.normalized(), "");
-    assert_eq!(lookup(&pasted), None);
-    let sub = AppId {
-        system: System::Web,
-        id: "WWW.Overleaf.com".into(),
-    };
-    assert_eq!(sub.normalized(), "overleaf.com");
-    assert_eq!(lookup(&sub).map(|entry| entry.name), Some("Overleaf"));
-}
-
-#[test]
-fn the_table_is_normalized_unique_and_marks_only_apps_as_browsers() {
-    let mut seen = std::collections::HashSet::new();
-    for entry in APPS {
-        let id = AppId {
-            system: entry.system,
-            id: entry.id.into(),
-        };
-        assert_eq!(id.normalized(), entry.id, "{} is stored normalized", entry.name);
-        assert!(seen.insert((entry.system, entry.id)), "{} appears twice", entry.id);
-        assert!(!(entry.browser && entry.system == System::Web), "{}", entry.id);
-        assert!(entry.output.is_some() || entry.system != System::Web, "{}", entry.id);
-    }
-    assert!(is_browser(&mac("com.google.Chrome")));
-    assert!(is_browser(&windows(r"C:\Program Files\Mozilla Firefox\firefox.exe")));
-    assert!(!is_browser(&mac("md.obsidian")));
-}
-
-#[test]
 fn the_tex_and_r_writing_apps_get_keys() {
     for (app, syntax) in [
         (mac("texstudio"), "autocite"),

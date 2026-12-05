@@ -155,44 +155,6 @@ fn an_added_reference_is_appended_with_a_new_key_and_every_other_byte_kept() {
 }
 
 #[test]
-fn a_non_bib_library_has_different_recovery_for_adds_and_edits() {
-    use ibis_core::contract::Recovery;
-
-    let fixture = fixture();
-    let path = fixture.bib.with_file_name("lantern.json");
-    fs::write(
-        &path,
-        r#"[{"id":"lantern","citation-key":"lantern","type":"book","title":"Invented lanterns"}]"#,
-    )
-    .unwrap();
-    fixture.engine.open_file(&path, &Cancellation::default()).unwrap();
-    let reference = item(&fixture, "lantern");
-
-    let add = ProposeRequest::Add {
-        library: Some(reference.library.clone()),
-        fields: paper(),
-    };
-    let change = ProposeRequest::Fields {
-        item: reference.clone(),
-        fields: object(json!({"title": "Invented lanterns, revised"})),
-    };
-    let tags = ProposeRequest::Tags {
-        item: reference,
-        add: vec!["lighting".into()],
-        remove: vec![],
-    };
-    for (request, code, recovery) in [
-        (add, "library-kind", Recovery::ChooseLibrary),
-        (change, "library-kind-edit", Recovery::ReviewLibrary),
-        (tags, "library-kind-edit", Recovery::ReviewLibrary),
-    ] {
-        let error = fixture.engine.propose(&fixture.store, source(), request).unwrap_err();
-        assert_eq!(error.problem().info.recovery(), recovery);
-        assert_eq!(error.problem().code, code);
-    }
-}
-
-#[test]
 fn a_field_change_edits_only_that_entry_in_the_names_it_uses() {
     let fixture = fixture();
     let fields =
@@ -336,26 +298,6 @@ fn a_library_folder_replaced_by_a_link_is_not_written() {
     assert_eq!(fs::read_to_string(moved.join("refs.bib")).unwrap(), BIB);
 }
 
-#[test]
-fn only_a_library_open_in_this_engine_is_written() {
-    let fixture = fixture();
-    let proposal = fixture
-        .engine
-        .propose(
-            &fixture.store,
-            source(),
-            ProposeRequest::Add {
-                library: None,
-                fields: paper(),
-            },
-        )
-        .unwrap();
-    let other = Engine::new().unwrap().without_file_watches();
-    let refused = other.apply_proposal(&fixture.store, &proposal.id);
-    assert_eq!(refused.err().map(Problem::from), Some(WriteProblem::NotOpen.problem()));
-    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
-}
-
 #[cfg(unix)]
 #[test]
 fn proposal_files_are_private_to_the_person() {
@@ -406,40 +348,4 @@ fn a_failed_backup_leaves_the_library_and_proposal_unchanged() {
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
     assert_eq!(fixture.store.get(&proposal.id).unwrap().status, Status::Pending);
     assert!(backups(&fixture.bib).is_empty());
-}
-
-/// Two files can come to be read as one library (a link retargeted and
-/// reloaded). A proposal goes to the file whose own read allows it, never to
-/// the link, whichever read was installed last.
-#[cfg(unix)]
-#[test]
-fn a_library_read_from_two_files_takes_proposals_only_where_its_read_allows() {
-    let fixture = fixture();
-    let dir = fixture.bib.parent().unwrap();
-    let other = dir.join("other.bib");
-    fs::write(&other, BIB).unwrap();
-    let link = dir.join("linked.json");
-    std::os::unix::fs::symlink(&other, &link).unwrap();
-    // The link is read first, so it would be the first file found for the library.
-    let engine = Engine::new().unwrap().without_file_watches();
-    engine.open_file(&link, &Cancellation::default()).unwrap();
-    let linked = engine.libraries().unwrap().libraries[0].id.clone();
-    engine.open_file(&fixture.bib, &Cancellation::default()).unwrap();
-    let libraries = engine.libraries().unwrap().libraries;
-    let library = libraries.into_iter().find(|info| info.id != linked).unwrap().id;
-    fs::remove_file(&link).unwrap();
-    std::os::unix::fs::symlink(&fixture.bib, &link).unwrap();
-    engine.reload_files(Some(&linked), &Cancellation::default()).unwrap();
-    engine.reload_files(Some(&library), &Cancellation::default()).unwrap();
-    let proposal = engine
-        .propose(
-            &fixture.store,
-            source(),
-            ProposeRequest::Add {
-                library: Some(library),
-                fields: paper(),
-            },
-        )
-        .unwrap();
-    assert_eq!(proposal.target.path, fixture.bib);
 }

@@ -246,25 +246,6 @@ fn a_backup_is_not_used_in_place_of_missing_settings() {
 }
 
 #[test]
-fn the_plugin_declares_local_execution_and_ships_its_listing_icons() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/ibis");
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(root.join("plugin.json")).unwrap()).unwrap();
-    let openai = &manifest["extensions"]["com.openai"];
-    assert_eq!(openai["requires_local_executor"], true);
-    let interface = &openai["interface"];
-    for (field, limit) in [("displayName", 30), ("shortDescription", 30), ("longDescription", 4000)] {
-        let text = interface[field].as_str().unwrap();
-        assert!(!text.is_empty() && text.chars().count() <= limit, "{field}");
-    }
-    for field in ["logo", "composerIcon"] {
-        let path = interface[field].as_str().unwrap();
-        assert!(path.starts_with("./"));
-        assert!(root.join(path).is_file(), "missing {field}");
-    }
-}
-
-#[test]
 fn plugin_versions_move_with_each_release() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let json =

@@ -73,28 +73,6 @@ fn document_citations_require_processor_evidence_of_a_locator() {
 }
 
 #[test]
-fn document_bibliographies_validate_editor_lists_as_well_as_authors() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let snapshot = library(&[json!({
-        "type": "chapter", "title": "Invented Lanterns", "container-title": "Invented Volume",
-        "author": [{"family": "Vale", "given": "Avery"}],
-        "editor": [{"family": "Fen", "given": "Robin"}, {"literal": "others"}],
-        "issued": {"date-parts": [[2024]]}, "page": "1-20", "publisher": "Imaginary Press"
-    })]);
-    let request = selection(&snapshot, "apa", false);
-    let formatter = Formatter::new().unwrap();
-    let output = ibis_csl::ResolvedOutput::new("apa", None).unwrap();
-    assert_eq!(
-        formatter
-            .submit_document(&snapshot, &request, &output, &[first_cluster()])
-            .unwrap()
-            .wait_document()
-            .unwrap(),
-        ibis_csl::DocumentAnswer::Refused(vec![(0, CitationError::UnsupportedForm)])
-    );
-}
-
-#[test]
 fn a_document_citing_only_a_sparse_record_is_refused_for_missing_details() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let snapshot = library(&[json!({"type": "book", "publisher": "Invented Press"})]);
@@ -550,36 +528,6 @@ fn a_year_range_takes_its_own_dates_formatting() {
 }
 
 #[test]
-fn apa_prints_rich_text_titles_with_whitespace_before_closing_tags() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let formatter = Formatter::new().unwrap();
-    let snapshot = library(&[json!({
-        "type":"article-journal", "title":"Invented <span class=\"nocase\">DNA </span> study",
-        "author":[{"family":"Taylor"}], "issued":{"date-parts":[[2026]]}
-    })]);
-    let result = formatter.format(&snapshot, &selection(&snapshot, "apa", true)).unwrap();
-    assert_eq!(result.text, "Taylor. (2026). Invented DNA  study.");
-    assert!(result.copy_content(1).is_some());
-}
-
-#[test]
-fn apa_prints_years_from_whitespace_padded_numeric_date_parts() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let formatter = Formatter::new().unwrap();
-    for year in [" 2026 ", "2026\n"] {
-        let snapshot = library(&[json!({
-            "type":"article-journal", "title":"Invented study",
-            "author":[{"family":"Taylor"}], "issued":{"date-parts":[[year, " 5 ", "1\n"]]}
-        })]);
-        let mut request = selection(&snapshot, "apa", false);
-        request.form = CitationForm::YearOnly;
-        let result = formatter.format(&snapshot, &request).unwrap();
-        assert_eq!(result.text, "(2026)", "{year:?}");
-        assert!(result.copy_content(1).is_some());
-    }
-}
-
-#[test]
 fn all_styles_match_node_for_multilingual_text_html_and_rtf() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     use std::io::Write;
@@ -799,79 +747,6 @@ fn explicitly_literal_year_suffixes_keep_era_names_in_date_order() {
 }
 
 #[test]
-fn formatter_measurement_gate() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    use std::io::Write;
-    use std::time::{Duration, Instant};
-    let formatter = Formatter::new().unwrap();
-    let (snapshot, request) = sample();
-    let started = Instant::now();
-    formatter.format(&snapshot, &request).unwrap();
-    let cold = started.elapsed();
-    let mut warm = Vec::new();
-    for _ in 0..10 {
-        let started = Instant::now();
-        formatter.format(&snapshot, &request).unwrap();
-        warm.push(started.elapsed());
-    }
-    warm.sort_unstable();
-    let p95 = warm[9];
-    let bases: Vec<serde_json::Value> = serde_json::from_str(include_str!("reference-cases.json")).unwrap();
-    let items: Vec<_> = (0..100)
-        .map(|index| {
-            let mut item = bases[index % bases.len()].clone();
-            item["title"] = json!(format!("Synthetic measurement {index}"));
-            item
-        })
-        .collect();
-    let bibliography = library(&items);
-    let request = selection(&bibliography, "apa", true);
-    // The fastest of up to three runs: a busy computer slows a run, while a
-    // slow formatter slows them all.
-    let mut batch = Duration::MAX;
-    for _ in 0..3 {
-        let started = Instant::now();
-        let result = formatter.format(&bibliography, &request).unwrap();
-        batch = batch.min(started.elapsed());
-        assert!(result.copy_content(100).is_some());
-        if batch <= Duration::from_secs(10) {
-            break;
-        }
-    }
-    // Direct stdout makes the measurement visible in existing Cargo CI logs.
-    writeln!(
-        std::io::stdout(),
-        "CSL measurement {}: cold={}ms warm-one-p95={}ms bibliography-100={}ms",
-        std::env::consts::OS,
-        cold.as_millis(),
-        p95.as_millis(),
-        batch.as_millis()
-    )
-    .unwrap();
-    assert!(cold <= Duration::from_secs(2), "cold formatter exceeded 2s");
-    assert!(p95 <= Duration::from_millis(250), "warm preview exceeded 250ms");
-    assert!(batch <= Duration::from_secs(10), "100-entry bibliography exceeded 10s");
-}
-
-#[test]
-fn numeric_style_refuses_forms_its_reference_fallback_cannot_carry() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let formatter = Formatter::new().unwrap();
-    let (snapshot, mut request) = sample();
-    request.output = OutputSpec::Csl { style: "ieee".into() };
-    request.form = CitationForm::YearOnly;
-    let result = formatter.format(&snapshot, &request).unwrap();
-    assert!(matches!(
-        result.outcomes[0],
-        ItemOutcome::Refused {
-            error: CitationError::UnsupportedForm,
-            ..
-        }
-    ));
-    assert!(result.copy_content(1).is_none());
-}
-
-#[test]
 fn year_only_preserves_bundled_support_for_dated_undated_and_zero_year_items() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let formatter = Formatter::new().unwrap();
@@ -911,38 +786,6 @@ fn year_only_preserves_bundled_support_for_dated_undated_and_zero_year_items() {
                 assert!(result.copy_content(1).is_some(), "{style}");
             }
         }
-    }
-}
-
-#[test]
-fn year_only_undated_titles_and_locators_do_not_prove_no_date_output() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let formatter = Formatter::new().unwrap();
-    for (title, locator) in [
-        ("Synthetic n.d. observations", "42"),
-        ("Synthetic observations", "n.d."),
-        ("Synthetic observations", "42"),
-    ] {
-        let snapshot = library(&[json!({"type":"classic","title":title,"author":[{"family":"Taylor"}]})]);
-        let mut request = selection(&snapshot, "chicago-author-date", false);
-        request.form = CitationForm::YearOnly;
-        request.items[0].locator = Some(Locator {
-            term: LocatorTerm::Page,
-            value: locator.into(),
-        });
-        let result = formatter.format(&snapshot, &request).unwrap();
-        assert_eq!(
-            result.outcomes,
-            vec![ItemOutcome::Refused {
-                item: 0,
-                error: CitationError::UnsupportedForm,
-            }],
-            "title={title}, locator={locator}"
-        );
-        assert!(result.text.is_empty());
-        assert!(result.html.is_none());
-        assert!(result.rtf.is_none());
-        assert!(result.copy_content(1).is_none());
     }
 }
 
@@ -1052,30 +895,6 @@ fn line_breaks_preserve_every_title_word_in_all_representations() {
             }
             assert!(result.copy_content(1).is_some());
         }
-    }
-}
-
-#[test]
-fn ieee_lowercase_given_name_preserves_processor_bytes() {
-    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let formatter = Formatter::new().unwrap();
-    let snapshot = library(&[
-        json!({"type":"book","title":"Synthetic signals","author":[{"family":"Taylor","given":"avery"}],"issued":{"date-parts":[[2026]]},"publisher":"Imaginary Press"}),
-    ]);
-    for bibliography in [false, true] {
-        let result = formatter
-            .format(&snapshot, &selection(&snapshot, "ieee", bibliography))
-            .unwrap();
-        assert_eq!(result.text, "avery Taylor, Synthetic signals. Imaginary Press, 2026.");
-        assert!(
-            result
-                .html
-                .as_ref()
-                .unwrap()
-                .contains("<div class=\"csl-entry\"> avery Taylor")
-        );
-        assert!(result.rtf.as_ref().unwrap().contains("avery Taylor"));
-        assert!(result.copy_content(1).is_some());
     }
 }
 

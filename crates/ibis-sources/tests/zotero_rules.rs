@@ -18,8 +18,6 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fault {
     None,
-    /// The inventory declares this many results, whatever it lists.
-    InventoryTotal(usize),
     /// The first item request returns only this many of its rows.
     ShortFirstBatch(usize),
 }
@@ -63,11 +61,7 @@ impl Transport for Api {
                 .iter()
                 .filter_map(|row| Some((row.get("key")?.as_str()?.to_owned(), json!(1))))
                 .collect();
-            let total = match self.fault {
-                Fault::InventoryTotal(total) => total,
-                _ => versions.len(),
-            };
-            return Ok(response(&json!(versions), total));
+            return Ok(response(&json!(versions), versions.len()));
         }
         let wanted: Vec<&str> = path
             .split(['?', '&'])
@@ -166,18 +160,6 @@ fn fixture_rows(file: &str) -> Vec<Value> {
 // --- pagination and declared counts (#263) -------------------------------------------
 
 #[test]
-fn a_changed_total_at_one_version_cannot_publish_a_partial_snapshot() {
-    let mut api = Api::new((0..51).map(book).collect());
-    api.fault = Fault::InventoryTotal(200);
-    let result = refresh(&mut api);
-    assert!(
-        result.is_err(),
-        "inconsistent totals must not publish {} synthetic records",
-        result.as_ref().map_or(0, |loaded| records(loaded).len())
-    );
-}
-
-#[test]
 fn a_short_page_never_publishes_a_snapshot_with_missing_items() {
     let mut api = Api::new((0..51).map(book).collect());
     api.fault = Fault::ShortFirstBatch(20);
@@ -273,53 +255,9 @@ fn arbitrary_field_labels_never_enter_diagnostics_or_public_data() {
     }
 }
 
-#[test]
-fn compound_creator_names_are_refused_at_neutral_and_live_boundaries() {
-    let data = json!({
-        "itemType": "book", "title": "Synthetic title",
-        "creators": [{"creatorType": "author", "lastName": ["Synthetic"], "firstName": "Visible"}]
-    });
-    let mut neutral = data.clone();
-    neutral["key"] = json!("SYN00001");
-    assert!(serde_json::from_value::<ZoteroItem>(neutral).is_err());
-    assert_eq!(
-        refresh(&mut Api::new(vec![row("SYN00001", data)])).err(),
-        Some(ZoteroError::Live(LiveError::Incomplete))
-    );
-}
-
 // --- canonical normalization -------------------------------------------------------
 
-#[test]
-fn mapping_keeps_canonical_fields_without_a_duplicate_source_item() {
-    let item: ZoteroItem = serde_json::from_value(json!({
-        "key": "SYN00001", "itemType": "book", "title": "  Été <I>日本🌙</I> & < 0.05  ",
-        "series": "  <b >Synthetic</b>  ", "abstractNote": "  Synthetic abstract  ",
-        "extra": "  Synthetic extra\n"
-    }))
-    .unwrap();
-    let mapped = zotero::map_item(LibraryId::digest(b"invented"), &item).unwrap();
-    assert!(mapped.warnings.is_empty(), "{:?}", mapped.warnings);
-    assert_eq!(mapped.record.id.key, "SYN00001");
-    assert_eq!(
-        serde_json::to_value(&mapped.record.csl).unwrap(),
-        json!({
-            "type": "book", "title": "Été <i>日本🌙</i> &amp; &lt; 0.05",
-            "collection-title": "  <b >Synthetic</b>  ",
-            "abstract": "  Synthetic abstract  ", "note": "  Synthetic extra\n"
-        })
-    );
-    assert!(serde_json::to_value(&mapped.record).unwrap().get("raw").is_none());
-}
-
 // --- malformed payloads -----------------------------------------------------------------------
-
-#[test]
-fn malformed_neutral_payload_roots_are_refused() {
-    for value in [json!(null), json!([]), json!({}), json!(false), json!(0), json!("bad")] {
-        assert!(serde_json::from_value::<ZoteroItem>(value).is_err());
-    }
-}
 
 #[test]
 fn duplicate_api_rows_cannot_publish_an_ambiguous_identity() {

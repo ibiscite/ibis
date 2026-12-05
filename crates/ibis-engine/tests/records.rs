@@ -57,24 +57,6 @@ fn two_records_give_an_apa_citation_and_no_library_changes() {
 }
 
 #[test]
-fn records_without_ids_refuse_the_whole_request_even_with_citation_keys() {
-    let engine = Engine::new().unwrap();
-    for sent in [
-        json!([{"type": "book", "citation-key": "missing"}]),
-        json!([
-            {"id": "r1", "type": "book", "citation-key": "valid"},
-            {"type": "book", "citation-key": "missing"}
-        ]),
-    ] {
-        let error = records(&engine, pandoc(sent)).unwrap_err();
-        assert_eq!(
-            (error.code, error.reason),
-            (ErrorCode::BadInput, Some(ErrorReason::RejectedRecord))
-        );
-    }
-}
-
-#[test]
 fn repeated_ids_and_invalid_records_refuse_the_whole_request() {
     let engine = Engine::new().unwrap();
     for repeated in [

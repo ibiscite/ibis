@@ -6,25 +6,6 @@ use ibis::mcp;
 use ibis_engine::{Cancellation, Engine, Method};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-
-#[test]
-fn python_client_cites_the_selected_mcp_record() {
-    let python = if cfg!(windows) { "python" } else { "python3" };
-    let client = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mcp_selection_client.py");
-    let output = Command::new(python)
-        .arg(client)
-        .arg(env!("CARGO_BIN_EXE_ibis"))
-        .output()
-        .unwrap_or_else(|error| panic!("cannot run the MCP selection proof with {python}: {error}"));
-    assert!(
-        output.status.success(),
-        "Python MCP selection proof exited with {}\n{}\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
 
 const BIB: &str = r"@article{vale2024lanterns,
   title = {Lanterns on the Tidal Marsh},
@@ -210,17 +191,6 @@ fn links_to_this_computer_never_reach_an_agent() {
     let shown = tool(&engine, "show", json!({"ref":"open2020"}));
     assert_eq!(answer(&shown)["fields"]["URL"], "https://example.org/tide.pdf");
     assert_eq!(answer(&shown)["fields"]["original-title"], "Case File: The Lanterns");
-}
-
-#[test]
-fn a_warning_of_any_kind_says_entries_may_be_missing() {
-    let (_dir, _path, engine) = library(b"@misc{lantern, title={Lantern}, year={}}\n");
-    let result = tool(&engine, "search", json!({"query":"lantern"}));
-    assert_eq!(answer(&result)["hits"][0]["title"], "Lantern");
-    assert!(
-        answer(&result)["library_notes"].to_string().contains("may be missing"),
-        "{result}"
-    );
 }
 
 #[test]

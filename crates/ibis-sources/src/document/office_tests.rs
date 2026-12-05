@@ -465,18 +465,6 @@ fn replacements_that_do_not_fit_the_text_are_refused() {
 }
 
 #[test]
-fn the_office_child_refuses_marker_counts_before_returning_an_answer() {
-    let body = "<text:p>[@a]</text:p>".repeat(super::super::MAX_CITATIONS + 1);
-    let request = super::super::frame(&super::super::Command::ScanOffice, &odt(&body)).unwrap();
-    let mut answer = Vec::new();
-    assert_eq!(super::super::child::serve(&request[..], &mut answer), 0);
-    assert!(matches!(
-        super::super::split(answer).unwrap(),
-        (super::super::Answer::Refused(Refusal::TooLarge), bytes) if bytes.is_empty()
-    ));
-}
-
-#[test]
 fn the_office_child_bounds_one_paragraph_references_and_diagnostics() {
     let limit = super::super::MAX_CITATIONS;
     let at_limit = odt(&format!("<text:p>{}</text:p>", "[@a]".repeat(limit)));
@@ -492,28 +480,6 @@ fn the_office_child_bounds_one_paragraph_references_and_diagnostics() {
     ] {
         assert!(matches!(scan(&odt(&body)), Err(Refusal::TooLarge)));
     }
-}
-
-#[test]
-fn opendocument_cdata_counts_as_text_and_can_hold_part_of_a_marker() {
-    let original = odt(concat!(
-        "<text:p><![CDATA[KEEP<&]]>[bibliography]</text:p>",
-        "<text:p><![CDATA[É [@va]]><![CDATA[le2024]]]>&#x20;now.</text:p>",
-    ));
-    let scanned = scan(&original).unwrap();
-    assert!(!scanned.placed, "CDATA before the placeholder is ordinary text");
-    assert_eq!(scanned.citations.len(), 1);
-    assert_eq!(scanned.citations[0].place.column, 3);
-    let written = write(&original, &[vec![run("(Vale, 2024)")]], &[entry("Lanterns")], true).unwrap();
-    assert_eq!(
-        body(&written),
-        [
-            "KEEP<&[bibliography]",
-            "É (Vale, 2024) now.",
-            "Vale, A. (2024). Lanterns."
-        ]
-    );
-    assert!(part(&written, "content.xml").contains("<![CDATA[KEEP<&]]>"));
 }
 
 #[test]

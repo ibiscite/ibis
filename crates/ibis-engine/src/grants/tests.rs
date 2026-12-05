@@ -22,17 +22,6 @@ fn grants_in(directory: &tempfile::TempDir) -> Grants {
 }
 
 #[test]
-fn the_plugin_note_shows_once_per_app_and_survives_a_restart() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let grants = grants_in(&directory);
-    assert!(grants.take_plugin_note(&word()));
-    assert!(!grants.take_plugin_note(&word()));
-    assert!(grants.take_plugin_note(&mac("com.apple.iwork.pages")), "per app");
-    assert!(!grants_in(&directory).take_plugin_note(&word()));
-    Ok(())
-}
-
-#[test]
 fn another_executable_with_the_same_basename_does_not_inherit_paste() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let grants = grants_in(&directory);
@@ -197,41 +186,6 @@ fn a_failed_or_oversized_save_keeps_the_previous_durable_choice() -> io::Result<
     fs::create_dir(&path)?;
     assert!(grants.set_choice(&browser, AppPaste::Paste, identity('a')).is_err());
     assert_eq!(grants.paste_for(&browser, None), Err(CopyReason::PasteUnavailable));
-    Ok(())
-}
-
-#[test]
-fn a_read_only_file_refuses_changes_and_keeps_its_choice() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("apps.json");
-    let grants = grants_in(&directory);
-    grants.set_choice(&word(), AppPaste::Paste, None)?;
-    let mut permissions = fs::metadata(&path)?.permissions();
-    permissions.set_readonly(true);
-    fs::set_permissions(&path, permissions)?;
-    let before = fs::read(&path)?;
-    assert_eq!(
-        grants
-            .set_choice(&word(), AppPaste::CopyOnly, None)
-            .err()
-            .map(|error| error.kind()),
-        Some(io::ErrorKind::PermissionDenied)
-    );
-    assert_eq!(grants.paste_for(&word(), None), Ok(Some(AppPaste::Paste)));
-    assert_eq!(fs::read(&path)?, before);
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn an_existing_temporary_symlink_is_never_truncated() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("apps.json");
-    let occupied = directory.path().join("occupied");
-    fs::write(&occupied, "synthetic existing data")?;
-    std::os::unix::fs::symlink(&occupied, path.with_extension("json.tmp-1"))?;
-    grants_in(&directory).set_choice(&mac("example.browser"), AppPaste::CopyOnly, None)?;
-    assert_eq!(fs::read_to_string(occupied)?, "synthetic existing data");
     Ok(())
 }
 

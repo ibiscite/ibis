@@ -40,7 +40,16 @@ part_format() { cargo fmt --all --check; }
 part_brand() { "$python" brand/build.py --check; }
 # Warnings fail here as they do on CI (RUSTFLAGS there), without a rebuild.
 part_lint() { cargo clippy --all-targets --locked -- -D warnings; }
-part_test() { cargo test --locked; }
+# cargo-nextest runs every test binary side by side; it skips doctests, so those run after.
+part_test() {
+  if cargo nextest --version >/dev/null 2>&1; then
+    cargo nextest run --locked
+    cargo test --locked --doc
+  else
+    echo "cargo-nextest is not installed (cargo install cargo-nextest --locked); using cargo test" >&2
+    cargo test --locked
+  fi
+}
 # Needs Pandoc: without it the comparisons would be skipped and still pass.
 part_fidelity() { IBIS_REQUIRE_PANDOC=1 cargo test -p ibis --test fidelity --locked; }
 part_generated() { node scripts/gen.mjs --check; }

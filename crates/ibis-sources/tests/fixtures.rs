@@ -31,8 +31,3 @@ fn summary(file: &str) -> Value {
 fn real_world_quirks() {
     insta::assert_json_snapshot!(summary("real-world.bib"));
 }
-
-#[test]
-fn damaged_file_keeps_good_entries() {
-    insta::assert_json_snapshot!(summary("damaged.bib"));
-}

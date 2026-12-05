@@ -1,0 +1,8 @@
+# cargo-nextest settings: https://nexte.st/docs/configuration/
+[profile.default]
+# A test still running after 10 minutes is hung: stop it and name it.
+slow-timeout = { period = "120s", terminate-after = 5 }
+
+[profile.ci]
+fail-fast = false
+failure-output = "immediate-final"

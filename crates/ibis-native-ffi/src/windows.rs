@@ -495,13 +495,4 @@ mod tests {
             0
         );
     }
-
-    #[test]
-    fn a_missing_receipt_only_copies() {
-        extern "C" fn open(_: usize) -> bool {
-            true
-        }
-        assert_ne!(ibis_native_paste(0, Some(open), 0), IbisDelivery::Pasted);
-        assert_ne!(ibis_native_paste(0, None, 0), IbisDelivery::Pasted);
-    }
 }

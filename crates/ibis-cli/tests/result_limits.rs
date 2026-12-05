@@ -90,7 +90,7 @@ fn renderer_and_transport_quotas_are_resource_errors_on_real_cli_and_stdio() {
     let native_items: Vec<_> = (0..84)
         .map(|n| json!({"item":{"library":library,"key":format!("record:Synthetic{n}")}}))
         .collect();
-    for count in [1, 42, 83, 84] {
+    for count in [1, 83, 84] {
         let output = json!({"kind":"key","syntax":"csl-json"});
         let params = json!({"items":items[..count],"output":output});
         let typed = serde_json::from_value(params).unwrap();

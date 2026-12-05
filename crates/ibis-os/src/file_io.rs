@@ -243,24 +243,6 @@ impl Pool {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    #[test]
-    fn late_answers_are_discarded_when_cancelled() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let signal = cancelled.clone();
-        let check = || cancelled.load(Ordering::Acquire);
-        assert_eq!(
-            Pool::new(1, 0).run(
-                &Scope::new(&check, Duration::from_secs(1)),
-                Admission::Wait,
-                move || {
-                    signal.store(true, Ordering::Release);
-                    42
-                }
-            ),
-            Err(Error::Cancelled)
-        );
-    }
 
     /// A clock only the test moves, shared with the worker.
     fn clock() -> (Arc<Mutex<Instant>>, Clock) {

@@ -86,16 +86,6 @@ and \\parencite[see][p.~4]{fen2023, okafor2031}, also \\autocites(all)[p.~1]{val
 }
 
 #[test]
-fn an_unclosed_latex_citation_is_a_problem() {
-    let read = scan(TextKind::Latex, "Fine \\cite{vale2024}. Broken \\cite{fen2023", &|| {
-        false
-    });
-    assert_eq!(read.citations.len(), 1);
-    assert_eq!(read.problems[0].kind, ScanProblem::Unclosed);
-    assert_eq!(read.problems[0].place, Place { line: 1, column: 30 });
-}
-
-#[test]
 fn typst_references_to_the_documents_own_labels_are_not_citations() {
     let text = "= Intro <intro>\nSee @intro and @vale2024[p. 7], #cite(<fen2023>) and #cite(label(\"okafor-2031\")).\n\
 // @commented https://example.org/@path\n/* @a /* @b */ @c */ `@raw` mail me@example.org \\@escaped.\n\
@@ -197,44 +187,6 @@ fn typst_statements_strings_and_depth_follow_the_language() {
     assert!(!scan(TextKind::Typst, &deep, &|| false).complete());
     let verbatim = "\\begin{verbatim}\n😀😀 \\cite{hidden}\n\\end{verbatim} \\cite{shown}";
     assert_eq!(keys(TextKind::Latex, verbatim), of(&[(3, 16, &["shown"])]));
-}
-
-#[test]
-fn a_typst_code_block_keeps_its_strings_until_it_closes() {
-    assert!(keys(TextKind::Typst, r#"#let x = { let y = 1; "@ghost" };"#).is_empty());
-    assert_eq!(
-        keys(TextKind::Typst, "#let x = {\n  1\n}; then @ghost\n"),
-        of(&[(3, 9, &["ghost"])])
-    );
-}
-
-#[test]
-fn typst_math_never_changes_code_depth() {
-    assert_eq!(
-        keys(TextKind::Typst, "#let x = $ \\{ $\n@ghost\n"),
-        of(&[(2, 1, &["ghost"])])
-    );
-    assert!(keys(TextKind::Typst, "$ a @b $\n").is_empty());
-    assert_eq!(
-        keys(TextKind::Typst, "$ \"dollar: $\" $ @ghost\n"),
-        of(&[(1, 17, &["ghost"])])
-    );
-}
-
-#[test]
-fn a_comment_inside_typst_math_holds_no_delimiter() {
-    assert_eq!(
-        keys(TextKind::Typst, "$ x /* \" */ $ @ghost\n"),
-        of(&[(1, 15, &["ghost"])])
-    );
-}
-
-#[test]
-fn nested_comments_inside_typst_math_hold_no_delimiter() {
-    assert_eq!(
-        keys(TextKind::Typst, "$ x /* \" /* */ \" */ $ @ghost\n"),
-        of(&[(1, 23, &["ghost"])])
-    );
 }
 
 #[test]

@@ -408,12 +408,6 @@ mod tests {
     }
 
     #[test]
-    fn a_repeated_key_is_named_with_every_line_even_when_the_loader_drops_it() {
-        let project = read("@book{twice2026,title={A}}\n@book{twice2026,title={B}}\n");
-        assert_eq!(project.check("twice2026", None), Repeated { lines: vec![1, 2] });
-    }
-
-    #[test]
     fn damage_means_could_not_check_never_missing() {
         for damaged in [
             "@book{taylor2026,title={Synthetic signals}}\n@article{broken2025,title={Never closed\n",

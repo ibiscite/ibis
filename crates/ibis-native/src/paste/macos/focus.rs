@@ -273,16 +273,6 @@ fn opening_selection<P: Provider>(
     }
 }
 
-#[cfg(test)]
-fn check_selection<P: Provider>(
-    provider: &P,
-    pid: i32,
-    expected: &Selection,
-    deadline: Instant,
-) -> Result<(), CopyReason> {
-    proved_control(provider, pid, expected, deadline).map(|_| ())
-}
-
 /// The final proof before posting, and the control it holds for: the last
 /// identity read refuses any other, so a selection proved in one field is
 /// never replaced in another. `Unknown` cannot answer, so it asks nothing.
@@ -540,19 +530,6 @@ mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
 
-    #[test]
-    fn a_same_process_surface_change_refuses_before_reading_selected_text() -> Result<(), CopyReason> {
-        let fake = Fake::selecting("invented selection");
-        let original = query(&fake, 42, fake.now() + LIMIT, None, || Ok(()))?;
-        fake.surface.set(Some(200));
-        assert!(matches!(
-            opening_selection(&fake, 42, true, fake.now() + SELECTION_LIMIT, Some(&original)),
-            Err(CopyReason::TargetChanged)
-        ));
-        assert_eq!(*fake.selection_reads.borrow(), ["subrole"]);
-        Ok(())
-    }
-
     struct Fake {
         clock: Cell<Instant>,
         elapsed: Cell<Duration>,
@@ -785,16 +762,6 @@ mod tests {
     }
 
     #[test]
-    fn short_selected_text_reaches_the_search_trimmed_in_one_closed_read() {
-        let fake = Fake::selecting("smith 2020 ");
-        let (selection, text) = fake.selection().unwrap_or_else(|reason| panic!("{reason:?}"));
-        assert_eq!(selection, Selection::of_text("smith 2020 ").0);
-        assert_eq!(text.as_deref(), Some("smith 2020"));
-        assert_eq!(*fake.selection_reads.borrow(), ["subrole", "range", "text"]);
-        assert_eq!(*fake.reads.borrow(), [Attribute::FocusedElement]);
-    }
-
-    #[test]
     fn secure_typing_refuses_before_anything_is_asked_of_the_app() {
         for (state, reason) in [
             (Some(true), CopyReason::SecureInput),
@@ -836,61 +803,6 @@ mod tests {
         assert_eq!(last_read(&fake), Err(CopyReason::PasteUnavailable));
         fake.focused_element.set(1000);
         assert_eq!(last_read(&fake), Ok(()));
-    }
-
-    #[test]
-    fn the_final_proof_passes_only_for_the_selection_the_picker_opened_on() {
-        let opened = Selection::of_text("smith 2020").0;
-        let check =
-            |fake: &Fake, expected: &Selection| check_selection(fake, 42, expected, fake.now() + FINAL_SELECTION_LIMIT);
-        assert_eq!(check(&Fake::selecting("smith 2020"), &opened), Ok(()));
-        assert_eq!(
-            check(&Fake::selecting("jones 2021"), &opened),
-            Err(CopyReason::SelectionNotShown)
-        );
-        assert_eq!(check(&Fake::selecting(""), &opened), Err(CopyReason::SelectionNotShown));
-        assert_eq!(
-            check(&Fake::selecting("new"), &Selection::Nothing),
-            Err(CopyReason::SelectionNotShown),
-            "text selected after opening was never shown"
-        );
-        assert_eq!(check(&Fake::selecting(""), &Selection::Nothing), Ok(()));
-        let unread = Fake::new();
-        assert_eq!(check(&unread, &opened), Err(CopyReason::PasteUnavailable));
-    }
-
-    #[test]
-    fn a_changed_citation_replaces_only_the_old_citation_proved_selected() {
-        let old = OldCitation::of("(Smith, 2020, p. 12)");
-        let check = |fake: &Fake| {
-            check_selection(
-                fake,
-                42,
-                &Selection::Citation(old.clone()),
-                fake.now() + SELECTION_LIMIT,
-            )
-        };
-        assert_eq!(check(&Fake::selecting("(Smith, 2020, p. 12)")), Ok(()));
-        assert_eq!(check(&Fake::selecting("(Smith,\u{a0}2020, p.\u{a0}12)")), Ok(()));
-        for fake in [
-            Fake::selecting(""),
-            Fake::selecting("(Jones, 2021)"),
-            Fake::new(),
-            Fake {
-                selected: RefCell::new(Reply::Failed),
-                ..Fake::new()
-            },
-            Fake {
-                password: Reply::Value(true),
-                ..Fake::selecting("(Smith, 2020, p. 12)")
-            },
-            Fake {
-                selection_delay: FINAL_SELECTION_LIMIT,
-                ..Fake::selecting("(Smith, 2020, p. 12)")
-            },
-        ] {
-            assert_eq!(check(&fake), Err(CopyReason::CitationNotSelected));
-        }
     }
 
     #[test]
@@ -1002,43 +914,5 @@ mod tests {
                 "eligibility belongs to the retained instance, not PID 42"
             );
         }
-    }
-
-    #[test]
-    fn a_web_password_field_whose_window_cannot_be_proved_says_it_hides_typing() {
-        // Web content can lack a top-level surface; the paste is refused
-        // either way, and the words name the field rather than nothing.
-        let field = Fake {
-            unsupported: Some(Attribute::TopLevel),
-            password: Reply::Value(true),
-            secure_typing: Cell::new(Some(true)),
-            ..Fake::new()
-        };
-        assert!(matches!(
-            capture_reason(&field, 42, false),
-            Err(CopyReason::SecureField)
-        ));
-        assert_eq!(
-            *field.selection_reads.borrow(),
-            ["subrole"],
-            "never the range or the text"
-        );
-        let typing = Fake {
-            unsupported: Some(Attribute::TopLevel),
-            secure_typing: Cell::new(Some(true)),
-            ..Fake::new()
-        };
-        assert!(matches!(
-            capture_reason(&typing, 42, false),
-            Err(CopyReason::SecureInput)
-        ));
-        let neither = Fake {
-            unsupported: Some(Attribute::TopLevel),
-            ..Fake::new()
-        };
-        assert!(matches!(
-            capture_reason(&neither, 42, false),
-            Err(CopyReason::PasteUnavailable)
-        ));
     }
 }

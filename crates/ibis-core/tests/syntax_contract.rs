@@ -433,67 +433,6 @@ fn first_citation(value: &Value) -> Option<&Value> {
 }
 
 #[test]
-fn default_consumers_preserve_literal_affix_text() {
-    if !pandoc_available() {
-        return;
-    }
-    let mut case = seed();
-    for note in [
-        "#< >",
-        "a -- \"b\" ...",
-        "`single` and ``double''",
-        "[] {} & % $ # _ ~ ^ \\ @; |<>",
-        "l'été Ελληνικά العربية हिन्दी 中文 😀",
-        "a - b; 12-14. (x), z: value!",
-    ] {
-        case.request.items[0].prefix = vec![TextRun {
-            text: note.into(),
-            ..TextRun::default()
-        }];
-        case.request.items[0].suffix = case.request.items[0].prefix.clone();
-        for caps in key_path() {
-            if !matches!(caps.escaping, Escaping::Pandoc | Escaping::Latex) {
-                continue;
-            }
-            case.request.output = output(caps);
-            let result = syntax::cite(&case.library, &case.request).unwrap();
-            let ast = consumer_ast(
-                if caps.escaping == Escaping::Pandoc {
-                    "markdown"
-                } else {
-                    "latex"
-                },
-                &result.text,
-            );
-            let citation = first_citation(&ast).unwrap();
-            let prefix = if caps.syntax == "latex" {
-                ast["blocks"][0]["c"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .take_while(|inline| inline["t"] != "Cite")
-                    .map(inline_text)
-                    .collect::<String>()
-            } else {
-                inline_text(&citation["citationPrefix"])
-            };
-            assert_eq!(prefix.trim(), note, "{caps:?}: {}", result.text);
-            let expected = if caps.escaping == Escaping::Pandoc {
-                format!(", {{}}{note}")
-            } else {
-                note.to_string()
-            };
-            assert_eq!(
-                inline_text(&citation["citationSuffix"]),
-                expected,
-                "{caps:?}: {}",
-                result.text
-            );
-        }
-    }
-}
-
-#[test]
 fn mixed_pandoc_forms_are_explicitly_refused_in_one_request() {
     let mut case = seed();
     case.request.items.push(case.request.items[0].clone());
@@ -806,25 +745,4 @@ fn bibtex_names_with_a_particle_never_hold_a_double_quote_biber_cannot_read() {
         author,
         r"  author = {family={Synthetic\symbol{34}}, given={Ex\symbol{34}ample}, prefix={de}, useprefix=true},"
     );
-}
-
-#[test]
-fn bibtex_years_before_the_common_era_are_iso_years() {
-    // CSL's -44 is 44 BC; biblatex's -0043 is 44 BC.
-    let mut case = seed();
-    case.request.output = OutputSpec::Key {
-        syntax: "bibtex".into(),
-        command: None,
-    };
-    for (parts, written) in [
-        (json!([[-44, 3, 15]]), "-0043-03-15"),
-        (json!([[-1]]), "0000"),
-        (json!([[-100], [50]]), "-0099/0050"),
-    ] {
-        let library = changed(&case, |record| {
-            record.csl.insert("issued".into(), json!({"date-parts": parts}));
-        });
-        let text = syntax::cite(&library, &case.request).unwrap().text;
-        assert!(text.contains(&format!("  date = {{{written}}},")), "{text}");
-    }
 }

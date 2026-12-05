@@ -91,18 +91,21 @@ fn closed_stdout_ends_stdio_protocol_commands_successfully() {
 
 #[test]
 fn help_and_usage_errors_have_one_envelope_at_every_visible_command() {
-    fn check<'a>(home: &TestHome, command: &'a clap::Command, path: &mut Vec<&'a str>) {
-        // Help and usage errors run before the serve and mcp protocols start.
+    fn paths(command: &clap::Command, path: &mut Vec<String>, all: &mut Vec<Vec<String>>) {
+        all.push(path.clone());
+        for child in command.get_subcommands().filter(|child| !child.is_hide_set()) {
+            path.push(child.get_name().to_owned());
+            paths(child, path, all);
+            path.pop();
+        }
+    }
+    // Help and usage errors run before the serve and mcp protocols start.
+    fn check(home: &TestHome, path: &[String]) {
         for (option, code, ok) in [
             ("--definitely-not-an-option", ExitCode::Usage, false),
             ("--help", ExitCode::Ok, true),
         ] {
-            let output = home
-                .command(IBIS)
-                .args(&*path)
-                .args([option, "--json"])
-                .output()
-                .unwrap();
+            let output = home.command(IBIS).args(path).args([option, "--json"]).output().unwrap();
             assert_eq!(output.status.code(), Some(i32::from(code.value())), "{path:?} {option}");
             let stdout = std::str::from_utf8(&output.stdout).unwrap();
             assert!(stdout.ends_with('\n'), "{path:?} {option}");
@@ -114,15 +117,19 @@ fn help_and_usage_errors_have_one_envelope_at_every_visible_command() {
                 assert_eq!(envelope["error"]["code"], "usage", "{path:?} {option}");
             }
         }
-        for child in command.get_subcommands().filter(|child| !child.is_hide_set()) {
-            path.push(child.get_name());
-            check(home, child, path);
-            path.pop();
-        }
     }
 
     let home = TestHome::new().unwrap();
     let mut command = ibis::command();
     command.build();
-    check(&home, &command, &mut Vec::new());
+    let mut all = vec![];
+    paths(&command, &mut vec![], &mut all);
+    // Each command is its own process, so they run side by side.
+    let workers = std::thread::available_parallelism().map_or(4, |count| count.get().min(8));
+    std::thread::scope(|scope| {
+        for chunk in all.chunks(all.len().div_ceil(workers)) {
+            let home = &home;
+            scope.spawn(move || chunk.iter().for_each(|path| check(home, path)));
+        }
+    });
 }

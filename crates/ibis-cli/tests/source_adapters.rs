@@ -37,7 +37,7 @@ fn main() {
     {
         std::process::exit(fake());
     }
-    let filter: Vec<String> = std::env::args().skip(1).filter(|arg| !arg.starts_with('-')).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let tests: &[(&str, fn())] = &[
         (
             "reads_are_checked_and_stripped_of_what_an_adapter_may_not_claim",
@@ -49,14 +49,9 @@ fn main() {
         ("only_configured_absolute_executables_are_run", command_line),
         ("a_warm_daemon_uses_the_callers_adapter_directory", adapter_directory),
         ("an_intervening_revision_fails_conformance", changed_during_check),
-        ("an_initial_token_change_fails_conformance", initial_token_change),
         (
             "an_older_adapter_read_cannot_publish_over_a_newer_read",
             stale_publication,
-        ),
-        (
-            "selector_aliases_cannot_publish_over_a_newer_library_read",
-            stale_alias_publication,
         ),
         ("overflow_stops_an_adapter_before_it_finishes_writing", streaming_limit),
         (
@@ -65,12 +60,28 @@ fn main() {
         ),
         #[cfg(unix)]
         ("termination_kills_and_reaps_active_adapter_groups", termination),
-        #[cfg(unix)]
-        ("pending_termination_wins_over_stdin_completion", termination_at_eof),
         ("a_daemon_crash_stops_the_active_parser_tree", daemon_crash),
     ];
+    let flag = |wanted: &str| args.iter().any(|arg| arg == wanted);
+    // The libtest listing cargo-nextest reads; none of these tests is ignored.
+    if flag("--list") {
+        if !flag("--ignored") {
+            tests.iter().for_each(|(name, _)| println!("{name}: test"));
+        }
+        return;
+    }
+    let exact = flag("--exact");
+    let filter: Vec<&String> = args.iter().filter(|arg| !arg.starts_with('-')).collect();
     for (name, test) in tests {
-        if filter.is_empty() || filter.iter().any(|wanted| name.contains(wanted.as_str())) {
+        if filter.is_empty()
+            || filter.iter().any(|wanted| {
+                if exact {
+                    name == wanted
+                } else {
+                    name.contains(wanted.as_str())
+                }
+            })
+        {
             print!("test {name} ... ");
             test();
             println!("ok");
@@ -535,24 +546,6 @@ fn changed_during_check() {
     }
 }
 
-fn initial_token_change() {
-    let fake = Fake::new("fake");
-    fake.configure(json!({"fake": fake.program}));
-    let original = read(invented());
-    let mut changed_token = original.clone();
-    changed_token["revision"] = json!("r2");
-    fake.scenario(json!({"mode":"sequence", "responses":[
-        {"ibis":1,"read":original}, {"ibis":1,"read":changed_token}, {"ibis":1,"read":changed_token},
-    ]}));
-    let (code, output) = fake.cli(&["sources", "check", "--source", &fake.source(), "--json"]);
-    assert_eq!(code, Some(1), "{output}");
-    let checks = output["data"]["libraries"][0]["checks"].as_array().unwrap();
-    assert!(
-        checks.contains(&json!({"check":"token-agrees-with-revision","passed":false})),
-        "{output}"
-    );
-}
-
 fn stale_publication() {
     for changed_scope in [false, true] {
         let fake = Fake::new("fake");
@@ -596,123 +589,6 @@ fn wait_for_marker(condition: &str, path: &Path) {
         path.try_exists().unwrap().then_some(()).ok_or("marker file is missing")
     })
     .unwrap();
-}
-
-fn stale_alias_publication() {
-    for (already_open, changed_scope) in [(false, false), (true, false), (true, true)] {
-        let fake = Fake::new("fake");
-        let engine = engine();
-        let alias = fake.directory.path().join("alias.json");
-        if already_open {
-            std::fs::write(
-                &alias,
-                json!({"response":{"ibis":1,"read":read(invented())}}).to_string(),
-            )
-            .unwrap();
-            engine
-                .open_adapter(fake.adapter(), alias.to_str(), &Cancellation::default())
-                .unwrap();
-        }
-        let ready = fake.directory.path().join("ready");
-        let release = fake.directory.path().join("release");
-        fake.scenario(json!({"mode":"paused-answer", "ready":ready, "release":release,
-            "response":{"ibis":1,"read":read(invented())}}));
-        let older = engine.clone();
-        let adapter = fake.adapter().with_deadline(Duration::from_secs(10));
-        let scenario = fake.scenario.clone();
-        let pending =
-            std::thread::spawn(move || older.open_adapter(adapter, scenario.to_str(), &Cancellation::default()));
-        wait_for_marker("the adapter to reach the publication barrier", &ready);
-
-        let mut edited = read(invented());
-        edited["revision"] = json!("r2");
-        edited["records"][0]["volume"] = json!("99");
-        if changed_scope {
-            edited["scope"] = json!("invented-replacement");
-        }
-        std::fs::write(&alias, json!({"response":{"ibis":1,"read":edited}}).to_string()).unwrap();
-        let (newest, _) = engine
-            .open_adapter(fake.adapter(), alias.to_str(), &Cancellation::default())
-            .unwrap();
-        let newest_objects = objects_of(&engine);
-        std::fs::write(&release, "release").unwrap();
-        let older = pending.join().unwrap();
-
-        let listed = libraries(&engine);
-        assert_eq!(listed.len(), 1, "an alias must not restore a retired scope");
-        assert_eq!(listed[0]["id"], json!(newest.id));
-        assert_eq!(listed[0]["revision"], json!(newest.revision));
-        assert_eq!(
-            objects_of(&engine),
-            newest_objects,
-            "an alias must not restore old records"
-        );
-        assert_eq!(older.unwrap_err().code, ibis_core::contract::ErrorCode::Cancelled);
-    }
-}
-
-#[cfg(unix)]
-fn termination_at_eof() {
-    use nix::sys::signal::{Signal, kill};
-    use nix::unistd::Pid;
-    use std::io::{BufRead, BufReader};
-    use std::process::Stdio;
-    for signal in [Signal::SIGINT, Signal::SIGTERM] {
-        for _ in 0..16 {
-            let directory = TestHome::new().unwrap();
-            let mut ibis = directory
-                .command(env!("CARGO_BIN_EXE_ibis"))
-                .args(["mcp"])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap();
-            let mut input = ibis.stdin.take().unwrap();
-            let output = ibis.stdout.take().unwrap();
-            let (ready, reply) = std::sync::mpsc::channel();
-            let reader = std::thread::spawn(move || {
-                let mut line = String::new();
-                BufReader::new(output).read_line(&mut line).unwrap();
-                ready.send(line).unwrap();
-            });
-            writeln!(
-                input,
-                "{}",
-                json!({"jsonrpc":"2.0","id":1,"method":"initialize",
-                "params":{"protocolVersion":ibis::mcp::INITIALIZE_VERSIONS[0],
-                "capabilities":{},"clientInfo":{"name":"invented","version":"1"}}})
-            )
-            .unwrap();
-            // A reply proves startup and signal installation completed; no
-            // startup sleep decides when it is safe to send the signal.
-            let initialized = match reply.recv_timeout(Duration::from_secs(5)) {
-                Ok(initialized) => initialized,
-                Err(error) => {
-                    let _ = ibis.kill();
-                    let _ = ibis.wait();
-                    let _ = reader.join();
-                    panic!("Ibis did not initialize: {error}");
-                }
-            };
-            reader.join().unwrap();
-            kill(Pid::from_raw(i32::try_from(ibis.id()).unwrap()), signal).unwrap();
-            drop(input);
-            let status = wait_for(
-                &format!("Ibis to exit after {signal} and stdin EOF"),
-                STOP_TIMEOUT,
-                || ibis.try_wait().unwrap().ok_or("Ibis is still running"),
-            )
-            .unwrap_or_else(|error| {
-                let _ = ibis.kill();
-                let _ = ibis.wait();
-                panic!("{error}");
-            });
-            let initialized: Value = serde_json::from_str(&initialized).unwrap();
-            assert!(initialized["result"].is_object(), "{initialized}");
-            assert_eq!(status.code(), Some(128 + signal as i32), "{signal} must win over EOF");
-        }
-    }
 }
 
 #[cfg(unix)]

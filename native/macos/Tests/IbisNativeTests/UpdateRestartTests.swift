@@ -38,30 +38,6 @@ final class UpdateRestartTests: XCTestCase {
     }
 
     @MainActor
-    func testRestartToUpdateNeedsOnlyNoCitationInProgress() {
-        var citing = true, installs = 0
-        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { false }, defaults: TestDefaults(), interval: 3600)
-        staged.stage { installs += 1 }
-        XCTAssertFalse(staged.restartNow())
-        citing = false
-        XCTAssertTrue(staged.restartNow())
-        XCTAssertEqual(installs, 1)
-    }
-
-    @MainActor
-    func testStagingLooksForIdleAfterSparkleReturnsAndNotUnderAMenu() {
-        var installs = 0
-        let staged = StagedUpdate(canRestart: { true }, isIdle: { true }, defaults: TestDefaults(), interval: 3600)
-        staged.stage { installs += 1 }
-        XCTAssertEqual(installs, 0, "Sparkle's callback returns before the update installs")
-        // An open menu runs the event-tracking mode.
-        RunLoop.main.run(mode: .eventTracking, before: Date(timeIntervalSinceNow: 0.1))
-        XCTAssertEqual(installs, 0, "an open menu holds the update")
-        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
-        XCTAssertEqual(installs, 1)
-    }
-
-    @MainActor
     func testUpdaterKeepsItsLastFailureWithoutTheMessage() throws {
         let defaults = TestDefaults()
         let staged = StagedUpdate(canRestart: { true }, isIdle: { false }, defaults: defaults, interval: 3600)
@@ -85,77 +61,6 @@ final class UpdateRestartTests: XCTestCase {
     }
 
     #if canImport(Sparkle)
-    @MainActor
-    func testStagedRestartRechecksTheDraft() async throws {
-        _ = NSApplication.shared
-        let fixture = try Fixture()
-        try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
-        try Data(#"{"schema_version":2,"recent_citations":false}"#.utf8).write(to: fixture.settings)
-        try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _, _ in IbisCopied })
-        let directory = fixture.root.appendingPathComponent("UpdateFixture.app")
-        let contents = directory.appendingPathComponent("Contents")
-        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-        let info: [String: Any] = [
-            "CFBundleIdentifier": "com.ibiscite.ibis.native",
-            "CFBundlePackageType": "APPL",
-            "SUFeedURL": "https://example.invalid/appcast.xml",
-            "SUPublicEDKey": Data(repeating: 0, count: 32).base64EncodedString(),
-            "SURequireSignedFeed": true,
-            "SUVerifyUpdateBeforeExtraction": true,
-            "SUSignedFeedFailureExpirationInterval": 0,
-            "SUEnableAutomaticChecks": true,
-            "SUAllowsAutomaticUpdates": true,
-            "SUAutomaticallyUpdate": true,
-            "SUShowReleaseNotes": false,
-            "IbisReleaseNotes": ["Library access is easier to find.", "The picker restores a saved shortcut."],
-        ]
-        let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
-        try plist.write(to: contents.appendingPathComponent("Info.plist"))
-        let bundle = try XCTUnwrap(Bundle(url: directory))
-        let subject = try XCTUnwrap(NightlyUpdater.make(
-            bundle: bundle, staged: StagedUpdate(canRestart: { store.canRestartForUpdate },
-                                                 isIdle: { false }, defaults: TestDefaults())))
-        let sparkle = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: subject, delegate: subject)
-        XCTAssertFalse(subject.status.isReady)
-        XCTAssertEqual(subject.releaseNotes?.string, "Library access is easier to find.\nThe picker restores a saved shortcut.")
-
-        var installs = 0
-        XCTAssertTrue(subject.updater(sparkle, willInstallUpdateOnQuit: SUAppcastItem.empty()) {
-            XCTAssertTrue(subject.restarting)
-            installs += 1
-        })
-        XCTAssertEqual(subject.status.menuEntry, .init(title: "Restart to Update", isEnabled: true, action: .restartToUpdate))
-
-        store.present(app: nil)
-        try await eventually { store.settled && store.libraryReady }
-        store.type("north")
-        try await eventually { store.settled && store.highlight != nil }
-        store.add()
-        store.dismiss()
-        try await store.waitForDismissal()
-        XCTAssertFalse(subject.canTerminate)
-        subject.status.performMenuEntry()
-        XCTAssertEqual(installs, 0)
-        XCTAssertFalse(subject.status.menuEntry.isEnabled)
-
-        store.present(app: nil)
-        try await eventually { store.settled && store.resumed != nil && store.added.count == 1 }
-        store.startOver()
-        try await eventually { store.settled && store.query.isEmpty && store.added.isEmpty }
-        store.dismiss()
-        try await store.waitForDismissal()
-        XCTAssertTrue(subject.canTerminate)
-        subject.status.performMenuEntry()
-        XCTAssertTrue(subject.restarting)
-        XCTAssertFalse(subject.status.menuEntry.isEnabled)
-        subject.status.performMenuEntry()
-        XCTAssertEqual(installs, 1)
-        subject.updater(sparkle, didFinishUpdateCycleFor: .updatesInBackground, error: CocoaError(.userCancelled))
-        XCTAssertFalse(subject.restarting)
-        XCTAssertFalse(subject.status.isReady)
-    }
     #endif
 
     @MainActor

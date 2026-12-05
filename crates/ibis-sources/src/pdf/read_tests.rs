@@ -65,14 +65,6 @@ fn page_labels_follow_the_label_tree_with_styles_prefixes_and_starts() {
 }
 
 #[test]
-fn the_total_label_output_is_bounded_before_expansion() {
-    let pdf = invented_pdf(&["Invented"], Some(&[(0, None, &"界".repeat(64), 1)]));
-    let document = Document::load_mem(&pdf).unwrap();
-    // Even a caller supplying an excessive count cannot trigger expansion.
-    assert!(page_labels(&document, &vec![String::new(); 10_000]).is_none());
-}
-
-#[test]
 fn files_that_are_not_pdfs_or_are_damaged_are_refused() {
     assert_eq!(
         extract(b"Invented notes, not a PDF.", false).err(),

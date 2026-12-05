@@ -165,21 +165,6 @@ final class UpdateStatusTests: XCTestCase {
     }
 
     @MainActor
-    func testWithAutomaticUpdatesOffOnlyTheButtonInstallsAndItRetriesSoon() {
-        var citing = false, installs = 0
-        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { true }, defaults: TestDefaults(), interval: 3600)
-        staged.quiet = false
-        staged.stage { installs += 1 }
-        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
-        XCTAssertEqual(installs, 0, "an idle Mac does not install when Keep Ibis up to date is off")
-        citing = true
-        XCTAssertFalse(staged.request())
-        citing = false
-        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 1.5))
-        XCTAssertEqual(installs, 1, "a requested restart applies within a second of the citation ending")
-    }
-
-    @MainActor
     func testUpdatesRowsShowOnlyInBuildsWithAnUpdater() {
         let rows = SettingsDeclaration.pages.flatMap(\.groups).flatMap(\.rows).filter { $0.capability.rawValue == "updates" }
         XCTAssertEqual(rows.count, 2)

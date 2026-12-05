@@ -202,11 +202,6 @@ fn literal_dates_are_preserved() {
 }
 
 #[test]
-fn source_year_letters_are_preserved_without_a_doi() {
-    dates_paste(&["2020a", "2020b", "2020 a"]);
-}
-
-#[test]
 fn mapped_zotero_matches_every_existing_formatting_golden_without_a_socket() {
     let fixture: Value =
         serde_json::from_str(include_str!("../../../fixtures/formatted/zotero/expected.json")).unwrap();

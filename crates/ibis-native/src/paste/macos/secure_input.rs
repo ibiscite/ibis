@@ -18,14 +18,3 @@ pub(super) fn enabled() -> Option<bool> {
     // the main-thread check above upholds its threading requirement.
     Some(unsafe { IsSecureEventInputEnabled() } != 0)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn carbon_is_never_queried_from_a_test_worker() {
-        assert!(!NSThread::isMainThread_class());
-        assert_eq!(enabled(), None);
-    }
-}

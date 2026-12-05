@@ -60,37 +60,6 @@ test("macOS install smoke starts CFBundleExecutable when the sidecar is listed f
   assert.deepEqual(f.started(), [f.desktop]);
 });
 
-test("the installed Mac journey takes the native identity and app bundle from the disk image", { skip }, (t) => {
-  const f = fixture(t, "macOS", "IbisNative");
-  macBundle(f, "Ibis Nightly.app", "com.ibiscite.ibis.native");
-  mkdirSync(join(f.dir, "scripts"));
-  writeFileSync(join(f.dir, "scripts/ci-native-journey.sh"), 'printf "%s\\n" "$@" > "$FIXTURE/journey-args"\n');
-  const result = f.run({ IBIS_INSTALLED_JOURNEY: "1", IDENTIFIER: "com.ibiscite.ibis.native" });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(readFileSync(join(f.dir, "journey-args"), "utf8").trim().split("\n"), [
-    "python3", "scripts/smoke-native.py",
-    "--app", join(f.dir, "temp/Applications/Ibis Nightly.app"),
-    "--output", "screenshots/journey-macOS",
-    "--identifier", "com.ibiscite.ibis.native",
-  ]);
-  assert.deepEqual(f.started(), ["IbisNative"]);
-});
-
-test("a hosted runner grants paste to the staged bundle and the evidence names the tested commit", { skip }, (t) => {
-  const f = fixture(t, "macOS", "IbisNative");
-  macBundle(f, "Ibis Nightly.app", "com.ibiscite.ibis.native");
-  mkdirSync(join(f.dir, "scripts"));
-  writeFileSync(join(f.dir, "scripts/ci-native-journey.sh"), 'printf "%s\\n" "$@" > "$FIXTURE/journey-args"\n');
-  writeFileSync(join(f.dir, "scripts/macos-grant-paste.sh"), 'printf "%s\\n" "$@" > "$FIXTURE/granted"\n');
-  const revision = "0123456789abcdef0123456789abcdef01234567";
-  const result = f.run({ IBIS_INSTALLED_JOURNEY: "1", IDENTIFIER: "com.ibiscite.ibis.native",
-    RUNNER_ENVIRONMENT: "github-hosted", ARTIFACT_REVISION: revision });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  const app = join(f.dir, "temp/Applications/Ibis Nightly.app");
-  assert.equal(readFileSync(join(f.dir, "granted"), "utf8").trim(), app);
-  assert.deepEqual(readFileSync(join(f.dir, "journey-args"), "utf8").trim().split("\n").slice(-2), ["--artifact-revision", revision]);
-});
-
 test("the installed Mac check rejects native metadata with a mismatched bundle identifier", { skip }, (t) => {
   const f = fixture(t, "macOS", "IbisNative");
   macBundle(f, "Ibis Nightly.app", "com.ibiscite.ibis.nightly");

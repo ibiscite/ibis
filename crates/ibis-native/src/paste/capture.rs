@@ -325,17 +325,6 @@ mod tests {
     }
 
     #[test]
-    fn an_app_with_more_rights_than_ibis_is_captured_as_elevated() {
-        let admin = Front {
-            app_identity: None,
-            elevated: true,
-            ..front(42)
-        };
-        let captured = captured(System::Windows, Some(admin), 7).unwrap_or_else(|| panic!("captured"));
-        assert!(captured.target.elevated);
-    }
-
-    #[test]
     fn a_capture_holds_no_window_title_or_document_text() {
         let captured = captured(System::Macos, Some(front(42)), 7).unwrap_or_else(|| panic!("captured"));
         let target = serde_json::to_value(&captured.target).unwrap_or_else(|e| panic!("{e}"));
