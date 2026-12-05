@@ -37,7 +37,7 @@ fn main() {
     {
         std::process::exit(fake());
     }
-    let filter: Vec<String> = std::env::args().skip(1).filter(|arg| !arg.starts_with('-')).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let tests: &[(&str, fn())] = &[
         (
             "reads_are_checked_and_stripped_of_what_an_adapter_may_not_claim",
@@ -62,8 +62,26 @@ fn main() {
         ("termination_kills_and_reaps_active_adapter_groups", termination),
         ("a_daemon_crash_stops_the_active_parser_tree", daemon_crash),
     ];
+    let flag = |wanted: &str| args.iter().any(|arg| arg == wanted);
+    // The libtest listing cargo-nextest reads; none of these tests is ignored.
+    if flag("--list") {
+        if !flag("--ignored") {
+            tests.iter().for_each(|(name, _)| println!("{name}: test"));
+        }
+        return;
+    }
+    let exact = flag("--exact");
+    let filter: Vec<&String> = args.iter().filter(|arg| !arg.starts_with('-')).collect();
     for (name, test) in tests {
-        if filter.is_empty() || filter.iter().any(|wanted| name.contains(wanted.as_str())) {
+        if filter.is_empty()
+            || filter.iter().any(|wanted| {
+                if exact {
+                    name == wanted
+                } else {
+                    name.contains(wanted.as_str())
+                }
+            })
+        {
             print!("test {name} ... ");
             test();
             println!("ok");

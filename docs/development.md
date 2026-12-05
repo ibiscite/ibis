@@ -69,6 +69,7 @@ order.
 | Regenerate bindings, schemas and CLI options | `node scripts/gen.mjs` |
 | Check one crate | `cargo check -p CRATE` |
 | Test one engine behaviour | `cargo test -p ibis-engine --locked FILTER` |
+| Run every Rust test side by side, as CI does (needs `cargo install cargo-nextest --locked`) | `bash scripts/check.sh test` |
 | Check a pull request title | `node scripts/pr-lint.mjs --title "fix: explain the change"` |
 | Build the website | `node website/build.mjs` |
 | Rebuild logos and icons from `brand/` | `python3 brand/build.py` |
