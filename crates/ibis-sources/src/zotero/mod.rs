@@ -34,6 +34,10 @@ pub struct ZoteroItem {
     pub creators: Vec<ZoteroCreator>,
     #[serde(default)]
     pub better_bibtex_keys: Vec<String>,
+    #[serde(skip)]
+    pub tags: Vec<String>,
+    #[serde(skip)]
+    pub collections: Vec<String>,
     #[serde(flatten)]
     pub fields: BTreeMap<String, String>,
 }

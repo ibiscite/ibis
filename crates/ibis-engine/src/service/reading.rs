@@ -165,6 +165,52 @@ pub(super) enum Owner {
 }
 
 impl Engine {
+    pub fn zotero_link(
+        &self,
+        request: &ZoteroLinkRequest,
+        cancel: &Cancellation,
+    ) -> Result<health::Checked<ZoteroLinkResult>, EngineError> {
+        use ibis_sources::zotero_local::open::{item_uri, pdf_uri};
+        cancel.check()?;
+        let state = self.state()?;
+        let parent = select(state.index.snapshot(), &state.libraries, &request.item)?;
+        let id = parent.object.id();
+        let library = state
+            .libraries
+            .get(&id.library)
+            .filter(|_| matches!(parent.object, LibraryObject::Record(_)))
+            .and_then(|info| info.zotero)
+            .ok_or_else(|| EngineError::because(ErrorCode::BadInput, ErrorReason::ZoteroReferenceNeeded))?;
+        let uri = match &request.target {
+            ZoteroLinkTarget::Reveal {} => item_uri(library, &id.key),
+            ZoteroLinkTarget::Pdf { attachment, page } => {
+                let owner = self.owner(&state, parent)?;
+                let found = self.listed(&state, &owner, parent)?;
+                let mut pdfs = found.iter().filter(|pdf| {
+                    !pdf.link_only
+                        && pdf.media_type.eq_ignore_ascii_case("application/pdf")
+                        && attachment.as_ref().is_none_or(|key| pdf.key == *key)
+                });
+                let pdf = pdfs
+                    .next()
+                    .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::ZoteroPdfMissing))?;
+                if pdfs.next().is_some() {
+                    return Err(EngineError::because(
+                        ErrorCode::BadInput,
+                        ErrorReason::ZoteroPdfChoiceNeeded,
+                    ));
+                }
+                pdf_uri(library, &pdf.key, *page)
+            }
+        }
+        .ok_or_else(|| error(ErrorCode::NotFound))?;
+        cancel.check()?;
+        Ok(health::Checked {
+            source_health: consulted(&state, &request.item, &id.library),
+            value: ZoteroLinkResult { uri },
+        })
+    }
+
     /// The attachments of one reference, and whether their text can be read.
     pub fn outline(
         &self,

@@ -266,7 +266,10 @@ impl ibis_sources::zotero_local::api::Transport for SyntheticApi {
         &mut self,
         path: &str,
     ) -> Result<ibis_sources::zotero_local::api::Response, ibis_sources::zotero_local::api::TransportError> {
-        let body = if path.ends_with("format=versions") {
+        let collections = path.contains("/collections?");
+        let body = if collections {
+            json!([])
+        } else if path.ends_with("format=versions") {
             self.0
                 .iter()
                 .map(|row| (row["key"].as_str().unwrap().to_owned(), row["version"].clone()))
@@ -286,7 +289,10 @@ impl ibis_sources::zotero_local::api::Transport for SyntheticApi {
             ]
             .into_iter()
             .map(|(key, value)| (key.into(), value.into()))
-            .chain([(String::from("Total-Results"), self.0.len().to_string())])
+            .chain([(
+                String::from("Total-Results"),
+                if collections { 0 } else { self.0.len() }.to_string(),
+            )])
             .collect(),
         })
     }

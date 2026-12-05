@@ -162,9 +162,8 @@ second time.
 ## Data and identity
 
 `ibis_core::contract` defines records, attachments, notes, annotations,
-collections, tags and saved searches. A type existing in the contract does
-not mean a source supplies it: Zotero readers currently load references,
-not annotations or notes.
+collections, tags and saved searches. Both Zotero readers load references,
+tags and collections.
 
 Objects use `ItemRef { library, key }`. Library IDs are opaque tokens, not
 paths or citation keys. A private `library-ids.key` makes them repeatable on

@@ -3,7 +3,7 @@ use crate::{Method, request::*};
 use ibis_core::{
     citable::{CitableFields, FieldProjection},
     contract::*,
-    search::{MatchField, SnapshotIndex},
+    search::{MatchField, SearchScope, SnapshotIndex},
 };
 use ibis_csl::CitationRepresentations;
 pub use ibis_csl::{
@@ -16,7 +16,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     sync::{
         Arc, Mutex, RwLock, Weak,
         atomic::{AtomicU64, Ordering},
@@ -166,6 +166,9 @@ pub struct SearchResult {
     pub complete: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list: Option<PastedList>,
+    /// When several collections match the filter, these are the ones searched.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collections: Vec<CollectionMatch>,
     /// What was read around the query when asked for: a signal off its start
     /// (`see`) and a locator off its end (`417`), with what remains to search.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -177,6 +180,19 @@ pub struct SearchResult {
     pub kept_words: bool,
     /// The libraries searched, as they were when these hits were found.
     pub source_health: health::SourceHealth,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CollectionMatch {
+    pub key: String,
+    pub name: String,
+    pub library: LibraryId,
+    pub library_name: String,
+    pub parent: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ZoteroLinkResult {
+    pub uri: String,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DispatchResult<T = Value> {
@@ -216,6 +232,7 @@ pub enum Reply {
     Libraries(health::Checked<LibrariesResult>),
     Search(Box<SearchResult>),
     Show(Box<health::Checked<SnapshotObject>>),
+    ZoteroLink(health::Checked<ZoteroLinkResult>),
     Citation(Box<health::Checked<CitationResult>>),
     Project(health::Checked<ProjectResult>),
     Check(health::Checked<CheckResult>),
@@ -581,6 +598,10 @@ impl Engine {
         if request.query.len() > 64 * 1024
             || !(1..=1000).contains(&request.limit)
             || request.libraries.as_ref().is_some_and(|ids| ids.len() > 1000)
+            || [&request.tag, &request.collection]
+                .into_iter()
+                .flatten()
+                .any(|value| value.trim().is_empty() || value.len() > 64 * 1024)
         {
             return Err(error(ErrorCode::BadInput));
         }
@@ -598,9 +619,14 @@ impl Engine {
                 .as_ref()
                 .is_none_or(|scope| scope.contains(&library.id))
         }));
+        let (items, collections) = search_filters(&state, request, cancel)?;
+        let scope = SearchScope {
+            libraries: request.libraries.as_deref(),
+            items: items.as_ref(),
+        };
         let pasted = state
             .index
-            .pasted_list(&request.query, request.libraries.as_deref(), &|| cancel.is_cancelled())
+            .pasted_list_within(&request.query, scope, &|| cancel.is_cancelled())
             .ok_or_else(|| error(ErrorCode::Cancelled))?;
         // Exact lists win before reading what is typed around the search
         // (`see vale 417`) or closest-match search.
@@ -610,7 +636,7 @@ impl Engine {
             media_hits,
             kept_words,
         } = if interpret {
-            shorthand::read(&state, request, locator_labels, cancel)?
+            shorthand::read(&state, request, scope, locator_labels, cancel)?
         } else {
             shorthand::Reading::default()
         };
@@ -626,9 +652,7 @@ impl Engine {
             (None, None) => {
                 let (hits, total) = state
                     .index
-                    .search_with_total(query, request.limit, request.libraries.as_deref(), &|| {
-                        cancel.is_cancelled()
-                    })
+                    .search_with_total(query, request.limit, scope, &|| cancel.is_cancelled())
                     .ok_or_else(|| error(ErrorCode::Cancelled))?;
                 (hits, total, None)
             }
@@ -652,6 +676,7 @@ impl Engine {
             hits: Vec<HitView<'a>>,
             #[serde(skip_serializing_if = "Option::is_none")]
             list: Option<&'a PastedList>,
+            collections: &'a [CollectionMatch],
             #[serde(skip_serializing_if = "Option::is_none")]
             shorthand: Option<&'a ibis_core::shorthand::Shorthand>,
             source_health: &'a health::SourceHealth,
@@ -661,6 +686,7 @@ impl Engine {
             source_health: &source_health,
             snapshot: state.index.snapshot().fingerprints(),
             list: list.as_ref(),
+            collections: &collections,
             shorthand: shorthand.as_ref(),
             hits: hits
                 .iter()
@@ -681,6 +707,7 @@ impl Engine {
                 complete,
                 snapshot: state.index.snapshot().fingerprints().clone(),
                 list,
+                collections,
                 hits: hits
                     .into_iter()
                     .map(|hit| SearchHit {
@@ -1175,6 +1202,99 @@ fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|time| u64::try_from(time.as_millis()).unwrap_or(u64::MAX))
         .unwrap_or(0)
+}
+
+fn search_filters<'a>(
+    state: &'a State,
+    request: &SearchRequest,
+    cancel: &Cancellation,
+) -> Result<(Option<HashSet<&'a ItemRef>>, Vec<CollectionMatch>), EngineError> {
+    let tag = request.tag.as_ref().map(|tag| tag.trim().to_lowercase());
+    let collection = request
+        .collection
+        .as_ref()
+        .map(|collection| collection.trim().to_lowercase());
+    if tag.is_none() && collection.is_none() {
+        return Ok((None, Vec::new()));
+    }
+    let snapshot = state.index.snapshot();
+    let mut tagged = HashSet::new();
+    let mut by_name = Vec::new();
+    let mut by_key = Vec::new();
+    let qualified = request
+        .collection
+        .as_deref()
+        .and_then(|value| value.trim().split_once('/'));
+    let key = |id: &'a ItemRef| id.key.strip_prefix("collection:").unwrap_or(&id.key);
+    for object in snapshot.objects() {
+        cancel.check()?;
+        let id = object.object.id();
+        if request
+            .libraries
+            .as_ref()
+            .is_some_and(|scope| !scope.contains(&id.library))
+        {
+            continue;
+        }
+        match &object.object {
+            LibraryObject::Tag(found) if tag.as_ref().is_some_and(|name| *name == found.name.to_lowercase()) => {
+                tagged.extend(&found.items);
+            }
+            LibraryObject::Collection(found) if let Some(name) = &collection => {
+                if key(id).eq_ignore_ascii_case(name)
+                    || qualified.is_some_and(|(library, wanted)| {
+                        id.library.as_str() == library && key(id).eq_ignore_ascii_case(wanted)
+                    })
+                {
+                    by_key.push(found);
+                } else if *name == found.name.to_lowercase() {
+                    by_name.push(found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let matched = if by_key.is_empty() { by_name } else { by_key };
+    let choices = if matched.len() > 1 {
+        matched
+            .iter()
+            .map(|found| CollectionMatch {
+                key: key(&found.id).to_owned(),
+                name: found.name.clone(),
+                library: found.id.library.clone(),
+                library_name: state.libraries.get(&found.id.library).map_or_else(
+                    || "Library".into(),
+                    |info| {
+                        if info.zotero == Some(ZoteroLibrary::User) {
+                            "My Library".into()
+                        } else {
+                            library_name(info, None)
+                        }
+                    },
+                ),
+                parent: found
+                    .parent
+                    .as_ref()
+                    .and_then(|id| snapshot.get(id))
+                    .and_then(|parent| match &parent.object {
+                        LibraryObject::Collection(parent) => Some(parent.name.clone()),
+                        _ => None,
+                    }),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let items = if collection.is_some() {
+        matched
+            .into_iter()
+            .flat_map(|found| &found.items)
+            .filter(|item| tag.is_none() || tagged.contains(*item))
+            .collect()
+    } else {
+        tagged
+    };
+    Ok((Some(items), choices))
 }
 
 fn ensure_budget(value: &impl Serialize) -> Result<(), EngineError> {

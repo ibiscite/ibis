@@ -7,6 +7,7 @@ pub(super) enum ToolProblem {
     Arguments,
     UnknownArgument,
     Query,
+    SearchFilter,
     Limit,
     Shorthand,
     Reference,
@@ -67,6 +68,7 @@ impl ToolProblem {
             | Self::UnknownArgument
             | Self::Limit
             | Self::Shorthand
+            | Self::SearchFilter
             | Self::Reference
             | Self::Items
             | Self::App

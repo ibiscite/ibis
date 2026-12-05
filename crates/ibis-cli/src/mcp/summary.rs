@@ -128,6 +128,11 @@ fn search(data: &Map<String, Value>) -> Vec<String> {
         (count, true) => format!("{count} references match."),
         (count, false) => format!("{count} references shown; more match, so use more distinctive words."),
     }];
+    for found in array(data, "collections") {
+        if let Ok(found) = serde_json::from_value(found.clone()) {
+            lines.push(crate::human::collection_match(&found));
+        }
+    }
     for hit in hits.iter().filter_map(Value::as_object) {
         let mut entry = record_line(hit, AUTHORS_SHOWN);
         if hit.get("partial").and_then(Value::as_bool) == Some(true) {

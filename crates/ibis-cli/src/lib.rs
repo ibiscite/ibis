@@ -227,9 +227,11 @@ fn command() -> Command {
                 .arg(
                     Arg::new("query")
                         .value_name("WORDS")
-                        .required(true)
+                        .required_unless_present_any(["tag", "collection"])
                         .help("Words from the author, title, year or citation key; quote several words"),
                 )
+                .arg(Arg::new("tag").long("tag").value_name("NAME").help("Search references with this Zotero tag"))
+                .arg(Arg::new("collection").long("collection").value_name("NAME_OR_KEY").help("Search references in this Zotero collection"))
                 .arg(
                     Arg::new("limit")
                         .long("limit")
@@ -246,8 +248,8 @@ fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("Read a signal before the words (\"see\") and a page after them (\"417\"), as the picker does"),
                 ),
-            Method::Show => subcommand
-                .about("Show one reference")
+            Method::Show | Method::ZoteroLink => {
+                let command = subcommand
                 .arg(
                     Arg::new("key")
                         .value_name("KEY")
@@ -260,7 +262,19 @@ fn command() -> Command {
                         .long("id")
                         .value_name("ID_JSON")
                         .help("The reference's id, as the JSON that ibis search --json prints"),
-                ),
+                );
+                if method == Method::Show {
+                    command.about("Show one reference")
+                } else {
+                    command.about("Print a link to a reference or PDF in Zotero")
+                        .arg(Arg::new("pdf").long("pdf").action(ArgAction::SetTrue).help("Link to the reference's PDF"))
+                        .arg(Arg::new("attachment").long("attachment").value_name("KEY").requires("pdf")
+                             .help("Choose the PDF by its Zotero attachment key"))
+                        .arg(Arg::new("page").long("page").value_name("N").requires("pdf")
+                             .value_parser(clap::value_parser!(u32).range(1..))
+                             .help("Open at the file's own page, counting from 1"))
+                }
+            },
             Method::Cite => subcommand
                 .about("Write a citation")
                 .after_help(
@@ -1736,18 +1750,21 @@ fn run_method<R: BufRead>(
         Method::Search => {
             let query = args.get_one::<String>("query").map_or("", String::as_str);
             let limit = args.get_one::<usize>("limit").copied().unwrap_or(10);
-            if query.trim().is_empty() {
+            let tag = args.get_one::<String>("tag");
+            let collection = args.get_one::<String>("collection");
+            if query.trim().is_empty() && tag.is_none() && collection.is_none() {
                 return Err(Failure::new(ErrorCode::Usage, cli("cli-search-words-needed", &[])));
             }
             let result = explain(
                 dispatch(
                     engine,
                     Method::Search,
-                    &json!({"query":query,"limit":limit,"interpret_locator":args.get_flag("shorthand")}),
+                    &json!({"query":query,"limit":limit,"tag":tag,"collection":collection,
+                        "interpret_locator":args.get_flag("shorthand")}),
                     &cancel,
                 ),
                 |EngineError { code, .. }| match code {
-                    ErrorCode::BadInput => cli("cli-search-words-too-long", &[]),
+                    ErrorCode::BadInput if query.len() > 64 * 1024 => cli("cli-search-words-too-long", &[]),
                     code => human::code_sentence(code),
                 },
             )?;
@@ -1758,6 +1775,7 @@ fn run_method<R: BufRead>(
             let complete = search.complete;
             let mut notes = human::search_notes(&search.source_health, &libraries.libraries, &names);
             let mut result = if args.get_flag("keys") {
+                notes.extend(search.collections.iter().map(human::collection_match));
                 let hits = &search.hits;
                 let keys: Vec<_> = hits
                     .iter()
@@ -1834,8 +1852,8 @@ fn run_method<R: BufRead>(
             result.source_findings = false;
             return Ok(Execution::Noted(result, notes));
         }
-        Method::Show => {
-            let (params, key) = match args.get_one::<String>("id") {
+        Method::Show | Method::ZoteroLink => {
+            let (mut params, key) = match args.get_one::<String>("id") {
                 Some(id) => (
                     json!({"item":{"by":"id","value":explain(parse_json(id.as_bytes()), |_| cli("cli-id-help", &[]))?}}),
                     None,
@@ -1845,7 +1863,25 @@ fn run_method<R: BufRead>(
                     (json!({"item":{"by":"key","value":key}}), Some(key))
                 }
             };
+            if method == Method::ZoteroLink {
+                params["target"] = if args.get_flag("pdf") {
+                    json!({"kind":"pdf","page":args.get_one::<u32>("page"),"attachment":args.get_one::<String>("attachment")})
+                } else {
+                    json!({"kind":"reveal"})
+                };
+            }
             let result = dispatch(engine, method, &params, &cancel).map_err(|error| match &key {
+                _ if matches!(
+                    error.reason,
+                    Some(
+                        ErrorReason::ZoteroReferenceNeeded
+                            | ErrorReason::ZoteroPdfMissing
+                            | ErrorReason::ZoteroPdfChoiceNeeded
+                    )
+                ) =>
+                {
+                    Failure::from(error)
+                }
                 Some(key) => key_failure(engine, matches, key, error, libraries_open()),
                 None if error.code == ErrorCode::NotFound => Failure::explained(error, cli("cli-id-not-found", &[])),
                 None if error.code == ErrorCode::BadInput => Failure::explained(error, cli("cli-id-help", &[])),

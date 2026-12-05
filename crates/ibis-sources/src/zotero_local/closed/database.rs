@@ -3,6 +3,7 @@ use super::{
     ClosedAttachment, ClosedError, ClosedItem, ClosedLibrary, ClosedSnapshot, ClosedWarning, Control, IndexedCounts,
     RawCreator, RawItem, SourceMetadata, StoredValue, ZoteroTable,
 };
+use crate::zotero_local::CollectionData;
 use ibis_core::source::IdentityClaims;
 use rusqlite::config::DbConfig;
 use rusqlite::limits::Limit;
@@ -118,6 +119,7 @@ pub(super) fn read(
                 group_id,
                 name,
                 items: Vec::new(),
+                collections: BTreeMap::new(),
             }),
             "feed" => Membership::Excluded,
             _ => Membership::Invalid,
@@ -292,6 +294,58 @@ pub(super) fn read(
         }
         Ok(())
     })?;
+    each(
+        &db,
+        "SELECT IT.itemID,T.name FROM itemTags IT JOIN tags T USING(tagID) ORDER BY IT.itemID,T.name",
+        &budget,
+        |r| {
+            if let Some(item) = items.get_mut(&r.get::<_, i64>(0)?) {
+                let name = budget.text(r, 1)?;
+                budget.charge(64)?;
+                item.data.tags.push(name);
+            }
+            Ok(())
+        },
+    )?;
+    each(&db, COLLECTIONS_SQL, &budget, |r| {
+        let Some(Membership::Included(library)) = libraries.get_mut(&r.get::<_, i64>(0)?) else {
+            return Ok(());
+        };
+        let key = budget.text(r, 1)?;
+        let name = budget.text(r, 2)?;
+        let parent = r
+            .get_ref(3)?
+            .as_str_or_null()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let parent = parent.map(|_| budget.text(r, 3)).transpose()?;
+        budget.charge(128)?;
+        if library
+            .collections
+            .insert(key, CollectionData { name, parent })
+            .is_some()
+        {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        Ok(())
+    })?;
+    each(
+        &db,
+        "SELECT CI.itemID,C.libraryID,C.key FROM collectionItems CI JOIN collections C USING(collectionID) ORDER BY CI.itemID,C.key",
+        &budget,
+        |r| {
+            if let Some(item) = items.get_mut(&r.get::<_, i64>(0)?) {
+                let library = r.get::<_, i64>(1)?;
+                let key = budget.text(r, 2)?;
+                if library == item.metadata.library_id
+                    && matches!(libraries.get(&library), Some(Membership::Included(library)) if library.collections.contains_key(&key))
+                {
+                    budget.charge(64)?;
+                    item.data.collections.push(key);
+                }
+            }
+            Ok(())
+        },
+    )?;
     for (id, mut item) in items {
         if let Some(ordered) = creators.remove(&id) {
             if ordered
@@ -484,6 +538,19 @@ const READ_SQL: [&str; 4] = [
 
 const OWNER_SQL: &str = "SELECT EXISTS(SELECT 1 FROM items I JOIN libraries L USING(libraryID) LEFT JOIN itemTypesCombined T USING(itemTypeID) WHERE L.type='user' AND T.typeName IS NOT 'annotation' AND NOT EXISTS(SELECT 1 FROM deletedItems D WHERE D.itemID=I.itemID) AND NOT EXISTS(SELECT 1 FROM itemNotes N WHERE N.itemID=I.itemID AND N.parentItemID IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM itemAttachments A WHERE A.itemID=I.itemID AND A.parentItemID IS NOT NULL))";
 
+// The local API walks from the roots and leaves out trashed subtrees.
+const COLLECTIONS_SQL: &str = "
+    WITH RECURSIVE visible(id,library,key,name,parent) AS (
+        SELECT collectionID,libraryID,key,collectionName,NULL
+        FROM collections C
+        WHERE parentCollectionID IS NULL
+          AND NOT EXISTS (SELECT 1 FROM deletedCollections D WHERE D.collectionID=C.collectionID)
+        UNION ALL
+        SELECT C.collectionID,C.libraryID,C.key,C.collectionName,P.key
+        FROM collections C JOIN visible P ON C.parentCollectionID=P.id AND C.libraryID=P.library
+        WHERE NOT EXISTS (SELECT 1 FROM deletedCollections D WHERE D.collectionID=C.collectionID)
+    ) SELECT library,key,name,parent FROM visible";
+
 const TABLES: &[(ZoteroTable, &[&str])] = &[
     (ZoteroTable::Libraries, &["libraryID", "type"]),
     (ZoteroTable::Groups, &["groupID", "libraryID", "name"]),
@@ -515,6 +582,20 @@ const TABLES: &[(ZoteroTable, &[&str])] = &[
     (ZoteroTable::DeletedItems, &["itemID"]),
     (ZoteroTable::ItemNotes, &["itemID", "parentItemID"]),
     (ZoteroTable::ItemAttachments, &["itemID", "parentItemID"]),
+    (ZoteroTable::Tags, &["tagID", "name"]),
+    (ZoteroTable::ItemTags, &["itemID", "tagID"]),
+    (
+        ZoteroTable::Collections,
+        &[
+            "collectionID",
+            "libraryID",
+            "key",
+            "collectionName",
+            "parentCollectionID",
+        ],
+    ),
+    (ZoteroTable::CollectionItems, &["collectionID", "itemID"]),
+    (ZoteroTable::DeletedCollections, &["collectionID"]),
 ];
 fn validate_table(db: &Connection, name: &str, columns: &[&str]) -> Result<(), ClosedError> {
     let sql: String = db
@@ -559,6 +640,8 @@ fn validate_table(db: &Connection, name: &str, columns: &[&str]) -> Result<(), C
         "creatorTypes" => Some("creatorTypeID"),
         "itemDataValues" => Some("valueID"),
         "creators" => Some("creatorID"),
+        "collections" => Some("collectionID"),
+        "tags" => Some("tagID"),
         _ => None,
     };
     if let Some(id) = lookup_id
@@ -592,7 +675,7 @@ fn column_shape(table: &str, column: &str, declared: &str) -> bool {
         "valueID" if table == "itemData" => matches!(affinity, "integer" | "blob"),
         "dateAdded" | "dateModified" => matches!(affinity, "text" | "numeric"),
         "schema" | "type" | "name" | "key" | "typeName" | "fieldName" | "firstName" | "lastName" | "creatorType"
-        | "setting" | "contentType" | "path" => affinity == "text",
+        | "setting" | "contentType" | "path" | "collectionName" => affinity == "text",
         _ => affinity == "integer",
     }
 }

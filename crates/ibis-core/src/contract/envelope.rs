@@ -210,6 +210,12 @@ pub enum ErrorReason {
     ZoteroNotFound,
     /// A closed read needs a private copy and there is no room for it.
     ZoteroNoSpace,
+    /// This link needs a reference from a Zotero library.
+    ZoteroReferenceNeeded,
+    /// No PDF matched the requested Zotero attachment.
+    ZoteroPdfMissing,
+    /// The reference has several PDFs. The caller must choose one.
+    ZoteroPdfChoiceNeeded,
     /// A CSV file's first row does not name the columns of Ibis's template.
     CsvTemplate,
     /// Nothing has the key in what was read, and a library was too large to read whole.
@@ -269,6 +275,11 @@ pub enum ZoteroTable {
     DeletedItems,
     ItemNotes,
     ItemAttachments,
+    Tags,
+    ItemTags,
+    Collections,
+    CollectionItems,
+    DeletedCollections,
 }
 impl ZoteroTable {
     pub const fn name(self) -> &'static str {
@@ -287,6 +298,11 @@ impl ZoteroTable {
             Self::DeletedItems => "deletedItems",
             Self::ItemNotes => "itemNotes",
             Self::ItemAttachments => "itemAttachments",
+            Self::Tags => "tags",
+            Self::ItemTags => "itemTags",
+            Self::Collections => "collections",
+            Self::CollectionItems => "collectionItems",
+            Self::DeletedCollections => "deletedCollections",
         }
     }
 }

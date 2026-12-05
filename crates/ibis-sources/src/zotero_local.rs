@@ -26,6 +26,12 @@ pub mod libraries;
 /// Open an item's PDF in Zotero rather than the item, when it has one.
 pub mod open;
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct CollectionData {
+    pub name: String,
+    pub parent: Option<String>,
+}
+
 /// Zotero's local API port.
 pub const DEFAULT_PORT: u16 = 23119;
 /// Largest answer accepted: one page of items is far smaller.

@@ -406,10 +406,12 @@ fn search_input() -> Value {
         "type": "object",
         "properties": {
             "query": {"type": "string", "minLength": 1, "description": "An author surname, title words, a year or a key."},
+            "tag": {"type": "string", "minLength": 1, "description": "A Zotero tag name."},
+            "collection": {"type": "string", "minLength": 1, "description": "A Zotero collection name or key. For a shared key, use library/key from the collection matches."},
             "limit": {"type": "integer", "minimum": 1, "default": 10, "description": "Up to 25; more gives 25."},
             "shorthand": {"type": "boolean", "description": "Read \"see\" before and \"417\" after the words into cited_with."}
         },
-        "required": ["query"],
+        "anyOf": [{"required": ["query"]}, {"required": ["tag"]}, {"required": ["collection"]}],
         "additionalProperties": false
     })
 }
@@ -439,6 +441,10 @@ fn search_output() -> Value {
             "hits": {"type": "array", "items": hit},
             "complete": {"type": "boolean", "description": "False: more match; use more distinctive words."},
             "missing": {"type": "array", "items": {"type": "string"}, "description": "Pasted keys the library lacks."},
+            "collections": {"type": "array", "items": {"type": "object", "properties": {
+                "key": {"type": "string"}, "name": {"type": "string"}, "library": {"type": "string"},
+                "library_name": {"type": "string"}, "parent": {"type": ["string", "null"]}
+            }, "required": ["key", "name", "library", "library_name", "parent"]}},
             "cited_with": {"type": "object", "description": "prefix and locator for the cite item"},
             "searched_for": {"type": "string"},
             "provenance": {"type": "string"},
@@ -455,11 +461,27 @@ fn search(
     arguments: &Map<String, Value>,
     cancel: &Cancellation,
 ) -> Result<Value, Refusal> {
-    let query = arguments
-        .get("query")
-        .and_then(Value::as_str)
-        .filter(|query| !query.trim().is_empty())
-        .ok_or_else(|| Refusal::bad(ToolProblem::Query, &[]))?;
+    let filter = |name| {
+        arguments
+            .get(name)
+            .map(|value| {
+                value
+                    .as_str()
+                    .filter(|text| !text.trim().is_empty())
+                    .map(str::to_owned)
+                    .ok_or_else(|| Refusal::bad(ToolProblem::SearchFilter, &[("name", name)]))
+            })
+            .transpose()
+    };
+    let tag = filter("tag")?;
+    let collection = filter("collection")?;
+    let query = match arguments.get("query") {
+        None if tag.is_some() || collection.is_some() => "",
+        value => value
+            .and_then(Value::as_str)
+            .filter(|query| !query.trim().is_empty())
+            .ok_or_else(|| Refusal::bad(ToolProblem::Query, &[]))?,
+    };
     let limit = match arguments.get("limit") {
         None => 10,
         Some(limit) => limit
@@ -483,6 +505,8 @@ fn search(
             query: query.to_owned(),
             limit,
             libraries: None,
+            tag,
+            collection,
         },
         cancel,
     )?;
@@ -513,6 +537,9 @@ fn search(
         hits.push(Value::Object(data));
     }
     let mut answer = json!({"hits": hits, "complete": complete, "provenance": PROVENANCE});
+    if !result.collections.is_empty() {
+        answer["collections"] = json!(result.collections);
+    }
     // What was read, in the cite tool's own item fields, for the reference it is cited with.
     if let Some(read) = &result.shorthand {
         let mut cited = Map::new();
