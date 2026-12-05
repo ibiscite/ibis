@@ -3283,6 +3283,11 @@
                 "help": null,
                 "hidden": false
               },
+              "powershell": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
               "zsh": {
                 "aliases": [],
                 "help": null,

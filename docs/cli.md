@@ -59,7 +59,7 @@ See [Nix installation](nix.md) for version pins and declarative configuration.
 The standalone macOS CLI is unsigned; the bundled command follows the app's
 signing. If a trusted standalone download is quarantined,
 `xattr -d com.apple.quarantine ibis` removes that attribute.
-Shell completions and an fzf recipe are in the
+Bash, zsh, fish and PowerShell completions and an fzf recipe are in the
 [terminal kit](../crates/ibis-cli/README.md).
 
 ## Libraries
@@ -665,7 +665,9 @@ skipped or read with problems. Later refreshes cannot change a result's health.
 
 Exit 0 means success, including empty results. Exit 1 means findings: refusals,
 losses, source warnings or `source_health` problems in libraries read.
-An output-write failure is `internal`; a closed reader pipe is not an error.
+Closing the output pipe early preserves the command's exit status. Other
+output-write failures and unexpected panics exit 70 (`internal`). With `--json`,
+a panic produces an internal error envelope if stdout is still empty.
 
 <!-- gen:errors -->
 
