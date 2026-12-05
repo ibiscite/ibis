@@ -50,6 +50,9 @@ public sealed partial class PickerWindow : Window
     public PickerWindow()
     {
         InitializeComponent();
+        string screenSearchLabel = SettingsDeclaration.Text("searchFromScreen");
+        AutomationProperties.SetName(ScreenSearchButton, screenSearchLabel);
+        ToolTipService.SetToolTip(ScreenSearchButton, screenSearchLabel);
         dispatcher = DispatcherQueue;
         ConfigurePopup();
         ConfigureCommands();
@@ -227,8 +230,12 @@ public sealed partial class PickerWindow : Window
             SetStatus(problem ?? "");
         }
 
-        if (active && AppWindow.IsVisible && settingsWindow is null && captured == capture)
-            FocusPicker();
+        if (captured == capture)
+        {
+            ApplyScreenQuery();
+            if (active && AppWindow.IsVisible && settingsWindow is null)
+                FocusPicker();
+        }
 
         // Read again after opening so the Settings library row can describe what opened.
         UpdateSettingsRows();
@@ -297,6 +304,17 @@ public sealed partial class PickerWindow : Window
         SetNotice(null);
         Preview.Text = "";
         SubmitAct(new PickerIntentType(inputQuery));
+    }
+
+    private void ApplyScreenQuery()
+    {
+        if (pendingScreenQuery is not { } query)
+            return;
+        pendingScreenQuery = null;
+        if (query.Length == 0)
+            SetNoticeBar(SettingsDeclaration.Text("snipNoText"));
+        else
+            Search.Text = query;
     }
 
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
@@ -724,7 +742,8 @@ public sealed partial class PickerWindow : Window
         Results.ItemsSource = null;
         Preview.Text = "";
         SetLibraryEmpty(null);
-        Status.Text = SettingsDeclaration.Text("disconnected");
+        SetStatus(SettingsDeclaration.Text("disconnected"));
+        ApplyScreenQuery();
         ShowSettingsReadProblem(Status.Text);
         if (active && settingsWindow is null)
             OpenSettingsButton.Focus(FocusState.Programmatic);

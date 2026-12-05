@@ -59,6 +59,9 @@
                         Click="ActionsClicked">
                     <SymbolIcon Symbol="More" />
                 </Button>
+                <Button x:Name="ScreenSearchButton" Click="ScreenSearchClicked">
+                    <SymbolIcon Symbol="Camera" />
+                </Button>
                 <Button x:Name="OpenSettingsButton"
                         AutomationProperties.Name="Settings"
                         AutomationProperties.AcceleratorKey="Ctrl+,"

@@ -21,6 +21,9 @@ public sealed partial class PickerWindow
     private WindowSubclass? popupSubclass;
     private bool shortcutRegistered;
     private NotificationArea? notificationArea;
+    private CancellationTokenSource? screenSearch;
+    private string? pendingScreenQuery;
+    private nint targetWindow;
 
     private nint Handle => WinRT.Interop.WindowNative.GetWindowHandle(this);
 
@@ -46,8 +49,8 @@ public sealed partial class PickerWindow
         {
             popupSubclass = subclass;
             shortcutRegistered = RegisterHotKey(Handle, OpenPickerHotKey, ControlShiftNoRepeat, (uint)VirtualKey.Y);
-            notificationArea = new NotificationArea(Handle, shortcutRegistered, command =>
-                dispatcher.TryEnqueue(() => RunNotificationCommand(command)));
+            notificationArea = new NotificationArea(Handle, shortcutRegistered, (command, previous) =>
+                dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous)));
         }
     }
 
@@ -61,11 +64,7 @@ public sealed partial class PickerWindow
             nint foreground = GetForegroundWindow();
             // Before showing: the app in front is where Return pastes.
             capture = NativePaste.Capture(Handle);
-            PlacePopup(foreground);
-            AppWindow.IsShownInSwitchers = true;
-            AppWindow.Show();
-            if (EnsureEngine())
-                OpenForTarget();
+            PresentPopup(foreground);
         }
         else
             Activate();
@@ -74,6 +73,94 @@ public sealed partial class PickerWindow
             SetForegroundWindow(Handle);
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
+    }
+
+    private void PresentPopup(nint foreground, string? screenQuery = null)
+    {
+        pendingScreenQuery = screenQuery;
+        targetWindow = foreground;
+        PlacePopup(foreground);
+        AppWindow.IsShownInSwitchers = true;
+        AppWindow.Show();
+        if (EnsureEngine())
+            OpenForTarget();
+    }
+
+    private void ScreenSearchClicked(object sender, RoutedEventArgs args) => SearchFromScreen(Handle);
+
+    private async void SearchFromScreen(nint previous)
+    {
+        if (settingsWindow is not null || welcomeWindow is not null || choosingLibraryFile || summonPending ||
+            closing.IsCancellationRequested || ScreenSnip.IsSnippingWindow(previous))
+            return;
+        CancelScreenSearch();
+
+        bool fromPicker = AppWindow.IsVisible && previous == Handle;
+        nint sourceWindow = fromPicker ? targetWindow : previous;
+        // The tray restores its previous window first. The button keeps the
+        // showing's capture, including its window and site.
+        NativeCapture? captured = fromPicker ? capture : null;
+        if (!fromPicker && previous != 0 && previous != Handle && GetForegroundWindow() == previous)
+            captured = NativePaste.Capture(Handle);
+        if (AppWindow.IsVisible)
+            HidePopup(returnFocus: fromPicker, keepCapture: true);
+
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        screenSearch = request;
+        try
+        {
+            string? query = await ScreenSnip.ReadAsync(Handle, request.Token);
+            if (request.IsCancellationRequested)
+                return;
+
+            screenSearch = null;
+            if (query is null)
+            {
+                NativePaste.Hidden();
+                return;
+            }
+
+            capture = captured;
+            PresentPopup(sourceWindow, query);
+            ActivateScreenResult(sourceWindow);
+            if (!opening)
+                FocusPicker();
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+        }
+    }
+
+    private void ActivateScreenResult(nint sourceWindow)
+    {
+        if (SetForegroundWindow(Handle) || sourceWindow == 0 || GetForegroundWindow() != sourceWindow ||
+            IsHungAppWindow(sourceWindow))
+            return;
+
+        // The overlay's last mouse input can prevent normal activation. Use
+        // the original window's input queue briefly if it is still in front.
+        uint pickerThread = GetWindowThreadProcessId(Handle, out _);
+        uint sourceThread = GetWindowThreadProcessId(sourceWindow, out _);
+        if (!AttachThreadInput(pickerThread, sourceThread, true))
+            return;
+        try
+        {
+            if (GetForegroundWindow() == sourceWindow)
+                SetForegroundWindow(Handle);
+        }
+        finally
+        {
+            AttachThreadInput(pickerThread, sourceThread, false);
+        }
+    }
+
+    private void CancelScreenSearch()
+    {
+        if (screenSearch is not { } request)
+            return;
+        screenSearch = null;
+        request.Cancel();
+        NativePaste.Hidden();
     }
 
     private void PlacePopup(nint foreground)
@@ -139,7 +226,7 @@ public sealed partial class PickerWindow
         }
     }
 
-    private void HidePopup(bool returnFocus = false)
+    private void HidePopup(bool returnFocus = false, bool keepCapture = false)
     {
         ClearCopyConfirmation();
         bool shown = AppWindow.IsVisible;
@@ -150,7 +237,7 @@ public sealed partial class PickerWindow
         AppWindow.IsShownInSwitchers = false;
         AppWindow.Hide();
         // One end per showing: a paste counts the showing it was copied in.
-        if (shown)
+        if (shown && !keepCapture)
             NativePaste.Hidden();
     }
 
@@ -185,7 +272,7 @@ public sealed partial class PickerWindow
         return DefSubclassProc(hwnd, message, key, data);
     }
 
-    private void RunNotificationCommand(NotificationArea.Command command)
+    private void RunNotificationCommand(NotificationArea.Command command, nint previous)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -198,6 +285,9 @@ public sealed partial class PickerWindow
             case NotificationArea.Command.LocateLibrary:
                 if (MissingLibrary?.File is { } missing)
                     ChooseLibraryFile(this, missing: missing);
+                break;
+            case NotificationArea.Command.ScreenSearch:
+                SearchFromScreen(previous);
                 break;
             case NotificationArea.Command.ChooseLibrary:
             case NotificationArea.Command.Settings:
@@ -241,6 +331,14 @@ public sealed partial class PickerWindow
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetWindowThreadProcessId(nint hwnd, out uint process);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsHungAppWindow(nint hwnd);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AttachThreadInput(uint from, uint to, [MarshalAs(UnmanagedType.Bool)] bool attach);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint MonitorFromWindow(nint hwnd, uint flags);

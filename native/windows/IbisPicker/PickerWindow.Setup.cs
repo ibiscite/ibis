@@ -21,8 +21,10 @@ public sealed partial class PickerWindow
 
     internal void Summon(bool fromShortcut = false)
     {
-        if (closing.IsCancellationRequested || summonPending || choosingLibraryFile)
+        if (closing.IsCancellationRequested || summonPending || choosingLibraryFile ||
+            (screenSearch is not null && ScreenSnip.IsSnippingWindow(GetForegroundWindow())))
             return;
+        CancelScreenSearch();
 
         if (!EnsureEngine())
         {
@@ -104,6 +106,7 @@ public sealed partial class PickerWindow
     {
         if (closing.IsCancellationRequested)
             return;
+        CancelScreenSearch();
         if (settingsWindow is { } open)
         {
             open.Activate();
@@ -284,6 +287,7 @@ public sealed partial class PickerWindow
             closing.IsCancellationRequested || savedSettings is not { LibraryExtensions.Length: > 0 } state)
             return;
 
+        CancelScreenSearch();
         choosingLibraryFile = true;
         UpdateSettingsRows();
         Enqueue(async client =>

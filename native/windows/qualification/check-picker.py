@@ -15,7 +15,9 @@ from time import monotonic, sleep
 ROOT = Path(__file__).resolve().parents[3]
 # The picker's keyboard order by AutomationId (the XAML x:Name). Tab walks it
 # from search round to search again; Shift+Tab walks it back.
-TAB_ORDER = (("Search", "the search field"), ("OpenSettingsButton", "the Settings button"),
+TAB_ORDER = (("Search", "the search field"), ("ActionsButton", "the Actions button"),
+             ("ScreenSearchButton", "the Search from screen button"),
+             ("OpenSettingsButton", "the Settings button"),
              ("Results", "the highlighted result"), ("FormatChooser", "the Format button"),
              ("CopyCitation", "the Copy Citation button"))
 TAB, SHIFT = 0x09, 0x10

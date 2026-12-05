@@ -125,6 +125,7 @@ enum PickerWord {
     case returnKey
     case sampleReferences
     case search
+    case searchFromScreen
     case secureInputShortcut
     case settings
     case settingsNoResults
@@ -145,6 +146,7 @@ enum PickerWord {
     case shortcutReserved
     case shortcuts
     case showAs
+    case snipNoText
     case startOver
     case startupChangeFailed
     case startupDisabledByPolicy
@@ -427,6 +429,7 @@ enum PickerWords {
             .returnKey: "Return",
             .sampleReferences: "Sample references",
             .search: "Search references",
+            .searchFromScreen: "Search from Screen…",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
@@ -447,6 +450,7 @@ enum PickerWords {
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
+            .snipNoText: "No text found in the snip.",
             .startOver: "Start Over",
             .startupChangeFailed: "Windows did not change whether Ibis starts when you sign in.",
             .startupDisabledByPolicy: "Windows policy prevents Ibis from starting when you sign in.",
