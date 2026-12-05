@@ -193,6 +193,9 @@ enum PickerWord {
     case onboardingTryHelp
     case onboardingTryLabel
     case onboardingTryLine
+    case onboardingTryShortcutButton
+    case onboardingTryShortcutHelp
+    case onboardingTryShortcutLabel
     case onboardingTryTitle
     case paletteActionsTitle
     case palettePeek
@@ -284,6 +287,11 @@ enum PickerWord {
     case setupSamples
     case setupSourcesLine
     case setupSourcesTitle
+    case shortcutCardChange
+    case shortcutCardClose
+    case shortcutCardLine
+    case shortcutCardTaken
+    case shortcutCardTitle
     case shortcutsActionTextSize
     case shortcutsDescription
     case shortcutsUseDefault
@@ -492,8 +500,11 @@ enum PickerWords {
             .onboardingTitle: "Welcome to Ibis",
             .onboardingTryHelp: "Opens Ibis, as the shortcut does.",
             .onboardingTryLabel: "Search your library",
-            .onboardingTryLine: "Type a few words of a title or an author, then press Return.",
-            .onboardingTryTitle: "Try it",
+            .onboardingTryLine: "Go to the app you write in. A small card there shows the keys to press.",
+            .onboardingTryShortcutButton: "Show the Keys",
+            .onboardingTryShortcutHelp: "The card stays in view as you switch apps.",
+            .onboardingTryShortcutLabel: "Try the shortcut",
+            .onboardingTryTitle: "Try where you write",
             .paletteActionsTitle: "Actions",
             .palettePeek: "Peek at Reference",
             .paletteWordsChooseSource: "library file bib zotero open switch change",
@@ -584,6 +595,11 @@ enum PickerWords {
             .setupSamples: "Try Sample References",
             .setupSourcesLine: "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             .setupSourcesTitle: "Where do your references live?",
+            .shortcutCardChange: "Change Shortcut",
+            .shortcutCardClose: "Close",
+            .shortcutCardLine: "This card goes away when Ibis opens.",
+            .shortcutCardTaken: "Another app is using {IBIS_VALUE}, so it can’t open Ibis.",
+            .shortcutCardTitle: "Press {IBIS_VALUE} to open Ibis",
             .shortcutsActionTextSize: "Make text larger or smaller",
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",

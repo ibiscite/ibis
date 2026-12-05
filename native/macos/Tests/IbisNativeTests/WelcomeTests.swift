@@ -8,7 +8,8 @@ final class WelcomeTests: XCTestCase {
     func testStepsFollowTheEngineAndKeepTheirOrder() {
         let progress = WelcomeProgress(capabilities: SettingsCapabilities(updates: false))
         XCTAssertEqual(progress.steps.map(\.id), [.library, .paste, .shortcut, .try])
-        XCTAssertEqual(progress.steps.map { $0.rows.map(\.id) }, [[.library], [.paste, .pasteAccess], [.shortcut], [.openPicker]])
+        XCTAssertEqual(progress.steps.map { $0.rows.map(\.id) },
+                       [[.library], [.paste, .pasteAccess], [.shortcut], [.tryWhereYouWrite, .openPicker]])
         XCTAssertEqual(progress.step.id, .library)
         progress.move(-1)
         XCTAssertEqual(progress.index, 0, "Back stops at the first step")
@@ -32,7 +33,8 @@ final class WelcomeTests: XCTestCase {
         var applied = 0
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}) { _ in applied += 1 }
+                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {},
+                                    showShortcutCard: {}, applied: { _ in applied += 1 })
         welcome.progress.index = 2
         welcome.showWindow(nil)
         defer { welcome.close() }
@@ -60,7 +62,8 @@ final class WelcomeTests: XCTestCase {
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}) { _ in }
+                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {},
+                                    showShortcutCard: {}, applied: { _ in })
         let window = try XCTUnwrap(welcome.window)
 
         shortcuts.beginRecording()

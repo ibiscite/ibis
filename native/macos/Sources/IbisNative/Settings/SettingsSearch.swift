@@ -28,7 +28,7 @@ struct SettingsCapabilities: Equatable {
 
     func supports(_ row: SettingsRow) -> Bool {
         switch row.capability.rawValue {
-        case "always", "native-paste", "login-item", "picker-appearance", "settings-file": true
+        case "always", "native-paste", "login-item", "picker-appearance", "settings-file", "register-shortcut": true
         case "updates": updates
         default: false
         }

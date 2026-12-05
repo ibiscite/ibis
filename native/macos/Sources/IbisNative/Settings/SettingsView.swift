@@ -193,6 +193,7 @@ struct SettingsRowView: View {
     let fixLibrary: (PickerFix) -> Void
     @State private var confirmingReset = false
     @Environment(\.openPicker) private var openPicker
+    @Environment(\.showShortcutCard) private var showShortcutCard
 
     private var title: String { SettingsDeclaration.text(row.label) }
     private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
@@ -380,6 +381,7 @@ struct SettingsRowView: View {
         case .resetSettings: confirmingReset = true
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         case .openPicker: openPicker()
+        case .showShortcutCard: showShortcutCard()
         }
     }
 }

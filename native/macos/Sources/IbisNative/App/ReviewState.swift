@@ -37,6 +37,8 @@ enum ReviewState: String, CaseIterable {
     case welcomePaste = "welcome-paste"
     case welcomeShortcut = "welcome-shortcut"
     case welcomeTry = "welcome-try"
+    case welcomeCard = "welcome-card"
+    case welcomeCardTaken = "welcome-card-taken"
 
     private enum Surface: String {
         case picker, settings
@@ -76,7 +78,7 @@ enum ReviewState: String, CaseIterable {
     private var surface: Surface {
         if settingsPane != nil { return .settings }
         switch self {
-        case .choose, .practice, .permission, .permissionGuide: return .firstRun
+        case .choose, .practice, .permission, .permissionGuide, .welcomeCard, .welcomeCardTaken: return .firstRun
         default: return welcomeStep == nil ? .picker : .firstRun
         }
     }
@@ -95,7 +97,7 @@ enum ReviewState: String, CaseIterable {
     private var fixture: Fixture {
         switch self {
         case .choose, .practice, .permission, .permissionGuide,
-             .welcomeLibrary, .welcomePaste, .welcomeShortcut, .welcomeTry: return .none
+             .welcomeLibrary, .welcomePaste, .welcomeShortcut, .welcomeTry, .welcomeCard, .welcomeCardTaken: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
         case .settingsEngineFailure: return .blockedProfile
@@ -103,7 +105,9 @@ enum ReviewState: String, CaseIterable {
         }
     }
 
-    private var capture: Capture { settingsPane == nil && welcomeStep == nil ? .rect : .window }
+    private var capture: Capture {
+        settingsPane != nil || welcomeStep != nil || self == .welcomeCard || self == .welcomeCardTaken ? .window : .rect
+    }
 
     static let requested: ReviewState? = {
         let arguments = CommandLine.arguments
@@ -171,7 +175,8 @@ enum ReviewState: String, CaseIterable {
         }
     }
 
-    func run(panel: PickerPanel, settings: NativeSettingsWindow, welcome: () -> WelcomeWindow) async {
+    func run(panel: PickerPanel, settings: NativeSettingsWindow, welcome: () -> WelcomeWindow,
+             shortcutCard: ShortcutCard) async {
         trace("start")
         // Every shot on the built-in display, at its 2x scale.
         let screen = NSScreen.screens.first { screen in
@@ -211,12 +216,17 @@ enum ReviewState: String, CaseIterable {
             }
             return
         }
+        if self == .welcomeCard || self == .welcomeCardTaken {
+            shortcutCard.showForReview(taken: self == .welcomeCardTaken, on: screen)
+            _ = await readyWindows { [shortcutCard] }
+            report("\(shortcutCard.windowNumber)")
+            return
+        }
         if let welcomeStep {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
             let welcome = welcome()
-            welcome.showWindow(nil)
-            welcome.progress.index = welcome.progress.steps.firstIndex { $0.id == welcomeStep } ?? 0
+            welcome.showWindow(nil, startingAt: welcomeStep)
             guard let window = welcome.window else { return }
             if let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,

@@ -6,7 +6,7 @@ namespace IbisPicker;
 internal sealed record Onboarding(string Back, string Done, string Next, string Progress, OnboardingStep[] Steps, string Title);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, SettingsRow[] Rows, string Title);
 internal enum OnboardingStepId { Library, Paste, Shortcut, Try }
-internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker }
+internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker, ShowShortcutCard }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -22,7 +22,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates, SettingsFile }
+internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates, SettingsFile, RegisterShortcut }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -60,6 +60,7 @@ internal sealed record SettingsOption(string Id, string Label);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
+internal sealed record ShortcutCardWords(string Change, string Close, string Line, string Taken, string Title);
 internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Symbol, string Title);
 
 internal static partial class SettingsDeclaration {
@@ -480,6 +481,17 @@ internal static partial class SettingsDeclaration {
                 "onboarding-try-line",
                 [
                     new SettingsRow(
+                        new SettingsBinding.Action(SettingsAction.ShowShortcutCard),
+                        SettingsCapability.RegisterShortcut,
+                        new SettingsControl.Action("onboarding-try-shortcut-button"),
+                        null,
+                        "onboarding-try-shortcut-help",
+                        "onboarding-try-shortcut-help",
+                        SettingsRowId.TryWhereYouWrite,
+                        "onboarding-try-shortcut-label",
+                        []
+                    ),
+                    new SettingsRow(
                         new SettingsBinding.Action(SettingsAction.OpenPicker),
                         SettingsCapability.Always,
                         new SettingsControl.Action("picker-native-open"),
@@ -495,6 +507,14 @@ internal static partial class SettingsDeclaration {
             )
         ],
         "onboarding-title"
+    );
+
+    internal static readonly ShortcutCardWords ShortcutCard = new ShortcutCardWords(
+        "shortcut-card-change",
+        "shortcut-card-close",
+        "shortcut-card-line",
+        "shortcut-card-taken",
+        "shortcut-card-title"
     );
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
@@ -514,8 +534,11 @@ internal static partial class SettingsDeclaration {
             ["onboarding-title"] = "Welcome to Ibis",
             ["onboarding-try-help"] = "Opens Ibis, as the shortcut does.",
             ["onboarding-try-label"] = "Search your library",
-            ["onboarding-try-line"] = "Type a few words of a title or an author, then press Enter.",
-            ["onboarding-try-title"] = "Try it",
+            ["onboarding-try-line"] = "Go to the app you write in. A small card there shows the keys to press.",
+            ["onboarding-try-shortcut-button"] = "Show the Keys",
+            ["onboarding-try-shortcut-help"] = "The card stays in view as you switch apps.",
+            ["onboarding-try-shortcut-label"] = "Try the shortcut",
+            ["onboarding-try-title"] = "Try where you write",
             ["palette-actions-title"] = "Actions",
             ["palette-peek"] = "Peek at Reference",
             ["palette-words-choose-source"] = "library file bib zotero open switch change",
@@ -563,6 +586,11 @@ internal static partial class SettingsDeclaration {
             ["setup-samples"] = "Try Sample References",
             ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             ["setup-sources-title"] = "Where do your references live?",
+            ["shortcut-card-change"] = "Change Shortcut",
+            ["shortcut-card-close"] = "Close",
+            ["shortcut-card-line"] = "This card goes away when Ibis opens.",
+            ["shortcut-card-taken"] = "Another app is using {IBIS_VALUE}, so it can’t open Ibis.",
+            ["shortcut-card-title"] = "Press {IBIS_VALUE} to open Ibis",
             ["shortcuts-use-default"] = "Use Default",
             ["open"] = "Open Ibis",
             ["choose"] = "Choose Library…",
