@@ -225,9 +225,41 @@ public sealed partial class SettingsWindow : Window
         Rows.ChooseLibraryWhenReady();
     }
 
+    private string? version;
+
     internal void ShowVersion(SettingsResult state)
     {
-        Version.Text = string.IsNullOrWhiteSpace(state.Version) ? "" : $"Engine version {state.Version}";
-        Version.Visibility = Version.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        string? shown = string.IsNullOrWhiteSpace(state.Version) ? null : state.Version;
+        // Settings rereads often; a fresh "Version copied." stays until the version changes.
+        if (shown == version && Version.Text.Length > 0)
+            return;
+        version = shown;
+        Version.Text = version is null ? "" : $"Engine version {version}";
+        Version.Visibility = CopyVersionButton.Visibility = version is null ? Visibility.Collapsed : Visibility.Visible;
+        CopyVersionButton.Content = SettingsDeclaration.Text("copyVersion");
+    }
+
+    /// <summary>One line for a bug report, as the Mac's Copy Version gives.</summary>
+    private void CopyVersionClicked(object sender, RoutedEventArgs args)
+    {
+        if (version is null)
+            return;
+        bool copied;
+        try
+        {
+            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            data.SetText(version);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            copied = true;
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            copied = false;
+        }
+        string notice = SettingsDeclaration.Text(copied ? "versionCopied" : "versionCopyFailed");
+        CopyVersionButton.Content = notice;
+        if (Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(CopyVersionButton) is { } peer)
+            peer.RaiseNotificationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.ActionCompleted,
+                Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing.ImportantMostRecent, notice, "CopyVersion");
     }
 }

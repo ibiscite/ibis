@@ -127,7 +127,7 @@ public sealed partial class PickerWindow
             referencesMenu.Items.Add(menu);
         }
 
-        var commands = new[] { PickerActionId.KeepOrder, PickerActionId.Undo }.Where(CanRun).ToArray();
+        var commands = new[] { PickerActionId.KeepOrder, PickerActionId.Undo, PickerActionId.Redo }.Where(CanRun).ToArray();
         if (commands.Length > 0)
             referencesMenu.Items.Add(new MenuFlyoutSeparator());
         foreach (var id in commands)

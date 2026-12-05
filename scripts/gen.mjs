@@ -44,7 +44,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "sett
   "settingsReplaceLibrary", "missingShortcut", "tryAgain", "disconnected", "requestFailed", "settingsSaveFailed",
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
   "recordShortcut", "shortcutNotAssigned", "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr",
-  "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "copiedCtrlV", "copiedWithReasonCtrlV", "copiedElevatedApp", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary",
+  "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "copiedCtrlV", "copiedWithReasonCtrlV", "copiedElevatedApp", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreview", "formatPreviewUnavailable", "copyVersion", "versionCopied", "versionCopyFailed",
   "copiedClipboardChanged", "pasteOff", "pasteNoTarget", "pasteCopyOnly", "pasteTargetChanged", "pasteSecureField",
   "pasteUnavailable", "pasteCtrlHeld", "pasteVHeld", "pasteCtrlAndVHeld", "searchFromScreen", "snipNoText",
   "snipUnavailable", "useCopiedScreenshot", "readingScreenText", "copiedScreenshot",

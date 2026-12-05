@@ -96,6 +96,10 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerState> ActAsync(PickerIntent intent, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerAct, intent, cancellation);
 
+    /// <summary>How the citation reads in another format, for the shown revision; null when it cannot be shown.</summary>
+    public async Task<string?> PreviewFormatAsync(PickerFormatPreviewRequest request, CancellationToken cancellation) =>
+        (await CallAsync(EngineMethods.PickerFormatPreview, request, cancellation)).Text;
+
     public Task<FormDetails> FormsAsync(PickerFormsRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerForms, request, cancellation);
 
