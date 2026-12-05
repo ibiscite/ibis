@@ -1,5 +1,5 @@
 use adw::prelude::*;
-use ibis_engine::{about, catalogue};
+use ibis_engine::about;
 
 const COPY_VERSION: &str = "ibis:copy-version";
 
@@ -18,7 +18,10 @@ pub fn show(app: &adw::Application, version: &str) -> adw::AboutDialog {
     dialog.add_link(&crate::word("about-source"), about::SOURCE);
     dialog.add_link(&crate::word("app-tray-whats-new"), about::RELEASES);
     dialog.add_link(&crate::word("about-copy-version"), COPY_VERSION);
-    let line = catalogue::text("about-version", None, &[("version", version)]).unwrap_or_else(|| version.to_owned());
+    let line = version.split_once('+').map_or_else(
+        || version.to_owned(),
+        |(version, commit)| format!("{version} ({commit})"),
+    );
     dialog.connect_activate_link(move |dialog, uri| {
         if uri != COPY_VERSION {
             return false;
@@ -48,7 +51,7 @@ mod tests {
         app.register(gtk::gio::Cancellable::NONE).unwrap();
         let picker = adw::ApplicationWindow::builder().application(&app).build();
         picker.present();
-        let dialog = show(&app, "0.0.0-invented");
+        let dialog = show(&app, "0.0.0-invented+abc1234");
         let window = dialog.root().and_downcast::<gtk::Window>().unwrap();
         assert_eq!(window.application().as_ref(), Some(app.upcast_ref()));
         assert_ne!(&window, picker.upcast_ref::<gtk::Window>());
@@ -59,7 +62,7 @@ mod tests {
         let text = gtk::glib::MainContext::default()
             .block_on(clipboard.read_text_future())
             .unwrap();
-        assert_eq!(text.as_deref(), Some("Version 0.0.0-invented"));
+        assert_eq!(text.as_deref(), Some("0.0.0-invented (abc1234)"));
         window.close();
         picker.close();
     }

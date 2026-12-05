@@ -9,14 +9,21 @@ leaves the clipboard alone.
 Type a title or author and use Up and Down to move through the results. Section
 headings are available to screen readers and stay out of keyboard selection.
 The footer shows the **Format** control first, then the citation preview and
-the primary delivery action. Changing the format there applies to one citation.
+the primary delivery action. Hover over a format or move focus to it to see
+its preview before choosing it. Changing the format applies to one citation.
+The **Share references** group comes last and uses **Copy References**, even
+when automatic paste is on.
 
 Press Shift+Enter to add the highlighted reference and continue searching.
 Click the preview or press Ctrl+L to edit the citation. The reference menu
 offers each added reference’s page or locator, position and removal. The
 editor also shows the text before and after and the forms the current format
 can write for that reference. Enter or Escape closes the editor and returns
-focus to Search. Ctrl+Z undoes a draft edit. Type `>` to find picker commands.
+focus to Search. Ctrl+Z undoes a draft edit and Ctrl+Shift+Z redoes it. Type
+`>` to find picker commands, including **Redo**. Its fixed key also appears
+in **Settings → Shortcuts**. When Ibis resumes an unfinished citation, it
+shows where you left off. Choose **Start Over** from the header menu to clear
+the draft.
 
 Enter delivers the preview and hides the picker. Alt+Enter copies even when
 automatic paste is on. You can enable automatic paste in **Settings →
@@ -29,7 +36,8 @@ file. **Turn On Pasting…** reopens the permission session after restarting
 Ibis. The desktop may ask again if the token has expired or been revoked.
 
 The header menu opens **About Ibis**, with the version, licence, source,
-releases, issue link and **Copy Version** action. **Start on login** in
+releases, issue link and **Copy Version** action. Builds whose engine version
+includes a commit copy it as `version (commit)` on one line. **Start on login** in
 Settings asks the Background portal to manage autostart. Ibis offers **Open
 Ibis**, **Settings** and **Quit Ibis** from its status item if the desktop has a
 StatusNotifierItem tray host.

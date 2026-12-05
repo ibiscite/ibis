@@ -34,6 +34,12 @@
           "linux": {"state": "kept", "path": "native/linux/src/about.rs"}
         },
         {
+          "outcome": "Copy the version and commit on one line from About when the build includes a commit.",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/AboutVersion.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "kept", "path": "native/linux/src/about.rs"}
+        },
+        {
           "outcome": "Open the Share an Idea form in your browser.",
           "macos": {"state": "open"},
           "windows": {"state": "open"},
@@ -269,7 +275,19 @@
           "outcome": "Choose a key syntax or CSL style just for this citation.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
           "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.xaml.cs"},
-          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+          "linux": {"state": "kept", "path": "native/linux/src/format.rs"}
+        },
+        {
+          "outcome": "Preview a highlighted format choice in the format menu.",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerFormatMenu.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "kept", "path": "native/linux/src/format.rs"}
+        },
+        {
+          "outcome": "Choose a one-off Share references preset and copy the references.",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "kept", "path": "native/linux/src/format.rs"}
         },
         {
           "outcome": "Copy a key citation for Pandoc, LaTeX, Typst or another supported syntax.",
@@ -335,7 +353,13 @@
           "outcome": "Resume an unfinished citation and undo draft edits.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Redo a citation draft edit.",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
         },
         {
           "outcome": "Choose Change Last Citation to bring back and revise what you just delivered.",
@@ -436,7 +460,7 @@
           "outcome": "Find picker actions and learn their keys inside Ibis.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "open", "note": "Redo is in the command palette and Settings shows its fixed shortcut. Full command coverage remains open."}
         },
         {
           "outcome": "Hear the focused reference and new picker notices with a screen reader.",

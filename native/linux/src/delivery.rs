@@ -41,7 +41,11 @@ impl Delivery {
     }
 
     pub fn ready(&self, display: &gtk::gdk::Display) -> bool {
-        self.enabled.get() && (desktop_focus::is_x11(display) || self.keyboard.borrow().is_some())
+        self.enabled.get() && self.available(display)
+    }
+
+    pub fn available(&self, display: &gtk::gdk::Display) -> bool {
+        desktop_focus::is_x11(display) || self.keyboard.borrow().is_some()
     }
 
     pub fn ask(&self, window: &gtk::Window, finished: impl FnOnce(Option<Rc<Keyboard>>) + 'static) {
