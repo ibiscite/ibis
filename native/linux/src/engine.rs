@@ -321,6 +321,7 @@ mod tests {
         for ((name, index), (method, id, reply)) in &turns {
             let decoded = match method.as_str() {
                 "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
+                "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
                 "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
@@ -346,6 +347,22 @@ mod tests {
         let opened: PickerOpenResult = decode(reply, id).unwrap();
         assert!(opened.libraries[0].condition == PickerLibraryCondition::Ready);
         assert!(!opened.formats.is_empty());
+        let (reply, id) = turn("picker-act.suggestions", 0);
+        let suggestions: PickerState = decode(reply, id).unwrap();
+        assert!(suggestions.reads_as.as_deref().unwrap().contains("Vale"));
+        let (reply, id) = turn("picker-act.palette", 0);
+        let palette: PickerState = decode(reply, id).unwrap();
+        assert_eq!(palette.palette.unwrap().action, Some(PickerActionId::ClearSearch));
+        assert!(
+            action(&palette.screen, PickerActionId::Deliver)
+                .unwrap()
+                .keys
+                .iter()
+                .any(|key| key == "Return")
+        );
+        let (reply, id) = turn("picker-act.palette", 1);
+        let cleared: PickerState = decode(reply, id).unwrap();
+        assert!(cleared.query.is_empty() && cleared.palette.is_none());
         let (reply, id) = turn("picker-act", 0);
         let lantern: PickerState = decode(reply, id).unwrap();
         let titles: Vec<_> = lantern

@@ -9,9 +9,10 @@ use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{PickerActionId, PickerLibraryCondition, PickerPalette, PickerState};
-use ibis_core::contract::settings::{Preference, PreferenceValue};
+use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsResult};
 use ibis_core::destination::PASTE_DEADLINE_MS;
-use ibis_engine::catalogue;
+use ibis_engine::settings::declaration::{self, Declaration, Platform};
+use ibis_engine::{catalogue, keys::Binding};
 use ibis_native::shortcut_portal::Event;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
@@ -149,6 +150,18 @@ impl PickerApplication {
         ));
         app.add_action(&settings);
 
+        let welcome = gio::SimpleAction::new("welcome", None);
+        welcome.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                if let Some(window) = state.window.borrow().as_ref() {
+                    window.picker.show_welcome(&window.window);
+                }
+            }
+        ));
+        app.add_action(&welcome);
+
         // Buttons the engine gives keys; each reply sets them (see `keys::ACTIONS`).
         let copy = gio::SimpleAction::new("copy", None);
         copy.connect_activate(glib::clone!(
@@ -278,7 +291,6 @@ impl PickerApplication {
 struct PickerWindow {
     window: adw::ApplicationWindow,
     picker: Rc<Picker>,
-    shortcut_status: gtk::Label,
 }
 
 impl PickerWindow {
@@ -292,10 +304,13 @@ impl PickerWindow {
     }
 
     fn set_shortcut_status(&self, status: Option<&str>) {
-        self.shortcut_status.set_text(status.unwrap_or_default());
-        self.shortcut_status.set_visible(status.is_some());
+        self.picker.shortcut_status.set_text(status.unwrap_or_default());
+        self.picker.shortcut_status.set_visible(status.is_some());
         if let Some(settings) = self.picker.settings.get() {
             settings.set_shortcut(status);
+        }
+        if let Some(welcome) = self.picker.welcome.get() {
+            welcome.set_shortcut(status);
         }
     }
 }
@@ -313,8 +328,9 @@ enum Input {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
-    /// Copy the citation; from a row, only while the engine still highlights that row.
-    Copy(Option<ItemRef>, bool),
+    /// Return or row activation, resolved after queued search and navigation.
+    Submit(Option<ItemRef>),
+    Copy,
 }
 
 struct Picker {
@@ -322,11 +338,15 @@ struct Picker {
     results: gtk::ListBox,
     preview: gtk::Label,
     status: gtk::Label,
+    hint: gtk::Label,
     copy: gtk::Button,
     format: format::Selector,
     choose_library: gtk::Button,
     toast: adw::ToastOverlay,
+    shortcut_status: gtk::Label,
+    declaration: OnceCell<Rc<Declaration>>,
     settings: OnceCell<settings::Settings>,
+    welcome: OnceCell<settings::Welcome>,
     file: RefCell<Option<String>>,
     library_extensions: RefCell<Vec<String>>,
     process: RefCell<Option<Process>>,
@@ -336,6 +356,7 @@ struct Picker {
     search_revision: Cell<u64>,
     ticket: RefCell<Option<Preview>>,
     palette: RefCell<Option<PickerPalette>>,
+    submit_keys: RefCell<Vec<Binding>>,
     accept_row_input: Cell<bool>,
     closed: Cell<bool>,
     /// The row the engine last highlighted.
@@ -382,6 +403,7 @@ impl Picker {
 
         let preview = gtk::Label::builder().wrap(true).xalign(0.0).hexpand(true).build();
         let status = gtk::Label::builder().wrap(true).xalign(0.0).build();
+        let hint = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
         let copy = gtk::Button::builder()
             .label(word("picker-native-copy-citation"))
             .sensitive(false)
@@ -407,6 +429,7 @@ impl Picker {
             .margin_end(12)
             .build();
         content.append(&scrolled);
+        content.append(&hint);
         content.append(&status);
         content.append(&choose_library);
         content.append(&delivery);
@@ -420,6 +443,7 @@ impl Picker {
 
         let menu = gio::Menu::new();
         menu.append(Some(&word("picker-settings")), Some("app.settings"));
+        menu.append(Some(&word("onboarding-title")), Some("app.welcome"));
         menu.append(Some(&word("shortcuts-command-quit")), Some("app.quit"));
         let menu_button = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
@@ -450,11 +474,15 @@ impl Picker {
             results,
             preview,
             status,
+            hint,
             copy,
             format,
             choose_library,
             toast,
+            shortcut_status,
+            declaration: OnceCell::new(),
             settings: OnceCell::new(),
+            welcome: OnceCell::new(),
             file: RefCell::new(file),
             library_extensions: RefCell::new(Vec::new()),
             process: RefCell::new(None),
@@ -464,6 +492,7 @@ impl Picker {
             search_revision: Cell::new(0),
             ticket: RefCell::new(None),
             palette: RefCell::new(None),
+            submit_keys: RefCell::new(Vec::new()),
             accept_row_input: Cell::new(false),
             closed: Cell::new(false),
             highlighted: RefCell::default(),
@@ -476,11 +505,7 @@ impl Picker {
             move |style| set_search_mark(&picker.search, style.is_dark())
         ));
         picker.bind(&window);
-        PickerWindow {
-            window,
-            picker,
-            shortcut_status,
-        }
+        PickerWindow { window, picker }
     }
 
     fn start(self: &Rc<Self>, resume: bool) {
@@ -508,7 +533,7 @@ impl Picker {
         self.presentation.set(self.presentation.get().wrapping_add(1));
         self.pending
             .borrow_mut()
-            .retain(|input| !matches!(input, Input::Copy(..)));
+            .retain(|input| !matches!(input, Input::Copy | Input::Submit(_)));
         if self.process.borrow().is_none() {
             self.start(true);
             return;
@@ -572,15 +597,24 @@ impl Picker {
                 picker.search_changed();
             }
         ));
+        // Let the entry finish its own input method before it emits activation.
         self.search.connect_activate(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::Copy(None, true))
+            move |_| {
+                if keys::matches(
+                    &picker.submit_keys.borrow(),
+                    gdk::Key::Return,
+                    gdk::ModifierType::empty(),
+                ) {
+                    picker.enqueue(Input::Submit(None));
+                }
+            }
         ));
         self.copy.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::Copy(None, false))
+            move |_| picker.enqueue(Input::Copy)
         ));
         self.results.connect_row_selected(glib::clone!(
             #[weak(rename_to = picker)]
@@ -597,22 +631,35 @@ impl Picker {
             move |_, row| {
                 if let Some(item) = picker.row_id(row) {
                     picker.enqueue(Input::Highlight(item.clone()));
-                    picker.enqueue(Input::Copy(Some(item), true));
+                    picker.enqueue(Input::Submit(Some(item)));
                 }
             }
         ));
 
-        let arrows = gtk::EventControllerKey::new();
-        arrows.set_propagation_phase(gtk::PropagationPhase::Capture);
-        arrows.connect_key_pressed(glib::clone!(
+        let pressed = gtk::EventControllerKey::new();
+        pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let held_submit = Rc::new(Cell::new(None));
+        pressed.connect_key_pressed(glib::clone!(
             #[weak(rename_to = picker)]
             self,
+            #[strong]
+            held_submit,
             #[upgrade_or]
             glib::Propagation::Proceed,
-            move |_, key, _, modifiers| {
-                if modifiers.intersects(
-                    gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::ALT_MASK,
-                ) {
+            move |_, key, code, modifiers| {
+                if held_submit.get() == Some(code) {
+                    return glib::Propagation::Stop;
+                }
+                let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+                if keys::matches(&picker.submit_keys.borrow(), key, modifiers) {
+                    held_submit.set(Some(code));
+                    if modifiers.is_empty() && matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
+                        return glib::Propagation::Proceed;
+                    }
+                    picker.enqueue(Input::Submit(None));
+                    return glib::Propagation::Stop;
+                }
+                if !modifiers.is_empty() {
                     return glib::Propagation::Proceed;
                 }
                 let step = match key {
@@ -624,7 +671,19 @@ impl Picker {
                 glib::Propagation::Stop
             }
         ));
-        self.search.add_controller(arrows);
+        pressed.connect_key_released(glib::clone!(
+            #[strong]
+            held_submit,
+            move |_, _, code, _| {
+                if held_submit.get() == Some(code) {
+                    held_submit.set(None);
+                }
+            }
+        ));
+        self.search.add_controller(pressed);
+        let focus = gtk::EventControllerFocus::new();
+        focus.connect_leave(move |_| held_submit.set(None));
+        self.search.add_controller(focus);
     }
 
     fn show_settings(self: &Rc<Self>, window: &adw::ApplicationWindow, shortcut: Option<&str>) {
@@ -632,6 +691,7 @@ impl Picker {
         let view = self.settings.get_or_init(|| {
             let view = settings::Settings::new(
                 window,
+                self.settings_declaration().clone(),
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
@@ -680,6 +740,54 @@ impl Picker {
         }
     }
 
+    fn settings_declaration(&self) -> &Rc<Declaration> {
+        self.declaration.get_or_init(|| {
+            Rc::new(
+                declaration::compile(Platform::Linux, catalogue::language()).unwrap_or_else(|error| panic!("{error}")),
+            )
+        })
+    }
+
+    fn show_welcome(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+        self.hide();
+        let view = self.welcome.get_or_init(|| {
+            settings::Welcome::new(
+                window,
+                self.settings_declaration(),
+                glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |path| picker.choose_source(path)
+                ),
+                glib::clone!(
+                    #[weak]
+                    window,
+                    #[weak(rename_to = picker)]
+                    self,
+                    move || {
+                        window.present();
+                        picker.search.grab_focus();
+                    }
+                ),
+            )
+        });
+        let shortcut = self.shortcut_status.is_visible().then(|| self.shortcut_status.text());
+        view.present(shortcut.as_deref());
+        self.enqueue(Input::ReadSettings);
+        if self.process.borrow().is_none() {
+            self.start(true);
+        }
+    }
+
+    fn settings_saved(&self, state: &SettingsResult) {
+        if let Some(view) = self.settings.get() {
+            view.saved(state);
+        }
+        if let Some(view) = self.welcome.get() {
+            view.saved(state);
+        }
+    }
+
     fn choose_source(self: &Rc<Self>, path: String) {
         if !self.closed.get() {
             self.choose_library.set_sensitive(false);
@@ -706,7 +814,7 @@ impl Picker {
         self.presentation.set(self.presentation.get().wrapping_add(1));
         self.pending
             .borrow_mut()
-            .retain(|input| !matches!(input, Input::Copy(..)));
+            .retain(|input| !matches!(input, Input::Copy | Input::Submit(_)));
     }
 
     fn row_id(&self, row: &gtk::ListBoxRow) -> Option<ItemRef> {
@@ -769,9 +877,10 @@ impl Picker {
                 Input::Move(step) => Turn::Move(step),
                 Input::Highlight(item) => Turn::Highlight(item),
                 Input::UseFormat(id) => Turn::UseFormat(id),
-                Input::Copy(row, submit) => {
+                Input::Submit(_) | Input::Copy => {
                     // A summon's reply can replace the rows a double-click chose from.
-                    let moved = row.is_some_and(|row| self.highlighted.borrow().as_ref() != Some(&row));
+                    let moved =
+                        matches!(&input, Input::Submit(Some(row)) if self.highlighted.borrow().as_ref() != Some(row));
                     if moved {
                         continue;
                     }
@@ -780,7 +889,9 @@ impl Picker {
                         .borrow()
                         .as_ref()
                         .map(|palette| (palette.action, palette.uri.clone()));
-                    if submit && let Some((action, uri)) = palette {
+                    if matches!(input, Input::Submit(_))
+                        && let Some((action, uri)) = palette
+                    {
                         use PickerActionId::*;
                         if let Some(uri) = uri.as_deref() {
                             if gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>).is_err() {
@@ -800,7 +911,7 @@ impl Picker {
                                 self.choose_library.emit_clicked();
                                 continue;
                             }
-                            Some(Format) => {
+                            Some(Format) if self.format.button.is_sensitive() => {
                                 self.format.button.popup();
                                 continue;
                             }
@@ -839,6 +950,14 @@ impl Picker {
         let submitted_query = self.search.text();
         let submitted_revision = self.search_revision.get();
         let summoning = matches!(turn, Turn::Open { resume: true, .. });
+        let initial_open = matches!(
+            turn,
+            Turn::Open {
+                resume: false,
+                reload: false,
+                ..
+            }
+        );
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_));
         let running_palette = matches!(turn, Turn::RunPalette);
         let reading_settings = matches!(turn, Turn::ReadSettings);
@@ -909,9 +1028,7 @@ impl Picker {
                     }
                 }
                 Ok(Reply::Settings(saved)) => {
-                    if let Some(view) = picker.settings.get() {
-                        view.saved(&saved);
-                    }
+                    picker.settings_saved(&saved);
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
@@ -930,6 +1047,10 @@ impl Picker {
                         .libraries
                         .first()
                         .is_none_or(|library| library.condition != PickerLibraryCondition::Ready);
+                    let first_run = initial_open
+                        && opened.libraries.is_empty()
+                        && picker.file.borrow().is_none()
+                        && picker.welcome.get().is_none();
                     if let Some(saved) = saved {
                         picker.file.take();
                         picker.pending.borrow_mut().retain(|input| {
@@ -943,9 +1064,7 @@ impl Picker {
                             )
                         });
                         picker.search.set_text("");
-                        if let Some(view) = picker.settings.get() {
-                            view.saved(&saved);
-                        }
+                        picker.settings_saved(&saved);
                     }
                     if refresh {
                         picker.enqueue(Input::ReadSettings);
@@ -955,7 +1074,9 @@ impl Picker {
                     picker.format.load(&opened.formats, &picker.search);
                     picker.choose_library.set_visible(needs_library);
                     picker.choose_library.set_sensitive(true);
-                    if picker.settings.get().is_none_or(|view| !view.is_visible()) {
+                    if picker.settings.get().is_none_or(|view| !view.is_visible())
+                        && picker.welcome.get().is_none_or(|view| !view.is_visible())
+                    {
                         if needs_library {
                             picker.choose_library.grab_focus();
                         } else if choosing_library || summoning {
@@ -970,6 +1091,12 @@ impl Picker {
                         .any(|input| matches!(input, Input::Search(_)));
                     if summoning && !searching && picker.search.text() != opened.state.query {
                         picker.search_changed();
+                    }
+                    if first_run
+                        && let Some(window) = picker.search.root().and_downcast::<adw::ApplicationWindow>()
+                        && window.is_visible()
+                    {
+                        picker.show_welcome(&window);
                     }
                     picker.present_reply(opened.state, stream);
                 }
@@ -988,14 +1115,19 @@ impl Picker {
                         if let Some(view) = picker.settings.get() {
                             view.unavailable();
                         }
+                        if let Some(view) = picker.welcome.get() {
+                            view.unavailable();
+                        }
                     } else if changing_preference {
                         if let Some(view) = picker.settings.get() {
                             view.rejected_preference();
                         }
                     } else if choosing_library {
                         picker.choose_library.set_sensitive(true);
-                        if let Some(view) = picker.settings.get().filter(|view| view.is_visible()) {
-                            view.reject(&error.to_string());
+                        if let Some(view) = picker.welcome.get().filter(|view| view.is_visible()) {
+                            view.library.reject(&error.to_string());
+                        } else if let Some(view) = picker.settings.get().filter(|view| view.is_visible()) {
+                            view.library.reject(&error.to_string());
                         } else {
                             picker.show_library_problem(&error.to_string());
                         }
@@ -1018,8 +1150,16 @@ impl Picker {
         }
 
         self.format.confirm(state.format.as_deref(), &state.screen);
+        self.submit_keys.replace(
+            action(&state.screen, PickerActionId::Deliver)
+                .into_iter()
+                .flat_map(|deliver| &deliver.keys)
+                .filter_map(|key| Binding::parse(key))
+                .collect(),
+        );
         self.palette.replace(state.palette);
         let notice = state.notice.map(|notice| notice.text);
+        let highlight_changed = *self.highlighted.borrow() != state.highlight;
         self.highlighted.replace(state.highlight.clone());
         let rows: Vec<_> = state.sections.into_iter().flat_map(|section| section.rows).collect();
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
@@ -1037,11 +1177,13 @@ impl Picker {
         let row = highlight.and_then(|index| self.results.row_at_index(index as i32));
         self.results.select_row(row.as_ref());
         self.accept_row_input.set(true);
-        if let Some(row) = &row {
-            self.search
-                .update_relation(&[gtk::accessible::Relation::ActiveDescendant(row.upcast_ref())]);
-        } else {
-            self.search.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
+        if results_changed || highlight_changed {
+            if let Some(row) = &row {
+                self.search
+                    .update_relation(&[gtk::accessible::Relation::ActiveDescendant(row.upcast_ref())]);
+            } else {
+                self.search.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
+            }
         }
         if let Some((bounds, adjustment)) = row
             .and_then(|row| row.compute_bounds(&self.results))
@@ -1050,16 +1192,35 @@ impl Picker {
             adjustment.clamp_page(f64::from(bounds.y()), f64::from(bounds.y() + bounds.height()));
         }
 
-        let announce = notice.as_deref().is_some_and(|text| self.status.text() != text);
+        let changed_notice = notice.as_deref().filter(|text| self.status.text() != *text);
+        let hint = state
+            .reads_as
+            .as_deref()
+            .filter(|text| Some(*text) != notice.as_deref());
+        let changed_hint = hint.filter(|text| self.hint.text() != *text);
+        if self.hint.text() != hint.unwrap_or_default() {
+            self.hint.set_text(hint.unwrap_or_default());
+            self.hint.set_visible(hint.is_some());
+        }
         let status = notice
             .as_deref()
-            .or(state.reads_as.as_deref())
-            .or_else(|| state.screen.empty.as_ref().map(|empty| empty.title.as_str()))
+            .or_else(|| {
+                state
+                    .screen
+                    .empty
+                    .as_ref()
+                    .filter(|_| hint.is_none())
+                    .map(|empty| empty.title.as_str())
+            })
             .unwrap_or_default();
         self.set_status(status);
-        if announce {
-            self.announce_status();
-        }
+        self.announce(
+            &changed_notice
+                .into_iter()
+                .chain(changed_hint)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
         self.preview
             .set_text(state.preview.as_ref().map_or("", |preview| preview.text.as_str()));
         if let Some(app) = gio::Application::default().and_downcast::<gtk::Application>() {
@@ -1088,14 +1249,28 @@ impl Picker {
     }
 
     fn announce_status(&self) {
-        let text = self.status.text();
-        if !text.is_empty() {
-            self.search.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
+        let status = self.status.text();
+        let hint = self.hint.text();
+        self.announce(if hint.is_empty() { &status } else { &hint });
+    }
+
+    fn announce(&self, text: &str) {
+        if !text.is_empty()
+            && self.search.is_mapped()
+            && self
+                .search
+                .root()
+                .and_downcast::<gtk::Window>()
+                .is_some_and(|window| window.is_active())
+        {
+            self.search.announce(text, gtk::AccessibleAnnouncementPriority::Medium);
         }
     }
 
     fn set_status(&self, text: &str) {
-        self.status.set_text(text);
+        if self.status.text() != text {
+            self.status.set_text(text);
+        }
         self.status.set_visible(!text.is_empty());
     }
 
@@ -1107,8 +1282,14 @@ impl Picker {
         self.pending.borrow_mut().clear();
         self.ticket.take();
         self.preview.set_text("");
+        self.hint.set_text("");
+        self.hint.set_visible(false);
+        self.submit_keys.borrow_mut().clear();
         self.copy.set_sensitive(false);
         if let Some(view) = self.settings.get() {
+            view.unavailable();
+        }
+        if let Some(view) = self.welcome.get() {
             view.unavailable();
         }
         self.choose_library.set_sensitive(false);
