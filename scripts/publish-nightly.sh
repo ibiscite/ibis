@@ -14,11 +14,15 @@ if [ "$decision" != publish ]; then exit 0; fi
 built=$(date -u '+%Y-%m-%d %H:%M UTC')
 version=$(node scripts/release-version.mjs version)
 cat > notes.md <<EOF
-**Ibis Nightly $version**, built from \`${SHA:0:12}\` on main at $built. This development build is replaced after changes to main and may be unfinished or broken. The Nightly is native Mac only for now. On Windows and Linux, use the [0.3.13 release](https://github.com/$REPO/releases/tag/v0.3.13) until native Nightlies are available.
+**Ibis Nightly $version**, built from \`${SHA:0:12}\` on main at $built. This development build is replaced after changes to main and may be unfinished or broken.
 
-**Which file:** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 26 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. Ibis Nightly installs as a separate app.
+**Mac.** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 26 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. Ibis Nightly installs as a separate app.
 
-**Command line:** \`ibis-<system>.tar.gz\` holds the \`ibis\` command for people, scripts and AI agents. Unpack it and put \`ibis\` on your PATH.
+**Windows.** Unpack \`Ibis-Windows-x64.zip\` on Windows 10 22H2 or Windows 11 on x64. Keep the extracted folder together and open \`IbisPicker.exe\`. To update, quit Ibis and replace the folder with the newest download.
+
+**Linux.** On Ubuntu 26.04 x64, run \`sudo apt install ./Ibis-Linux-x64.deb\` and open Ibis Nightly. To update, install the newest .deb the same way.
+
+**Command line.** On Mac, unpack \`ibis-<system>.tar.gz\` and put \`ibis\` on your PATH. On Windows, run \`ibis.exe\` in the unpacked folder. On Linux, run \`/usr/lib/ibis-nightly/ibis\`.
 
 **AI assistants:** \`ibis-mcp-macOS.mcpb\` installs Ibis Nightly's command line in Claude Desktop with a double-click. For every other assistant, see https://ibiscite.org/setup.
 

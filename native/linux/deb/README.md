@@ -1,5 +1,11 @@
 # Native Linux Debian packages
 
+On Ubuntu 26.04 x64, download `Ibis-Linux-x64.deb` from
+[Ibis Nightly](https://github.com/ibiscite/ibis/releases/tag/nightly) and run
+`sudo apt install ./Ibis-Linux-x64.deb`. Open **Ibis Nightly** from the
+launcher. Its command line is `/usr/lib/ibis-nightly/ibis`. Install the latest
+.deb the same way to update.
+
 Build the native GTK picker and matching CLI from the same Ibis checkout on
 the Ubuntu system that will build the package. The development archive has a distinct
 Debian package and desktop ID. Its menu entry can open a BibTeX file. The
@@ -23,7 +29,8 @@ Drive the package on Ubuntu with `fakeroot`, `desktop-file-utils`, GTK's
 `gtk-launch`, Xvfb, Xauth, Openbox, xdotool, xclip, ImageMagick and
 `python3-pyatspi`. The check installs into a disposable dpkg root, launches the
 installed desktop entry by ID on the host's GTK stack, reads the X11 clipboard,
-and removes the package. It saves a screenshot of the invented citation.
+and removes the package. It runs the bundled CLI on an invented library and
+saves a screenshot of the picker.
 
 ```sh
 bash native/linux/deb/check.sh /tmp/ibis-gtk-dev.deb /tmp/ibis-gtk-evidence
@@ -39,8 +46,8 @@ from the repository root after generating the notices above.
 export IBIS_VERSION="$(node scripts/release-version.mjs version)+$(git rev-parse --short=7 HEAD)"
 cargo build --locked -p ibis
 cargo build --locked --manifest-path native/linux/Cargo.toml --features nightly
-bash native/linux/deb/build.sh --nightly target/debug /tmp/ibis-gtk-notices /tmp/Ibis-Linux-native-Nightly.deb
-bash native/linux/deb/check.sh /tmp/Ibis-Linux-native-Nightly.deb /tmp/ibis-gtk-nightly-evidence
+bash native/linux/deb/build.sh --nightly target/debug /tmp/ibis-gtk-notices /tmp/Ibis-Linux-x64.deb
+bash native/linux/deb/check.sh /tmp/Ibis-Linux-x64.deb /tmp/ibis-gtk-nightly-evidence "$IBIS_VERSION"
 ```
 
 The archive uses the `ibis-nightly` Debian package name. Test installation in
@@ -67,5 +74,4 @@ To qualify an upgrade, install the published Linux Nightly Debian package in
 the disposable environment and save an invented library and a non-default
 format. Install the candidate over it, then verify that opening Ibis Nightly
 uses both choices on the first launch. Compare the displayed and copied
-citation and verify that the settings file is unchanged. Open at Login and
-CLI toggle support are separate requirements for the public Nightly switch.
+citation and verify that the settings file is unchanged.
