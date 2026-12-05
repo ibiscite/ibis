@@ -97,6 +97,7 @@ public sealed partial class PickerWindow
         return id switch
         {
             PickerActionId.Settings or PickerActionId.Actions => true,
+            PickerActionId.Practice => !opening && !Practicing,
             PickerActionId.ChooseLibrary or PickerActionId.Reload => !opening,
             PickerActionId.LocateLibrary => !opening && openedLibrary?.File is not null,
             PickerActionId.Deliver or PickerActionId.Copy => Search.IsEnabled && preview is not null,
@@ -132,7 +133,12 @@ public sealed partial class PickerWindow
             case PickerActionId.Actions:
                 OpenActions();
                 break;
+            case PickerActionId.Practice:
+                StartPractice();
+                break;
             case PickerActionId.ChooseLibrary:
+                if (Practicing)
+                    EndPractice(reopen: true);
                 ChooseLibrary(origin);
                 break;
             case PickerActionId.LocateLibrary:
@@ -164,6 +170,9 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.KeepOrder when shownState is { } state:
                 SubmitAct(new PickerIntentKeepOrder(!state.KeepOrder));
+                break;
+            case PickerActionId.ClearSearch when Practicing:
+                Search.Text = "";
                 break;
             case PickerActionId.ClearSearch:
                 ClearSearch();
@@ -238,10 +247,18 @@ public sealed partial class PickerWindow
         }
         if (pressed == "Backspace" && inSearch && RemoveLastReference(args))
             return true;
+        // Return makes the practice citation; the practice has no other citation commands.
+        if (Practicing && pressed == "Return")
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                CompletePractice();
+            return true;
+        }
 
         foreach (var action in screen?.Actions ?? [])
         {
-            if (!action.Keys.Contains(pressed))
+            if (!action.Keys.Contains(pressed) || (Practicing && action.Id is not (PickerActionId.Settings
+                or PickerActionId.Actions or PickerActionId.ChooseLibrary or PickerActionId.ClearSearch)))
                 continue;
             if (action.Id == PickerActionId.Toggle && inSearch && Search.IsEnabled && (action.Enabled || InputPending))
             {
