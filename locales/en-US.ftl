@@ -772,7 +772,6 @@ about-copied = Copied
 about-copy-version = Copy Version
 about-version-copied = Version copied.
 about-copy-failed = The version could not be copied.
-about-copy-version = Copy Version
 about-version = Version { $version }
 about-mission = One shortcut to cite from your library in any app.
 about-updates = Updates
