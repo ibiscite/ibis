@@ -37,7 +37,7 @@ node plugins/word/windows.mjs insert --key muller2019 -- --file fixtures/matrix/
 node plugins/word/windows.mjs edit --field b1 --key vale2024 --page 41 -- --file fixtures/matrix/bibtex.bib
 ```
 
-Put the caret on a new paragraph for the bibliography and run these commands.
+Run these commands. The bibliography gets a paragraph of its own.
 
 ```powershell
 node plugins/word/windows.mjs bibliography -- --file fixtures/matrix/bibtex.bib
