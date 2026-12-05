@@ -1349,7 +1349,11 @@ fn ai_settings_turns() -> Vec<Value> {
     let remove = codex_row(&connected[1]["engine"]["result"])["action"]["request"].clone();
     assert_eq!(remove["operation"], "remove");
     let saved = std::fs::read_to_string(&config).unwrap();
-    assert!(saved.contains(&format!("command = {}", json!(command))));
+    // TOML writes a Windows path as a literal string, elsewhere as a basic one.
+    assert!(
+        saved.contains(&format!("command = {}", json!(command))) || saved.contains(&format!("command = '{command}'")),
+        "{saved}"
+    );
     assert_eq!(
         std::fs::read_to_string(codex.join("config.toml.ibis-backup-1")).unwrap(),
         edited
