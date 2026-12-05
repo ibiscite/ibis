@@ -1223,8 +1223,8 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         ("__picker_daemon", false),
     ] {
         let relay = mode == "__picker_daemon";
-        // The WinUI picker pastes through the relay; the others only copy.
-        let copy_only = relay && system != System::Windows;
+        // The WinUI and GTK pickers paste through the relay; the Mac's only copies.
+        let copy_only = relay && system == System::Macos;
         let home = Home::new();
         let library = home.0.path().join("invented.bib");
         std::fs::write(
@@ -1779,7 +1779,8 @@ fn picker_capture_and_delivery_use_the_native_destination() {
     ] {
         grants.set_choice(&app, choice, Some(identity.clone())).unwrap();
         let policy = engine.call("picker/capture-policy", json!({"app":id,"identity":identity}));
-        assert_eq!(policy, json!({"enabled":true,"preference":choice}));
+        // Linux leaves paste off until the person turns it on.
+        assert_eq!(policy, json!({"enabled":system != System::Linux,"preference":choice}));
         let opening = engine.call(
             "picker/open",
             json!({"app":id,"identity":identity,"file":library,"language":"en-US"}),
