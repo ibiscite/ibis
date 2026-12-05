@@ -466,7 +466,10 @@ mod tests {
 
         let reset = change(SettingsChangeRequest::ResetAll {});
         assert!(reset.file.note.is_none());
-        assert!(reset.preferences.paste);
+        assert_eq!(
+            reset.preferences.paste,
+            super::super::paste_default(cfg!(target_os = "linux"))
+        );
         assert_eq!(reset.preferences.text_size, TextSize::DEFAULT);
         assert!(reset.keys.iter().all(|key| !key.custom));
         assert_eq!(reset.libraries.len(), 1);
@@ -677,7 +680,7 @@ mod tests {
             let saved = read_settings(SettingsReadRequest::Read {}, &reopened, None).unwrap();
             assert_eq!(reopened.read().settings.portable.library, expected_library);
             if expected_library.is_none() {
-                assert!(!saved.preferences.paste);
+                assert_eq!(saved.preferences.paste, cfg!(target_os = "linux"));
             } else {
                 assert_eq!(saved.libraries.len(), 1);
             }
