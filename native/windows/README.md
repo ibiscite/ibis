@@ -56,8 +56,9 @@ This is an unpackaged build with the Windows App SDK runtime beside it. The
 bundled CLI relays the picker session to the warm engine, or runs one of its
 own when none can be reached, so search, preview, checked delivery and
 acknowledgement share one turn sequence. The relay holds the engine's delivery
-fence until the paste has finished. Each showing opens a new search for the
-app then in front. An installed MSIX package is future work.
+fence until the paste has finished. Each showing captures the app then in
+front and can resume a recently dismissed draft. An installed MSIX package
+is future work.
 
 ## Compare the two transports
 

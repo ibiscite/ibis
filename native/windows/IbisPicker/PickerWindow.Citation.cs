@@ -1,0 +1,220 @@
+using System.Globalization;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
+using Windows.UI.Text;
+
+namespace IbisPicker;
+
+public sealed partial class PickerWindow
+{
+    private readonly MenuFlyout referencesMenu = new() { Placement = FlyoutPlacementMode.Bottom };
+    private readonly Flyout detailsFlyout = new() { Placement = FlyoutPlacementMode.Bottom };
+    private CitationDetailsEditor? editor;
+    private PickerFormsRequest? requestedForms;
+
+    private void ConfigureCitation()
+    {
+        TrackFlyout(referencesMenu);
+        TrackFlyout(detailsFlyout);
+        detailsFlyout.Opened += (_, _) => editor?.FocusLocator();
+        detailsFlyout.Closed += (_, _) =>
+        {
+            editor = null;
+            requestedForms = null;
+            detailsFlyout.Content = null;
+        };
+        Layout.ActualThemeChanged += (_, _) =>
+        {
+            if (shownState is { } state)
+                ShowPreview(state);
+        };
+    }
+
+    private void ShowCitation(PickerState? state)
+    {
+        int added = state?.Citation.Count(entry => entry.Added) ?? 0;
+        ReferencesButton.Visibility = added > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (added > 1)
+        {
+            string label = SettingsDeclaration.Text("referenceCount", added.ToString(CultureInfo.CurrentCulture));
+            ReferencesButton.Content = label;
+            AutomationProperties.SetName(ReferencesButton, label);
+        }
+        ShowPreview(state);
+        if (state is not null)
+            ShowDetailForms(state);
+    }
+
+    private void ShowPreview(PickerState? state)
+    {
+        if (state is null || state.Preview is not { Text.Length: > 0 } rendered)
+        {
+            CitationPreviewButton.Visibility = Visibility.Collapsed;
+            Preview.Text = "";
+            return;
+        }
+
+        CitationPreviewButton.Visibility = Visibility.Visible;
+        AutomationProperties.SetName(CitationPreviewButton, SettingsDeclaration.Text("token", rendered.Text));
+        ToolTipService.SetToolTip(CitationPreviewButton, rendered.Text);
+        if (!rendered.Display.Nodes.Any(node => node.Content.Length > 0))
+        {
+            Preview.Text = rendered.Text;
+            return;
+        }
+
+        Preview.Inlines.Clear();
+        foreach (var node in rendered.Display.Nodes)
+        {
+            bool provisional = node.Item is { } index && index < (ulong)state.Citation.Length && !state.Citation[(int)index].Added;
+            foreach (var part in node.Content)
+            {
+                var run = new Run { Text = part.Text.Replace('\n', ' ') };
+                if (provisional)
+                    run.Foreground = ReadsAs.Foreground;
+                if (part.Bold == true)
+                    run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
+                if (part.Italic == true)
+                    run.FontStyle = FontStyle.Italic;
+                if (part.Underline == true)
+                    run.TextDecorations = TextDecorations.Underline;
+                if (part.SmallCaps == true)
+                    Typography.SetCapitals(run, FontCapitals.SmallCaps);
+                if (part.Script is Script.Superscript or Script.Subscript)
+                    Typography.SetVariants(run, part.Script == Script.Superscript ? FontVariants.Superscript : FontVariants.Subscript);
+                Preview.Inlines.Add(run);
+            }
+        }
+    }
+
+    private void CitationPreviewClicked(object sender, RoutedEventArgs args)
+    {
+        if (shownState?.Citation.Length > 1)
+            OpenReferences(CitationPreviewButton);
+        else
+            EditDetails();
+    }
+
+    private void ReferencesClicked(object sender, RoutedEventArgs args) => OpenReferences(ReferencesButton);
+
+    private void OpenReferences(FrameworkElement anchor)
+    {
+        if (InputPending || shownState is not { Citation: { Length: > 1 } entries })
+            return;
+
+        referencesMenu.Items.Clear();
+        for (int index = 0; index < entries.Length; index++)
+        {
+            var entry = entries[index];
+            string title = entry.Note is { } note ? $"{entry.Row.Title} · {note}" : entry.Row.Title;
+            var menu = new MenuFlyoutSubItem { Text = title };
+            if (entry.Added)
+                menu.Icon = new SymbolIcon(Symbol.Accept);
+            var item = entry.Row.Id;
+            menu.Items.Add(MenuItem(SettingsDeclaration.Text("editPage"), () => EditDetails(item)));
+            if (entry.Added)
+            {
+                if (index > 0)
+                    menu.Items.Add(MenuItem(SettingsDeclaration.Text("moveEarlier"), () => SubmitAct(new PickerIntentReorder(item, -1))));
+                if (index < entries.Length - 1 && entries[index + 1].Added)
+                    menu.Items.Add(MenuItem(SettingsDeclaration.Text("moveLater"), () => SubmitAct(new PickerIntentReorder(item, 1))));
+                menu.Items.Add(new MenuFlyoutSeparator());
+                menu.Items.Add(MenuItem(SettingsDeclaration.Text("remove"), () => SubmitAct(new PickerIntentRemove(item))));
+            }
+            referencesMenu.Items.Add(menu);
+        }
+
+        var commands = new[] { PickerActionId.KeepOrder, PickerActionId.Undo }.Where(CanRun).ToArray();
+        if (commands.Length > 0)
+            referencesMenu.Items.Add(new MenuFlyoutSeparator());
+        foreach (var id in commands)
+        {
+            if (Action(id) is { } action)
+                referencesMenu.Items.Add(CommandItem(action));
+        }
+        referencesMenu.ShowAt(anchor);
+    }
+
+    private void EditDetails(ItemRef? item = null)
+    {
+        if (InputPending || shownState is not { } state || catalog is null)
+            return;
+        var entry = item is null ? state.Citation.LastOrDefault() : state.Citation.FirstOrDefault(entry => entry.Row.Id == item);
+        if (entry is null)
+            return;
+
+        var id = entry.Row.Id;
+        editor = new CitationDetailsEditor(entry, catalog.Locators, details =>
+        {
+            bool provisional = shownState?.Citation.Any(entry => entry.Row.Id == id && !entry.Added) == true;
+            SubmitAct(new PickerIntentDetails(details, id), clearSearch: provisional);
+        }, detailsFlyout.Hide);
+        editor.Content.PreviewKeyDown += (_, args) =>
+        {
+            if (PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is { } key &&
+                Action(PickerActionId.Page)?.Keys.Contains(key) == true)
+            {
+                args.Handled = true;
+                detailsFlyout.Hide();
+            }
+        };
+        detailsFlyout.Content = editor.Content;
+        detailsFlyout.ShowAt(CitationPreviewButton.Visibility == Visibility.Visible ? CitationPreviewButton : FormatChooser);
+        ShowDetailForms(state);
+    }
+
+    private void ShowDetailForms(PickerState state)
+    {
+        if (editor is not { } editing || catalog is not { } choices)
+            return;
+        int index = Array.FindIndex(state.Citation, entry => entry.Row.Id == editing.Item);
+        if (index < 0)
+        {
+            detailsFlyout.Hide();
+            return;
+        }
+
+        var current = state.Citation[index].Details.Form ?? CitationForm.Normal;
+        if (state.Preview is not { Ticket.Length: > 0 } rendered || state.Forms.Length < 2)
+        {
+            requestedForms = null;
+            // An invalid form can prevent the engine from issuing a ticket for examples.
+            // Its edit fix can still return this reference to the format's default form.
+            editing.ShowForms(state.Preview?.Problem is { Cause: PickerProblemKind.InvalidCitation, Fix: PickerFix.EditCitation } problem &&
+                problem.Item == editing.Item && state.Forms.Contains(CitationForm.Normal)
+                ? choices.Forms.Where(option => option.Form == current || option.Form == CitationForm.Normal).ToArray()
+                : []);
+            return;
+        }
+
+        var request = new PickerFormsRequest(rendered.ContentHash, (ulong)index, rendered.Ticket);
+        if (requestedForms == request)
+            return;
+        requestedForms = request;
+        Enqueue(async engine =>
+        {
+            if (editor != editing || requestedForms != request)
+                return;
+
+            FormOption[] examples;
+            try
+            {
+                examples = (await engine.FormsAsync(request, closing.Token)).Forms;
+            }
+            catch (PickerRequestException)
+            {
+                // The form menu depends on an example for this entry in this preview.
+                examples = [];
+            }
+            if (editor != editing || requestedForms != request || closing.IsCancellationRequested)
+                return;
+
+            editing.ShowForms(choices.Forms.Where(option => state.Forms.Contains(option.Form) &&
+                (option.Form == current || examples.Any(example => example.Form == option.Form &&
+                    example.Reason is null && !string.IsNullOrEmpty(example.Example)))).ToArray());
+        });
+    }
+}

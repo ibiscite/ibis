@@ -193,7 +193,7 @@ public sealed partial class PickerWindow
                     saved.Missing != (opened.Condition == PickerLibraryCondition.Missing))
                 {
                     BeginLibraryOpen();
-                    await OpenLibrary(client, initial: false);
+                    await OpenLibrary(client, reload: true, summoned: false);
                 }
             });
     }
@@ -389,7 +389,7 @@ public sealed partial class PickerWindow
         else
         {
             BeginLibraryOpen();
-            await OpenLibrary(client, initial: false);
+            await OpenLibrary(client, reload: true, summoned: false);
         }
         return null;
     }

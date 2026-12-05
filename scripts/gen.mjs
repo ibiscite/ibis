@@ -45,7 +45,10 @@ export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "sett
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
   "recordShortcut", "shortcutNotAssigned", "paste", "copied", "copiedWithReason", "copiedElevatedApp",
   "copiedClipboardChanged", "pasteOff", "pasteNoTarget", "pasteCopyOnly", "pasteTargetChanged", "pasteSecureField",
-  "pasteUnavailable", "pasteCtrlHeld", "pasteVHeld", "pasteCtrlAndVHeld", "searchFromScreen", "snipNoText"];
+  "pasteUnavailable", "pasteCtrlHeld", "pasteVHeld", "pasteCtrlAndVHeld", "searchFromScreen", "snipNoText",
+  "best", "closest", "citedHere", "recentlyAdded", "pasted", "cited", "removedToken", "referenceCount", "token",
+  "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
+  "showAs", "formatDefault", "formatForOne", "formatForget", "formatLibraryUsual", "formatRememberFor"];
 
 /** What each derived file should hold, from the folder the writers filled. */
 export function derived(folder, read = (path) => readFileSync(join(root, path), "utf8"), target = "all") {

@@ -3,12 +3,10 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Windows.Graphics;
-using Windows.System;
 using Windows.UI.ViewManagement;
 
 namespace IbisPicker;
@@ -18,8 +16,6 @@ public sealed partial class PickerWindow : Window
     private readonly CancellationTokenSource closing = new();
     private readonly Queue<Func<PickerEngine, Task>> turns = new();
     private readonly UISettings appearance = new();
-    private readonly Dictionary<string, RadioMenuFlyoutItem> formats = new();
-    private readonly MenuFlyoutItem usualFormat = new() { Text = "Use default format", IsEnabled = false };
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private XamlRoot? layoutRoot;
     private (double Display, double Text) limitsScale;
@@ -34,18 +30,26 @@ public sealed partial class PickerWindow : Window
     private NativeCapture? reopenFor;
     private bool pasteReady;
     private PickerLibrary? openedLibrary;
+    private PickerOpenResult? catalog;
+    private PickerState? shownState;
     private PickerPreviewResult? preview;
     private bool running;
     private bool applying;
     private bool active;
     private bool opening;
-    private bool menuOpen;
     private string inputQuery = "";
-    private long shownQueryRevision = -1;
-    private long announcedCountRevision = -1;
-    private long queryRevision;
+    private PendingSearch? pendingSearch;
+    private PickerRequestException? searchRefusal;
+    private long shownInputRevision = -1;
     private long inputRevision;
     private long libraryRevision;
+    private bool InputPending => shownInputRevision != inputRevision;
+
+    private sealed class PendingSearch(string text, long input)
+    {
+        public string Text = text;
+        public long Input = input;
+    }
 
     public PickerWindow()
     {
@@ -56,21 +60,19 @@ public sealed partial class PickerWindow : Window
         dispatcher = DispatcherQueue;
         ConfigurePopup();
         ConfigureCommands();
+        ConfigureCitation();
+        ConfigureFormats();
         SetInitialSize();
-        FormatMenu.Opened += (_, _) => menuOpen = true;
-        FormatMenu.Closed += (_, _) =>
-        {
-            menuOpen = false;
-            dispatcher.TryEnqueue(HideIfInactive);
-        };
-        usualFormat.Click += (_, _) => SelectFormat(null);
         Layout.Loaded += LayoutLoaded;
         appearance.TextScaleFactorChanged += TextScaleChanged;
         Activated += (_, args) =>
         {
             active = args.WindowActivationState != WindowActivationState.Deactivated;
             if (!active)
+            {
+                CancelResultAnnouncement();
                 dispatcher.TryEnqueue(HideIfInactive);
+            }
         };
         Closed += (_, _) =>
         {
@@ -165,7 +167,7 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    private async Task OpenLibrary(PickerEngine client, bool initial, bool summoned = false)
+    private async Task OpenLibrary(PickerEngine client, bool reload, bool summoned)
     {
         PickerOpenResult? opened = null;
         PickerState? state = null;
@@ -179,8 +181,8 @@ public sealed partial class PickerWindow : Window
             var choice = await CapturePolicy(client, target);
             if (captured is not null)
                 NativePaste.Choose(captured, choice);
-            opened = await client.OpenAsync(null, closing.Token, reload: !initial, language: SettingsDeclaration.Language,
-                app: target?.App, identity: target?.Identity, site: target?.Site, summoned: summoned);
+            opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
+                app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned);
             if (closing.IsCancellationRequested)
                 return;
 
@@ -217,10 +219,11 @@ public sealed partial class PickerWindow : Window
         }
         else if (opened is not null && state is not null)
         {
+            catalog = opened;
             openedLibrary = opened.Libraries.FirstOrDefault();
-            ShowFormats(opened.Formats);
             Search.IsEnabled = ready;
-            Show(state, currentInput: true, opened.Status.FirstOrDefault(status => status.Fix == PickerFix.LocateLibrary));
+            ApplyReply(state, libraryRevision, inputRevision, libraryRecovery: opened.Status.FirstOrDefault(
+                status => status.Cause == PickerProblemKind.LibraryMissing && status.Fix == PickerFix.LocateLibrary));
         }
         else
         {
@@ -257,12 +260,12 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    /// <summary>A new showing starts a new search for the app now in front, as on the Mac.</summary>
+    /// <summary>Open for the app now in front and let the engine restore a recently dismissed draft.</summary>
     private void OpenForTarget(bool summoned = true)
     {
         reopenFor = capture;
         BeginLibraryOpen();
-        Enqueue(client => OpenLibrary(client, initial: true, summoned: summoned));
+        Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned));
     }
 
     private void ReloadLibrary()
@@ -271,7 +274,7 @@ public sealed partial class PickerWindow : Window
             return;
 
         BeginLibraryOpen();
-        Enqueue(client => OpenLibrary(client, initial: false));
+        Enqueue(client => OpenLibrary(client, reload: true, summoned: false));
     }
 
     private void BeginLibraryOpen()
@@ -280,16 +283,12 @@ public sealed partial class PickerWindow : Window
         ShowScreen(null);
         SetLibraryEmpty(null);
         libraryRevision++;
-        queryRevision++;
-        inputRevision++;
-        InvalidatePreview();
+        BeginInput();
+        ResetPickerState();
         SetNotice(null);
         Search.IsEnabled = false;
         FormatChooser.IsEnabled = false;
-        inputQuery = "";
-        Search.Text = "";
-        Preview.Text = "";
-        Results.ItemsSource = null;
+        SetSearchText("");
         Status.Text = "";
         UpdateSettingsRows();
     }
@@ -300,10 +299,35 @@ public sealed partial class PickerWindow : Window
             return;
 
         inputQuery = Search.Text;
-        queryRevision++;
-        SetNotice(null);
-        Preview.Text = "";
-        SubmitAct(new PickerIntentType(inputQuery));
+        CancelResultAnnouncement();
+        long input = ++inputRevision;
+        InvalidatePreview();
+        if (pendingSearch is { } queued)
+        {
+            queued.Text = inputQuery;
+            queued.Input = input;
+            return;
+        }
+
+        // Coalesce consecutive edits, preserving the query a later Add or Move acts on.
+        long source = libraryRevision;
+        var search = pendingSearch = new PendingSearch(inputQuery, input);
+        Enqueue(client =>
+        {
+            if (pendingSearch == search)
+                pendingSearch = null;
+            return Act(client, new PickerIntentType(search.Text), source, search.Input);
+        });
+    }
+
+    private void SetSearchText(string text)
+    {
+        inputQuery = text;
+        if (Search.Text != text)
+        {
+            Search.Text = text;
+            Search.SelectionStart = text.Length;
+        }
     }
 
     private void ApplyScreenQuery()
@@ -317,22 +341,10 @@ public sealed partial class PickerWindow : Window
             Search.Text = query;
     }
 
-    private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
-    {
-        if (RunKey(args))
-            args.Handled = true;
-        else if (Search.FocusState != FocusState.Unfocused && (args.Key is VirtualKey.Up or VirtualKey.Down))
-        {
-            args.Handled = true;
-            int step = args.Key == VirtualKey.Up ? -1 : 1;
-            SubmitAct(new PickerIntentMove(step));
-        }
-    }
-
     private void ResultSelected(object sender, SelectionChangedEventArgs args)
     {
-        if (!applying && shownQueryRevision == queryRevision && Results.SelectedItem is PickerRow row)
-            SubmitAct(new PickerIntentHighlight(row.Id));
+        if (!applying && shownState?.Query == Search.Text && Results.SelectedItem is PickerResult result)
+            SubmitAct(new PickerIntentHighlight(result.Row.Id));
     }
 
     private void SettingsClicked(object sender, RoutedEventArgs args) => OpenSettings(OpenSettingsButton);
@@ -373,59 +385,61 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    private void ShowFormats(PickerFormat[] choices)
+    private void CopyClicked(object sender, RoutedEventArgs args) => SubmitCopy();
+
+    private long BeginInput()
     {
-        FormatMenu.Items.Clear();
-        formats.Clear();
-        FormatLabel.Text = "Citation format";
-        AutomationProperties.SetName(FormatChooser, "Citation format");
-        FormatMenu.Items.Add(usualFormat);
-        FormatMenu.Items.Add(new MenuFlyoutSeparator());
-        foreach (var choice in choices)
+        pendingSearch = null;
+        InvalidatePreview();
+        return ++inputRevision;
+    }
+
+    private void SubmitAct(PickerIntent intent, bool clearSearch = false)
+    {
+        long input = BeginInput();
+        long source = libraryRevision;
+        if (clearSearch)
+            SetSearchText("");
+        Enqueue(engine => Act(engine, intent, source, input));
+    }
+
+    private async Task Act(PickerEngine engine, PickerIntent intent, long source, long input)
+    {
+        // A refused search or move leaves the previous highlight in the engine. A queued
+        // Shift+Enter must not pick that row before a new search or a fresh reply is shown.
+        if (searchRefusal is { } refused && intent is PickerIntentAdd or PickerIntentMove or PickerIntentHighlight)
         {
-            var item = new RadioMenuFlyoutItem { Text = choice.Name, GroupName = "CitationFormats" };
-            item.Click += (_, _) => SelectFormat(choice.Id);
-            FormatMenu.Items.Add(item);
-            formats.Add(choice.Id, item);
+            await RecoverPicker(engine, source, input, refused);
+            return;
+        }
+        try
+        {
+            var state = await engine.ActAsync(intent, closing.Token);
+            if (intent is PickerIntentType or PickerIntentClearSearch or PickerIntentStartOver)
+                searchRefusal = null;
+            ApplyReply(state, source, input, intent);
+        }
+        catch (PickerRequestException refusal)
+        {
+            if (intent is PickerIntentType or PickerIntentClearSearch or PickerIntentStartOver or PickerIntentMove or PickerIntentHighlight)
+                searchRefusal = refusal;
+            await RecoverPicker(engine, source, input, refusal);
         }
     }
 
-    private void SelectFormat(string? id)
+    private async Task RecoverPicker(PickerEngine engine, long source, long input, PickerRequestException refusal)
     {
-        long source = libraryRevision;
-        long query = queryRevision;
-        long input = ++inputRevision;
-        InvalidatePreview();
-        SetNotice(null);
-        Preview.Text = "";
-        Enqueue(async engine =>
+        if (IsCurrent(source, input))
         {
-            if (source != libraryRevision)
-                return;
-            var state = await engine.ActAsync(new PickerIntentUseFormat(id), closing.Token);
-            if (!closing.IsCancellationRequested && query == queryRevision && state.Query == Search.Text)
-                Show(state, input == inputRevision);
-        });
-    }
-
-    private void CopyClicked(object sender, RoutedEventArgs args) => SubmitCopy();
-
-    private void SubmitAct(PickerIntent intent)
-    {
-        long query = queryRevision;
-        long input = ++inputRevision;
-        InvalidatePreview();
-        Enqueue(engine => Act(engine, intent, query, input));
-    }
-
-    private async Task Act(PickerEngine engine, PickerIntent intent, long query, long input)
-    {
-        if (query != queryRevision)
-            return;
-
-        var state = await engine.ActAsync(intent, closing.Token);
-        if (!closing.IsCancellationRequested && query == queryRevision && state.Query == Search.Text)
-            Show(state, input == inputRevision);
+            // Restore the engine's query and controls if an optimistic edit was refused.
+            var state = await engine.ReadPickerAsync(closing.Token);
+            ApplyReply(state, source, input);
+            if (IsCurrent(source, input))
+            {
+                searchRefusal = null;
+                SetStatus(refusal.Error.Text);
+            }
+        }
     }
 
     private void SubmitCopy(bool copyOnly = false)
@@ -433,13 +447,20 @@ public sealed partial class PickerWindow : Window
         if (!Search.IsEnabled)
             return;
 
+        pendingSearch = null;
         long input = inputRevision;
-        Enqueue(engine => Copy(engine, input, copyOnly));
+        long source = libraryRevision;
+        bool waiting = InputPending;
+        var seen = shownState?.Highlight;
+        Enqueue(engine => Copy(engine, source, input, copyOnly, waiting, seen));
     }
 
-    private async Task Copy(PickerEngine engine, long input, bool copyOnly)
+    private async Task Copy(PickerEngine engine, long source, long input, bool copyOnly, bool waiting, ItemRef? seen)
     {
-        if (input != inputRevision || Search.Text != inputQuery || preview is not { } selected)
+        if (!IsCurrent(source, input) || preview is not { } selected || shownState is not { } state)
+            return;
+        // An early Enter may deliver a decided citation or the highlight already shown when it was pressed.
+        if (waiting && !state.CitationDecided && (seen is null || seen != state.Highlight))
             return;
 
         InvalidatePreview();
@@ -455,7 +476,7 @@ public sealed partial class PickerWindow : Window
         {
             copied = await engine.DeliverAsync(selected, paste, grant =>
             {
-                if (!active || input != inputRevision || Search.Text != inputQuery)
+                if (!active || !IsCurrent(source, input))
                     return 0;
                 uint receipt = NativePaste.Write(request, grant, grant.Paste);
                 if (receipt == 0)
@@ -463,16 +484,14 @@ public sealed partial class PickerWindow : Window
 
                 // The acknowledgement resets the engine's search. Reset the field
                 // in this same UI turn so later keys belong to the new search.
-                input = ++inputRevision;
-                queryRevision++;
-                inputQuery = "";
-                Search.Text = inputQuery;
-                Preview.Text = "";
+                input = BeginInput();
+                SetSearchText("");
+                ShowCitation(null);
                 if (grant.Paste)
                 {
                     // The paste waits for the captured window to come back in front.
                     hidden = true;
-                    HidePopup(returnFocus: true);
+                    HidePopup(returnFocus: true, forDelivery: true);
                 }
                 return receipt;
             }, async receipt => delivered = await Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token);
@@ -487,19 +506,19 @@ public sealed partial class PickerWindow : Window
             return;
         }
 
-        if (closing.IsCancellationRequested || input != inputRevision)
+        if (!IsCurrent(source, input))
             return;
 
         if (!copied)
         {
             // The engine spent the ticket even though the clipboard refused it.
-            await Act(engine, new PickerIntentMove(0), queryRevision, input);
+            ApplyReply(await engine.ReadPickerAsync(closing.Token), source, input);
             if (!closing.IsCancellationRequested && input == inputRevision)
                 SetStatus("Nothing was copied. Try again.");
             return;
         }
 
-        await Act(engine, new PickerIntentType(inputQuery), queryRevision, input);
+        ApplyReply(await engine.ActAsync(new PickerIntentType(inputQuery), closing.Token), source, input);
         if (closing.IsCancellationRequested)
             return;
         if (hidden)
@@ -598,61 +617,50 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    private void Show(PickerState state, bool currentInput, PickerStatus? libraryRecovery = null)
+    // WinUI can change Text before TextChanged records its input revision.
+    private bool IsCurrent(long source, long input) => !closing.IsCancellationRequested &&
+        source == libraryRevision && input == inputRevision && Search.Text == inputQuery;
+
+    private void ApplyReply(PickerState state, long source, long input, PickerIntent? intent = null,
+        PickerStatus? libraryRecovery = null)
     {
-        applying = true;
-        try
+        if (closing.IsCancellationRequested || source != libraryRevision)
+            return;
+
+        if (IsCurrent(source, input))
         {
-            var rows = Results.ItemsSource as PickerRow[];
-            if (rows is null || shownQueryRevision != queryRevision ||
-                (state.Palette is not null && !rows.Select(PaletteRow).SequenceEqual(state.Rows.Select(PaletteRow))))
+            shownState = state;
+            shownInputRevision = input;
+            applying = true;
+            try
             {
-                shownQueryRevision = queryRevision;
-                rows = state.Rows;
-                Results.ItemsSource = rows;
-            }
-
-            int selected = Array.FindIndex(rows, row => row.Id == state.Highlight);
-            Results.SelectedIndex = selected;
-            if (selected >= 0)
-                Results.ScrollIntoView(rows[selected]);
-
-            if (currentInput)
-            {
+                SetSearchText(state.Query);
+                ShowResults(state);
                 ShowScreen(state);
-                if (state.Format is { } id && formats.TryGetValue(id, out var format))
-                    format.IsChecked = true;
-                FormatLabel.Text = state.Screen.FormatName;
-                FormatChooser.IsEnabled = state.Screen.Action(PickerActionId.Format).Enabled;
-                ToolTipService.SetToolTip(FormatChooser, state.Screen.FormatContext);
-                AutomationProperties.SetName(FormatChooser, state.Screen.FormatAccessibilityLabel);
-                // "Paste into <App>" when Return pastes, else "Copy Citation".
-                CopyCitation.Content = state.Screen.Action(PickerActionId.Deliver).Label;
-                usualFormat.IsEnabled = state.FormatHeld;
-                Preview.Text = state.Preview?.Text ?? "";
-                SetNotice(state.Notice, libraryRecovery, state.Screen.Empty?.Primary);
+                ShowFormat(state);
+                ShowCitation(state);
+                ReadsAs.Text = state.ReadsAs ?? "";
+                ReadsAs.Visibility = ReadsAs.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                var deliver = state.Screen.Action(PickerActionId.Deliver);
+                CopyCitation.Content = deliver.Label;
+                AutomationProperties.SetHelpText(CopyCitation, deliver.Refusal?.Text ?? "");
                 SetLibraryEmpty(state.Screen.Empty);
-                if ((state.ReadsAs ?? state.Screen.Empty?.Title) is { } message)
-                    SetStatus(message);
+                SetNotice(state.Notice, libraryRecovery, state.Screen.Empty?.Primary);
+                if (state.Screen.Empty is { } empty)
+                    SetStatus(empty.Title);
                 else
-                {
                     Status.Text = state.CountLabel ?? "";
-                    if (Status.Text.Length > 0 && announcedCountRevision != queryRevision)
-                        _ = AnnounceCount(Status.Text, queryRevision);
-                }
+
+                preview = state.Screen.Action(PickerActionId.Copy).Enabled ? state.Preview : null;
+                CopyCitation.IsEnabled = preview is not null;
             }
-
-            preview = currentInput && state.Screen.Action(PickerActionId.Copy).Enabled ? state.Preview : null;
-            CopyCitation.IsEnabled = preview is not null;
+            finally
+            {
+                applying = false;
+            }
         }
-        finally
-        {
-            applying = false;
-        }
+        AnnounceState(state, intent);
     }
-
-    private static (ItemRef Id, string Title, string? Byline) PaletteRow(PickerRow row) =>
-        (row.Id, row.Title, row.Byline);
 
     private void SetStatus(string message)
     {
@@ -662,17 +670,6 @@ public sealed partial class PickerWindow : Window
         Status.Text = message;
         if (message.Length > 0 && AppWindow.IsVisible)
             FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-    }
-
-    private async Task AnnounceCount(string message, long query)
-    {
-        await Task.Delay(300);
-        if (closing.IsCancellationRequested || !AppWindow.IsVisible ||
-            query != queryRevision || query == announcedCountRevision || Status.Text != message)
-            return;
-
-        announcedCountRevision = query;
-        FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private void InvalidatePreview()
@@ -712,10 +709,18 @@ public sealed partial class PickerWindow : Window
         if (notice is null && libraryRecovery is not null && primary is { Id: PickerActionId.LocateLibrary, Enabled: true })
         {
             noticeAction.Content = primary.Label;
+            AutomationProperties.SetName(noticeAction, primary.Label);
+            AutomationProperties.SetAcceleratorKey(noticeAction, PickerKeys.Shown(primary) ?? "");
             action = noticeAction;
         }
+        var status = notice?.Status ?? libraryRecovery;
+        string? message = notice?.Text ?? libraryRecovery?.Text;
+        string? subject = status?.Subject;
+        if (action is not null)
+            AutomationProperties.SetHelpText(action, subject ?? "");
         bool warning = notice?.Kind == PickerNoticeKind.Problem || (notice is null && libraryRecovery is not null);
-        SetNoticeBar(notice?.Text ?? libraryRecovery?.Text, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, action);
+        string? title = subject is not null && message?.Contains(subject, StringComparison.CurrentCulture) == false ? subject : null;
+        SetNoticeBar(message, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, action, title);
         NoticeBar.IsClosable = notice is { Dismissible: true }
             && (notice.Prompt is not null || notice.Kind == PickerNoticeKind.OnlineResult);
     }
@@ -727,7 +732,7 @@ public sealed partial class PickerWindow : Window
     }
 
     private void SetNoticeBar(string? message, InfoBarSeverity severity = InfoBarSeverity.Informational,
-        Microsoft.UI.Xaml.Controls.Primitives.ButtonBase? action = null)
+        Microsoft.UI.Xaml.Controls.Primitives.ButtonBase? action = null, string? title = null)
     {
         if (message is null)
         {
@@ -739,8 +744,9 @@ public sealed partial class PickerWindow : Window
 
         NoticeBar.ActionButton = action;
         NoticeBar.IsClosable = false;
-        bool changed = NoticeBar.Message != message;
+        bool changed = NoticeBar.Message != message || NoticeBar.Title != (title ?? "");
         NoticeBar.Message = message;
+        NoticeBar.Title = title ?? "";
         NoticeBar.Severity = severity;
         NoticeBar.Visibility = Visibility.Visible;
         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(NoticeBar);
@@ -749,11 +755,25 @@ public sealed partial class PickerWindow : Window
             NoticeBar.IsOpen = true;
         else if (changed && AppWindow.IsVisible)
             peer?.RaiseNotificationEvent(AutomationNotificationKind.Other,
-                AutomationNotificationProcessing.CurrentThenMostRecent, message, "InfoBarOpenedActivityId");
+                AutomationNotificationProcessing.CurrentThenMostRecent,
+                title is null ? message : $"{title}, {message}", "InfoBarOpenedActivityId");
     }
 
     private static bool IsEngineError(Exception error) =>
         error is IOException or Win32Exception or JsonException or OperationCanceledException or ObjectDisposedException;
+
+    private void ResetPickerState()
+    {
+        shownState = null;
+        catalog = null;
+        searchRefusal = null;
+        CancelResultAnnouncement();
+        previousAnnouncementState = null;
+        ClearResults();
+        ShowCitation(null);
+        ReadsAs.Text = "";
+        ReadsAs.Visibility = Visibility.Collapsed;
+    }
 
     private void ShowFailure()
     {
@@ -767,13 +787,13 @@ public sealed partial class PickerWindow : Window
         choosingLibraryFile = false;
         summonPending = false;
         turns.Clear();
+        libraryRevision++;
         Search.IsEnabled = false;
         FormatChooser.IsEnabled = false;
-        InvalidatePreview();
+        BeginInput();
+        ResetPickerState();
         ShowScreen(null);
         SetNotice(null);
-        Results.ItemsSource = null;
-        Preview.Text = "";
         SetLibraryEmpty(null);
         SetStatus(SettingsDeclaration.Text("disconnected"));
         ApplyScreenQuery();

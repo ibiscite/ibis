@@ -1,6 +1,5 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
 using Windows.Graphics;
@@ -200,21 +199,6 @@ public sealed partial class PickerWindow
         DismissPopup();
     }
 
-    private void PopupKeyDown(object sender, KeyRoutedEventArgs args)
-    {
-        if (args.Key != VirtualKey.Escape || menuOpen)
-            return;
-
-        args.Handled = true;
-        if (Search.Text.Length != 0)
-        {
-            Search.Text = "";
-            Search.Focus(FocusState.Programmatic);
-        }
-        else
-            DismissPopup();
-    }
-
     private void DismissPopup()
     {
         if (shortcutRegistered || notificationArea?.IsRegistered == true)
@@ -226,10 +210,17 @@ public sealed partial class PickerWindow
         }
     }
 
-    private void HidePopup(bool returnFocus = false, bool keepCapture = false)
+    private void HidePopup(bool returnFocus = false, bool keepCapture = false, bool forDelivery = false)
     {
         ClearCopyConfirmation();
+        CancelResultAnnouncement();
         bool shown = AppWindow.IsVisible;
+        openFlyout?.Hide();
+        if (shown && !forDelivery && !keepCapture)
+        {
+            pendingSearch = null;
+            Enqueue(async engine => await engine.ActAsync(new PickerIntentDismiss(), closing.Token));
+        }
         // Before hiding, while the picker still has the keyboard, so the paste
         // never has to take it back from the background.
         if (returnFocus && shown)
