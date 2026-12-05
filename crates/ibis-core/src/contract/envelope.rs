@@ -236,6 +236,10 @@ pub enum ErrorReason {
     /// A pack of references could not be written there: the place is not an
     /// absolute path, its folder is missing or read-only, or the disk is full.
     DestinationUnwritable,
+    /// A manuscript could not supply a complete list of resolved citation keys.
+    DocumentCitations,
+    /// No supported citation markers with keys were found in the manuscript.
+    NoDocumentCitations,
     /// No built-in or explicitly configured adapter could be started.
     SourceNotFound,
     /// The reference manager must be open to be read.

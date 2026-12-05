@@ -538,7 +538,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
+public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -577,6 +577,8 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "no-such-pages" => ErrorReason.NoSuchPages,
         "destination-exists" => ErrorReason.DestinationExists,
         "destination-unwritable" => ErrorReason.DestinationUnwritable,
+        "document-citations" => ErrorReason.DocumentCitations,
+        "no-document-citations" => ErrorReason.NoDocumentCitations,
         "source-not-found" => ErrorReason.SourceNotFound,
         "source-manager-closed" => ErrorReason.SourceManagerClosed,
         "source-library-needed" => ErrorReason.SourceLibraryNeeded,
@@ -621,6 +623,8 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.NoSuchPages => "no-such-pages",
         ErrorReason.DestinationExists => "destination-exists",
         ErrorReason.DestinationUnwritable => "destination-unwritable",
+        ErrorReason.DocumentCitations => "document-citations",
+        ErrorReason.NoDocumentCitations => "no-document-citations",
         ErrorReason.SourceNotFound => "source-not-found",
         ErrorReason.SourceManagerClosed => "source-manager-closed",
         ErrorReason.SourceLibraryNeeded => "source-library-needed",
