@@ -308,6 +308,9 @@ enum PickerWord {
     case settingsUpdatesRestart
     case settingsUpdatesWords
     case settingsWord
+    case settingsWordFields
+    case settingsWordFieldsLine
+    case settingsWordFieldsWords
     case settingsWordHelp
     case settingsWordLine
     case settingsWordMissing
@@ -644,9 +647,12 @@ enum PickerWords {
             .settingsUpdatesReady: "Ibis {IBIS_VALUE} is ready",
             .settingsUpdatesRestart: "Restart to Update",
             .settingsUpdatesWords: "update upgrade version new release nightly",
-            .settingsWord: "Ibis in Word",
+            .settingsWord: "Ibis pane in Word",
+            .settingsWordFields: "Editable citations in Word",
+            .settingsWordFieldsLine: "Enter puts in citations that update, as Zotero’s do; off pastes plain text.",
+            .settingsWordFieldsWords: "word microsoft office fields live update editable plain text zotero docx",
             .settingsWordHelp: "Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.",
-            .settingsWordLine: "Cite from the Ibis pane in Word, with citations and a bibliography that update.",
+            .settingsWordLine: "Optional: a panel beside your document that lists its citations.",
             .settingsWordMissing: "Word isn’t on this computer",
             .settingsWordNeeded: "Not set up",
             .settingsWordReady: "Ready · Choose Ibis on Word’s Home tab",

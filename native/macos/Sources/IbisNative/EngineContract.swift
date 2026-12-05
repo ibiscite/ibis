@@ -1410,6 +1410,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
     case paste = "paste"
     case onlineActions = "online_actions"
     case giveBackClipboard = "give_back_clipboard"
+    case wordFields = "word_fields"
 }
 
 struct SettingsPreferences: Codable, Hashable, Sendable {
@@ -1423,6 +1424,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
     let rowYear: Bool
     let smallSurprises: Bool
     let textSize: TextSize
+    let wordFields: Bool
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
@@ -1435,6 +1437,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
         case rowYear = "row_year"
         case smallSurprises = "small_surprises"
         case textSize = "text_size"
+        case wordFields = "word_fields"
     }
 }
 
@@ -1493,6 +1496,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case onlineActions = "online-actions"
     case giveBackClipboard = "give-back-clipboard"
     case pasteAccess = "paste-access"
+    case wordFields = "word-fields"
     case loginItem = "login-item"
     case library = "library"
     case updates = "updates"

@@ -12055,7 +12055,7 @@
                 "delimiter": null,
                 "exclusive": false,
                 "global": false,
-                "help": "Started by the picker: read its citation from standard input, and leave a document without citations alone",
+                "help": "Started by the picker: read its citation from standard input",
                 "hidden": true,
                 "ignoreCase": false,
                 "index": null,

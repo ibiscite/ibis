@@ -988,8 +988,9 @@ pub fn deliver<T>(
             && crate::delivered::Deliveries::beside(settings_path)
                 .claim(&request.delivery)
                 .unwrap_or(false);
+        let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
         let word = target
-            .filter(|(app, _)| paste && ibis_core::destination::takes_word_fields(app))
+            .filter(|(app, _)| paste && word_fields && ibis_core::destination::takes_word_fields(app))
             .and_then(|_| checked.citation().word_citation());
         let result = write(PickerDeliverResult {
             text: content.text.to_owned(),
@@ -1146,15 +1147,20 @@ fn linux_desktop_delivery_requires_opt_in_and_claims_the_delivery_once() {
 fn a_paste_into_word_carries_the_citation_for_a_live_field() {
     use serde_json::json;
 
-    for (system, id, paste, live) in [
-        (System::Macos, "com.microsoft.Word", true, true),
-        (System::Windows, "WINWORD.EXE", true, true),
-        (System::Macos, "com.microsoft.Word", false, false),
-        (System::Macos, "com.apple.TextEdit", true, false),
+    for (system, id, paste, fields, live) in [
+        (System::Macos, "com.microsoft.Word", true, None, true),
+        (System::Windows, "WINWORD.EXE", true, None, true),
+        (System::Windows, "WINWORD.EXE", true, Some(false), false),
+        (System::Macos, "com.microsoft.Word", false, None, false),
+        (System::Macos, "com.apple.TextEdit", true, None, false),
     ] {
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
-        std::fs::write(&settings_path, json!({ "paste": true }).to_string()).unwrap();
+        std::fs::write(
+            &settings_path,
+            json!({ "paste": true, "word_fields": fields }).to_string(),
+        )
+        .unwrap();
         let app = AppId { system, id: id.into() };
         let mut session = tests::session(&engine, "apa");
         let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
@@ -1177,7 +1183,11 @@ fn a_paste_into_word_carries_the_citation_for_a_live_field() {
         )
         .unwrap();
         let word = grant.word.filter(|_| grant.paste);
-        assert_eq!(word.is_some(), live, "{system:?}: {id}, paste {paste}");
+        assert_eq!(
+            word.is_some(),
+            live,
+            "{system:?}: {id}, paste {paste}, fields {fields:?}"
+        );
         if let Some(word) = word {
             assert_eq!(word.style, "apa");
             assert_eq!(word.references.len(), 1);

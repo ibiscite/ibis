@@ -50,11 +50,6 @@ impl Snapshot {
         }
     }
 
-    /// Whether the document already keeps citations as Zotero does.
-    pub(crate) fn is_live(&self) -> bool {
-        self.prefs.is_some() || !self.fields.is_empty()
-    }
-
     /// What a write must find unchanged: the preferences, and each field's
     /// id, code, text and note, but not where it sits.
     fn shape(&self) -> Shape<'_> {
@@ -197,12 +192,8 @@ pub(crate) trait Document {
 
 /// What a command asks of the document.
 pub(crate) enum Command {
-    /// A citation at the selection. `only_live` leaves a document that keeps
-    /// no citations yet alone, for the picker to paste text there instead.
-    Insert {
-        references: Vec<FieldCite>,
-        only_live: bool,
-    },
+    /// A citation at the selection.
+    Insert(Vec<FieldCite>),
     Bibliography,
     Refresh,
 }
@@ -217,8 +208,6 @@ pub(crate) enum Outcome {
         kept: usize,
         changed: usize,
     },
-    /// The document keeps no citations, so nothing was written.
-    Plain,
 }
 
 /// Runs `command` on `document`, asking `fields` what to write. `style` is
@@ -267,8 +256,7 @@ pub(crate) fn run(
             let answer = ask(&snapshot, None)?;
             return store(document, &snapshot, &answer);
         }
-        Command::Insert { only_live, .. } if only_live && !snapshot.is_live() => return Ok(Outcome::Plain),
-        Command::Insert { references, .. } => (PLACEHOLDER, FieldSet::Citation(references)),
+        Command::Insert(references) => (PLACEHOLDER, FieldSet::Citation(references)),
         Command::Bibliography => (BIBLIOGRAPHY, FieldSet::Bibliography),
     };
     // Ask for nothing the engine would refuse before touching the document.

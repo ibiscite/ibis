@@ -233,6 +233,7 @@ pub enum RowId {
     OnlineActions,
     GiveBackClipboard,
     PasteAccess,
+    WordFields,
     LoginItem,
     Library,
     Updates,
@@ -607,6 +608,18 @@ const fn row(preference: Preference) -> Row {
             Some(Condition::On { key: Preference::Paste }),
             Capability::ClipboardRestore,
         ),
+        Preference::WordFields => (
+            RowId::WordFields,
+            "settings-word-fields",
+            "settings-word-fields-line",
+            "settings-word-fields-line",
+            &["settings-word-fields-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.word_fields,
+            },
+            None,
+            Capability::WordPane,
+        ),
     };
     Row {
         id,
@@ -887,6 +900,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             "word",
             Some("settings-word-title"),
             vec![
+                row(Preference::WordFields),
                 Fact {
                     id: RowId::WordPane,
                     label: "settings-word",

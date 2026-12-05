@@ -81,6 +81,7 @@ macro_rules! preference_table {
             Paste paste: bool,
             OnlineActions online_actions: bool,
             GiveBackClipboard give_back_clipboard: bool,
+            WordFields word_fields: bool,
         }
     };
 }

@@ -113,33 +113,14 @@ fn cite(key: &str) -> Vec<FieldCite> {
 }
 
 #[test]
-fn the_picker_leaves_a_document_without_citations_for_its_text() {
-    let engine = engine();
-    let mut paper = Paper::new();
-    let insert = Command::Insert {
-        references: cite("vale2024"),
-        only_live: true,
-    };
-    let outcome = run(&mut paper, insert, Some("apa"), false, &mut ask(&engine)).unwrap();
-    assert_eq!(outcome, Outcome::Plain);
-    assert!(paper.fields.is_empty() && paper.pieces.is_empty());
-}
-
-#[test]
 fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
     let engine = engine();
     let mut paper = Paper::new();
-    let first = Command::Insert {
-        references: cite("vale2024"),
-        only_live: false,
-    };
+    let first = Command::Insert(cite("vale2024"));
     run(&mut paper, first, Some("apa"), false, &mut ask(&engine)).unwrap();
     assert!(paper.pieces[0].1.contains("apa"), "{:?}", paper.pieces);
     // The picker formatted in another style; the document keeps APA.
-    let second = Command::Insert {
-        references: cite("vale2024"),
-        only_live: true,
-    };
+    let second = Command::Insert(cite("vale2024"));
     let outcome = run(
         &mut paper,
         second,
@@ -168,10 +149,7 @@ fn a_document_that_changes_meanwhile_keeps_no_empty_field() {
     let engine = engine();
     let mut paper = Paper::new();
     paper.meddle_after = Some(1);
-    let insert = Command::Insert {
-        references: cite("vale2024"),
-        only_live: false,
-    };
+    let insert = Command::Insert(cite("vale2024"));
     let problem = run(&mut paper, insert, Some("apa"), false, &mut ask(&engine)).unwrap_err();
     assert_eq!(problem, Problem::Changed);
     assert!(
@@ -185,10 +163,7 @@ fn a_document_that_changes_meanwhile_keeps_no_empty_field() {
 fn a_bibliography_lists_what_the_document_cites() {
     let engine = engine();
     let mut paper = Paper::new();
-    let insert = Command::Insert {
-        references: cite("vale2024"),
-        only_live: false,
-    };
+    let insert = Command::Insert(cite("vale2024"));
     run(&mut paper, insert, Some("apa"), false, &mut ask(&engine)).unwrap();
     run(&mut paper, Command::Bibliography, None, false, &mut ask(&engine)).unwrap();
     assert!(paper.fields[1].0.contains("ZOTERO_BIBL"));

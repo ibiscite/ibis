@@ -303,9 +303,10 @@ pub struct PickerDeliverResult {
     /// A paste puts back what the clipboard held before, once the paste lands.
     pub give_back: bool,
     /// For a paste into Word: the citation as Word's citation fields hold it,
-    /// so a document that already uses them gets a live citation instead of
-    /// the text (`ibis word insert`). Absent when Ibis copies, outside Word,
-    /// and for keys or a form fields cannot hold; the text pastes then.
+    /// so the document gets a live citation instead of the text
+    /// (`ibis word insert`). Absent when Ibis copies, outside Word, with
+    /// editable Word citations off, and for keys or a form fields cannot
+    /// hold; the text pastes then.
     #[serde(default)]
     pub word: Option<PickerWordCitation>,
 }

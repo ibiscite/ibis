@@ -65,7 +65,7 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                         .hide(true)
                         .action(ArgAction::SetTrue)
                         .conflicts_with("key")
-                        .help("Started by the picker: read its citation from standard input, and leave a document without citations alone"),
+                        .help("Started by the picker: read its citation from standard input"),
                 ),
         )
         .subcommand(
@@ -196,8 +196,8 @@ fn edit(
             let citation: ibis_core::contract::picker::PickerWordCitation =
                 serde_json::from_str(&input).map_err(|_| EngineError::new(ErrorCode::Usage))?;
             style = Some(citation.style);
-            Command::Insert {
-                references: citation
+            Command::Insert(
+                citation
                     .references
                     .into_iter()
                     .map(|reference| FieldCite {
@@ -208,11 +208,10 @@ fn edit(
                         suppress_author: reference.suppress_author,
                     })
                     .collect(),
-                only_live: true,
-            }
+            )
         }
-        "insert" => Command::Insert {
-            references: action
+        "insert" => Command::Insert(
+            action
                 .get_many::<String>("key")
                 .into_iter()
                 .flatten()
@@ -224,8 +223,7 @@ fn edit(
                     suppress_author: false,
                 })
                 .collect(),
-            only_live: false,
-        },
+        ),
         "bibliography" => Command::Bibliography,
         _ => Command::Refresh,
     };
@@ -246,7 +244,6 @@ fn edit(
             .map(|line| writeln!(output, "{line}"))?
     } else {
         match outcome {
-            Outcome::Plain => writeln!(output, "The document keeps no citations yet; nothing was written."),
             Outcome::Written { kept, changed, .. } => {
                 let done = match name {
                     "insert" => "Inserted the citation.",

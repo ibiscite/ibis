@@ -1986,7 +1986,7 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 }
 
 [JsonConverter(typeof(SettingsPreferenceConverter))]
-public enum SettingsPreference { Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, Paste, OnlineActions, GiveBackClipboard }
+public enum SettingsPreference { Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, Paste, OnlineActions, GiveBackClipboard, WordFields }
 
 internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
 {
@@ -2002,6 +2002,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         "paste" => SettingsPreference.Paste,
         "online_actions" => SettingsPreference.OnlineActions,
         "give_back_clipboard" => SettingsPreference.GiveBackClipboard,
+        "word_fields" => SettingsPreference.WordFields,
         _ => null,
     };
 
@@ -2017,6 +2018,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         SettingsPreference.Paste => "paste",
         SettingsPreference.OnlineActions => "online_actions",
         SettingsPreference.GiveBackClipboard => "give_back_clipboard",
+        SettingsPreference.WordFields => "word_fields",
         _ => throw new JsonException($"Unknown SettingsPreference {value}"),
     };
 
@@ -2037,7 +2039,8 @@ public sealed partial record SettingsPreferences(
     [property: JsonPropertyName("row_venue"), JsonRequired] bool RowVenue,
     [property: JsonPropertyName("row_year"), JsonRequired] bool RowYear,
     [property: JsonPropertyName("small_surprises"), JsonRequired] bool SmallSurprises,
-    [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
+    [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize,
+    [property: JsonPropertyName("word_fields"), JsonRequired] bool WordFields);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsReadRequestRead), "read")]
@@ -2061,7 +2064,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, OnlineActions, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, SettingsFile, ResetSettings, OpenPicker, WordPane, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, SettingsFile, ResetSettings, OpenPicker, WordPane, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -2072,6 +2075,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "online-actions" => SettingsRowId.OnlineActions,
         "give-back-clipboard" => SettingsRowId.GiveBackClipboard,
         "paste-access" => SettingsRowId.PasteAccess,
+        "word-fields" => SettingsRowId.WordFields,
         "login-item" => SettingsRowId.LoginItem,
         "library" => SettingsRowId.Library,
         "updates" => SettingsRowId.Updates,
@@ -2118,6 +2122,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.OnlineActions => "online-actions",
         SettingsRowId.GiveBackClipboard => "give-back-clipboard",
         SettingsRowId.PasteAccess => "paste-access",
+        SettingsRowId.WordFields => "word-fields",
         SettingsRowId.LoginItem => "login-item",
         SettingsRowId.Library => "library",
         SettingsRowId.Updates => "updates",

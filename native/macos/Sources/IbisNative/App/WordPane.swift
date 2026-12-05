@@ -69,9 +69,8 @@ final class WordPane: ObservableObject {
         }
     }
 
-    /// Puts the picker's citation into the front Word document as a live field,
-    /// when that document already keeps Zotero citations. True only when Word
-    /// holds it now; otherwise the picker pastes the text. The first time, macOS
+    /// Puts the picker's citation into the front Word document as a live field.
+    /// True only when Word holds it now; otherwise the picker pastes the text. The first time, macOS
     /// asks whether Ibis may control Word, so the wait is long.
     nonisolated static func insert(_ citation: PickerWordCitation) -> Bool {
         guard let binary = engine, let input = try? JSONEncoder().encode(citation) else { return false }

@@ -518,6 +518,17 @@ enum SettingsDeclaration {
                     id: "word",
                     rows: [
                         SettingsRow(
+                            binding: .preference(key: .wordFields),
+                            capability: .wordPane,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-word-fields-line",
+                            helpLine: "settings-word-fields-line",
+                            id: .wordFields,
+                            label: "settings-word-fields",
+                            searchWords: ["settings-word-fields-words"]
+                        ),
+                        SettingsRow(
                             binding: .native(key: .wordPane),
                             capability: .wordPane,
                             control: .status(
@@ -801,7 +812,8 @@ enum SettingsDeclaration {
     static let pasteAccess = pages[3].groups[0].rows[0]
     static let onlineActions = pages[3].groups[1].rows[0]
     static let aiPage = pages[4]
-    static let wordPane = pages[4].groups[0].rows[0]
+    static let wordFields = pages[4].groups[0].rows[0]
+    static let wordPane = pages[4].groups[0].rows[1]
     static let updatesPage = pages[5]
     static let updates = pages[5].groups[0].rows[0]
     static let automaticUpdates = pages[5].groups[0].rows[1]
@@ -1060,6 +1072,9 @@ enum SettingsDeclaration {
         "settings-updates-restart": .settingsUpdatesRestart,
         "settings-updates-words": .settingsUpdatesWords,
         "settings-word": .settingsWord,
+        "settings-word-fields": .settingsWordFields,
+        "settings-word-fields-line": .settingsWordFieldsLine,
+        "settings-word-fields-words": .settingsWordFieldsWords,
         "settings-word-help": .settingsWordHelp,
         "settings-word-line": .settingsWordLine,
         "settings-word-missing": .settingsWordMissing,

@@ -233,6 +233,7 @@ fn setting_label(setting: &str) -> String {
         "row_venue" => "Journal or site in result rows",
         "paste" => "Enter pastes",
         "give_back_clipboard" => "Restore the clipboard after pasting",
+        "word_fields" => "Editable citations in Word",
         "menu_bar" => "Menu bar item",
         "recent_citations" => "Recent citations",
         "small_surprises" => "Small surprises",

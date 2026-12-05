@@ -17,9 +17,10 @@ Ibis writes into the front Word document itself, through Apple Events on a
 Mac (as Zotero's Mac integration does) and COM on Windows (through the
 Windows PowerShell that comes with Windows):
 
-- **The picker.** In a Word document that already keeps Zotero citations,
-  Enter puts the citation in as a live field. In any other document it
-  pastes text, as everywhere else.
+- **The picker.** In Word, Enter puts the citation in as a live field, in
+  Zotero's format, in any document. Turn off **Editable citations in Word**
+  in Settings to paste plain text instead. If Word cannot take the field, the
+  text pastes.
 - **The command line**, optional: `ibis word insert KEY...`,
   `ibis word bibliography` and `ibis word refresh [--style STYLE]` work on the
   front document with the app's libraries, or those named with `--file`.

@@ -83,8 +83,8 @@ internal static class WordPane
     /// goes in as a live field after delivery.</summary>
     internal const uint Held = uint.MaxValue;
 
-    /// <summary>Put the picker's citation into the front Word document as a live field, when that document already
-    /// keeps Zotero citations. True only when Word holds it now; otherwise the picker pastes the text.</summary>
+    /// <summary>Put the picker's citation into the front Word document as a live field. True only when Word holds it
+    /// now; otherwise the picker pastes the text.</summary>
     internal static async Task<bool> InsertAsync(PickerWordCitation citation)
     {
         string input = JsonSerializer.Serialize(citation, EngineContractJson.Default.PickerWordCitation);

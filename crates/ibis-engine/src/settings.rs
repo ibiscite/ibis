@@ -300,6 +300,7 @@ pub struct Defaults {
     pub recent_citations: bool,
     pub small_surprises: bool,
     pub give_back_clipboard: bool,
+    pub word_fields: bool,
     pub row_authors: bool,
     pub row_year: bool,
     pub row_venue: bool,
@@ -311,6 +312,7 @@ pub const DEFAULTS: Defaults = Defaults {
     recent_citations: true,
     small_surprises: true,
     give_back_clipboard: false,
+    word_fields: true,
     row_authors: true,
     row_year: true,
     row_venue: true,
@@ -340,6 +342,7 @@ macro_rules! resolved {
             pub fn give_back_clipboard(&self) -> bool {
                 self.give_back_clipboard.unwrap_or(DEFAULTS.give_back_clipboard)
             }
+            pub fn word_fields(&self) -> bool { self.word_fields.unwrap_or(DEFAULTS.word_fields) }
             pub fn density(&self) -> Density { self.density.unwrap_or_default() }
             pub fn text_size(&self) -> TextSize { self.text_size.unwrap_or_default() }
             pub fn appearance(&self) -> Appearance { self.appearance.unwrap_or_default() }
@@ -484,6 +487,9 @@ pub struct Portable {
     /// Whether a Mac paste puts back what was copied before. `None` means off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub give_back_clipboard: Option<bool>,
+    /// Whether Enter in Word puts in a citation that updates; absent means on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub word_fields: Option<bool>,
     /// The menu bar item; absent means shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar: Option<bool>,
@@ -639,6 +645,7 @@ impl Default for Portable {
             row_venue: None,
             paste: None,
             give_back_clipboard: None,
+            word_fields: None,
             menu_bar: None,
             recent_citations: None,
             online_actions: None,
@@ -708,6 +715,7 @@ pub struct Interface {
     pub row_venue: Option<bool>,
     pub paste: Option<bool>,
     pub give_back_clipboard: Option<bool>,
+    pub word_fields: Option<bool>,
     pub menu_bar: Option<bool>,
     pub recent_citations: Option<bool>,
     pub small_surprises: Option<bool>,
@@ -732,6 +740,7 @@ impl From<&Settings> for Interface {
             row_venue: portable.row_venue,
             paste: portable.paste,
             give_back_clipboard: portable.give_back_clipboard,
+            word_fields: portable.word_fields,
             menu_bar: portable.menu_bar,
             recent_citations: portable.recent_citations,
             small_surprises: portable.small_surprises,

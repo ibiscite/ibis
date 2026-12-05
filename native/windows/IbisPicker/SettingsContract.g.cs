@@ -431,6 +431,17 @@ internal static partial class SettingsDeclaration {
                     "word",
                     [
                         new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.WordFields),
+                            SettingsCapability.WordPane,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-word-fields-line",
+                            "settings-word-fields-line",
+                            SettingsRowId.WordFields,
+                            "settings-word-fields",
+                            ["settings-word-fields-words"]
+                        ),
+                        new SettingsRow(
                             new SettingsBinding.Native(SettingsNative.WordPane),
                             SettingsCapability.WordPane,
                             new SettingsControl.Status(
@@ -755,9 +766,12 @@ internal static partial class SettingsDeclaration {
             ["settings-startup"] = "Startup",
             ["settings-startup-words"] = "startup launch restart login",
             ["settings-surprises-words"] = "delight easter egg fun",
-            ["settings-word"] = "Ibis in Word",
+            ["settings-word"] = "Ibis pane in Word",
+            ["settings-word-fields"] = "Editable citations in Word",
+            ["settings-word-fields-line"] = "Enter puts in citations that update, as Zotero’s do; off pastes plain text.",
+            ["settings-word-fields-words"] = "word microsoft office fields live update editable plain text zotero docx",
             ["settings-word-help"] = "Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.",
-            ["settings-word-line"] = "Cite from the Ibis pane in Word, with citations and a bibliography that update.",
+            ["settings-word-line"] = "Optional: a panel beside your document that lists its citations.",
             ["settings-word-missing"] = "Word isn’t on this computer",
             ["settings-word-needed"] = "Not set up",
             ["settings-word-ready"] = "Ready · Choose Ibis on Word’s Home tab",

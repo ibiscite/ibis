@@ -662,6 +662,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         SettingsPreference.Paste => state.Paste,
         SettingsPreference.OnlineActions => state.OnlineActions,
         SettingsPreference.GiveBackClipboard => state.GiveBackClipboard,
+        SettingsPreference.WordFields => state.WordFields,
         SettingsPreference.RowAuthors => state.RowAuthors,
         SettingsPreference.RowYear => state.RowYear,
         SettingsPreference.RowVenue => state.RowVenue,
