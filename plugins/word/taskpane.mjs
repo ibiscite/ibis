@@ -3,7 +3,6 @@ import { citations, citeClues, findClues, run } from "./client.mjs";
 import { document as wordDocument } from "./office.mjs";
 
 const words = {
-  ibis: "Ibis",
   views: "Word task pane",
   cite: "Cite",
   document: "In This Document",
@@ -12,6 +11,8 @@ const words = {
   desktop: "Ibis needs desktop Word on Mac or Windows. Update Word if you’re already using the desktop app.",
   searchLibrary: "Search your library",
   searchReplacement: "Search for a replacement",
+  clearSearch: "Clear Search",
+  dismiss: "Dismiss Message",
   references: "References",
   noResults: "No references found.",
   untitled: "Untitled reference",
@@ -116,16 +117,47 @@ function rememberView(page, id) {
   }
 }
 
+function luminance(color) {
+  const hex = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(color?.trim());
+  if (!hex) return undefined;
+  const channels = hex[1].length === 3 ? hex[1].replace(/./g, "$&$&") : hex[1];
+  const [red, green, blue] = channels.match(/../g).map((pair) => {
+    const srgb = parseInt(pair, 16) / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
 export function mountPane(page, office, word, host, platform) {
   const get = (id) => page.getElementById(id);
   const controls = get("controls");
   const status = get("status");
   const welcome = get("welcome");
+  function applyTheme(theme) {
+    const background = luminance(theme?.bodyBackgroundColor);
+    const foreground = luminance(theme?.bodyForegroundColor);
+    if (background == null) delete page.documentElement.dataset.theme;
+    else {
+      const dark = foreground == null || background === foreground ? background < 0.179 : background < foreground;
+      page.documentElement.dataset.theme = dark ? "dark" : "light";
+    }
+  }
+  const officeTheme = office.context?.officeTheme;
+  applyTheme(officeTheme);
+  const themeChanged = office.EventType?.OfficeThemeChanged;
+  if (officeTheme && themeChanged) {
+    try {
+      office.context.document?.addHandlerAsync?.(themeChanged, (event) => applyTheme(event.officeTheme));
+    } catch {
+      // Some hosts expose the theme without supporting its change event.
+    }
+  }
   if (platform === office.PlatformType.PC || platform === office.PlatformType.Mac) {
     page.documentElement.dataset.system = platform === office.PlatformType.PC ? "windows" : "mac";
   }
   if (host !== office.HostType.Word || ![office.PlatformType.PC, office.PlatformType.Mac].includes(platform)
     || !office.context.requirements.isSetSupported("WordApi", "1.5")) {
+    welcome.dataset.refused = "";
     welcome.textContent = words.desktop;
     return;
   }
@@ -136,6 +168,11 @@ export function mountPane(page, office, word, host, platform) {
   const tabs = [...page.querySelectorAll('[role="tab"]')];
   let activeTab;
   let busy = false;
+  const dismiss = get("dismiss");
+  dismiss.addEventListener("click", () => {
+    tell("");
+    activeTab.focus();
+  });
 
   function element(tag, className, text) {
     const node = page.createElement(tag);
@@ -151,10 +188,15 @@ export function mountPane(page, office, word, host, platform) {
     return node;
   }
 
-  function tell(message, tone = "ok") {
-    status.textContent = message;
-    if (message) status.dataset.tone = tone;
-    else delete status.dataset.tone;
+  function tell(message, tone = "info") {
+    if (message) {
+      status.dataset.tone = tone;
+      status.querySelector("use").setAttribute("href", `#icon-${tone}`);
+    } else {
+      delete status.dataset.tone;
+    }
+    dismiss.hidden = !message;
+    get("status-text").textContent = message;
   }
 
   function showError(error) {
@@ -197,8 +239,21 @@ export function mountPane(page, office, word, host, platform) {
     node.replaceChildren(element("span", "row-title", title || words.untitled), byline);
   }
 
+  function searchBox(label, list) {
+    const box = get("search-box").content.firstElementChild.cloneNode(true);
+    const input = box.querySelector("input");
+    input.placeholder = label;
+    input.setAttribute("aria-label", label);
+    input.setAttribute("aria-controls", list.id);
+    const clear = box.querySelector("button");
+    clear.setAttribute("aria-label", words.clearSearch);
+    clear.title = words.clearSearch;
+    return box;
+  }
+
   // The main search and in-place swaps share the same keyboard and selection rules.
   function picker(input, list, empty, { choose, highlight, chooseOnClick = false }) {
+    const clear = input.parentElement.querySelector("button");
     let timer;
     let version = 0;
     let results = [];
@@ -228,7 +283,15 @@ export function mountPane(page, office, word, host, platform) {
       results = [];
       rows = [];
     }
+    function clearQuery() {
+      input.value = "";
+      clear.hidden = true;
+      reset();
+      input.focus({ preventScroll: true });
+    }
+    clear.addEventListener("click", clearQuery);
     input.addEventListener("input", () => {
+      clear.hidden = !input.value;
       reset();
       if (status.dataset.tone === "error") tell("");
       const query = input.value.trim();
@@ -280,8 +343,7 @@ export function mountPane(page, office, word, host, platform) {
         select(Math.max(0, Math.min(rows.length - 1, selected + step)), true);
       } else if (event.key === "Escape" && input.value) {
         event.preventDefault();
-        input.value = "";
-        reset();
+        clearQuery();
       }
     });
     return { selected: () => rows[selected] && results[selected], reset };
@@ -291,7 +353,7 @@ export function mountPane(page, office, word, host, platform) {
     const parts = [words.writeResult(written)];
     if (kept.length) parts.push(words.kept(kept.length));
     if (changed.length) parts.push(words.changed);
-    tell(parts.join(" "), kept.length || changed.length ? "warning" : "ok");
+    tell(parts.join(" "), kept.length || changed.length ? "warning" : written ? "success" : "info");
   }
 
   async function write(command, values = {}) {
@@ -302,7 +364,12 @@ export function mountPane(page, office, word, host, platform) {
 
   const insert = get("insert");
   const add = get("insert-form");
-  const library = picker(get("query"), get("results"), get("search-empty"), {
+  const results = get("results");
+  const searchControl = searchBox(words.searchLibrary, results);
+  const query = searchControl.querySelector("input");
+  query.id = "query";
+  get("library-search").append(searchControl);
+  const library = picker(query, results, get("search-empty"), {
     choose: () => add.requestSubmit(insert),
     highlight: (selected) => { insert.disabled = !selected; },
   });
@@ -333,9 +400,10 @@ export function mountPane(page, office, word, host, platform) {
       const title = element("span", "row-title", original.title || (original.missing ? words.missing : words.untitled));
       const locator = element("input", "field page");
       locator.value = initialPage;
-      locator.placeholder = words.page;
       locator.setAttribute("aria-label", words.pageFor(title.textContent));
       if (original.locator && original.label !== "page") locator.placeholder = `${original.label} ${original.locator}`;
+      const pageLabel = element("label", "page-label", words.page);
+      pageLabel.append(locator);
       let replacement;
       changes.push(() => {
         if (!replacement && locator.value.trim() === initialPage.trim()) return null;
@@ -348,7 +416,7 @@ export function mountPane(page, office, word, host, platform) {
       const id = `swap-${++swapId}`;
       let panel;
       let panelPicker;
-      const swap = button("quiet", words.swap, () => {
+      const swap = button("small", words.swap, () => {
         if (closeSwap === close) {
           close();
           return;
@@ -356,24 +424,16 @@ export function mountPane(page, office, word, host, platform) {
         closeSwap?.();
         panel = element("div", "swap-picker");
         panel.id = id;
-        const query = element("input", "query");
-        query.type = "search";
-        query.spellcheck = false;
-        query.autocomplete = "off";
-        query.placeholder = words.searchReplacement;
-        query.setAttribute("aria-label", words.searchReplacement);
-        query.setAttribute("role", "combobox");
-        query.setAttribute("aria-autocomplete", "list");
-        query.setAttribute("aria-expanded", "false");
         const results = element("div", "rows");
         results.setAttribute("role", "listbox");
         results.setAttribute("aria-label", words.references);
         results.id = `${id}-results`;
         results.hidden = true;
-        query.setAttribute("aria-controls", results.id);
+        const searchControl = searchBox(words.searchReplacement, results);
+        const query = searchControl.querySelector("input");
         const empty = element("p", "empty");
         empty.hidden = true;
-        panel.append(query, results, empty);
+        panel.append(searchControl, results, empty);
         panelPicker = picker(query, results, empty, {
           chooseOnClick: true,
           choose: (match) => {
@@ -397,11 +457,11 @@ export function mountPane(page, office, word, host, platform) {
       }
       swap.setAttribute("aria-expanded", "false");
       swap.setAttribute("aria-controls", id);
-      reference.append(title, locator, swap);
+      reference.append(title, pageLabel, swap);
       form.append(reference);
     }
     const actions = element("div", "editor-actions");
-    const cancel = button("quiet", words.cancel, () => {
+    const cancel = button("secondary", words.cancel, () => {
       closeEditor?.();
       toggle.focus({ preventScroll: true });
     });
@@ -432,6 +492,15 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
+  function statusNote(text) {
+    const note = element("span", "status-note");
+    const icon = status.querySelector(".message-icon").cloneNode(true);
+    icon.classList.remove("message-icon");
+    icon.querySelector("use").setAttribute("href", "#icon-warning");
+    note.append(icon, text);
+    return note;
+  }
+
   async function listCitations() {
     const listed = await withWord(citations);
     closeEditor?.();
@@ -458,9 +527,8 @@ export function mountPane(page, office, word, host, platform) {
       const issues = [citation.edited && words.manual, citation.missing && words.missing, citation.locked && words.locked].filter(Boolean);
       if (issues.length) {
         const caution = element("div", "caution");
-        const note = element("span", "status-note", issues.join(" · "));
-        note.dataset.tone = "warning";
-        const fix = button("quiet", words.fix, () => void perform(fix,
+        const note = statusNote(issues.join(" · "));
+        const fix = button("small", words.fix, () => void perform(fix,
           () => write("fix", { field: citation.id, original: citation }), () => get(toggle.id) ?? get("read")));
         caution.append(note, fix);
         row.append(caution);
@@ -503,9 +571,7 @@ export function mountPane(page, office, word, host, platform) {
       meta.title = clue;
       row.append(meta);
       if (match.outcome === "invalid") {
-        const why = element("p", "status-note", words.invalidClue[match.error]);
-        why.dataset.tone = "warning";
-        row.append(why);
+        row.append(statusNote(words.invalidClue[match.error]));
         return row;
       }
 
@@ -599,7 +665,7 @@ export function mountPane(page, office, word, host, platform) {
     renderClues();
     await listCitations();
     const message = words.cluesCited(selected.length);
-    tell(result.changed.length ? `${message} ${words.changed}` : message, result.changed.length ? "warning" : "ok");
+    tell(result.changed.length ? `${message} ${words.changed}` : message, result.changed.length ? "warning" : "success");
   }, () => find));
 
   function open(tab, focus = false) {
@@ -637,10 +703,9 @@ export function mountPane(page, office, word, host, platform) {
 }
 
 function start(page) {
-  for (const node of page.querySelectorAll("[data-word], [data-label], [data-placeholder], [data-tip]")) {
+  for (const node of page.querySelectorAll("[data-word], [data-label], [data-tip]")) {
     if (node.dataset.word) node.textContent = words[node.dataset.word];
     if (node.dataset.label) node.setAttribute("aria-label", words[node.dataset.label]);
-    if (node.dataset.placeholder) node.placeholder = words[node.dataset.placeholder];
     if (node.dataset.tip) node.title = words[node.dataset.tip];
   }
   const example = page.createElement("code");
