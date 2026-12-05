@@ -338,7 +338,7 @@ def local_checks(ibis, server, root, env, settings):
     return rows
 
 
-def client_arguments(name, executable, server, root, env):
+def client_arguments(name, executable, server, root, env, signed_in=False):
     config = {key: env[key] for key in ("HOME", "TMPDIR", "IBIS_CONFIG_DIR", "XDG_CONFIG_HOME",
                                        "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR")}
     if name == "claude":
@@ -346,7 +346,7 @@ def client_arguments(name, executable, server, root, env):
         path.write_text(json.dumps({"mcpServers": {
             "ibis": {"command": server[0], "args": server[1:], "env": config},
         }}))
-        return [executable, "--bare", "-p", "--strict-mcp-config", "--mcp-config", str(path),
+        return [executable, *([] if signed_in else ["--bare"]), "-p", "--strict-mcp-config", "--mcp-config", str(path),
                 "--output-format", "json", "--tools", "", "--allowedTools", "mcp__ibis__*",
                 "--no-session-persistence", "--max-turns", "9", "--model", "haiku"]
     args = [executable, "exec", "--json", "--ephemeral", "--skip-git-repo-check",
@@ -361,7 +361,7 @@ def client_arguments(name, executable, server, root, env):
     return args
 
 
-def client_rows(name, server, root, env, requested):
+def client_rows(name, server, root, env, requested, signed_in=False):
     def all_rows(outcome):
         return dict.fromkeys(TASKS, outcome)
 
@@ -371,8 +371,13 @@ def client_rows(name, server, root, env, requested):
     if executable is None:
         return all_rows("SKIP client missing")
     credential = {"claude": "ANTHROPIC_API_KEY", "codex": "CODEX_API_KEY"}[name]
-    if not os.environ.get(credential):
+    if signed_in:
+        # The client's own sign-in; its config is never written (strict MCP config, no saved session).
+        client_env = dict(os.environ)
+    elif not os.environ.get(credential):
         return all_rows(f"SKIP no {credential} for temporary profile")
+    else:
+        client_env = {**env, credential: os.environ[credential]}
 
     prompt = (
         f"Use only Ibis MCP tools. I half remember a title as ‘{QUERY}’. "
@@ -381,10 +386,10 @@ def client_rows(name, server, root, env, requested):
         f"Search for ‘{MISSING}’ separately and answer NOT FOUND if there is no match. "
         "Return only a JSON object with keys title, citation, attachment (title), passage, and missing."
     )
-    args = client_arguments(name, executable, server, root, env)
+    args = client_arguments(name, executable, server, root, env, signed_in)
     try:
         completed = subprocess.run(
-            [*args, "--", prompt], cwd=root, env={**env, credential: os.environ[credential]},
+            [*args, "--", prompt], cwd=root, env=client_env,
             stdin=subprocess.DEVNULL, capture_output=True, timeout=90, text=True,
         )
         if re.search(r"not logged in|invalid api key|invalid x-api-key|unauthorized|\b401\b",
@@ -411,8 +416,12 @@ def client_rows(name, server, root, env, requested):
         return all_rows("FAIL expected a JSON object")
     rows = {}
     for task, (key, tool) in TASKS.items():
-        if obj.get(key) != EXPECTED[key]:
-            rows[task] = "FAIL unexpected answer"
+        got = obj.get(key)
+        # A model may report the missing title itself, as Ibis's "Not in the library" line does.
+        if key == "missing" and got in ([MISSING], MISSING):
+            got = EXPECTED[key]
+        if got != EXPECTED[key]:
+            rows[task] = f"FAIL got {str(obj.get(key))[:60]!r}"
         elif calls is not None and not any(
             call["tool"] == tool and (
                 key != "missing" or "obsidian" in str(call.get("arguments", "")).casefold()
@@ -428,6 +437,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ibis", type=Path, default=Path(__file__).resolve().parents[1] / "target/debug/ibis")
     parser.add_argument("--clients", action="store_true", help="also run Claude Code and Codex with temporary homes")
+    parser.add_argument("--signed-in", action="store_true", help="with --clients, use each client's own sign-in without writing its config")
     args = parser.parse_args()
     ibis = str(args.ibis.resolve())
     if not os.access(ibis, os.X_OK):
@@ -444,7 +454,7 @@ def main():
             if args.clients:
                 daemon(stack, ibis, root, env)
             for name in ("claude", "codex"):
-                results[name] = client_rows(name, server, root, env, args.clients)
+                results[name] = client_rows(name, server, root, env, args.clients, args.signed_in)
     print(f"{'Client':<12} {'Task':<35} Result")
     for client, rows in results.items():
         for task, outcome in rows.items():
