@@ -16,6 +16,14 @@ final class ScreenTextTests: XCTestCase {
             return true
         }
         let pixels = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
-        XCTAssertEqual(try ScreenText.recognize(pixels), [title])
+        let lines: [String]
+        do {
+            lines = try ScreenText.recognize(pixels)
+        } catch where "\(error)".contains("unknownError") {
+            // Hosted Mac runners are virtual machines without the hardware Vision
+            // recognition needs; a real Mac must still read the title.
+            throw XCTSkip("Vision text recognition is unavailable on this machine")
+        }
+        XCTAssertEqual(lines, [title])
     }
 }
