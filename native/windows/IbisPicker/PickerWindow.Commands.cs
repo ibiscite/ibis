@@ -103,6 +103,7 @@ public sealed partial class PickerWindow
             PickerActionId.Format => FormatChooser.IsEnabled,
             PickerActionId.Toggle => Search.IsEnabled && shownState?.Highlight is not null,
             PickerActionId.Page => Search.IsEnabled && !InputPending && shownState?.Citation.Length > 0,
+            PickerActionId.Peek => Search.IsEnabled && (palette is null ? shownState?.Highlight is not null : shownState?.Citation.Length > 0),
             PickerActionId.KeepOrder => Search.IsEnabled && !InputPending && shownState?.CanKeepOrder == true,
             PickerActionId.ClearSearch => Search.IsEnabled && Search.Text.Length != 0,
             PickerActionId.Undo => Search.IsEnabled && shownState?.CanUndo == true,
@@ -157,6 +158,9 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Page:
                 EditDetails();
+                break;
+            case PickerActionId.Peek:
+                TogglePeek();
                 break;
             case PickerActionId.KeepOrder when shownState is { } state:
                 SubmitAct(new PickerIntentKeepOrder(!state.KeepOrder));
@@ -222,6 +226,11 @@ public sealed partial class PickerWindow
             return false;
         if (pressed == "Escape" && CancelScreenReading())
             return true;
+        if (pressed == "Escape" && peekItem is not null)
+        {
+            ClosePeek();
+            return true;
+        }
         if (pressed == "Escape" && !inSearch && Search.IsEnabled)
         {
             Search.Focus(FocusState.Programmatic);

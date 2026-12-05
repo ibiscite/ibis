@@ -653,6 +653,7 @@ public sealed partial class PickerWindow : Window
                 ShowScreen(state);
                 ShowFormat(state);
                 ShowCitation(state);
+                UpdatePeek();
                 ReadsAs.Text = state.ReadsAs ?? "";
                 ReadsAs.Visibility = ReadsAs.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 var deliver = state.Screen.Action(PickerActionId.Deliver);
@@ -779,6 +780,7 @@ public sealed partial class PickerWindow : Window
     private void ResetPickerState()
     {
         shownState = null;
+        ClosePeek();
         catalog = null;
         searchRefusal = null;
         CancelResultAnnouncement();

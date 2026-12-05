@@ -142,6 +142,7 @@ public sealed partial class PickerWindow
     {
         if (InputPending || shownState is not { } state || catalog is null)
             return;
+        ClosePeek();
         var entry = item is null ? state.Citation.LastOrDefault() : state.Citation.FirstOrDefault(entry => entry.Row.Id == item);
         if (entry is null)
             return;
