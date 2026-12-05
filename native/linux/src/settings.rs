@@ -10,6 +10,7 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::{PickerActionId, PickerFix};
 use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsFile, SettingsResult};
+use ibis_core::destination::System;
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, Row};
 use std::cell::{Cell, RefCell};
@@ -186,6 +187,26 @@ impl Settings {
                         shown.clone(),
                         rendered,
                     ));
+                    if matches!(
+                        row.binding,
+                        Binding::PickerKey {
+                            command: PickerActionId::Undo
+                        }
+                    ) {
+                        let redo = PickerActionId::Redo;
+                        let keys = ibis_engine::keys::defaults(redo, System::Linux);
+                        if !keys.is_empty() {
+                            let row = adw::ActionRow::builder()
+                                .title(word(ibis_engine::keys::label_id(redo)))
+                                .build();
+                            for binding in keys.iter().filter_map(|key| crate::keys::accelerator(key)) {
+                                let shortcut = gtk::ShortcutLabel::new(&binding);
+                                shortcut.set_valign(gtk::Align::Center);
+                                row.add_suffix(&shortcut);
+                            }
+                            section.add(&row);
+                        }
+                    }
                 }
                 shown.add(&section);
             }
@@ -895,6 +916,15 @@ mod tests {
             |_, _| panic!("opening Settings saved a key"),
             |_| panic!("opening Settings acted on the settings file"),
             |_| panic!("opening Settings asked for paste access"),
+        );
+        let redo = descendant::<gtk::ShortcutLabel>(settings.window.upcast_ref()).unwrap();
+        assert_eq!(redo.accelerator().as_deref(), Some("<Control><Shift>z"));
+        assert_eq!(
+            redo.ancestor(adw::ActionRow::static_type())
+                .and_downcast::<adw::ActionRow>()
+                .unwrap()
+                .title(),
+            "Redo"
         );
         for page in &declaration.pages {
             for row in page.groups.iter().flat_map(|group| &group.rows) {
