@@ -1300,6 +1300,21 @@
           "const": "zotero-no-space"
         },
         {
+          "description": "This link needs a reference from a Zotero library.",
+          "type": "string",
+          "const": "zotero-reference-needed"
+        },
+        {
+          "description": "No PDF matched the requested Zotero attachment.",
+          "type": "string",
+          "const": "zotero-pdf-missing"
+        },
+        {
+          "description": "The reference has several PDFs. The caller must choose one.",
+          "type": "string",
+          "const": "zotero-pdf-choice-needed"
+        },
+        {
           "description": "A CSV file's first row does not name the columns of Ibis's template.",
           "type": "string",
           "const": "csv-template"
@@ -2810,7 +2825,12 @@
         "itemCreators",
         "deletedItems",
         "itemNotes",
-        "itemAttachments"
+        "itemAttachments",
+        "tags",
+        "itemTags",
+        "collections",
+        "collectionItems",
+        "deletedCollections"
       ]
     }
   }

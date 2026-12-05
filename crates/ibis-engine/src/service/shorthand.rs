@@ -12,6 +12,7 @@
 
 use super::{EngineError, ErrorCode, State, error};
 use crate::{Cancellation, request::SearchRequest};
+use ibis_core::search::SearchScope;
 use ibis_core::{
     contract::{LibraryObject, LocatorTerm},
     locator::TrailingLocator,
@@ -33,10 +34,16 @@ pub(super) struct Reading<'a> {
 pub(super) fn read<'a>(
     state: &'a State,
     request: &SearchRequest,
+    scope: SearchScope<'a>,
     labels: &[(String, LocatorTerm)],
     cancel: &Cancellation,
 ) -> Result<Reading<'a>, EngineError> {
-    let library = Library { state, request, cancel };
+    let library = Library {
+        state,
+        request,
+        scope,
+        cancel,
+    };
     let query = request.query.as_str();
     let (mut read, mut declined) =
         library.locate(|from| shorthand::read_with_labels_from(query, labels, from, true))?;
@@ -92,9 +99,7 @@ pub(super) fn read<'a>(
     if let Some(media) = media.filter(|_| !literal) {
         let (hits, total) = state
             .index
-            .search_media(&media.search, request.limit, request.libraries.as_deref(), &|| {
-                cancel.is_cancelled()
-            })
+            .search_media(&media.search, request.limit, scope, &|| cancel.is_cancelled())
             .ok_or_else(|| error(ErrorCode::Cancelled))?;
         if hits.first().is_some_and(|hit| !hit.partial && !hit.typo) {
             reading.shorthand = Some(media);
@@ -109,6 +114,7 @@ pub(super) fn read<'a>(
 struct Library<'a> {
     state: &'a State,
     request: &'a SearchRequest,
+    scope: SearchScope<'a>,
     cancel: &'a Cancellation,
 }
 
@@ -116,9 +122,8 @@ impl Library<'_> {
     fn search(&self, text: &str, limit: usize) -> Result<Vec<RecordHit<'_>>, EngineError> {
         self.state
             .index
-            .search(text, limit, self.request.libraries.as_deref(), &|| {
-                self.cancel.is_cancelled()
-            })
+            .search_with_total(text, limit, self.scope, &|| self.cancel.is_cancelled())
+            .map(|(hits, _)| hits)
             .ok_or_else(|| error(ErrorCode::Cancelled))
     }
 

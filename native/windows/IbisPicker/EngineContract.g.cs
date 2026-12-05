@@ -538,7 +538,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
+public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -567,6 +567,9 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "zotero-needs-opening" => ErrorReason.ZoteroNeedsOpening,
         "zotero-not-found" => ErrorReason.ZoteroNotFound,
         "zotero-no-space" => ErrorReason.ZoteroNoSpace,
+        "zotero-reference-needed" => ErrorReason.ZoteroReferenceNeeded,
+        "zotero-pdf-missing" => ErrorReason.ZoteroPdfMissing,
+        "zotero-pdf-choice-needed" => ErrorReason.ZoteroPdfChoiceNeeded,
         "csv-template" => ErrorReason.CsvTemplate,
         "library-cut-short" => ErrorReason.LibraryCutShort,
         "unknown-format" => ErrorReason.UnknownFormat,
@@ -611,6 +614,9 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.ZoteroNeedsOpening => "zotero-needs-opening",
         ErrorReason.ZoteroNotFound => "zotero-not-found",
         ErrorReason.ZoteroNoSpace => "zotero-no-space",
+        ErrorReason.ZoteroReferenceNeeded => "zotero-reference-needed",
+        ErrorReason.ZoteroPdfMissing => "zotero-pdf-missing",
+        ErrorReason.ZoteroPdfChoiceNeeded => "zotero-pdf-choice-needed",
         ErrorReason.CsvTemplate => "csv-template",
         ErrorReason.LibraryCutShort => "library-cut-short",
         ErrorReason.UnknownFormat => "unknown-format",

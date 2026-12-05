@@ -80,6 +80,7 @@ fn summary_reply(
             LibraryObject::Record(record) => Some(record::reference(&projection::row(record, false, false))),
             _ => None,
         },
+        Reply::ZoteroLink(data) => Some(data.value.uri.clone()),
         Reply::Search(data) => {
             let hits = &data.hits;
             // What was read around the words, said once before the rows, as the picker shows it.
@@ -98,7 +99,9 @@ fn summary_reply(
             });
             let rows = hits.iter().map(projection::hit).collect::<Option<Vec<_>>>()?;
             let summary = search_summary(&rows, holdings, out)?;
-            Some(format!("{}{summary}", read.unwrap_or_default()))
+            let mut lines = data.collections.iter().map(collection_match).collect::<Vec<_>>();
+            lines.push(format!("{}{summary}", read.unwrap_or_default()));
+            Some(lines.join("\n"))
         }
         Reply::Libraries(data) => {
             let libraries = &data.value.libraries;
@@ -715,6 +718,13 @@ pub(super) fn warning_line(warning: &SourceWarning) -> String {
 }
 
 /// A word for a command line, quoted when this system's shell would otherwise split it.
+pub(super) fn collection_match(found: &ibis_engine::CollectionMatch) -> String {
+    let mut path = vec![field(&found.library_name)];
+    path.extend(found.parent.as_deref().map(field));
+    path.push(field(&found.name));
+    format!("{} ({})", path.join(" / "), field(&found.key))
+}
+
 pub(super) fn quoted(text: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || "/._-:".contains(c) || (cfg!(windows) && c == '\\');
     if !text.is_empty() && text.chars().all(plain) {
@@ -1051,6 +1061,7 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
         hits,
         complete: true,
         list: None,
+        collections: vec![],
         shorthand: None,
         kept_words: false,
         source_health: SourceHealth::of(std::iter::empty()),

@@ -29,7 +29,7 @@ use crate::model::{Name, is_cjk_char};
 mod pasted;
 mod readings;
 mod snapshot;
-pub use snapshot::{PastedList, RecordHit, SnapshotIndex};
+pub use snapshot::{PastedList, RecordHit, SearchScope, SnapshotIndex};
 
 /// Which part of a record matched a query term.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize, schemars::JsonSchema)]

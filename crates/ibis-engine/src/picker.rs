@@ -671,6 +671,8 @@ pub(crate) fn search(
                 query: query.to_owned(),
                 limit: 50,
                 libraries: None,
+                tag: None,
+                collection: None,
                 interpret_locator: true,
             },
             &labels,

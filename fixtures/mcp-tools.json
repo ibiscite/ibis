@@ -15,7 +15,29 @@
     "description": "Find references in the user's library by author, title words, year or key. Every citation needs a ref from here.",
     "inputSchema": {
       "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "query"
+          ]
+        },
+        {
+          "required": [
+            "tag"
+          ]
+        },
+        {
+          "required": [
+            "collection"
+          ]
+        }
+      ],
       "properties": {
+        "collection": {
+          "description": "A Zotero collection name or key. For a shared key, use library/key from the collection matches.",
+          "minLength": 1,
+          "type": "string"
+        },
         "limit": {
           "default": 10,
           "description": "Up to 25; more gives 25.",
@@ -30,11 +52,13 @@
         "shorthand": {
           "description": "Read \"see\" before and \"417\" after the words into cited_with.",
           "type": "boolean"
+        },
+        "tag": {
+          "description": "A Zotero tag name.",
+          "minLength": 1,
+          "type": "string"
         }
       },
-      "required": [
-        "query"
-      ],
       "type": "object"
     },
     "name": "search",
@@ -44,6 +68,39 @@
           "properties": {
             "cited_with": {
               "type": "object"
+            },
+            "collections": {
+              "items": {
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "library": {
+                    "type": "string"
+                  },
+                  "library_name": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "parent": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "name",
+                  "library",
+                  "library_name",
+                  "parent"
+                ],
+                "type": "object"
+              },
+              "type": "array"
             },
             "complete": {
               "type": "boolean"

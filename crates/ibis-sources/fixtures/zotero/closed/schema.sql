@@ -12,6 +12,11 @@ CREATE TABLE creators(creatorID INTEGER PRIMARY KEY,firstName TEXT,lastName TEXT
 CREATE TABLE creatorTypes(creatorTypeID INTEGER PRIMARY KEY,creatorType TEXT);
 CREATE TABLE itemCreators(itemID INTEGER,creatorID INTEGER,creatorTypeID INTEGER,orderIndex INTEGER);
 CREATE TABLE deletedItems(itemID INTEGER);
+CREATE TABLE tags(tagID INTEGER PRIMARY KEY,name TEXT UNIQUE);
+CREATE TABLE itemTags(itemID INTEGER,tagID INTEGER,type INTEGER,PRIMARY KEY(itemID,tagID));
+CREATE TABLE collections(collectionID INTEGER PRIMARY KEY,libraryID INTEGER,key TEXT,collectionName TEXT,parentCollectionID INTEGER);
+CREATE TABLE collectionItems(collectionID INTEGER,itemID INTEGER,PRIMARY KEY(collectionID,itemID));
+CREATE TABLE deletedCollections(collectionID INTEGER PRIMARY KEY);
 CREATE TABLE itemNotes(itemID INTEGER PRIMARY KEY,parentItemID INT,note TEXT,title TEXT);
 CREATE TABLE itemAttachments(itemID INTEGER PRIMARY KEY,parentItemID INT,linkMode INT,contentType TEXT,path TEXT);
 CREATE TABLE fulltextItems(itemID INTEGER PRIMARY KEY,indexedPages INT,totalPages INT,indexedChars INT,totalChars INT,version INT NOT NULL DEFAULT 0,synced INT NOT NULL DEFAULT 0);
