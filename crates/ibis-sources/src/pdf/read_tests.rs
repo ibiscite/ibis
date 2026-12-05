@@ -32,6 +32,13 @@ fn pages_keep_their_own_text_in_order() {
 }
 
 #[test]
+fn an_image_only_pdf_has_no_text_but_its_pages_can_be_counted() {
+    let pdf = invented_scan();
+    assert_eq!(extract(&pdf, false).unwrap_err(), Refusal::NoText);
+    assert_eq!(extract(&pdf, true).unwrap().pages, 1);
+}
+
+#[test]
 fn page_labels_follow_the_label_tree_with_styles_prefixes_and_starts() {
     let pages = ["Cover", "Preface", "Preface", "One", "Two", "Map", "Map", "Index"];
     let tree = [

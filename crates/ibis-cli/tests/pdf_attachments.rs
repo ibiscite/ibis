@@ -233,22 +233,120 @@ fn contradicting_pdf_labels_give_no_cite_pages_in_outline_read_or_find_in() {
 }
 
 #[test]
+fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
+    let library = Library::new();
+    let path = library.root.join("papers/atlas.pdf");
+    let pages = [
+        "The brass lantern is on the cover.",
+        "Invented text: A brass  lan-\ntern shines.",
+    ];
+    let labels = &[(0, None, "Cover", 1), (1, Some("D"), "", 417)];
+    std::fs::write(&path, ibis_sources::pdf::read::invented_pdf(&pages, Some(labels))).unwrap();
+    let outline = || {
+        library.json(&["outline", "atlas2026"])["data"]["attachments"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let id = outline();
+
+    let (status, _, stderr) = library.run(&["quote", &id, "brass lantern"]);
+    assert_ne!(status, 0);
+    assert!(stderr.contains("more than one PDF page"), "{stderr}");
+    let (status, _, stderr) = library.run(&["quote", &id, "bronze lantern"]);
+    assert_ne!(status, 0);
+    assert!(stderr.contains("weren’t found together on a PDF page"), "{stderr}");
+
+    let found = library.json(&["find-in", &id, "A BRASS LANTERN"]);
+    let matched = &found["data"]["passages"][0];
+    assert_eq!(matched["quote"], "A brass lantern");
+    assert_eq!(matched["pdf_page"], 2);
+    let words = matched["quote"].as_str().unwrap();
+    let (status, stdout, stderr) = library.run(&["quote", &id, words, "--pdf-page", "2"]);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "“A brass lantern” (Lee, 2026, p. 417)\n");
+    assert!(stderr.contains("Found on PDF page 2, printed page 417."), "{stderr}");
+    let via_call = serde_json::json!({"attachment": id, "quote": "A BRASS LANTERN", "pdf_page": 2}).to_string();
+    let result = library.json(&["call", "quote", "--params", &via_call]);
+    assert_eq!(result["data"]["text"], stdout.trim());
+    assert_eq!(result["data"]["quote"], "A brass lantern");
+    assert_eq!(result["data"]["pdf_page"], 2);
+    assert_eq!(result["data"]["cite_page"], "417");
+
+    std::fs::write(&path, ibis_sources::pdf::read::invented_pdf(&pages, None)).unwrap();
+    let (status, _, _) = library.run(&["quote", &id, words]);
+    assert_ne!(status, 0, "a replaced PDF retires the previous attachment id");
+    let id = outline();
+    let unknown = library.json(&["quote", &id, words]);
+    assert!(unknown["data"]["cite_page"].is_null());
+    assert!(unknown["data"]["text"].is_null());
+    assert_eq!(
+        unknown["data"]["notice"],
+        "Found on PDF page 2. Check the printed page before citing."
+    );
+    let (status, stdout, stderr) = library.run(&["quote", &id, words]);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "“A brass lantern”\n");
+    assert!(
+        stderr.contains("Found on PDF page 2. Check the printed page before citing."),
+        "{stderr}"
+    );
+    let (status, stdout, stderr) = library.run(&["quote", &id, words, "--page", "419"]);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "“A brass lantern” (Lee, 2026, p. 419)\n");
+    assert!(
+        stderr.contains("Found on PDF page 2. Printed page unknown. Citing page 419 as supplied."),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn image_only_pdfs_say_they_have_no_text_to_search() {
+    let library = Library::new();
+    std::fs::write(
+        library.root.join("papers/atlas.pdf"),
+        ibis_sources::pdf::read::invented_scan(),
+    )
+    .unwrap();
+    let outline = library.json(&["outline", "atlas2026"]);
+    let scan = &outline["data"]["attachments"][0];
+    assert_eq!(scan["text"], "no-text");
+    let id = scan["id"].as_str().unwrap();
+    let notice = "This PDF has no text to search; it may be a scan that needs OCR.";
+    let (status, stdout, _) = library.run(&["outline", "atlas2026"]);
+    assert_eq!(status, 0);
+    assert!(stdout.contains(notice), "{stdout}");
+    for args in [
+        vec!["read", id],
+        vec!["find-in", id, "lantern"],
+        vec!["quote", id, "lantern"],
+    ] {
+        let (status, stdout, stderr) = library.run(&args);
+        assert_ne!(status, 0);
+        assert!(stdout.is_empty());
+        assert!(stderr.contains(notice), "{stderr}");
+    }
+}
+
+#[test]
 fn share_previews_then_writes_a_pack_and_never_replaces_it() {
     let library = Library::new();
     let (status, preview, stderr) = library.run(&["share", "atlas2026", "--pdfs"]);
     assert_eq!(status, 0, "{preview}{stderr}");
     assert!(preview.contains("Reading list.md\t"), "{preview}");
+    assert!(preview.contains("Reading list.txt\t"), "{preview}");
     assert!(preview.contains("PDFs/Lee 2026 - An Invented Atlas.pdf\t"), "{preview}");
     assert!(
-        preview.contains("5 files") && preview.contains("Add --to PATH"),
+        preview.contains("6 files") && preview.contains("Add --to PATH"),
         "{preview}"
     );
     let pack = library.root.join("pack.zip");
     let written = library.json(&["share", "atlas2026", "--pdfs", "--to", pack.to_str().unwrap()]);
     assert_eq!(written["data"]["written"], true, "{written}");
     let files = written["data"]["files"].as_array().unwrap();
-    assert_eq!(files.len(), 5, "{written}");
+    assert_eq!(files.len(), 6, "{written}");
     assert!(files.iter().any(|file| file["path"] == "Reading list.md"), "{written}");
+    assert!(files.iter().any(|file| file["path"] == "Reading list.txt"), "{written}");
     assert!(files.iter().any(|file| file["path"] == "References.ris"), "{written}");
     assert!(
         !written.to_string().contains(library.root.to_str().unwrap()),

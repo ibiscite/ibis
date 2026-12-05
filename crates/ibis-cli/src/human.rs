@@ -197,7 +197,7 @@ fn summary_reply(
             Some(lines.join("\n"))
         }
         // `ibis share` writes its own report, naming the keys it was given.
-        Reply::Citation(_) | Reply::Schema(_) | Reply::Share(_) | Reply::Fields(_) => None,
+        Reply::Citation(_) | Reply::Quote(_) | Reply::Schema(_) | Reply::Share(_) | Reply::Fields(_) => None,
     }
 }
 
@@ -286,6 +286,7 @@ fn outline_summary(data: &ibis_engine::OutlineResult) -> String {
                 ibis_engine::TextAvailability::NotLocal => cli("cli-outline-not-local", &[]),
                 ibis_engine::TextAvailability::NotPdf => cli("cli-outline-not-pdf", &[]),
                 ibis_engine::TextAvailability::Damaged => cli("cli-outline-damaged", &[]),
+                ibis_engine::TextAvailability::NoText => cli("reason-no-pdf-text", &[]),
                 ibis_engine::TextAvailability::TimedOut => cli("cli-outline-timed-out", &[]),
                 ibis_engine::TextAvailability::NotYet => cli("cli-outline-not-yet", &[]),
             };

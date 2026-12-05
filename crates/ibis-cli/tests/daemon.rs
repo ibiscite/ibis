@@ -426,6 +426,7 @@ fn the_socket_and_stdio_return_the_generated_methods() {
             Method::Share => json!({"items":[{"by":"key","value":"lantern"}]}),
             Method::Read => json!({"attachment":"absent"}),
             Method::FindIn => json!({"attachment":"absent","query":"nothing"}),
+            Method::Quote => json!({"attachment":"absent","quote":"nothing"}),
             Method::Call => json!({"method":"outputs"}),
             _ => Value::Null,
         };

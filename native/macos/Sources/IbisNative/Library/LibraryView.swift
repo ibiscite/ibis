@@ -1,3 +1,4 @@
+import CIbisNative
 import SwiftUI
 
 @MainActor
@@ -13,12 +14,14 @@ struct LibraryView: View {
     @State private var results: LibraryPassages?
     @State private var selection: Int?
     @State private var action: Action?
-    @State private var citation: String?
+    @State private var quoted: LibraryQuote?
+    @State private var printedPage = ""
+    @State private var copied = false
     @State private var preview: LibraryPagePreview?
     @State private var problem: String?
 
     private enum Action: Equatable {
-        case preview, cite
+        case preview, copyQuote
     }
 
     private var selectedAttachment: LibraryAttachment? {
@@ -119,11 +122,14 @@ struct LibraryView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(source.title).font(.headline)
-                        Text(pageLabel(passage)).foregroundStyle(.secondary)
+                        Text(quoted?.notice ?? pageLabel(passage)).foregroundStyle(.secondary)
                         Text(passage.text).textSelection(.enabled)
                         passageActions(passage)
                         if action != nil { ProgressView().controlSize(.small) }
-                        if let citation { Text(citation).textSelection(.enabled) }
+                        if let quoted {
+                            if copied { Text("Quote with citation copied.") }
+                            if let text = quoted.text { Text(text).textSelection(.enabled) }
+                        }
                         if let preview, let page = preview.pdfPage {
                             Divider()
                             Text("PDF page \(page)").font(.headline)
@@ -171,13 +177,22 @@ struct LibraryView: View {
     }
 
     private func passageActions(_ passage: LibraryPassage?) -> some View {
-        HStack {
-            Button("Read Page Text") { action = .preview }
-                .disabled(passage?.pdfPage == nil)
-            Button("Cite Passage") { action = .cite }
-                .disabled(passage?.citePage == nil)
+        VStack(alignment: .leading) {
+            if let passage, passage.pdfPage != nil, passage.citePage == nil {
+                TextField("Printed Page", text: $printedPage)
+            }
+            HStack {
+                Button("Read Page Text") { action = .preview }
+                    .disabled(passage?.pdfPage == nil)
+                Button("Copy Quote with Citation") { action = .copyQuote }
+                    .disabled(passage?.pdfPage == nil || (passage?.citePage == nil && confirmedPage.isEmpty))
+            }
         }
         .disabled(action != nil)
+    }
+
+    private var confirmedPage: String {
+        printedPage.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func pageLabel(_ passage: LibraryPassage) -> String {
@@ -234,7 +249,9 @@ struct LibraryView: View {
 
     private func clearAction() {
         action = nil
-        citation = nil
+        quoted = nil
+        copied = false
+        printedPage = ""
         preview = nil
     }
 
@@ -253,21 +270,28 @@ struct LibraryView: View {
                 guard !Task.isCancelled, self.search == search, attachment == search.attachment.id,
                       self.selection == selection else { return }
                 preview = page
-            case .cite:
-                let text = try await engine.cite(match)
+            case .copyQuote:
+                copied = false
+                quoted = nil
+                let page = confirmedPage
+                let result = try await engine.quote(match, page: page.isEmpty ? nil : page)
                 guard !Task.isCancelled, self.search == search, attachment == search.attachment.id,
                       self.selection == selection else { return }
-                citation = text
+                quoted = result
+                if let text = result.text {
+                    copied = withUtf8(text) { ibis_native_copy_text($0) }
+                    if !copied { problem = String(localized: "Couldn’t copy the quote. Select the text to copy it.") }
+                }
             }
         } catch where !Task.isCancelled && self.search == search && self.selection == selection {
             problem = error.localizedDescription
             if case LibraryEvidenceError.changed = error {
                 self.results = nil
-                citation = nil
+                quoted = nil
                 preview = nil
                 await refreshAttachments(for: search)
             } else if case LibraryEvidenceError.referenceChanged = error {
-                citation = nil
+                quoted = nil
             }
         } catch {}
     }
