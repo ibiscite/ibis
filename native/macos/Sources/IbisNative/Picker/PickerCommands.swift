@@ -103,6 +103,11 @@ extension PickerStore {
             if let notice = engineNotice, notice.kind == .onlineResult {
                 return withUtf8(notice.text) { ibis_native_copy_text($0) }
             }
+        case .wordBibliography, .wordRefresh, .wordRestyle:
+            // The command works on Word's document, so the picker gives Word back the keyboard.
+            let format = state?.format
+            panel?.dismiss()
+            WordPane.shared.document(command, format: format)
         case .copy: deliver(copyOnly: true)
         case .deliver: deliver()
         case .allowPaste: PermissionHelper.shared.show()

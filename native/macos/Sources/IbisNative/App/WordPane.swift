@@ -69,6 +69,16 @@ final class WordPane: ObservableObject {
         }
     }
 
+    /// A picker command on the front Word document. A bibliography in a
+    /// document with no style yet, and a restyle, use the picker's format.
+    func document(_ command: PickerActionId, format: String?) {
+        var arguments = ["word", command == .wordBibliography ? "bibliography" : "refresh"]
+        if command != .wordRefresh, let format { arguments += ["--style", format] }
+        run(arguments) { result in
+            if result.status != 0 { Self.explain(result.errors) }
+        }
+    }
+
     /// Puts the picker's citation into the front Word document as a live field.
     /// True only when Word holds it now; otherwise the picker pastes the text. The first time, macOS
     /// asks whether Ibis may control Word, so the wait is long.

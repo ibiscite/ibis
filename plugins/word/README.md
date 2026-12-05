@@ -20,7 +20,8 @@ Windows PowerShell that comes with Windows):
 - **The picker.** In Word, Enter puts the citation in as a live field, in
   Zotero's format, in any document. Turn off **Editable citations in Word**
   in Settings to paste plain text instead. If Word cannot take the field, the
-  text pastes.
+  text pastes. In front of Word, the picker's Actions (Ctrl+K or Command+K)
+  also offer Insert Bibliography, Update Citations and Restyle Document.
 - **The command line**, optional: `ibis word insert KEY...`,
   `ibis word bibliography` and `ibis word refresh [--style STYLE]` work on the
   front document with the app's libraries, or those named with `--file`.

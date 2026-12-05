@@ -302,7 +302,8 @@ impl RowId {
             // The notice button turns pasting on; it has no key of its own.
             FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | AllowPaste | OpenReference | OpenAtPage
             | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink
-            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => {
+            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult | WordBibliography | WordRefresh
+            | WordRestyle => {
                 return None;
             }
         })

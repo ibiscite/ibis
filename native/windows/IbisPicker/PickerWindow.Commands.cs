@@ -115,6 +115,7 @@ public sealed partial class PickerWindow
             PickerActionId.LookupOnline or PickerActionId.RetractionCheck or PickerActionId.DeadLinkCheck
                 or PickerActionId.ArchiveLink or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex
                 or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
+            PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle => !opening,
             _ => false,
         };
     }
@@ -210,7 +211,22 @@ public sealed partial class PickerWindow
                 if (notice is { } dismissed)
                     DismissNotice(dismissed);
                 break;
+            case PickerActionId.WordBibliography:
+            case PickerActionId.WordRefresh:
+            case PickerActionId.WordRestyle:
+                // The command works on Word's document, so the picker gives Word back the keyboard.
+                string? format = shownState?.Format;
+                HidePopup(returnFocus: true);
+                _ = RunWordCommand(id, format);
+                break;
         }
+    }
+
+    private async Task RunWordCommand(PickerActionId id, string? format)
+    {
+        string? problem = await WordPane.DocumentAsync(id, format);
+        if (problem is not null)
+            notificationArea?.Notify(problem);
     }
 
     // PreviewKeyDown sees Backspace before the search box handles text editing.
@@ -367,6 +383,7 @@ public sealed partial class PickerWindow
                 return;
             case PickerActionId.Settings or PickerActionId.ChooseLibrary or PickerActionId.Format or PickerActionId.Reload:
             case PickerActionId.CopyOnlineResult or PickerActionId.SearchFromScreen:
+            case PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle:
                 if (CanRun(action))
                     Run(action, origin);
                 return;

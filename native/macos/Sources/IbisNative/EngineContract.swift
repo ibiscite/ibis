@@ -518,6 +518,9 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case addLookupZotero = "add-lookup-zotero"
     case undoLookup = "undo-lookup"
     case copyOnlineResult = "copy-online-result"
+    case wordBibliography = "word-bibliography"
+    case wordRefresh = "word-refresh"
+    case wordRestyle = "word-restyle"
 }
 
 struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {

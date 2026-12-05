@@ -968,7 +968,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, Redo, StartOver, Library, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, LookupOnline, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, Redo, StartOver, Library, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, LookupOnline, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -1013,6 +1013,9 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "add-lookup-zotero" => PickerActionId.AddLookupZotero,
         "undo-lookup" => PickerActionId.UndoLookup,
         "copy-online-result" => PickerActionId.CopyOnlineResult,
+        "word-bibliography" => PickerActionId.WordBibliography,
+        "word-refresh" => PickerActionId.WordRefresh,
+        "word-restyle" => PickerActionId.WordRestyle,
         _ => null,
     };
 
@@ -1057,6 +1060,9 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.AddLookupZotero => "add-lookup-zotero",
         PickerActionId.UndoLookup => "undo-lookup",
         PickerActionId.CopyOnlineResult => "copy-online-result",
+        PickerActionId.WordBibliography => "word-bibliography",
+        PickerActionId.WordRefresh => "word-refresh",
+        PickerActionId.WordRestyle => "word-restyle",
         _ => throw new JsonException($"Unknown PickerActionId {value}"),
     };
 

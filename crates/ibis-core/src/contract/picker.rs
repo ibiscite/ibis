@@ -415,6 +415,11 @@ pub enum PickerActionId {
     AddLookupZotero,
     UndoLookup,
     CopyOnlineResult,
+    // In Word: the bibliography at the cursor, every citation brought up to
+    // date, and the document restyled in the picker's format.
+    WordBibliography,
+    WordRefresh,
+    WordRestyle,
 }
 
 impl PickerActionId {

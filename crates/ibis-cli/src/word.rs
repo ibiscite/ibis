@@ -58,7 +58,9 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                         .required_unless_present("with-app")
                         .help("Citation keys of the references to cite"),
                 )
-                .arg(style("CSL style ID for a document that has none yet, default APA"))
+                .arg(style(
+                    "CSL style ID or Ibis format for a document that has none yet, default APA",
+                ))
                 .arg(
                     Arg::new("with-app")
                         .long("with-app")
@@ -72,13 +74,15 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
             Command::new("bibliography")
                 .about("Insert the bibliography at the cursor in the front Word document")
                 .args(libraries.map(Arg::clone))
-                .arg(style("CSL style ID for a document that has none yet, default APA")),
+                .arg(style(
+                    "CSL style ID or Ibis format for a document that has none yet, default APA",
+                )),
         )
         .subcommand(
             Command::new("refresh")
                 .about("Update every citation and the bibliography in the front Word document")
                 .args(libraries.map(Arg::clone))
-                .arg(style("Change the document's style to this CSL style ID")),
+                .arg(style("Change the document's style to this CSL style ID or Ibis format")),
         )
         .subcommand(
             Command::new("serve")
@@ -227,6 +231,13 @@ fn edit(
         "bibliography" => Command::Bibliography,
         _ => Command::Refresh,
     };
+    // An Ibis format id, as the picker sends it, names its CSL style.
+    let style = style.map(
+        |style| match ibis_engine::outputs::find(&style).map(|format| &format.output) {
+            Some(ibis_core::contract::OutputSpec::Csl { style }) => style.clone(),
+            _ => style,
+        },
+    );
     let restyle = name == "refresh" && style.is_some();
     let libraries = Libraries::new(engine, matches, defaults);
     let mut fields = |request: &ibis_engine::FieldsRequest| {

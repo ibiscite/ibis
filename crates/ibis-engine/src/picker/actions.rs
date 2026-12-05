@@ -116,6 +116,18 @@ impl ScreenInput<'_> {
             && !self.practice
             && self.presentation.zotero_presence == Some(ZoteroPresence::Absent)
             && !self.presentation.has_previous_zotero;
+        // Word's document commands show only in front of desktop Word.
+        let in_word = self.target_app.is_some_and(|id| {
+            ibis_core::destination::takes_word_fields(&ibis_core::destination::AppId {
+                system: crate::SYSTEM,
+                id: id.to_owned(),
+            })
+        });
+        let can_restyle = ready
+            && self
+                .format
+                .and_then(outputs::find)
+                .is_some_and(|format| matches!(format.output, ibis_core::contract::OutputSpec::Csl { .. }));
         // Keys come from settings and the per-system defaults; shells map modifier names to their toolkit.
         #[rustfmt::skip]
         let commands = [
@@ -149,6 +161,9 @@ impl ScreenInput<'_> {
             (Copy, copy, "", self.can_deliver, NoCitation, false),
             (Deliver, if self.palette { w(crate::keys::label_id(Deliver)) } else { bar_title.clone() }, "", self.can_deliver, NoCitation, false),
             (Practice, w("setup-samples"), "", can_practice, LibraryRequired, true),
+            (WordBibliography, w("picker-word-bibliography"), "palette-word", in_word && ready, LibraryRequired, false),
+            (WordRefresh, w("picker-word-refresh"), "palette-word", in_word && ready, LibraryRequired, false),
+            (WordRestyle, word(lang, "picker-word-restyle-named", &[("format", &format_name)]), "palette-word", in_word && can_restyle, LibraryRequired, false),
         ];
         let actions = commands
             .into_iter()
@@ -166,6 +181,7 @@ impl ScreenInput<'_> {
                 !self.palette || !mac_only || crate::SYSTEM == ibis_core::destination::System::Macos
             })
             .filter(|(id, ..)| *id != SearchFromScreen || !crate::keys::defaults(*id, crate::SYSTEM).is_empty())
+            .filter(|(id, ..)| in_word || !matches!(id, WordBibliography | WordRefresh | WordRestyle))
             .map(|(id, label, group, enabled, refusal, _)| {
                 let label = match self.notice {
                     Some(notice) if notice.command == Some(id) => notice.action_label.clone().unwrap_or(label),

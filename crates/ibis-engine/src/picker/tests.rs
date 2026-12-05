@@ -1545,3 +1545,33 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
     );
     assert!(state.palette.unwrap().action.is_none());
 }
+
+#[test]
+fn word_document_commands_show_only_in_front_of_word() {
+    let (_dir, engine) = two_books();
+    let word_app = if crate::SYSTEM == ibis_core::destination::System::Windows {
+        "WINWORD.EXE"
+    } else {
+        "com.microsoft.Word"
+    };
+    for (app, shown) in [
+        (word_app, cfg!(any(target_os = "macos", windows))),
+        ("com.apple.TextEdit", false),
+    ] {
+        let mut session = PickerSession::default();
+        let opening = PickerOpening {
+            target_app: Some(app.into()),
+            ..ready_library()
+        };
+        session.open(&engine, opening, scope("apa"), Vec::new(), Language::English, None);
+        let state = act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}));
+        let ids: Vec<_> = state.screen.actions.iter().map(|action| action.id).collect();
+        for id in [
+            PickerActionId::WordBibliography,
+            PickerActionId::WordRefresh,
+            PickerActionId::WordRestyle,
+        ] {
+            assert_eq!(ids.contains(&id), shown, "{app}: {id:?}");
+        }
+    }
+}

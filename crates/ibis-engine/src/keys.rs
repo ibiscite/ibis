@@ -228,7 +228,8 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Actions => &["Control+k"],
         RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library | Practice
         | OpenReference | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck
-        | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => &[],
+        | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult
+        | WordBibliography | WordRefresh | WordRestyle => &[],
     }
 }
 
@@ -285,6 +286,9 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         AddLookupZotero => "picker-online-zotero",
         UndoLookup => "picker-online-undo",
         CopyOnlineResult => "picker-online-copy",
+        WordBibliography => "picker-word-bibliography",
+        WordRefresh => "picker-word-refresh",
+        WordRestyle => "picker-word-restyle",
     }
 }
 
