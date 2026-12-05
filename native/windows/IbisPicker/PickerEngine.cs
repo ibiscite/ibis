@@ -82,6 +82,13 @@ internal sealed class PickerEngine : IDisposable
         CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity,
             Reload: reload, Resume: resume, Site: site, Summoned: summoned), cancellation);
 
+    /// <summary>Open the practice over the engine's invented sample references, apart from any library.</summary>
+    public Task<PickerPracticeResult> PracticeOpenAsync(Language language, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerPracticeOpen, new PickerPracticeOpenRequest(language), cancellation);
+
+    public Task<PickerPracticeResult> PracticeAsync(PickerPracticeRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerPractice, request, cancellation);
+
     /// <summary>Whether Settings let Ibis paste into this app.</summary>
     public Task<PasteChoice> CapturePolicyAsync(string app, string? identity, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerCapturePolicy, new PickerCapturePolicyRequest(app, identity), cancellation);

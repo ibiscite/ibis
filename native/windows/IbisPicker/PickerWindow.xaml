@@ -136,6 +136,8 @@
                        TextWrapping="Wrap" TextAlignment="Center" />
             <Button x:Name="EmptyPrimary" HorizontalAlignment="Center"
                     Style="{StaticResource AccentButtonStyle}" Click="EmptyPrimaryClicked" />
+            <HyperlinkButton x:Name="EmptySecondary" HorizontalAlignment="Center" Visibility="Collapsed"
+                             Click="EmptySecondaryClicked" />
         </StackPanel>
         <Border x:Name="CitationFooter" Grid.Row="2"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"

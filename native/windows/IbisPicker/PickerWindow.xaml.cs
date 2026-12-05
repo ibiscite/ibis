@@ -84,6 +84,7 @@ public sealed partial class PickerWindow : Window
             CloseSetupWindows();
             turns.Clear();
             engine?.Dispose();
+            practiceEngine?.Dispose();
         };
         StartPollingSettings();
     }
@@ -196,6 +197,7 @@ public sealed partial class PickerWindow : Window
             pasteReady = reason is null;
             state = opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready
                 ? await client.SetCopyPresentationAsync(reason, closing.Token, target?.Name ?? target?.App)
+                : opened.Libraries.Length == 0 ? await PresentWithoutLibrary(client)
                 : opened.State;
         }
         catch (PickerRequestException refusal)
@@ -245,6 +247,15 @@ public sealed partial class PickerWindow : Window
         UpdateSettingsRows();
         if (welcomeWindow is not null || settingsWindow is not null)
             await ReadSetupSettings(client);
+    }
+
+    /// <summary>With no library, the engine offers practice only when no Zotero library is waiting to be used.</summary>
+    private async Task<PickerState> PresentWithoutLibrary(PickerEngine client)
+    {
+        var sources = await client.ReadSettingsAsync(closing.Token, discover: true);
+        return await client.ActAsync(new PickerIntentPresentation(new PickerPresentation(
+            HasPreviousZotero: sources.PreviousNightlyZotero is not null, NoticeSurface: PickerNoticeSurface.Delivery,
+            ZoteroPresence: sources.ZoteroPresence)), closing.Token);
     }
 
     private async Task<PasteChoice?> CapturePolicy(PickerEngine client, PasteTarget? target)
@@ -368,6 +379,12 @@ public sealed partial class PickerWindow : Window
             Run(primary.Id, EmptyPrimary);
     }
 
+    private void EmptySecondaryClicked(object sender, RoutedEventArgs args)
+    {
+        if (libraryEmpty?.Secondary is { } secondary && CanRun(secondary.Id))
+            Run(secondary.Id, EmptySecondary);
+    }
+
     private void LocatePickerLibrary()
     {
         if (openedLibrary?.File is { } missing)
@@ -383,7 +400,8 @@ public sealed partial class PickerWindow : Window
 
     private void SetLibraryEmpty(PickerEmpty? empty)
     {
-        libraryEmpty = empty?.Primary?.Id is PickerActionId.ChooseLibrary or PickerActionId.LocateLibrary ? empty : null;
+        libraryEmpty = empty?.Primary?.Id is PickerActionId.ChooseLibrary or PickerActionId.LocateLibrary
+            or PickerActionId.Practice ? empty : null;
         bool show = libraryEmpty is not null;
         EmptyLibrary.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         SearchArea.Visibility = Results.Visibility = CitationFooter.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
@@ -395,6 +413,13 @@ public sealed partial class PickerWindow : Window
             EmptyPrimary.Content = action.Label;
             EmptyPrimary.IsEnabled = action.Enabled;
             AutomationProperties.SetName(EmptyPrimary, action.Label);
+            EmptySecondary.Visibility = screen.Secondary is null ? Visibility.Collapsed : Visibility.Visible;
+            if (screen.Secondary is { } secondary)
+            {
+                EmptySecondary.Content = secondary.Label;
+                EmptySecondary.IsEnabled = secondary.Enabled;
+                AutomationProperties.SetName(EmptySecondary, secondary.Label);
+            }
         }
     }
 
@@ -418,6 +443,11 @@ public sealed partial class PickerWindow : Window
 
     private async Task Act(PickerEngine engine, PickerIntent intent, long source, long input)
     {
+        if (Practicing)
+        {
+            await ActInPractice(intent, source, input);
+            return;
+        }
         // A refused search or move leaves the previous highlight in the engine. A queued
         // Shift+Enter must not pick that row before a new search or a fresh reply is shown.
         if (searchRefusal is { } refused && intent is PickerIntentAdd or PickerIntentMove or PickerIntentHighlight)
@@ -458,6 +488,11 @@ public sealed partial class PickerWindow : Window
 
     private void SubmitCopy(bool copyOnly = false)
     {
+        if (Practicing)
+        {
+            CompletePractice();
+            return;
+        }
         if (!Search.IsEnabled)
             return;
 
