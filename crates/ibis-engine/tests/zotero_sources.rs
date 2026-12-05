@@ -307,7 +307,9 @@ fn attachment_reading_ids_survive_equal_reload_and_expire_after_content_changes(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod picker {
     use super::fixture;
-    use ibis_core::contract::picker::{PickerIntent, PickerLibraryCondition, PickerOpenResult, PickerState};
+    use ibis_core::contract::picker::{
+        PickerIntent, PickerLibraryCondition, PickerOpenResult, PickerPresentation, PickerState,
+    };
     use ibis_engine::picker::connection::{self, Turned};
     use ibis_engine::{Engine, ShellMethod, request::ZoteroLibrary, settings};
     use serde_json::{Value, json};
@@ -316,6 +318,116 @@ mod picker {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
+    use std::time::{Duration, Instant, SystemTime};
+
+    #[test]
+    fn picker_carries_a_recent_pdf_highlight_without_persisting_its_text() {
+        use ibis_core::destination::{AppId, System};
+        const EXCERPT: &str = "An invented brass lantern guides the crossing.";
+        let shared = Shared::new();
+        let zotero = match ibis_engine::SYSTEM {
+            System::Macos => "org.zotero.zotero",
+            System::Windows => "zotero.exe",
+            _ => "zotero",
+        };
+        let editor = AppId {
+            system: ibis_engine::SYSTEM,
+            id: "invented-editor".into(),
+        };
+        let settings_path = shared.directory.path().join("settings.json");
+        let settings = settings::Owner::open(settings_path);
+        settings
+            .change(|saved| {
+                saved.portable.output = Some("mla".into());
+                saved.remember_app_output(&editor, "apa".into());
+                Ok::<_, settings::SettingsError>(())
+            })
+            .unwrap();
+        let annotate = |minutes_ago: u64| {
+            let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap()
+                - Duration::from_secs(60 * minutes_ago);
+            let minute = ibis_core::contract::utc_minute(time.as_millis().try_into().unwrap());
+            *shared.server.highlight.lock().unwrap() = Some(json!({
+                "itemType":"annotation", "annotationType":"highlight", "parentItem":"PDFA0001",
+                "annotationPageLabel":"42", "annotationText":EXCERPT,
+                "dateModified":format!("{}:00Z", minute.trim_end_matches('Z')),
+            }));
+        };
+        annotate(0);
+
+        shared.connect(|picker| {
+            let (_, opened) = picker.open_with(json!({"language":"en-US", "app":editor.id}));
+            assert!(opened.zotero_highlight.is_none() && !opened.zotero_highlight_pending);
+            let typed = picker.act(PickerIntent::Type { query: "atlas".into() });
+            assert!(picker.deliver(&typed));
+            let open_zotero = |picker: &mut Picker<'_>| {
+                let (ready, opened) = picker.open_with(json!({"language":"en-US", "app":zotero}));
+                assert!(ready && opened.zotero_highlight_pending && opened.zotero_highlight.is_none());
+                opened
+            };
+            let await_highlight = |picker: &mut Picker<'_>, mut state: PickerState| {
+                let started = Instant::now();
+                while state.zotero_highlight_pending {
+                    assert!(started.elapsed() < Duration::from_secs(3));
+                    std::thread::sleep(Duration::from_millis(5));
+                    state = picker.act(PickerIntent::Presentation {
+                        presentation: PickerPresentation::default(),
+                    });
+                }
+                state
+            };
+
+            let opened = open_zotero(picker);
+            let state = await_highlight(picker, opened);
+            let card = state.zotero_highlight.unwrap();
+            assert_eq!(card.title, "Invented atlas");
+            assert_eq!(card.excerpt, EXCERPT);
+            assert_eq!(card.page.as_deref(), Some("p. 42"));
+            assert_eq!(card.action_label, "Cite This Page");
+            let added = picker.act(PickerIntent::CiteHighlight);
+            assert_eq!(added.format.as_deref(), Some("apa"));
+            assert!(added.format_held && added.can_undo);
+            assert!(added.citation[0].added);
+            assert_eq!(added.citation[0].row.id, card.item);
+            assert_eq!(added.citation[0].details.locator.as_ref().unwrap().value, "42");
+            assert_eq!(
+                added.preview.as_ref().map(|preview| &preview.text),
+                card.citation.as_ref()
+            );
+            let undone = picker.act(PickerIntent::Undo);
+            assert!(!undone.format_held && undone.citation.iter().all(|entry| !entry.added));
+            let added = picker.act(PickerIntent::CiteHighlight);
+            let draft = std::fs::read_to_string(shared.directory.path().join("picker-draft.json")).unwrap();
+            assert!(!draft.contains(EXCERPT));
+            assert!(picker.deliver(&added));
+            for file in ["recents.json", "settings.json"] {
+                let text = std::fs::read_to_string(shared.directory.path().join(file)).unwrap();
+                assert!(!text.contains(EXCERPT));
+            }
+            let report = picker.call(ShellMethod::Diagnostics, json!({}));
+            assert!(!report.to_string().contains(EXCERPT));
+
+            annotate(11);
+            let opened = open_zotero(picker);
+            assert!(await_highlight(picker, opened).zotero_highlight.is_none());
+            annotate(0);
+            let _ = open_zotero(picker);
+            let typed = picker.act(PickerIntent::Type { query: "atlas".into() });
+            assert!(typed.zotero_highlight.is_none() && !typed.zotero_highlight_pending);
+            assert!(picker.act(PickerIntent::ClearSearch).zotero_highlight.is_none());
+            picker.act(PickerIntent::Dismiss);
+
+            settings
+                .change(|saved| {
+                    saved.portable.library = Some(settings::LibrarySetting::Zotero(ZoteroLibrary::Group(7).into()));
+                    Ok::<_, settings::SettingsError>(())
+                })
+                .unwrap();
+            // The group has the same item key as the personal library.
+            let opened = open_zotero(picker);
+            assert!(await_highlight(picker, opened).zotero_highlight.is_none());
+        });
+    }
 
     pub struct Shared {
         pub server: fixture::Server,

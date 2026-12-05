@@ -13,7 +13,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use api::{Response, Transport, TransportError};
 
@@ -36,22 +36,72 @@ const IO_TIMEOUT: Duration = Duration::from_secs(15);
 /// The whole answer must arrive within this time, however it trickles in.
 const DEADLINE: Duration = Duration::from_secs(60);
 
+/// A Zotero PDF highlight's regular parent, with only the text the picker needs.
+pub struct Highlight {
+    pub parent_key: String,
+    pub page_label: Option<String>,
+    pub excerpt: String,
+    pub modified: SystemTime,
+}
+
+impl Highlight {
+    fn new(parent_key: &str, page_label: Option<&str>, text: &str, modified: i64) -> Option<Self> {
+        if !fulltext::valid_key(parent_key) {
+            return None;
+        }
+        let text = text.trim_start();
+        let excerpt = match text.char_indices().nth(280) {
+            Some((end, next)) => {
+                let prefix = &text[..end];
+                if next.is_whitespace() || prefix.ends_with(char::is_whitespace) {
+                    prefix
+                } else {
+                    prefix
+                        .rsplit_once(char::is_whitespace)
+                        .map_or(prefix, |(whole, _)| whole)
+                }
+            }
+            None => text,
+        }
+        .trim_end();
+        Some(Self {
+            parent_key: parent_key.to_owned(),
+            page_label: page_label
+                .map(str::trim)
+                .filter(|label| !label.is_empty() && label.len() <= 255)
+                .map(str::to_owned),
+            excerpt: (!excerpt.is_empty()).then(|| excerpt.to_owned())?,
+            modified: SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(modified.try_into().ok()?))?,
+        })
+    }
+}
+
 /// Zotero's local API on this computer.
 #[derive(Debug, Clone, Copy)]
 pub struct LocalZotero {
     port: u16,
+    deadline: Duration,
 }
 
 impl Default for LocalZotero {
     fn default() -> Self {
-        LocalZotero { port: DEFAULT_PORT }
+        Self::on_port(DEFAULT_PORT)
     }
 }
 
 impl LocalZotero {
     /// Another port on this computer, for tests.
     pub fn on_port(port: u16) -> Self {
-        LocalZotero { port }
+        LocalZotero {
+            port,
+            deadline: DEADLINE,
+        }
+    }
+
+    /// Shorten the response deadline for an optional read.
+    pub fn with_deadline(mut self, deadline: Duration) -> Self {
+        self.deadline = deadline.min(DEADLINE);
+        self
     }
 }
 
@@ -82,7 +132,7 @@ impl Transport for LocalZotero {
         stream.write_all(request.as_bytes()).map_err(io_error)?;
         read_response(Deadline {
             stream,
-            until: Instant::now() + DEADLINE,
+            until: Instant::now() + self.deadline,
         })
     }
 }

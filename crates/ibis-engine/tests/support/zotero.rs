@@ -41,6 +41,8 @@ pub struct Server {
     #[allow(dead_code)] // Shared desktop scenarios do not replace attachment data.
     pub attachment: Arc<Mutex<serde_json::Value>>,
     #[allow(dead_code)]
+    pub highlight: Arc<Mutex<Option<serde_json::Value>>>,
+    #[allow(dead_code)]
     pub fulltext: Arc<Mutex<serde_json::Value>>,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
@@ -74,6 +76,8 @@ impl Server {
             json!({"key":"PDFA0001","version":1,"data":{"key":"PDFA0001","version":1,"dateModified":"2026-11-15T12:00:00Z","itemType":"attachment","parentItem":"SYNTH234","title":"Invented atlas PDF","contentType":"application/pdf","linkMode":"imported_file"}}),
         ));
         let attachment_data = attachment.clone();
+        let highlight = Arc::new(Mutex::new(None::<serde_json::Value>));
+        let newest_highlight = highlight.clone();
         let fulltext = Arc::new(Mutex::new(
             json!({"content":"Invented page one about maps.\u{c}Invented page two holds a brass lantern.\u{c}Invented page three.","indexedPages":3,"totalPages":3}),
         ));
@@ -124,7 +128,24 @@ impl Server {
                     item["dateModified"] = json!("2026-10-27T12:00:00Z");
                     item
                 });
-                let mut body = if children {
+                let mut body = if request.contains("/users/0/groups?") {
+                    json!([{"id":7,"data":{"name":"Invented readers"}}])
+                } else if request.contains("itemType=annotation") {
+                    let rows: Vec<_> = newest_highlight
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|_| request.contains("/users/0/") && request.contains("start=0"))
+                        .map(|data| json!({"key":"ANNO0001","data":data}))
+                        .collect();
+                    json!(rows)
+                } else if request
+                    .lines()
+                    .next()
+                    .is_some_and(|line| line.contains("/items/PDFA0001 "))
+                {
+                    attachment_data.lock().unwrap().clone()
+                } else if children {
                     json!([
                         *attachment_data.lock().unwrap(),
                         {"key":"LINK0001","data":{"key":"LINK0001","itemType":"attachment","parentItem":"SYNTH234","title":"Invented atlas page","contentType":"text/html","linkMode":"linked_url"}}
@@ -195,6 +216,7 @@ impl Server {
             gone,
             requests,
             attachment,
+            highlight,
             fulltext,
             stop,
             worker: Some(worker),

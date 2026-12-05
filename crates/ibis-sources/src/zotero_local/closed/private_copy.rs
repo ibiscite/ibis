@@ -127,6 +127,25 @@ impl Store {
         })
     }
 
+    pub(super) fn newest_highlight(
+        cache: &Path,
+        data: &Path,
+        control: &Control,
+    ) -> Result<Option<(ibis_core::zotero::Library, crate::zotero_local::Highlight)>, ClosedError> {
+        platform::closed(control)?;
+        let (store, stamp) = Self::committed(cache, control)?;
+        if !store.matches_profile(data, &stamp.capture, control)? || !store.matches_copy(&stamp.capture, control)? {
+            return Err(ClosedError::NotFound);
+        }
+        let source = Sources::open(data)?.capture(data)?;
+        if source.files[..BBT] != stamp.capture.files[..BBT] {
+            return Err(ClosedError::Changing);
+        }
+        platform::closed(control)?;
+        let copy = store.prepare_query(&stamp.capture, control, &[(0, 1)])?;
+        database::newest_highlight(&copy, control)
+    }
+
     pub(super) fn committed_profiles(
         cache: &Path,
         directories: &[crate::zotero_local::discovery::DataDirectory],
@@ -368,17 +387,30 @@ impl Store {
     }
 
     fn query(&self, capture: &Capture, control: &Control) -> Result<ClosedSnapshot, ClosedError> {
+        let skipped = capture.files[BBT..].contains(&StampedFile::Skipped);
+        let copy = self.prepare_query(capture, control, &[(0, 1), (4, 5)])?;
+        let (mut snapshot, zotero) = database::read(&copy, control)?;
+        keys::attach(&copy, zotero, skipped, &mut snapshot, control)?;
+        control.check()?;
+        Ok(snapshot)
+    }
+
+    fn prepare_query(
+        &self,
+        capture: &Capture,
+        control: &Control,
+        databases: &[(usize, usize)],
+    ) -> Result<Copy, ClosedError> {
         let copy = Copy {
             path: self.root.clone(),
         };
-        let skipped = capture.files[BBT..].contains(&StampedFile::Skipped);
-        for (main, wal) in [(0, 1), (4, 5)] {
+        for &(main, wal) in databases {
             control.check()?;
             // SHM is SQLite's scratch index, never part of the committed
             // files. Rebuild it from the validated WAL under the lease.
             let shm = copy.file(&format!("{}-shm", FILES[main]));
             remove(&shm)?;
-            if main == BBT && skipped {
+            if main == BBT && capture.files[BBT..].contains(&StampedFile::Skipped) {
                 continue;
             }
             let Some(mut database) = open_private_file(&copy.file(FILES[main]))? else {
@@ -394,10 +426,7 @@ impl Store {
                 }
             }
         }
-        let (mut snapshot, zotero) = database::read(&copy, control)?;
-        keys::attach(&copy, zotero, skipped, &mut snapshot, control)?;
-        control.check()?;
-        Ok(snapshot)
+        Ok(copy)
     }
 }
 

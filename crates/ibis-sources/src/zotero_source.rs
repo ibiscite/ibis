@@ -744,6 +744,51 @@ pub struct ZoteroReading {
     data: Option<PathBuf>,
 }
 impl ZoteroReading {
+    /// Read one PDF highlight for a picker opening. A closed Zotero uses the
+    /// already committed library copy, without making a copy for the offer.
+    pub fn newest_highlight(
+        &self,
+        transport: &mut impl Transport,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Option<(LibraryId, crate::zotero_local::Highlight)>, ZoteroError> {
+        use crate::zotero_local::api::ZoteroError as ApiError;
+        if cancelled() {
+            return Err(LiveError::Cancelled.into());
+        }
+        let groups = match libraries::groups_in_pages(transport, 1) {
+            Ok(groups) if groups.len() < MAX_LIBRARIES => groups,
+            Ok(_) => return Err(LiveError::Limit.into()),
+            Err(ApiError::Transport(TransportError::Unreachable)) => {
+                let (Some(data), Some(cache)) = (&self.data, crate::identity::cache_dir()) else {
+                    return Ok(None);
+                };
+                let found = closed::ClosedReader::new(&cache).newest_highlight(data, cancelled)?;
+                return Ok(found.and_then(|(library, highlight)| {
+                    let (id, _) = self.libraries.iter().find(|(_, selected)| *selected == library)?;
+                    Some((id.clone(), highlight))
+                }));
+            }
+            Err(error) => return Err(group_error(error)),
+        };
+        let mut newest = None;
+        for library in std::iter::once(Library::User).chain(groups.into_iter().map(|group| Library::Group(group.id))) {
+            let found = crate::zotero_local::live::newest_highlight(transport, library, &|| cancelled())?;
+            if let Some(found) = found
+                && newest
+                    .as_ref()
+                    .is_none_or(|(_, previous): &(Library, crate::zotero_local::Highlight)| {
+                        found.modified > previous.modified
+                    })
+            {
+                newest = Some((library, found));
+            }
+        }
+        Ok(newest.and_then(|(library, highlight)| {
+            let (id, _) = self.libraries.iter().find(|(_, selected)| *selected == library)?;
+            Some((id.clone(), highlight))
+        }))
+    }
+
     fn library(&self, id: &LibraryId) -> Result<Library, ZoteroError> {
         self.libraries
             .iter()
@@ -1034,11 +1079,15 @@ pub fn installed() -> bool {
 
 /// The groups a running Zotero lists; reads no library.
 pub fn live_groups(port: u16) -> Result<Vec<Group>, ZoteroError> {
-    libraries::groups(&mut crate::zotero_local::LocalZotero::on_port(port)).map_err(|error| match error {
+    libraries::groups(&mut crate::zotero_local::LocalZotero::on_port(port)).map_err(group_error)
+}
+
+fn group_error(error: crate::zotero_local::api::ZoteroError) -> ZoteroError {
+    match error {
         crate::zotero_local::api::ZoteroError::NotAllowed => LiveError::NotAllowed.into(),
         crate::zotero_local::api::ZoteroError::Transport(transport) => LiveError::Transport(transport).into(),
         _ => LiveError::Incomplete.into(),
-    })
+    }
 }
 
 fn profile_names(found: &discovery::Discovery) -> Result<Vec<String>, ZoteroError> {

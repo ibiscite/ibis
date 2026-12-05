@@ -42,6 +42,39 @@ fn closed_reader_copies_and_reads_synthetic_database() {
 }
 
 #[test]
+fn newest_highlight_uses_the_closed_copy_and_skips_other_annotation_types() {
+    let source = fixture(10);
+    edit(
+        source.path(),
+        "
+        CREATE TABLE itemAnnotations(itemID INTEGER PRIMARY KEY,parentItemID INT,type INT,text TEXT,pageLabel TEXT);
+        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf');
+        INSERT INTO items VALUES
+          (19,1,'ANNO0002',1,5,'2020-01-01 00:00:00','2020-02-01 00:00:00'),
+          (20,1,'ANNO0003',1,5,'2020-01-01 00:00:00','2020-03-01 00:00:00');
+        INSERT INTO itemAnnotations VALUES
+          (15,14,1,'An invented older highlight.','41'),
+          (19,14,5,'The invented underline.','42'),
+          (20,14,2,NULL,'43');
+    ",
+    );
+    let cache = tempfile::tempdir().unwrap();
+    let control = control();
+    private_copy::Store::open(cache.path(), &control)
+        .unwrap()
+        .read_with(source.path(), &control, &mut || Ok(()), &mut || Ok(()))
+        .unwrap();
+    let (library, highlight) = ClosedReader::new(cache.path())
+        .newest_highlight(source.path(), Arc::new(|| false))
+        .unwrap()
+        .unwrap();
+    assert_eq!(library, ibis_core::zotero::Library::User);
+    assert_eq!(highlight.parent_key, "SYNTH001");
+    assert_eq!(highlight.page_label.as_deref(), Some("42"));
+    assert_eq!(highlight.excerpt, "The invented underline.");
+}
+
+#[test]
 fn all_four_versions_return_neutral_fields_groups_and_ordered_creators() {
     for version in 7..=10 {
         let dir = fixture(version);

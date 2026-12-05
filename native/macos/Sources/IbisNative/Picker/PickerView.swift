@@ -31,6 +31,7 @@ struct PickerGrid {
     }
     var header: CGFloat { 56 * s }
     var hint: CGFloat { 22 * s }
+    var highlightCard: CGFloat { 72 * s }
     var heading: CGFloat { 26 * s }
     var resultsInset: CGFloat { 6 * s }
     var footer: CGFloat { 44 * s }
@@ -58,6 +59,9 @@ struct PickerView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: grid.hint, alignment: .top)
                         .accessibilityLabel(readsAs)
+                }
+                if let highlight = store.highlightCard {
+                    highlightCard(highlight, grid: grid)
                 }
                 if let empty = store.screen?.empty {
                     Divider().frame(height: 1)
@@ -91,6 +95,12 @@ struct PickerView: View {
         }
         .onAppear { store.panel?.keyboardFocus = $focusedControl }
         .onDisappear { store.panel?.keyboardFocus = nil }
+        .task(id: store.waitsForHighlight) {
+            while store.waitsForHighlight && !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { break }
+                store.pollHighlight()
+            }
+        }
         .onChange(of: focusedControl) { previous, next in
             store.keyboardFocusMoved(from: previous, to: next)
             guard previous != nil, next == nil else { return }
@@ -100,6 +110,27 @@ struct PickerView: View {
                 if focusedControl == nil { store.restoreSearchFocus() }
             }
         }
+    }
+
+    private func highlightCard(_ highlight: PickerHighlight, grid: PickerGrid) -> some View {
+        VStack(alignment: .leading, spacing: 4 * grid.s) {
+            Text(highlight.excerpt)
+                .pickerText(.quiet, grid)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+                Text([highlight.page, highlight.citation].compactMap { $0 }.joined(separator: " · "))
+                    .pickerText(.quiet, grid)
+                    .lineLimit(1)
+                Spacer(minLength: 8 * grid.s)
+                Button(highlight.actionLabel) { store.send(.citeHighlight) }
+                    .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, grid.edge)
+        .frame(height: grid.highlightCard)
+        .background(Color.secondary.opacity(0.08))
     }
 }
 

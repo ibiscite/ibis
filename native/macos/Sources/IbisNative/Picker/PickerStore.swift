@@ -97,6 +97,7 @@ final class PickerStore: ObservableObject {
     private lazy var practiceEngine = engine.practiceConnection()
     private var discoveredZotero: ZoteroPresence?
     private var hasPreviousZotero = false
+    private var highlightHidden = false
     private let nativePasteDecision: (Int32, Bool, Bool) -> IbisDelivery
     private(set) var openingGeneration: UInt64 = 0
     private var opening: PickerOpenRequest?
@@ -159,6 +160,8 @@ final class PickerStore: ObservableObject {
     var sections: [PickerSection] { state?.sections ?? [] }
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
+    var highlightCard: PickerHighlight? { highlightHidden ? nil : state?.zoteroHighlight }
+    var waitsForHighlight: Bool { !highlightHidden && state?.zoteroHighlightPending == true }
     var resumed: String? { isOpening ? nil : state?.resumed }
     var citation: [PickerEntry] { practicing ? [] : state?.citation ?? [] }
     var added: [PickerEntry] { citation.filter(\.added) }
@@ -288,6 +291,7 @@ final class PickerStore: ObservableObject {
 
     private func upperBands(_ grid: PickerGrid) -> CGFloat {
         grid.header + (state?.readsAs == nil ? 0 : grid.hint)
+            + (highlightCard == nil ? 0 : grid.highlightCard)
     }
 
     private func lowerBands(_ grid: PickerGrid) -> CGFloat {
@@ -374,6 +378,7 @@ final class PickerStore: ObservableObject {
         isOpening = true
         // Text typed while the library opens is the person's and must survive the reply.
         editedDuringOpen = false
+        highlightHidden = false
         openingTask = Task {
             do {
                 // The next opening must follow the old window's last intents and dismissal.
@@ -443,6 +448,8 @@ final class PickerStore: ObservableObject {
         selectionSeed = false
         selectionSearch = nil
         opening = nil
+        highlightHidden = true
+        if state?.zoteroHighlight != nil { state = catalog?.state }
         openingTask?.cancel()
         if wasOpen {
             hiddenDraft = .unconfirmed
@@ -665,11 +672,18 @@ final class PickerStore: ObservableObject {
     func type(_ text: String, selectionSeed: Bool = false) {
         guard text != query else { return }
         if isOpening { editedDuringOpen = true }
+        highlightHidden = true
         self.selectionSeed = selectionSeed
         query = text
         pendingReturn = nil
         failure = nil
         send(.type(query: text))
+    }
+
+    func pollHighlight() {
+        if waitsForHighlight && settled {
+            send(.presentation(presentation: presentation(textPercent: textPercent)))
+        }
     }
 
     /// Intents go to the engine one at a time, in order. Typing coalesces:
