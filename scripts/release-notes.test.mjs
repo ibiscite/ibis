@@ -45,6 +45,7 @@ test("adds the title line, download table and verification for the tag", () => {
   assert.match(notes, /--predicate-type https:\/\/cyclonedx\.org\/bom/);
   assert.match(notes, /\| macOS, Intel \| \[Ibis-macOS-Intel\.dmg\]\([^)]*\) \(built and checked, but not run on an Intel Mac before release\) \|/);
   assert.match(notes, /releases\/tag\/v0\.3\.13/);
+  assert.match(notes, /\*\*AI assistants:\*\* \[ibis-mcp-macOS\.mcpb\]\(https:\/\/github\.com\/ibiscite\/ibis\/releases\/download\/v0\.1\.1\/ibis-mcp-macOS\.mcpb\)/);
   assert.match(notes, /\*\*Command line:\*\* \[ibis-macOS-Apple-silicon\.tar\.gz\]\(https:\/\/github\.com\/ibiscite\/ibis\/releases\/download\/v0\.1\.1\/ibis-macOS-Apple-silicon\.tar\.gz\)/);
   assert.match(notes, /--source-ref refs\/tags\/v0\.1\.1 /);
   assert.doesNotMatch(notes, /beep|Release Please|[0-9a-f]{7}\]/);

@@ -613,11 +613,6 @@
                 "long": "client",
                 "longAliases": [],
                 "possibleValues": {
-                  "chatgpt": {
-                    "aliases": [],
-                    "help": null,
-                    "hidden": false
-                  },
                   "claude-code": {
                     "aliases": [],
                     "help": null,
@@ -800,11 +795,6 @@
                 "long": "client",
                 "longAliases": [],
                 "possibleValues": {
-                  "chatgpt": {
-                    "aliases": [],
-                    "help": null,
-                    "hidden": false
-                  },
                   "claude-code": {
                     "aliases": [],
                     "help": null,
@@ -985,7 +975,7 @@
               }
             },
             "argumentsRequiredElseHelp": false,
-            "description": "Add Ibis's read-only MCP server to each AI app found here",
+            "description": "Add Ibis's read-only MCP server to each AI app found here, after showing what it writes where",
             "groups": {},
             "hidden": false,
             "longFlag": null,
@@ -1019,11 +1009,6 @@
                 "long": "client",
                 "longAliases": [],
                 "possibleValues": {
-                  "chatgpt": {
-                    "aliases": [],
-                    "help": null,
-                    "hidden": false
-                  },
                   "claude-code": {
                     "aliases": [],
                     "help": null,
