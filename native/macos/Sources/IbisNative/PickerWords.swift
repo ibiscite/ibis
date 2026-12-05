@@ -115,6 +115,7 @@ enum PickerWord {
     case practiceResult
     case previousZoteroUnreadable
     case quit
+    case readingScreenText
     case recentlyAdded
     case recordShortcut
     case referenceCount
@@ -159,6 +160,7 @@ enum PickerWord {
     case token
     case tryAgain
     case undo
+    case useCopiedScreenshot
     case usePreviousZotero
     case useZotero
     case windowMenu
@@ -428,6 +430,7 @@ enum PickerWords {
             .practiceResult: "Your practice citation",
             .previousZoteroUnreadable: "Ibis couldn’t read the library settings from the previous Nightly. Choose a library to search.",
             .quit: "Quit Ibis",
+            .readingScreenText: "Reading…",
             .recentlyAdded: "Recently added",
             .recordShortcut: "Type a shortcut…",
             .referenceCount: "{IBIS_VALUE} References",
@@ -440,7 +443,7 @@ enum PickerWords {
             .restoreShortcut: "Use Default",
             .returnKey: "Return",
             .sampleReferences: "Sample references",
-            .screenRecordingRequired: "To draw a box, allow Screen Recording for Ibis in System Settings. Until then, copy a screenshot with Control-Shift-Command-4 and choose Search from Screen again.",
+            .screenRecordingRequired: "To draw a box, allow Screen Recording for Ibis in System Settings. You can also copy a screenshot with Control-Shift-Command-4, then choose Search from Screen again and select Use Copied Screenshot.",
             .search: "Search references",
             .searchFromScreen: "Search from Screen",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
@@ -472,6 +475,7 @@ enum PickerWords {
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
             .undo: "Undo",
+            .useCopiedScreenshot: "Use Copied Screenshot",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useZotero: "Use Zotero",
             .windowMenu: "Window",

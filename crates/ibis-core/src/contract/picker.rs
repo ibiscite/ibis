@@ -180,6 +180,7 @@ pub enum PickerFix {
     /// Ask for the permission to paste: the system's own steps and a guide.
     AllowPaste,
     AllowScreenRecording,
+    UseCopiedScreenshot,
 }
 
 impl PickerFix {
@@ -195,6 +196,7 @@ impl PickerFix {
             Self::OpenZotero => "picker-open-zotero",
             Self::AllowPaste => "picker-allow-paste",
             Self::AllowScreenRecording => "picker-allow-screen-recording",
+            Self::UseCopiedScreenshot => "picker-use-copied-screenshot",
         }
     }
 }

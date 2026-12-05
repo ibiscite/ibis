@@ -10,29 +10,39 @@ struct PickerNoticeLine: View {
     let focus: FocusState<PickerControl?>.Binding
 
     var body: some View {
-        HStack(spacing: grid.title - grid.edge - grid.icon) {
-            Image(systemName: symbol)
-                .symbolRenderingMode(.multicolor)
-                .frame(width: grid.icon)
-                .accessibilityHidden(true)
-            Text(text)
-                .lineLimit(store.screenRecordingFix == nil ? Self.maximumLines : nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .help(text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if notice != nil {
-                ForEach(store.shownNoticeCommands, id: \.self) { command in
-                    if command == .dismissNotice, notice?.prompt == .openAtLogin {
-                        action(command).accessibilityIdentifier("ibis.picker.login-offer.not-now")
-                    } else {
-                        action(command)
+        let screenFixes = store.screenRecordingFixes
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: grid.title - grid.edge - grid.icon) {
+                Image(systemName: symbol)
+                    .symbolRenderingMode(.multicolor)
+                    .frame(width: grid.icon)
+                    .accessibilityHidden(true)
+                Text(text)
+                    .lineLimit(screenFixes.isEmpty ? Self.maximumLines : nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if notice != nil {
+                    ForEach(store.shownNoticeCommands, id: \.self) { command in
+                        if command == .dismissNotice, notice?.prompt == .openAtLogin {
+                            action(command).accessibilityIdentifier("ibis.picker.login-offer.not-now")
+                        } else {
+                            action(command)
+                        }
                     }
                 }
-            } else if let title = store.screenRecordingFix {
-                PickerTextAction(title, grid: grid) { store.runFix(.allowScreenRecording) }
-                    .pickerKeyboardFocus()
-                    .focused(focus, equals: .screenRecordingSettings)
-                    .layoutPriority(1)
+            }
+            if !screenFixes.isEmpty {
+                HStack(spacing: 8 * grid.s) {
+                    ForEach(screenFixes, id: \.self) { fix in
+                        let word: PickerWord = fix == .useCopiedScreenshot ? .useCopiedScreenshot : .allowScreenRecording
+                        PickerTextAction(PickerWords.text(word), grid: grid) { store.runFix(fix) }
+                            .pickerKeyboardFocus()
+                            .focused(focus, equals: .screenRecordingFix(fix))
+                    }
+                }
+                .padding(.leading, grid.title - grid.edge)
+                .frame(height: grid.status)
             }
         }
         .pickerText(.quiet, grid)
