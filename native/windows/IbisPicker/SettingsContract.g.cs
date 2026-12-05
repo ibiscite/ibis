@@ -657,6 +657,7 @@ internal static partial class SettingsDeclaration {
             ["paste"] = "Paste into {IBIS_VALUE}",
             ["copied"] = "Copied. Press ⌘V to paste.",
             ["copiedWithReason"] = "Copied. {IBIS_VALUE} Press ⌘V to paste.",
+            ["copiedElevatedApp"] = "Copied. {IBIS_VALUE} runs as administrator; press Ctrl+V there.",
             ["copiedClipboardChanged"] = "Copied. The clipboard changed since. Copy the citation again.",
             ["pasteOff"] = "Pasting is off in Settings.",
             ["pasteNoTarget"] = "There’s no app to paste into.",

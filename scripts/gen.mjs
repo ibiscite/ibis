@@ -43,7 +43,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "sett
   "chooseLibraryFile", "openLibrary", "findLibrary", "useZotero", "usePreviousZotero", "noLibrarySelected", "chooseHint",
   "settingsReplaceLibrary", "missingShortcut", "tryAgain", "disconnected", "requestFailed", "settingsSaveFailed",
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
-  "recordShortcut", "shortcutNotAssigned", "paste", "copied", "copiedWithReason",
+  "recordShortcut", "shortcutNotAssigned", "paste", "copied", "copiedWithReason", "copiedElevatedApp",
   "copiedClipboardChanged", "pasteOff", "pasteNoTarget", "pasteCopyOnly", "pasteTargetChanged", "pasteSecureField",
   "pasteUnavailable", "pasteCtrlHeld", "pasteVHeld", "pasteCtrlAndVHeld", "searchFromScreen", "snipNoText"];
 

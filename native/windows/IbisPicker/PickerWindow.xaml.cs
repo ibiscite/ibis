@@ -450,6 +450,7 @@ public sealed partial class PickerWindow : Window
         // reopens for the new app, Return only copies.
         bool paste = pasteReady && !copyOnly && openedFor is not null && openedFor == capture;
         uint request = NativePaste.Begin(paste ? openedFor : null);
+        string? targetName = paste ? openedFor?.Target is { } t ? t.Name ?? t.App : null : null;
         try
         {
             copied = await engine.DeliverAsync(selected, paste, grant =>
@@ -514,7 +515,7 @@ public sealed partial class PickerWindow : Window
             if (held is not null)
                 notificationArea?.Notify(SettingsDeclaration.Text(held));
             else if (delivered is { } outcome && outcome != Delivery.Pasted)
-                notificationArea?.Notify(Copied(outcome));
+                notificationArea?.Notify(Copied(outcome, targetName));
         }
         else if (input == inputRevision && active)
         {
@@ -524,8 +525,11 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>The engine's words for a paste that only copied.</summary>
-    private string Copied(Delivery outcome)
+    private string Copied(Delivery outcome, string? targetName = null)
     {
+        // An app running as administrator refuses the paste; name it and its key.
+        if (outcome == Delivery.ElevatedApp && !string.IsNullOrWhiteSpace(targetName))
+            return SettingsDeclaration.Text("copiedElevatedApp").Replace("{IBIS_VALUE}", targetName);
         string confirmation = copyConfirmation ?? SettingsDeclaration.Text("copied");
         string? reason = outcome switch
         {
