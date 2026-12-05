@@ -166,7 +166,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     /// <summary>The Word pane's state in the engine's words, with its one action while one is due.</summary>
     private Button WordPaneControls(SettingsCard card, string label, string helpLine, SettingsStatusState[] states)
     {
-        var state = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        // The state line is long, so it sits under the description, where it wraps; beside the
+        // button it squeezed the title, or left the card blank in a narrow window.
+        var help = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var state = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var action = new Button();
         AutomationProperties.SetName(action, label);
         SettingsAction? actionKey = null;
@@ -181,7 +184,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             var shown = states.FirstOrDefault(candidate => candidate.Id == WordPane.State) ?? states[0];
             state.Text = Text(shown.Text);
-            card.Description = WordPane.Problem ?? helpLine;
+            help.Text = WordPane.Problem ?? helpLine;
             actionKey = shown.Action?.Id;
             action.Content = shown.Action is { } due ? Text(due.Label) : null;
             action.Visibility = shown.Action is null ? Visibility.Collapsed : Visibility.Visible;
@@ -191,7 +194,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         window.Closed += (_, _) => WordPane.Changed -= Changed;
         Show();
         _ = WordPane.RefreshAsync();
-        card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { state, action } };
+        card.Description = new StackPanel { Spacing = 4, Children = { help, state } };
+        card.Content = action;
         return action;
     }
 

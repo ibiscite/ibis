@@ -77,13 +77,12 @@ function Add-Placeholder($doc, $request) {
       $range.Collapse(0)
     } elseif ($request.code.Contains('ZOTERO_BIBL')) {
       # The bibliography's hanging indent formats its whole paragraph, so it
-      # gets a paragraph of its own.
-      if ($range.Start -gt $range.Paragraphs.Item(1).Range.Start) {
-        $range.InsertAfter([string][char]13)
-        $range.Collapse(0)
-      }
-      if ($range.Paragraphs.Item(1).Range.End - 1 -gt $range.Start) {
-        $range.InsertBefore([string][char]13)
+      # gets a paragraph of its own after the one holding the cursor, as in
+      # the pane: the prose around the cursor is never split.
+      $paragraph = $range.Paragraphs.Item(1).Range
+      if ($paragraph.Text.Trim()) {
+        $paragraph.InsertParagraphAfter()
+        $range = $paragraph.Paragraphs.Last.Range
         $range.Collapse(1) # wdCollapseStart
       }
     }

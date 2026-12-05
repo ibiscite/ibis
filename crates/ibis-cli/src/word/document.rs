@@ -169,6 +169,13 @@ impl Problem {
             Self::NoDocument => "Open a document in Word first.".to_owned(),
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
+            Self::Refused(reason) if reason == "no-style" => {
+                "This document has no Ibis citations yet, so there is nothing to update.".to_owned()
+            }
+            Self::Refused(reason) if reason == "notes-change" => "That style puts citations in footnotes and this \
+                document's style puts them in the text, or the other way round. Ibis does not move them: choose a \
+                style of the same kind."
+                .to_owned(),
             Self::Refused(reason) => format!("Ibis could not write this citation: {reason}."),
             Self::Engine => "Ibis could not be asked.".to_owned(),
             Self::Selection => "Put the cursor in the main text, then try again.".to_owned(),

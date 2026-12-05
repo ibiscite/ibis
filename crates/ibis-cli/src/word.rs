@@ -242,6 +242,8 @@ fn edit(
         },
     );
     let restyle = name == "refresh" && style.is_some();
+    // A new document takes APA, as the help says; one with a style keeps it.
+    let style = style.or_else(|| (name != "refresh").then(|| "apa".to_owned()));
     let libraries = Libraries::new(engine, matches, defaults);
     let mut fields = |request: &ibis_engine::FieldsRequest| {
         let data = libraries
@@ -618,11 +620,19 @@ fn connection(socket: TcpStream, port: u16, libraries: &Libraries<'_>, tls: &Arc
 }
 
 fn send(output: &mut impl Write, status: &str, kind: &str, body: &[u8]) -> io::Result<()> {
+    // Word's Add-ins list and ribbon load the manifest's PNG icons from
+    // another origin and keep a copy; with same-origin or no-store they fall
+    // back to a generic icon. The icons are public brand marks.
+    let (cache, resource) = if kind == "image/png" {
+        ("max-age=86400", "cross-origin")
+    } else {
+        ("no-store", "same-origin")
+    };
     write!(
         output,
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
-        Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
-        Cross-Origin-Resource-Policy: same-origin\r\nReferrer-Policy: no-referrer\r\n\
+        Connection: close\r\nCache-Control: {cache}\r\nX-Content-Type-Options: nosniff\r\n\
+        Cross-Origin-Resource-Policy: {resource}\r\nReferrer-Policy: no-referrer\r\n\
         Content-Security-Policy: default-src 'self'; script-src 'self' https://appsforoffice.microsoft.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'\r\n\r\n",
         body.len()
     )?;

@@ -24,6 +24,26 @@ fn word_pane_serves_the_manifest_icons_and_refusal_marks() {
 }
 
 #[test]
+fn only_the_manifest_icons_may_be_shown_and_kept_by_another_origin() {
+    let head = |kind: &str| {
+        let mut sent = Vec::new();
+        send(&mut sent, "200 OK", kind, b"").unwrap();
+        String::from_utf8(sent).unwrap()
+    };
+    let icon = head("image/png");
+    assert!(icon.contains("Cross-Origin-Resource-Policy: cross-origin\r\n"));
+    assert!(icon.contains("Cache-Control: max-age=86400\r\n"));
+    for kind in ["text/html; charset=utf-8", "application/json", "image/svg+xml"] {
+        let other = head(kind);
+        assert!(
+            other.contains("Cross-Origin-Resource-Policy: same-origin\r\n"),
+            "{kind}"
+        );
+        assert!(other.contains("Cache-Control: no-store\r\n"), "{kind}");
+    }
+}
+
+#[test]
 fn word_serves_fluent_modules_and_licences_from_the_pane_origin() {
     let engine = Engine::new().unwrap().without_file_watches();
     let assets = [
