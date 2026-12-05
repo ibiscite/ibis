@@ -212,7 +212,7 @@ impl Welcome {
 
     pub fn waiting_for_shortcut(&self) -> bool {
         self.is_visible()
-            && !self.try_it.row.is_visible()
+            && !self.try_it.row.get_visible()
             && self.stack.visible_child().as_ref() == Some(self.try_it.panel.upcast_ref())
     }
 
@@ -287,9 +287,9 @@ mod tests {
         assert!(!next.is_visible());
         welcome.set_shortcut(Some("Ctrl+Alt+Space"));
         assert_eq!(welcome.try_it.line.text(), "Press Ctrl+Alt+Space in any app.");
-        assert!(!welcome.try_it.row.is_visible());
+        assert!(!welcome.try_it.row.get_visible());
         welcome.set_shortcut(None);
-        assert!(welcome.try_it.row.is_visible());
+        assert!(welcome.try_it.row.get_visible());
         back.emit_clicked();
         assert_eq!(
             title().as_str(),
