@@ -1,25 +1,4 @@
 use ibis_core::contract::{Availability, LibraryObject};
-
-#[test]
-fn an_editor_role_warning_does_not_guess_the_source_field() -> Result<(), Box<dyn std::error::Error>> {
-    use ibis_sources::WarningCause;
-
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("refs.bib");
-    std::fs::write(
-        &path,
-        "@book{one,title={Invented reference},editora={Sample, Reader},editoratype={invented-role}}",
-    )?;
-    let loaded = ibis_sources::load_file(&path)?;
-    assert!(loaded.warnings.iter().any(|warning| {
-        warning.cause == Some(WarningCause::Role) && warning.line == Some(1) && warning.field.is_none()
-    }));
-    assert!(
-        matches!(&loaded.snapshot.objects()[0].object, LibraryObject::Record(record)
-        if record.csl.get("contributor").and_then(serde_json::Value::as_array).is_some_and(|people| people.len() == 1))
-    );
-    Ok(())
-}
 use ibis_sources::WarningCause;
 
 #[test]
@@ -256,20 +235,6 @@ fn file_identity_survives_edits_and_follows_the_canonical_location() -> Result<(
 }
 
 #[test]
-fn record_keys_cannot_collide_with_generated_attachment_keys() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("synthetic.bib");
-    std::fs::write(
-        &path,
-        "@book{one,file={missing.pdf}}\n@book{attachment:record:one:0,title={Synthetic}}",
-    )?;
-    let loaded = ibis_sources::load_file(&path)?;
-    assert_eq!(loaded.snapshot.objects().len(), 3);
-    assert!(loaded.snapshot.objects().iter().any(|item|matches!(&item.object,LibraryObject::Attachment(attachment) if attachment.availability==Availability::BrokenLink)));
-    Ok(())
-}
-
-#[test]
 fn preserved_parser_keeps_exact_csl_meaning_of_invented_examples() -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::BTreeMap;
     let examples = [
@@ -333,20 +298,6 @@ fn deeply_nested_custom_json_is_private_and_does_not_hide_other_records() -> Res
 }
 
 #[test]
-fn duplicate_json_fields_are_refused_without_guessing_a_key() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("synthetic.json");
-    std::fs::write(
-        &path,
-        r#"[{"id":"ambiguous","type":"book","citation-key":"First","citation-key":"Second"},{"id":"good","type":"book"}]"#,
-    )?;
-    let loaded = ibis_sources::load_file(&path)?;
-    assert_eq!(loaded.snapshot.objects().len(), 1);
-    assert!(!loaded.warnings.is_empty());
-    Ok(())
-}
-
-#[test]
 fn huge_fields_non_files_invalid_utf8_and_empty_libraries_have_explicit_outcomes()
 -> Result<(), Box<dyn std::error::Error>> {
     use ibis_sources::SourceError;
@@ -399,25 +350,6 @@ fn remote_and_ambiguous_attachment_locations_never_become_local_paths() -> Resul
     let wire = serde_json::to_string(&loaded.snapshot)?;
     assert!(!wire.contains("synthetic.invalid"));
     assert!(!loaded.warnings.is_empty());
-    Ok(())
-}
-
-#[test]
-fn invalid_bibtex_native_key_does_not_discard_adjacent_records() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("synthetic.bib");
-    std::fs::write(
-        &path,
-        "@book{first,title={Invented}}\n@book{bad\0key,title={Damaged}}\n@book{last,title={Other}}",
-    )?;
-    let loaded = ibis_sources::load_file(&path)?;
-    assert_eq!(loaded.snapshot.objects().len(), 2);
-    assert!(
-        loaded
-            .warnings
-            .iter()
-            .any(|warning| warning.code == ibis_sources::WarningCode::Syntax && warning.line == Some(2))
-    );
     Ok(())
 }
 

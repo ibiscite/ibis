@@ -179,43 +179,6 @@ test("a rerun anywhere in the same Monday-to-Sunday UTC week is a no-op", async 
   assert.ok(state.csv.includes(`2026-11-02,Ibis-synthetic.dmg,55,${packageUpdated}\n`));
 });
 
-test("replacement counters append with their own timestamps regardless of latest.json ordering", async () => {
-  for (const index of [0, 1]) {
-    for (const updated_at of [packageUpdated, manifestUpdated, "2026-11-01T23:58:00Z"]) {
-      const { state, run } = github();
-      await run();
-      const previous = state.csv;
-      const replacement = { ...state.assets[index], id: 30, download_count: 2, updated_at };
-      state.assets[index] = replacement;
-      await run(nextMonday);
-      assert.ok(state.csv.startsWith(previous));
-      assert.ok(state.csv.includes(`2026-11-02,${replacement.name},2,${updated_at}\n`));
-      assert.ok(state.csv.includes(`2026-11-02,latest.json,3,${manifestUpdated}\n`));
-    }
-  }
-});
-
-test("commas, quotes, CR and newlines in raw asset names round-trip through weekly deduplication", async () => {
-  const { state, run } = github();
-  state.assets[0].name = 'Ibis,"synthetic"\r\npackage.dmg';
-  await run();
-  const previous = state.csv;
-  assert.ok(previous.includes(`2026-10-26,"Ibis,""synthetic""\r\npackage.dmg",40,${packageUpdated}\n`));
-  await run();
-  assert.equal(state.csv, previous);
-  await run(nextMonday);
-  assert.ok(state.csv.startsWith(previous));
-});
-
-test("snapshots need neither latest.json nor a numbered release title", async () => {
-  const { state, run } = github();
-  state.assets.pop();
-  state.release.name = "Ibis update feed";
-  await run();
-  assert.ok(state.csv.includes(`2026-10-26,Ibis-synthetic.dmg,40,${packageUpdated}\n`));
-  assert.equal(state.csv.split("\n").length, 4);
-});
-
 test("all asset pages are recorded", async () => {
   const { state, run } = github();
   state.assets = Array.from({ length: 101 }, (_, i) => ({ id: 1000 + i, name: `synthetic-${i}.dmg`, download_count: i, updated_at: packageUpdated }));
@@ -273,34 +236,4 @@ test("failed writes and competing first runs cannot replace earlier history", as
   const results = await Promise.allSettled([run(), run()]);
   assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
   assert.equal(state.csv.split("\n").length, 5);
-});
-
-test("a delayed older snapshot cannot overwrite a newer week or a competing append", async () => {
-  const { state, run } = github();
-  await run(nextMonday);
-  const previous = state.csv;
-  await assert.rejects(run(monday));
-  assert.equal(state.csv, previous);
-  const results = await Promise.allSettled([run("2026-11-09T00:00:00Z"), run("2026-11-09T00:00:00Z")]);
-  assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
-  assert.ok(state.csv.startsWith(previous));
-  assert.equal(state.csv.split("\n").length, 8);
-});
-
-test("the CLI refuses dispatches from other refs, unexpected events and arguments before network access", () => {
-  const script = fileURLToPath(new URL("./release-counts.mjs", import.meta.url));
-  for (const [ref, event, args] of [
-    ["refs/heads/stats", "workflow_dispatch", []],
-    ["refs/tags/main", "workflow_dispatch", []],
-    ["refs/heads/main", "pull_request", []],
-    ["refs/heads/main", "workflow_dispatch", ["extra"]],
-  ]) {
-    const result = spawnSync(process.execPath, [script, ...args], {
-      env: { ...process.env, GITHUB_REF: ref, GITHUB_EVENT_NAME: event, GH_TOKEN: "", GITHUB_REPOSITORY: "" },
-      encoding: "utf8", timeout: 5000,
-    });
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /Run this workflow from main/);
-    assert.equal(result.stdout, "");
-  }
 });

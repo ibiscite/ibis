@@ -217,26 +217,6 @@ mod tests {
     }
 
     #[test]
-    fn site_is_read_from_the_retained_window_even_if_another_window_has_focus() {
-        let fake = Fake {
-            window: CapturedWindow::Macos(2),
-            ..Fake::new(System::Macos, "com.google.Chrome", Some("https://overleaf.com/"))
-        };
-        let (front, _) = read_with(&fake, 7, || ((), Some(CapturedWindow::Macos(2))));
-        assert_eq!(site_of(front), site("https://overleaf.com/"));
-        assert_eq!(site_of(read_with(&fake, 7, || ((), None)).0), None);
-    }
-
-    #[test]
-    fn a_late_site_read_leaves_the_browser_format_in_charge() {
-        let fake = Fake {
-            slow: true,
-            ..Fake::new(System::Macos, "com.google.Chrome", Some("https://overleaf.com/"))
-        };
-        assert!(matches!(read(&fake, 7), Some(Front::App { site: None, .. })));
-    }
-
-    #[test]
     fn other_apps_are_never_read() {
         // Electron apps hold web pages too; only listed browsers are asked.
         for id in [

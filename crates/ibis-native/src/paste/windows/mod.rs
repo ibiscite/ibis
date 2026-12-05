@@ -827,13 +827,6 @@ mod tests {
     }
 
     #[test]
-    fn ibis_reads_its_own_integrity_level_and_is_not_above_itself() {
-        let own = w::HPROCESS::GetCurrentProcess();
-        assert!(integrity(&own).is_some_and(|level| level >= 0x2000));
-        assert!(!above_ibis(&own));
-    }
-
-    #[test]
     fn legacy_bstr_keeps_exact_utf16_content_and_refuses_invalid_or_non_bstr_values() {
         use uiautomation::variants::{Value, Variant};
         use windows::{

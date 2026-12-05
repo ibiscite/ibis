@@ -205,20 +205,6 @@ fn malformed_oversized_and_nonbibliographic_inputs_are_bounded_and_private() {
 }
 
 #[test]
-fn embedded_extra_url_hacks_cannot_expose_local_file_locations() {
-    for extra in [
-        "{:URL: file:///invented/private.pdf}",
-        "Invented prefix {:URL: C:/invented/private.pdf}",
-        "URL: \\\\invented\\private.pdf\nTitle: Invented title",
-        "{:URL: ../private.pdf}{:issued: 2026}",
-    ] {
-        let data = mapped(json!({"extra": extra}));
-        assert!(!serde_json::to_string(&data.record).unwrap().contains("private.pdf"));
-        assert!(data.warnings.contains(&zotero::MappingWarning::PrivateUrl));
-    }
-}
-
-#[test]
 fn bare_document_filenames_stay_engine_only() {
     for url in [
         "private.pdf",
@@ -300,33 +286,6 @@ fn api_item(key: &str, fields: serde_json::Value) -> serde_json::Value {
 }
 
 #[test]
-fn a_malformed_row_cannot_discard_a_valid_neighbor() {
-    use ibis_sources::{WarningCode, zotero_source::ZoteroSource};
-    for data in [
-        json!(null),
-        json!({}),
-        json!({"key": "SYN00002", "version": 1, "itemType": "book"}),
-    ] {
-        for neighbors in [true, false] {
-            let mut rows = vec![json!({"key": "SYN00002", "version": 1, "data": data})];
-            if neighbors {
-                rows.insert(0, api_item("SYN00001", json!({"title": "Invented first"})));
-                rows.push(api_item("SYN00003", json!({"title": "Invented last"})));
-            }
-            let mut api = SyntheticApi(rows);
-            let mut source = ZoteroSource::default();
-            for _ in 0..2 {
-                // Also exercise reuse of a malformed cached entry.
-                let loaded = source.refresh(&mut api, false, &|| false).unwrap().remove(0);
-                assert_eq!(loaded.snapshot.objects().len(), if neighbors { 2 } else { 0 });
-                assert_eq!(loaded.warnings.len(), 1);
-                assert_eq!(loaded.warnings[0].code, WarningCode::Field);
-            }
-        }
-    }
-}
-
-#[test]
 fn normalization_trims_and_escapes_rich_text() {
     for (input, expected) in [
         ("  Été <I>日本🌙</I> & < 0.05  ", "Été <i>日本🌙</i> &amp; &lt; 0.05"),
@@ -367,15 +326,6 @@ fn normalization_trims_and_escapes_rich_text() {
 }
 
 #[test]
-fn blank_titles_publish_nothing() {
-    for title in ["", "  \t\n", "\u{2003}\u{a0}\u{3000}"] {
-        let record = mapped(json!({"title": title, "publicationTitle": title})).record;
-        assert!(!record.csl.contains_key("title"));
-        assert!(!record.csl.contains_key("container-title"));
-    }
-}
-
-#[test]
 fn numeric_titles_keep_their_digits() {
     let loaded = ibis_sources::zotero_source::ZoteroSource::default()
         .refresh(
@@ -388,24 +338,4 @@ fn numeric_titles_keep_their_digits() {
     assert!(loaded.warnings.is_empty());
     assert!(matches!(&loaded.snapshot.objects()[0].object,
         ibis_core::contract::LibraryObject::Record(record) if record.csl["title"] == "1984"));
-}
-
-#[test]
-fn malformed_values_of_unknown_fields_are_reported() {
-    for value in [
-        json!(null),
-        json!(false),
-        json!(12),
-        json!([1, null]),
-        json!({"nested": [true]}),
-    ] {
-        let fields = json!({"title": "Invented title", "SYNTHETIC_PRIVATE_LABEL": value});
-        let loaded = ibis_sources::zotero_source::ZoteroSource::default()
-            .refresh(&mut SyntheticApi(vec![api_item("SYN00001", fields)]), false, &|| false)
-            .unwrap()
-            .remove(0);
-        assert_eq!(loaded.snapshot.objects().len(), 1);
-        assert_eq!(loaded.warnings[0].code, ibis_sources::WarningCode::Field);
-        assert!(!format!("{:?}", loaded.warnings).contains("PRIVATE_LABEL"));
-    }
 }

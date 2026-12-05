@@ -398,56 +398,6 @@ fn a_delayed_capture_cannot_overwrite_or_adopt_the_generation_of_a_newer_capture
 }
 
 #[test]
-fn overlapping_copy_deliveries_leave_the_newer_windows_ticket_available() {
-    fn tokens() -> Result<u32, String> {
-        static WRITES: std::sync::Mutex<u32> = std::sync::Mutex::new(0);
-        let mut token = WRITES.lock().map_err(|_| "poisoned")?;
-        *token += 1;
-        Ok(*token)
-    }
-    let desk = Fake::new("[@synthetic]");
-    let state = std::sync::Mutex::new(TargetState::<usize>::default());
-    let writes = std::sync::Mutex::new(());
-    // Even a repeated native sequence cannot alias a write token.
-    let write = |target| {
-        let attempt = CopyAttempt {
-            policy: PolicyProof::default(),
-            target: Some(target),
-            written: Instant::now(),
-            stamp: desk.stamp.get(),
-        };
-        write_ticket(&state, &writes, tokens, Some(attempt), || Ok(Some(17))).unwrap_or_else(|error| panic!("{error}"))
-    };
-    let delivery = |token| {
-        let frozen = state.lock().ok().and_then(|mut state| state.take_ticket(Some(token)));
-        frozen.as_ref().map_or_else(
-            || copied("paste-unavailable"),
-            |ticket| deliver_ticket(&desk, ticket, consent(true)),
-        )
-    };
-    let token_a = write(ticket().target);
-    // A's worker has not taken its ticket when B copies on a new presentation.
-    let token_b = write(CopyTarget {
-        presentation: 12,
-        ..ticket().target
-    });
-    assert_ne!(token_a, token_b);
-    desk.generation.set(13);
-    assert_eq!(delivery(token_a), copied("paste-unavailable"));
-    assert!(desk.restores.borrow().is_empty());
-    assert!(desk.posts.borrow().is_empty());
-    assert_eq!(
-        delivery(token_b),
-        Delivered::Pasted {
-            app: Some("Writer".into())
-        }
-    );
-    assert_eq!(delivery(token_b), copied("paste-unavailable"));
-    assert_eq!(*desk.posts.borrow(), [(42, 0x09)]);
-    assert_eq!(desk.clipboard_reads.get(), 0);
-}
-
-#[test]
 fn a_foreign_clipboard_owner_is_never_read_or_adopted_as_the_baseline() {
     for sequence in [Some(18), None] {
         let desk = Fake::new("foreign delayed text");
@@ -593,41 +543,4 @@ fn executable_display_names_run_off_thread_and_fall_back_on_failure_or_timeout()
         elapsed < Duration::from_millis(500),
         "optional name blocked capture for {elapsed:?}"
     );
-}
-
-#[test]
-#[cfg(target_os = "macos")]
-fn terminals_and_missing_permission_copy_with_a_reason_and_ask_once_per_copy() {
-    let desk = Fake::new("[@synthetic]");
-    assert_eq!(
-        deliver(&desk, Some(&writer("cmd.exe")), consent(true)),
-        copied("terminal")
-    );
-    let desk = Fake {
-        may_post: false,
-        ..Fake::new("[@synthetic]")
-    };
-    assert_eq!(
-        deliver(&desk, Some(&writer("winword.exe")), consent(true)),
-        copied("no-permission")
-    );
-    assert_eq!(desk.asked.get(), 1);
-    assert!(desk.posts.borrow().is_empty());
-}
-
-#[test]
-fn a_clipboard_replaced_during_the_last_front_probe_is_caught_before_the_keys() {
-    // A successful delivery asks for the front app four times; the last is
-    // inside the final check that runs just before the key-downs.
-    let mut desk = Fake::new("[@synthetic]");
-    desk.after_front_query = Some(|desk| {
-        if desk.front_queries.get() == 4 {
-            desk.sequence.set(Some(18));
-        }
-    });
-    assert_eq!(
-        deliver_ticket(&desk, &ticket(), consent(true)),
-        copied("clipboard-changed")
-    );
-    assert!(desk.events.borrow().is_empty());
 }

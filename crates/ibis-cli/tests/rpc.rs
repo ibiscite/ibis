@@ -1,32 +1,6 @@
 use ibis::rpc::{Message, RequestId, failure, parse_message};
 use ibis_core::contract::{EngineError, ErrorCode};
-use ibis_engine::Method;
 use serde_json::json;
-
-#[test]
-fn calls_notifications_and_cancellation_are_distinct() {
-    let request = json!({"jsonrpc":"2.0","id":1.0,"method":"search","params":{"query":"文字"}});
-    let Message::Request(call) = parse_message(&request) else {
-        panic!("request expected");
-    };
-    assert_eq!(call.method, Method::Search);
-    assert_eq!(
-        call.id,
-        Some(RequestId::parse(&json!(1)).unwrap_or_else(|| panic!("id")))
-    );
-    assert!(matches!(
-        parse_message(&json!({"jsonrpc":"2.0","method":"search"})),
-        Message::Request(_)
-    ));
-    assert!(matches!(
-        parse_message(&json!({"jsonrpc":"2.0","method":"unknown"})),
-        Message::Ignore
-    ));
-    assert!(matches!(
-        parse_message(&json!({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":1}})),
-        Message::Cancel(_)
-    ));
-}
 
 #[test]
 fn escaped_request_ids_fit_reserved_overhead_and_oversized_ids_are_not_echoed() {

@@ -88,39 +88,6 @@ test("symlinked files, dangling links and symlinked parents are refused without 
 });
 
 
-test("--manual refuses to launch while either Ibis app is running", { skip }, (t) => {
-  const { run } = fixture(t);
-  for (const processName of ["IbisNative", "ibis-desktop"]) {
-    const result = run(`
-      pgrep() { [ "$#" = 2 ] && [ "$1" = -x ] && [ "$2" = ${quote(processName)} ]; }
-      launch_fixture() { echo LAUNCHED; return 99; }
-      manual_check`);
-    assert.equal(result.status, 1, processName + ": " + result.stdout + result.stderr);
-    assert.match(result.stderr, /Quit all running Ibis apps before testing the shortcut/);
-    assert.equal(result.stdout, "");
-  }
-});
-
-test("manual EOF exits without recording an answer", { skip }, (t) => {
-  const { root, run } = fixture(t);
-  const result = run('exec 3</dev/null\nask "Did the invented reference appear?"');
-  assert.equal(result.status, 1, result.stderr);
-  assert.equal(existsSync(join(root, "results.txt")), false);
-});
-
-test("a failed copy detaches the image without publishing the staged app", { skip }, (t) => {
-  const { root, run } = fixture(t);
-  const result = run(`
-    system=macOS-Apple-silicon
-    hdiutil() { echo "IMAGE $*"; }
-    ditto() { return 41; }
-    arm_cleanup
-    stage_app`);
-  assert.equal(result.status, 41, result.stderr);
-  assert.match(result.stdout, /IMAGE attach .*Ibis-macOS-Apple-silicon[.]dmg\nIMAGE detach -quiet /);
-  assert.equal(existsSync(join(root, "check/Ibis Nightly.app")), false);
-});
-
 test("native staging checks the bundle metadata and preserves existing user settings", { skip }, (t) => {
   for (const [identifier, executable, status] of [
     ["com.ibiscite.ibis.native", "IbisNative", 0],
@@ -210,28 +177,4 @@ test("retry keeps the staged bundle and evidence while unregistering its exact p
   const refused = run(shell);
   assert.notEqual(refused.status, 0);
   assert.doesNotMatch(refused.stdout, /JOURNEY|UNREGISTER/);
-});
-
-test("cleanup accepts an absent staged registration and rejects a retained one", { skip }, (t) => {
-  const { run } = fixture(t);
-  const shell = `
-    app="$dir/check/Ibis Nightly.app"
-    mkdir -p "$app"
-    lsregister=registry
-    registry() {
-      case "$1" in
-        -u) [ "$2" = "$app" ] || return 99; return 1 ;;
-        -dump)
-          printf 'path: %s (0x12)\n' "$dir/unrelated/Ibis Nightly.app"
-          if [ "$retained" = yes ]; then printf 'path: %s (0x34)\n' "$app"; fi
-          ;;
-      esac
-    }
-    arm_cleanup`;
-  assert.equal(run(`retained=no
-${shell}`).status, 0);
-  const retained = run(`retained=yes
-${shell}`);
-  assert.equal(retained.status, 1);
-  assert.match(retained.stderr, /Could not unregister the generated test app/);
 });

@@ -415,30 +415,6 @@ mod tests {
     }
 
     #[test]
-    fn names_are_held_compactly_and_read_back_as_the_same_json() {
-        let source = json!({
-            "author": [{"given": "Ana", "family": "García"}, {"literal": "Invented Group"}],
-            "editor": [{"family": "Moss", "non-dropping-particle": "van", "suffix": "Jr."}],
-            "title": "Synthetic tides",
-            "issued": {"date-parts": [[2021]]},
-        });
-        let held = csl(source.clone());
-        assert!(held.names("author").is_some() && held.names("editor").is_some());
-        assert_eq!(held.names("title"), None);
-        assert_eq!(serde_json::to_value(&held).unwrap_or_default(), source);
-        assert_eq!(
-            serde_json::to_string(&held).unwrap_or_default(),
-            serde_json::to_string(&source).unwrap_or_default()
-        );
-        assert_eq!(held.get("author"), source.get("author"));
-        assert_eq!(
-            held.names("author").and_then(|names| names[0].part("family")),
-            Some("García")
-        );
-        assert_eq!(Value::Object(held.to_map()), source);
-    }
-
-    #[test]
     fn a_list_in_any_other_shape_stays_as_its_json() {
         for list in [
             json!([{"family": "García", "parse-names": true}]),

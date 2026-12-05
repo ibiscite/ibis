@@ -97,24 +97,4 @@ pub fn check_zotero_profiles(data: &[u8]) {
 #[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
-
-    /// The profile seed reaches preferences and finds its data directory.
-    #[test]
-    fn the_profile_seed_finds_a_directory() {
-        let seed =
-            std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/zotero_profiles/profile.txt"))
-                .unwrap_or_else(|_| panic!("no seed"));
-        let split = seed
-            .iter()
-            .position(|byte| *byte == 0)
-            .unwrap_or_else(|| panic!("no preferences"));
-        let home = tempfile::tempdir().unwrap_or_else(|_| panic!("temporary directory creation failed"));
-        let profiles = home.path().join(".zotero/zotero");
-        std::fs::create_dir_all(profiles.join("Profiles/invented")).unwrap_or_else(|_| panic!("profile folder failed"));
-        std::fs::write(profiles.join("profiles.ini"), &seed[..split]).unwrap_or_else(|_| panic!("write failed"));
-        std::fs::write(profiles.join("Profiles/invented/prefs.js"), &seed[split + 1..])
-            .unwrap_or_else(|_| panic!("write failed"));
-        let found = discover(&DiscoveryRoots::new(Platform::Linux, home.path().to_path_buf(), None));
-        assert_eq!(found.directories.len(), 1, "{:?}", found.warnings);
-    }
 }

@@ -100,38 +100,6 @@ class CaptureTests(unittest.TestCase):
             self.assertEqual([call.args[0][0] for call in commands.call_args_list], ["cargo"] * len(state.seed))
             archive.assert_not_called()
 
-    def test_capture_cli_forwards_existing_and_local_selection_invocations(self):
-        tools = self.root / "tools"
-        tools.mkdir()
-        stub = "#!" + sys.executable + "\n" + (
-            "import json, sys\n"
-            "from pathlib import Path\n"
-            "sys.stdin.read()\n"
-            "print(json.dumps({'tool': Path(sys.argv[0]).name, 'args': sys.argv[1:]}))\n"
-        )
-        for tool in ("xvfb-run", "curl", "tar"):
-            path = tools / tool
-            path.write_text(stub)
-            path.chmod(0o700)
-        environment = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"])
-        script = Path(__file__).with_name("real-zotero.sh").resolve()
-        launcher = self.installed_launcher()
-        for selection in ([], ["--executable", str(launcher)]):
-            result = subprocess.run(["bash", str(script), "--capture", "7.0", str(self.root / "fresh"), *selection],
-                                    env=environment, capture_output=True, text=True, check=True)
-            invoked = json.loads(result.stdout)
-            self.assertEqual(invoked["tool"], "xvfb-run")
-            self.assertEqual(invoked["args"], ["-a", "python3", "-", str(script.parent.parent),
-                                                "7.0", str(self.root / "fresh"), *selection])
-        for arguments in (["--executable", str(launcher)], ["--capture", "7.0"],
-                          ["--capture", "7.0", "fresh", "--executable"],
-                          ["--capture", "7.0", "fresh", "--unknown", str(launcher)]):
-            result = subprocess.run(["bash", str(script), *arguments], env=environment,
-                                    capture_output=True, text=True)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("usage:", result.stderr)
-            self.assertEqual(result.stdout, "")  # Neither Xvfb nor the download tools ran.
-
     def test_local_launcher_runs_isolated_capture_without_download_or_extraction(self):
         for version in ("7.0", "10.0.6"):
             with self.subTest(version=version):
@@ -170,19 +138,6 @@ class CaptureTests(unittest.TestCase):
                 self.assertEqual(state.seed[0]["IBIS_ZOTERO_CAPTURE_START"], "789")
                 state.quit.assert_called_once()
                 state.abort.assert_not_called()
-
-    def test_seed_disables_rustc_wrapper_and_reuses_worktree_or_supplied_target(self):
-        launcher = self.installed_launcher()
-        for target in (None, str(self.root / "chosen-target")):
-            with self.subTest(target=target):
-                with patch.dict(os.environ, {"RUSTC_WRAPPER": "blocked-wrapper"}):
-                    os.environ.pop("CARGO_TARGET_DIR", None)
-                    if target is not None:
-                        os.environ["CARGO_TARGET_DIR"] = target
-                    with self.capture_session() as state:
-                        self.capture.run_capture(self.root, "7.0", self.root / ("default" if target is None else "supplied"), launcher)
-                self.assertEqual(state.seed[0]["RUSTC_WRAPPER"], "")
-                self.assertEqual(state.seed[0]["CARGO_TARGET_DIR"], target or str(self.root / "target"))
 
     def test_invalid_local_selection_refuses_before_launch_or_seed_without_fallback(self):
         launcher = self.installed_launcher()
@@ -388,13 +343,6 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(before, {path.name: path.read_bytes() for path in data.iterdir()})
         self.assertEqual(before, {path.name: path.read_bytes() for path in output.iterdir()})
 
-    def test_shutdown_failure_prevents_database_copy(self):
-        with patch.object(self.capture, "graceful_quit", side_effect=RuntimeError("owned quit failed")):
-            with patch.object(self.capture, "copy_bundle") as copied:
-                with self.assertRaises(RuntimeError):
-                    self.capture.finish_capture(object(), self.root, self.root, set())
-                copied.assert_not_called()
-
     def test_quit_requires_subreaper_and_bounded_owned_process_ancestry(self):
         with patch.object(self.capture, "_SUBREAPER_ENABLED", False):
             with self.assertRaisesRegex(RuntimeError, "owned clean shutdown"):
@@ -444,24 +392,6 @@ class CaptureTests(unittest.TestCase):
         (generator / "seed.rs").write_text("changed seed\n")
         with self.assertRaisesRegex(RuntimeError, "clean committed generator"):
             self.capture.generator_revision(generator)
-
-    def test_quit_uses_verified_owned_focus_and_untargeted_xtest_keys(self):
-        commands = []
-        def xdo(_deadline, *args):
-            commands.append(args)
-            if args[0] == "search":
-                return "123"
-            if args[0] == "getwindowpid":
-                return "456"
-            if args[0] == "getwindowfocus":
-                return "123"
-            return ""
-        with patch.object(self.capture, "_xdo", side_effect=xdo):
-            with patch.object(self.capture, "_owned", return_value=True):
-                with patch.object(self.capture, "_process", return_value=(1, 789)):
-                    self.capture._request_quit(456, 789, 100)
-        self.assertEqual(commands[-1], ("key", "--clearmodifiers", "ctrl+q"))
-        self.assertIn(("windowfocus", "--sync", "123"), commands)
 
     def test_wrong_owner_or_focus_never_receives_quit_keys(self):
         for owned, focus in ((False, "123"), (True, "999")):

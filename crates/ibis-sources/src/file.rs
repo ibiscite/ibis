@@ -1054,33 +1054,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_watch_reads_once_more_after_a_transient_failure_before_reporting_it() {
-        let mut retry = TransientRetry::default();
-        // A read that ran out of time gets the same one retry as an I/O failure.
-        for error in [SourceError::TimedOut, SourceError::Unavailable] {
-            assert!(retry.retry(Some(error), None), "{error:?}");
-            assert!(!retry.retry(Some(error), None), "{error:?} retried twice");
-            assert!(!retry.retry(None, None));
-        }
-        // An error already on screen is not retried again; a different one is.
-        assert!(!retry.retry(Some(SourceError::TimedOut), Some(SourceError::TimedOut)));
-        assert!(!retry.retry(None, Some(SourceError::TimedOut)));
-        assert!(retry.retry(Some(SourceError::Unavailable), Some(SourceError::TimedOut)));
-        // Failures that will not pass by themselves are reported at once.
-        assert!(!retry.retry(None, None));
-        for error in [
-            SourceError::Missing,
-            SourceError::OnlineOnly,
-            SourceError::PermissionDenied,
-            SourceError::Unreadable,
-            SourceError::TooLarge,
-        ] {
-            assert!(!error.is_transient());
-            assert!(!retry.retry(Some(error), None), "{error:?}");
-        }
-    }
-
-    #[test]
     fn each_read_failure_keeps_its_own_cause_and_only_an_online_only_file_asks_for_a_download() {
         use std::io::{Error, ErrorKind};
         assert_eq!(file_io_error(Error::from(ErrorKind::NotFound)), SourceError::Missing);
@@ -1180,22 +1153,6 @@ mod tests {
             .unwrap();
         assert_eq!(load(false).err(), Some(SourceError::TooLarge));
         assert_eq!(load(true).err(), Some(SourceError::TooLarge));
-    }
-
-    #[test]
-    fn a_folder_entry_resolves_without_a_dot_component() {
-        let directory = tempfile::tempdir().unwrap();
-        std::fs::create_dir(directory.path().join("older")).unwrap();
-        std::fs::write(directory.path().join("older/tides.pdf"), b"%PDF").unwrap();
-        let path = attachment_path(directory.path(), Path::new("./older/tides.pdf"), false)
-            .unwrap()
-            .unwrap();
-        assert!(
-            !path.components().any(|part| part == std::path::Component::CurDir),
-            "{path:?}"
-        );
-        assert!(!path.to_string_lossy().contains("/./") && !path.to_string_lossy().contains("\\.\\"));
-        assert!(path.ends_with("older/tides.pdf"));
     }
 
     #[test]

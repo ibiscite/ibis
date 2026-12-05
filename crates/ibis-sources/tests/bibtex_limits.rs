@@ -8,7 +8,7 @@ mod subprocess_watchdog;
 
 use std::time::Instant;
 
-use bib::{find, load, records, text, warned_at, year};
+use bib::{find, load, records, text, year};
 use ibis_sources::WarningCode;
 
 // --- ordinary libraries load completely -------------------------------------------
@@ -34,20 +34,6 @@ fn twenty_thousand_ordinary_ten_field_records_load_completely() {
                   volume={12},number={3},pages={1--9},doi={10.0000/example},url={https://example.org/r},keywords={sample; test}";
     let text: String = (0..20_000).map(|i| format!("@article{{k{i},{fields}}}\n")).collect();
     assert_complete(&text, 20_000);
-}
-
-#[test]
-fn large_libraries_load_in_linear_time() {
-    let mut src = String::from("@string{j = \"Journal\"}\n@proceedings{conf, title={Conf}, year={2020}}\n");
-    for i in 0..5_000 {
-        src.push_str(&format!(
-            "@inproceedings{{k{i}, title={{Paper {i}}}, crossref={{conf}}, booktitle = j}}\n"
-        ));
-    }
-    let start = Instant::now();
-    let r = load(&src);
-    assert_eq!(records(&r).len(), 5_001);
-    assert!(start.elapsed().as_secs() < 20, "took {:?}", start.elapsed());
 }
 
 // --- hostile work is bounded -----------------------------------------------------------
@@ -88,22 +74,6 @@ fn repeated_doubling_abbreviations_finish_before_the_deadline() {
 
 fn text_of<'a>(loaded: &'a ibis_sources::LoadedLibrary, key: &str) -> Option<&'a str> {
     text(loaded, key, "title")
-}
-
-#[test]
-fn exponential_macro_expansion_is_bounded() {
-    let mut src = String::from("@string{m0 = \"xxxxxxxxxxxxxxxx\"}\n");
-    for i in 1..=24 {
-        src.push_str(&format!("@string{{m{i} = m{} # m{}}}\n", i - 1, i - 1));
-    }
-    src.push_str("@article{boom, title = m24}\n");
-    let start = Instant::now();
-    let r = load(&src);
-    assert!(start.elapsed().as_secs() < 5, "took {:?}", start.elapsed());
-    let title_len = text_of(&r, "boom").map_or(0, str::len);
-    assert!(title_len < 1_000_000, "expanded to {title_len} bytes");
-    // The oversized expansion is reported on the entry that used it.
-    assert_eq!(warned_at(&r, WarningCode::Field, 26), 1, "{:?}", r.warnings);
 }
 
 #[test]

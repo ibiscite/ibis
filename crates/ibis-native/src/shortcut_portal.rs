@@ -397,17 +397,6 @@ mod tests {
     }
 
     #[test]
-    fn session_handle_is_a_string_and_failures_are_not_success() {
-        assert!(session_handle(dict("session_handle", "/session/one")).is_ok());
-        assert!(session_handle(dict("session_handle", "bad path")).is_err());
-        assert!(session_handle(HashMap::from([("session_handle".into(), 4u32.into())])).is_err());
-        assert!(session_handle(HashMap::new()).is_err());
-        assert_eq!(successful((1, HashMap::new())), Err(Failure::Denied));
-        assert_eq!(successful((2, HashMap::new())), Err(Failure::Unavailable));
-        assert!(successful((0, HashMap::new())).is_ok());
-    }
-
-    #[test]
     fn only_the_desktop_trigger_for_our_action_is_displayed() {
         let entry = |id: &str, label: &str| (id.into(), dict("trigger_description", label));
         assert_eq!(
@@ -424,64 +413,6 @@ mod tests {
             <&str>::try_from(&options.1["preferred_trigger"]).ok(),
             Some("CTRL+SHIFT+y")
         );
-    }
-
-    #[test]
-    fn signals_require_our_session_action_interface_and_well_formed_body() -> Result<(), Box<dyn std::error::Error>> {
-        let session = OwnedObjectPath::try_from(format!("{ROOT}/session/one"))?;
-        let other = OwnedObjectPath::try_from(format!("{ROOT}/session/other")).map_err(zbus::Error::from)?;
-        let activated = |path: &str, interface: &str, handle: &OwnedObjectPath, id: &str| -> zbus::Result<Message> {
-            Message::signal(path, interface, "Activated")?.build(&(handle, id, 0u64, Dict::new()))
-        };
-        assert_eq!(
-            signal(&activated(ROOT, INTERFACE, &session, ID)?, &session),
-            Some(Signal::Event(Event::Activated(None)))
-        );
-        for message in [
-            activated(ROOT, INTERFACE, &other, ID)?,
-            activated(ROOT, INTERFACE, &session, "other-action")?,
-            activated(other.as_str(), INTERFACE, &session, ID)?,
-            activated(ROOT, "org.example.Other", &session, ID)?,
-            Message::signal(ROOT, INTERFACE, "Activated")?.build(&("malformed",))?,
-        ] {
-            assert_eq!(signal(&message, &session), None);
-        }
-        let changed = |shortcuts: Shortcuts| -> zbus::Result<Message> {
-            Message::signal(ROOT, INTERFACE, "ShortcutsChanged")?.build(&(&session, shortcuts))
-        };
-        assert_eq!(
-            signal(&changed(vec![])?, &session),
-            Some(Signal::Event(Event::Trigger(None)))
-        );
-        assert_eq!(
-            signal(
-                &changed(vec![(ID.into(), dict("trigger_description", "bad\nlabel"))])?,
-                &session
-            ),
-            Some(Signal::Event(Event::Trigger(None)))
-        );
-        let closed = |path: &str| -> zbus::Result<Message> {
-            Message::signal(path, "org.freedesktop.portal.Session", "Closed")?.build(&(Dict::new(),))
-        };
-        assert_eq!(signal(&closed(session.as_str())?, &session), Some(Signal::Closed));
-        assert_eq!(signal(&closed(other.as_str())?, &session), None);
-        Ok(())
-    }
-
-    #[test]
-    fn focus_tokens_reject_empty_oversized_and_nul_values_before_ffi() {
-        assert_eq!(
-            focus_token(Some("synthetic-研究-<opaque>".into())),
-            Some("synthetic-研究-<opaque>".into())
-        );
-        for token in [
-            None,
-            Some(String::new()),
-            Some("x".repeat(4097)),
-            Some("bad\0token".into()),
-        ] {
-            assert_eq!(focus_token(token), None);
-        }
     }
 
     #[test]

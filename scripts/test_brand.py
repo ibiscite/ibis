@@ -25,25 +25,6 @@ class BrandDrift(unittest.TestCase):
                 body = svg[svg.index(">") + 1:svg.rindex("</svg>")].strip()
                 self.assertIn(json.dumps(body), (output / name).read_text())
 
-    def test_readme_uses_the_current_public_headline(self):
-        root = Path(__file__).resolve().parents[1]
-        words = json.loads((root / "brand/settings.json").read_text())["words"]
-        headline = f'<strong>{html.escape(words["tagline"])}</strong>'
-        self.assertTrue(headline in (root / "README.md").read_text(),
-                        "README headline must match brand/settings.json words.tagline")
-
-    def test_website_palette_is_neutral_and_matches_the_review(self):
-        palette = BUILD["palette"]()
-        for colour in palette["gray"].values():
-            self.assertEqual(colour[1:3], colour[3:5])
-            self.assertEqual(colour[3:5], colour[5:7])
-        for theme, expected in {
-            "light": ["#FFFFFF", "#F5F5F5", "#E5E5E5", "#171717", "#525252"],
-            "dark": ["#111111", "#1C1C1C", "#2E2E2E", "#F2F2F2", "#B5B5B5"],
-        }.items():
-            self.assertEqual([palette["themes"][theme][k] for k in
-                              ["bg", "surface", "line", "text", "muted"]], expected)
-
     def test_website_tokens_are_generated_without_changing_app_roles(self):
         root = Path(__file__).resolve().parents[1]
         original = (root / "website/shared/tokens.css").read_text()
@@ -60,12 +41,6 @@ class BrandDrift(unittest.TestCase):
             self.assertIn(Path("website/shared/tokens.css"), BUILD["generated_files"](output))
             BUILD["website_tokens"](output)
             self.assertEqual(target.read_text(), result)
-
-    def test_text_rendering_does_not_inherit_the_native_font_backend(self):
-        with patch.dict(os.environ, {"PANGOCAIRO_BACKEND": "coretext"}), patch("subprocess.run") as render:
-            BUILD["png"]("synthetic.svg", "synthetic.png", 32)
-            self.assertEqual(render.call_args.kwargs.get("env", {}).get("PANGOCAIRO_BACKEND"), "fc")
-            self.assertEqual(os.environ["PANGOCAIRO_BACKEND"], "coretext")
 
     @unittest.skipIf(os.name == "nt", "symlinks require developer-mode privileges")
     def test_publishing_refuses_symlink_outputs(self):

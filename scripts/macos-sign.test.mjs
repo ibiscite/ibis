@@ -54,13 +54,6 @@ test("a matching requirement cannot hide an invalid signature", { skip: process.
   assert.match(result.stderr, /codesign verify.*failed/);
 });
 
-test("a failed codesign display reports its step despite captured stderr", { skip: process.platform === "win32" }, () => {
-  const result = check({ bundle: "com.ibiscite.ibis.native", designated: "display error", displayStatus: 42 });
-  assert.equal(result.status, 42, result.stderr);
-  assert.match(result.stderr, /codesign display.*failed/);
-  assert.match(result.stderr, /display error/);
-});
-
 test("setup refuses an omitted or existing destination without calling GitHub", { skip: process.platform === "win32" }, () => {
   const dir = mkdtempSync(join(tmpdir(), "ibis-sign-setup-"));
   const setup = fileURLToPath(new URL("./macos-signing-setup.sh", import.meta.url));

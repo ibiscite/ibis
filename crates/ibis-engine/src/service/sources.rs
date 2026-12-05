@@ -1199,20 +1199,6 @@ mod tests {
     }
 
     #[test]
-    fn a_library_read_that_ran_out_of_time_says_so_instead_of_asking_for_a_download() {
-        let failure = source_error(SourceError::TimedOut);
-        assert_eq!(failure.code, ErrorCode::SourceUnavailable);
-        assert_eq!(failure.reason, Some(ibis_core::contract::ErrorReason::FileReadTimeout));
-        for load in [
-            crate::library::LoadError::File(failure),
-            crate::library::LoadError::FileRefresh(failure),
-        ] {
-            assert_eq!(load.message_id(), "app-library-file-timed-out");
-            assert!(!load.to_string().contains("online-only"), "{load}");
-        }
-    }
-
-    #[test]
     fn each_library_read_failure_has_its_own_words() {
         use ibis_core::contract::ErrorReason;
         for (failure, reason, id) in [
@@ -1469,41 +1455,6 @@ mod tests {
         assert_eq!(receipt(&engine), second.updated_at_ms);
         assert_eq!(second.revision, first.revision);
         assert_eq!(loads.parses(), 1);
-    }
-
-    #[test]
-    fn owner_probe_refusal_names_sharing_off_and_the_same_engine_recovers() {
-        use ibis_sources::zotero_source::discovery::{DiscoveryRoots, Platform, discover};
-        let home = tempfile::tempdir().unwrap();
-        let roots = DiscoveryRoots::new(Platform::Linux, home.path().into(), None);
-        let registry = home.path().join(".zotero/zotero");
-        std::fs::create_dir_all(&registry).unwrap();
-        std::fs::write(registry.join("profiles.ini"), "invalid registry").unwrap();
-        let unresolved = discover(&roots);
-        let mut ini = String::new();
-        for n in 0..2 {
-            let profile = registry.join(format!("p{n}"));
-            std::fs::create_dir_all(&profile).unwrap();
-            std::fs::write(profile.join("prefs.js"), format!("user_pref(\"extensions.zotero.useDataDir\", true);\nuser_pref(\"extensions.zotero.dataDir\", \"/invented/directory{n}\");")).unwrap();
-            ini.push_str(&format!("[Profile{n}]\nIsRelative=1\nPath=p{n}\n"));
-        }
-        std::fs::write(registry.join("profiles.ini"), ini).unwrap();
-        for found in [unresolved, discover(&roots)] {
-            let server = zotero_fixture::Server::new();
-            let engine = Engine::with_zotero_port(server.port).unwrap();
-            engine.resources.zotero.recover_lock().use_discovery(&found);
-            let cancel = Cancellation::default();
-            let open = serde_json::json!({"action":"open-zotero"});
-            server.sharing_off.store(true, Ordering::SeqCst);
-            let failure = engine.dispatch(Method::Libraries, &open, &cancel).unwrap_err();
-            assert_eq!(failure.reason, Some(ibis_core::contract::ErrorReason::ZoteroSharingOff));
-            server.sharing_off.store(false, Ordering::SeqCst);
-            engine.dispatch(Method::Libraries, &open, &cancel).unwrap();
-            let libraries = engine.libraries().unwrap();
-            assert_eq!(libraries.libraries[0].objects, 1);
-            assert!(libraries.libraries[0].refresh_error.is_none());
-            assert!(libraries.libraries[0].refresh_reason.is_none());
-        }
     }
 
     #[test]

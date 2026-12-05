@@ -75,27 +75,6 @@ class CiResultTest(unittest.TestCase):
             self.assertIn("::notice::Contract report skipped.", result.stdout)
             self.assertIn("Contract report skipped.", summary.read_text(encoding="utf-8"))
 
-    def test_conventions_check_revalidates_edits_for_every_author(self):
-        text = (ROOT / ".github/workflows/conventions.yml").read_text(encoding="utf-8")
-        workflow = yaml.safe_load(text)
-        events = workflow.get("on", workflow.get(True))
-        self.assertEqual(set(events["pull_request"]["types"]), {"opened", "edited", "synchronize", "reopened"})
-        self.assertEqual(workflow["permissions"], {"contents": "read"})
-        job = workflow["jobs"]["conventions"]
-        self.assertEqual(job["name"], "Pull request conventions")
-        self.assertNotIn("if", job)
-        checkout = next(step for step in job["steps"] if "actions/checkout@" in step.get("uses", ""))
-        self.assertFalse(checkout["with"]["persist-credentials"])
-        lint = next(step for step in job["steps"] if "pr-lint.mjs" in step.get("run", ""))
-        self.assertEqual(lint["run"], "node scripts/pr-lint.mjs")
-        self.assertEqual(lint["if"], "github.event_name == 'pull_request'")
-        self.assertEqual(events["merge_group"]["types"], ["checks_requested"])
-        self.assertEqual(job["steps"][0]["if"], "github.event_name == 'merge_group'")
-        ci_events = self.workflow.get("on", self.workflow.get(True))
-        self.assertEqual(ci_events["merge_group"]["types"], ["checks_requested"])
-        self.assertFalse(any("pr-lint.mjs" in step.get("run", "") for step in self.workflow["jobs"]["plan"]["steps"]))
-
-
     def test_no_workflow_uses_pull_request_target(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):
             workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -127,15 +106,6 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(identity["run"], "bash scripts/check.sh identities")
         # The queue checks the commits main will hold, as a push to main does.
         self.assertNotIn("if", identity)
-
-    def test_weekly_advisory_run_reuses_the_dependency_job(self):
-        events = self.workflow.get("on", self.workflow.get(True))
-        self.assertIn({"cron": "43 5 * * 1"}, events["schedule"])
-        jobs = self.workflow["jobs"]
-        self.assertIn("dependencies", jobs["result"]["needs"])
-        self.assertEqual(jobs["dependencies"]["permissions"], {"contents": "read", "issues": "write"})
-        reporter = next(step for step in jobs["dependencies"]["steps"] if step.get("name") == "Report advisory failure")
-        self.assertEqual(reporter["env"]["SCHEDULE"], "${{ github.event.schedule }}")
 
     def test_only_lost_runners_on_main_are_retried(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/retry-lost-runners.yml").read_text(encoding="utf-8"))

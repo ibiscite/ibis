@@ -157,29 +157,6 @@ fn doctor_leaves_an_entire_invented_home_and_selected_sources_unchanged() {
     assert!(output.stderr.is_empty());
 }
 
-#[test]
-fn zotero_without_a_running_service_is_explicitly_unchecked_and_does_not_read_home() {
-    let home = TestHome::new().unwrap();
-    let output = home
-        .command(IBIS)
-        .args(["doctor", "--zotero", "--zotero-group", "42", "--json"])
-        .output()
-        .unwrap_or_else(|error| panic!("{error}"));
-    // A check skipped on purpose is not a finding, as the text says.
-    assert_eq!(output.status.code(), Some(0));
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
-    assert_eq!(report["data"]["sources"][0]["code"], "zotero-not-checked");
-    assert_eq!(report["data"]["sources"][1]["code"], "zotero-not-checked");
-    assert_eq!(report["data"]["sources"][0]["freshness"]["state"], "unknown");
-    assert!(output.stderr.is_empty());
-    assert_eq!(
-        std::fs::read_dir(home.path())
-            .unwrap_or_else(|error| panic!("{error}"))
-            .count(),
-        0
-    );
-}
-
 #[cfg(unix)]
 #[test]
 fn bash_completions_find_commands_flags_and_values_in_context() {

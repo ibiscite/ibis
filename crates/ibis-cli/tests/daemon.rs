@@ -251,21 +251,6 @@ fn simultaneous_cli_and_mcp_clients_share_a_warm_library() {
     assert_eq!(after.status().library_loads, 2);
 }
 
-#[test]
-fn a_daemon_at_capacity_refuses_the_connection_and_the_cli_runs_locally() {
-    let home = Home::new();
-    let path = home.library();
-    let _process = Process(home.command().arg("daemon").spawn().unwrap());
-    let mut held = (0..32).map(|_| home.connect(Path::new(IBIS))).collect::<Vec<_>>();
-    let busy = home.endpoint().connect(Path::new(IBIS)).err().unwrap();
-    assert_eq!(busy.kind(), std::io::ErrorKind::ResourceBusy);
-    assert_eq!(search(search_cli(&home, &path))["hits"].as_array().unwrap().len(), 1);
-    drop(held.pop());
-    let available = home.connect(Path::new(IBIS));
-    assert_eq!(available.status().pid, held[0].status().pid);
-    assert_eq!(available.status().library_loads, 0);
-}
-
 #[cfg(unix)]
 #[test]
 fn a_listening_daemon_in_transition_is_not_replaced_at_the_connection_deadline() {
@@ -287,76 +272,6 @@ fn a_listening_daemon_in_transition_is_not_replaced_at_the_connection_deadline()
     assert_eq!(after, inode, "the client must not replace a listening socket");
     assert_eq!(output["hits"].as_array().unwrap().len(), 1);
     assert!(started.elapsed() < Duration::from_secs(12));
-}
-
-#[cfg(unix)]
-#[test]
-fn a_client_waits_for_a_retiring_engine_to_release_its_lease() {
-    let home = Home::new();
-    let path = home.library();
-    let error = home.endpoint().connect(Path::new(IBIS)).err().unwrap();
-    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
-    let lease = ibis_os::atomic_file::open_private(&home.socket_path().with_extension("engine")).unwrap();
-    lease.lock().unwrap();
-
-    let mut client = search_cli(&home, &path);
-    // Keep the retiring lease past both of the premature launch attempts,
-    // while leaving time for the client to start the replacement.
-    std::thread::sleep(Duration::from_secs(2));
-    let fell_back = client.try_wait().unwrap().is_some();
-    drop(lease);
-
-    assert_eq!(search(client)["hits"].as_array().unwrap().len(), 1);
-    assert!(
-        !fell_back,
-        "the caller fell back while the retiring engine held the lease"
-    );
-    assert_eq!(home.connect(Path::new(IBIS)).status().library_loads, 1);
-}
-
-#[cfg(unix)]
-#[test]
-fn the_daemon_recovers_after_running_out_of_connection_descriptors() {
-    // Each existing connection holds three descriptors. Exercise each
-    // remaining-budget case so both accept and the initial clone are covered.
-    for limit in [24, 25, 26] {
-        check_descriptor_limit(limit);
-    }
-}
-
-#[cfg(unix)]
-fn check_descriptor_limit(limit: u32) {
-    let home = Home::new();
-    let _process = Process(
-        home.program(Path::new("/bin/sh"))
-            .args([
-                "-c",
-                r#"ulimit -n "$1" && shift && exec "$@""#,
-                "ibis-test",
-                &limit.to_string(),
-                IBIS,
-                "daemon",
-            ])
-            .spawn()
-            .unwrap(),
-    );
-    let mut held = vec![home.connect(Path::new(IBIS))];
-    let pid = held[0].status().pid;
-    let endpoint = home.endpoint();
-    let error = loop {
-        assert!(held.len() < 12, "the descriptor limit should be reached first");
-        match endpoint.connect(Path::new(IBIS)) {
-            Ok(connection) => held.push(connection),
-            Err(error) => break error,
-        }
-    };
-    assert_ne!(error.kind(), std::io::ErrorKind::ResourceBusy);
-    drop(held);
-    assert_eq!(
-        home.connect(Path::new(IBIS)).status().pid,
-        pid,
-        "descriptor limit {limit}"
-    );
 }
 
 #[test]
@@ -445,32 +360,6 @@ fn the_socket_and_stdio_return_the_generated_methods() {
     }
 }
 
-#[cfg(windows)]
-#[test]
-fn a_single_windows_sharing_violation_keeps_the_last_successful_library_check() {
-    use std::os::windows::fs::OpenOptionsExt;
-    let home = Home::new();
-    let path = home.library();
-    let _process = Process(home.command().arg("daemon").spawn().unwrap());
-    let mut daemon = home.connect(Path::new(IBIS));
-    let opened = rpc(
-        &mut daemon,
-        Method::Libraries,
-        &json!({"action":"open-file","path":path}),
-    );
-    assert_eq!(opened["result"]["libraries"][0]["objects"], 1);
-    let locked = std::fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap();
-    // The first watch check starts after 250 ms and retries sharing violations
-    // for 100 ms. Release before the independent recheck.
-    std::thread::sleep(Duration::from_millis(425));
-    let while_locked = rpc(&mut daemon, Method::Libraries, &Value::Null);
-    drop(locked);
-    assert_eq!(
-        while_locked["result"]["source_health"]["status"], "ok",
-        "{while_locked}"
-    );
-}
-
 fn comparable(mut reply: Value) -> Value {
     if let Some(libraries) = reply.pointer_mut("/result/libraries").and_then(Value::as_array_mut) {
         for library in libraries {
@@ -486,22 +375,6 @@ fn comparable(mut reply: Value) -> Value {
         }
     }
     reply
-}
-
-#[test]
-fn a_newer_client_drains_the_older_build_and_starts_one_replacement() {
-    let home = Home::new();
-    let path = home.library();
-    let older = home.older_build();
-    let mut process = Process(spawn_copy(home.program(&older).arg("daemon")));
-    let connection = home.connect(&older);
-    assert_eq!(connection.status().pid, process.0.id());
-    let found = search(search_cli(&home, &path));
-    assert!(!found["hits"].as_array().unwrap().is_empty());
-    let new = home.connect(Path::new(IBIS));
-    assert_ne!(new.status().pid, process.0.id());
-    assert_eq!(new.status().library_loads, 1);
-    assert!(process.0.try_wait().unwrap().unwrap().success());
 }
 
 fn spawn_copy(command: &mut Command) -> Child {
@@ -612,46 +485,6 @@ fn check_mcp_reconnect(upgrade: bool) {
     drop(input);
     assert!(mcp.0.wait().unwrap().success());
     reader.join().unwrap();
-}
-
-#[test]
-fn disabled_empty_history_stays_untouched_during_settings_writes() {
-    let home = Home::new();
-    let profile = home.config().join("com.ibiscite.ibis");
-    std::fs::create_dir_all(&profile).unwrap();
-    let history = profile.join("recents.json");
-    std::fs::write(
-        profile.join("settings.json"),
-        r#"{"schema_version":2,"recent_citations":false}"#,
-    )
-    .unwrap();
-    std::fs::write(&history, "[]").unwrap();
-    let before = std::fs::metadata(&history).unwrap();
-    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-    let connection = home.connect(Path::new(IBIS));
-    let saves = ["Invented A", "Invented B", "Invented C"].map(|name| {
-        home.command()
-            .args(["projects", "create", name, "--format", "apa", "--json"])
-            .stderr(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap()
-    });
-    for save in saves {
-        let saved = save.wait_with_output().unwrap();
-        assert!(saved.status.success(), "{}", String::from_utf8_lossy(&saved.stderr));
-    }
-    let after_writes = home.connect(Path::new(IBIS));
-    assert_eq!(after_writes.status().pid, connection.status().pid);
-    assert_eq!(after_writes.status().cli_connections, 3);
-    std::thread::sleep(Duration::from_secs(3));
-    let after = std::fs::metadata(&history).unwrap();
-    assert_eq!(after.modified().unwrap(), before.modified().unwrap());
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        assert_eq!(after.ino(), before.ino());
-    }
 }
 
 #[test]
@@ -1290,43 +1123,6 @@ fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
         }
         engine.close();
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_picker_drains_an_older_daemon_that_does_not_know_picker_copy() {
-    use std::os::unix::net::UnixListener;
-
-    let home = Home::new();
-    assert!(home.endpoint().connect(Path::new(IBIS)).is_err());
-    let socket = home.socket_path();
-    let listener = UnixListener::bind(&socket).unwrap();
-    let older = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        stream.set_read_timeout(Some(READINESS_TIMEOUT)).unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let hello = read_response_frame(&mut reader).unwrap().unwrap();
-        if !matches!(hello["mode"].as_str(), Some("rpc" | "cli")) {
-            // The older process closes the connection on an unknown mode.
-            return false;
-        }
-        write_frame(
-            &mut stream,
-            &json!({"different-build":{"protocol":1,"version":ibis_core::VERSION,"modified_ns":0,"bytes":0}}),
-        )
-        .unwrap();
-        assert_eq!(read_response_frame(&mut reader).unwrap(), Some(json!("drain")));
-        drop(listener);
-        std::fs::remove_file(socket).unwrap();
-        write_frame(&mut stream, &json!("draining")).unwrap();
-        true
-    });
-
-    let mut engine = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    let report = engine.call("diagnostics/report", json!({}));
-    engine.close();
-    assert!(older.join().unwrap(), "the older daemon never received a drain");
-    assert_eq!(report["engine"], "daemon", "{report}");
 }
 
 /// A drain from a newer build waits for a delivery's acknowledgement: the

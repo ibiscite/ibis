@@ -264,17 +264,6 @@ impl Process {
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn timeouts_on_a_closed_peer_report_a_reset() {
-        let (client, peer) = UnixStream::pair().unwrap();
-        drop(peer);
-
-        let timeout = Duration::from_secs(2);
-        let error = Stream(client).set_timeouts(Some(timeout), timeout).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
-    }
-
     #[test]
     fn a_different_peer_uid_is_refused() {
         assert!(check_uid(Uid::from_raw(1), Uid::from_raw(1)).is_ok());

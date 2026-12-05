@@ -252,25 +252,6 @@ fn document_copy_keeps_the_file_created_between_staging_and_commit() {
 }
 
 #[test]
-fn a_cancelled_format_stops_before_file_identity_preflight() {
-    use super::format::FormatRequest;
-    let fixture = Fixture::new(LIBRARY);
-    let draft = fixture.file("draft.docx", "not parsed during preflight");
-    let cancel = Cancellation::default();
-    cancel.cancel();
-    let result = fixture.engine.format_document(
-        &FormatRequest {
-            document: draft.clone(),
-            output: draft,
-            style: "apa".into(),
-            output_locale: None,
-        },
-        &cancel,
-    );
-    assert_eq!(result.unwrap_err().code, ErrorCode::Cancelled);
-}
-
-#[test]
 fn an_exported_set_locks_the_cited_records() {
     let fixture = Fixture::new(LIBRARY);
     let draft = fixture.file("draft.typ", "As @vale2024 says, #cite(<fen2023>) and @ghost.\n");

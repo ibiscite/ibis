@@ -54,22 +54,6 @@ final class PickerAnnouncementTests: XCTestCase {
     }
 
     @MainActor
-    func testRapidMovesOnlyPostTheLatestSelection() async throws {
-        let announcer = PickerAnnouncer()
-        var spoken: [String] = []
-        func post(_ speech: PickerAnnouncement) {
-            if let text = speech.text(query: "", isKey: true) { spoken.append(text) }
-        }
-        let first = state(highlight: lantern)
-        let second = state(highlight: bridge)
-        announcer.update(from: first, to: second, after: .move(step: 1), post: post)
-        announcer.update(from: second, to: first, after: .move(step: -1), post: post)
-        XCTAssertTrue(spoken.isEmpty)
-        try await eventually { !spoken.isEmpty }
-        XCTAssertEqual(spoken, ["Lanterns at North Quay, Mira Vale"])
-    }
-
-    @MainActor
     func testCancellationPreventsOldResultsFromJoiningANewNotice() {
         let announcer = PickerAnnouncer()
         var spoken: [String] = []

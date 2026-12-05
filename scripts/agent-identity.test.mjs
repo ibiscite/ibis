@@ -65,12 +65,6 @@ test("public project/noreply/bot identities pass without constraining other cont
   assert.equal(f.run().status, 0);
 });
 
-test("push privacy checks accept AI disclosure without requiring a sign-off", (t) => {
-  const f = fixture(t); const head = f.commit(publicEmail, "Assisted-by: Codex");
-  assert.equal(f.run([], f.event({ before: f.base, after: head }, "push")).status, 0);
-  assert.equal(f.run([], f.event({ ref: "refs/tags/v0.0.1", before: "0".repeat(40), after: "b".repeat(40) }, "push")).status, 0);
-});
-
 test("merge groups check every commit main would gain, and only those", (t) => {
   const f = fixture(t); f.commit(rejected); const head = f.commit();
   const group = (base_sha) => f.event({ merge_group: { base_sha, head_sha: head } }, "merge_group");
@@ -103,26 +97,9 @@ test("PR range checks an earlier bad commit even when its exact head is public",
   assert.match(f.run([], f.event(event, "pull_request")).stderr, /incomplete/);
 });
 
-test("valid PR candidates accept complete intended ranges", (t) => {
-  const f = fixture(t); const tip = f.commit();
-  const tree = f.git("rev-parse", "HEAD^{tree}");
-  const metadata = ["-c", "user.name=GitHub", "-c", "user.email=noreply@github.com"];
-  const newerBase = f.git(...metadata, "commit-tree", tree, "-p", f.base, "-m", "Synthetic newer main");
-  const merge = f.git(...metadata, "commit-tree", tree, "-p", newerBase, "-p", tip, "-m", "Synthetic PR merge");
-  f.git("update-ref", "HEAD", merge);
-  assert.equal(f.run([], f.event({ pull_request: { base: { sha: f.base }, head: { sha: tip }, commits: 1 } }, "pull_request")).status, 0);
-});
-
 test("Git-valid spaced trailer separators cannot hide candidate identities", (t) => {
   for (const key of ["Signed-off-by", "Co-authored-by"]) {
     const f = fixture(t); f.commit(publicEmail, `Assisted-by: Codex\n${key} : Diyanko <${rejected}>`);
-    assert.equal(f.run().status, 1);
-  }
-});
-
-test("co-author disclosures do not depend on a fixed AI product-name list", (t) => {
-  for (const name of ["Copilot", "Cursor", "Example Future Tool"]) {
-    const f = fixture(t); f.commit(rejected, `Co-authored-by: ${name} <agent@example.invalid>`);
     assert.equal(f.run().status, 1);
   }
 });

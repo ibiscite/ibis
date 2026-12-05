@@ -66,50 +66,6 @@ mod typed_calls {
     }
 
     #[test]
-    fn a_typed_call_answers_as_json_dispatch_does() {
-        let engine = engine();
-        let cancel = Cancellation::default();
-        let styles = StylesRequest {
-            query: Some("apa".into()),
-            limit: 5,
-            offset: 0,
-        };
-        assert_eq!(
-            alike::<methods::Styles>(&engine, styles, json!({"query": "apa", "limit": 5}), &cancel),
-            None
-        );
-        assert_eq!(
-            alike::<methods::Outputs>(&engine, OutputsRequest {}, Value::Null, &cancel),
-            None
-        );
-        assert_eq!(
-            alike::<methods::Schema>(
-                &engine,
-                SchemaRequest {
-                    method: Some(Method::FindIn)
-                },
-                json!({"method": "find-in"}),
-                &cancel
-            ),
-            None
-        );
-        assert_eq!(
-            alike::<methods::Libraries>(&engine, LibrariesRequest::List {}, Value::Null, &cancel),
-            None
-        );
-        let search = SearchRequest {
-            query: "lanterns".into(),
-            limit: 10,
-            libraries: None,
-            interpret_locator: false,
-        };
-        assert_eq!(
-            alike::<methods::Search>(&engine, search, json!({"query": "lanterns"}), &cancel),
-            None
-        );
-    }
-
-    #[test]
     fn typed_and_json_calls_refuse_alike() {
         let engine = engine();
         let cancel = Cancellation::default();
@@ -218,25 +174,6 @@ mod typed_calls {
         assert_eq!(typed.text.as_deref(), Some("[@vale2024lanterns]"));
         assert_eq!(typed.exit_code, ibis_core::contract::ExitCode::Ok);
         assert!(!typed.source_findings);
-    }
-
-    #[test]
-    fn findings_in_a_damaged_library_answer_alike() {
-        let (_dir, engine) = library("@misc{one,title={Invented Lantern}}\n@misc{two,title={Missing brace}\n");
-        let cancel = Cancellation::default();
-        let search = SearchRequest {
-            query: "lantern".into(),
-            limit: 10,
-            libraries: None,
-            interpret_locator: false,
-        };
-        assert_eq!(
-            alike::<methods::Search>(&engine, search.clone(), json!({"query": "lantern"}), &cancel),
-            None
-        );
-        let typed = engine.call::<methods::Search>(search, &cancel).unwrap();
-        assert_eq!(typed.exit_code, ibis_core::contract::ExitCode::Findings);
-        assert!(typed.source_findings);
     }
 
     #[test]

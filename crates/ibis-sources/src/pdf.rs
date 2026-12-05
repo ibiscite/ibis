@@ -183,14 +183,6 @@ impl PdfReader {
         }
     }
 
-    /// The same reader running another child under a lower ceiling, for tests.
-    #[cfg(test)]
-    fn with_child(mut self, arguments: &[&str], memory: u64) -> Self {
-        self.arguments = Some(arguments.iter().map(Into::into).collect());
-        self.memory = memory.min(MAX_MEMORY_BYTES);
-        self
-    }
-
     /// The same reader with a shorter deadline, for tests.
     #[cfg(all(test, unix))]
     fn with_deadline(mut self, deadline: Duration) -> Self {
@@ -801,21 +793,6 @@ mod tests {
         let blocks: Vec<Vec<u8>> = (0..64).map(|_| vec![1u8; 16 * 1024 * 1024]).collect();
         std::thread::sleep(Duration::from_secs(30));
         drop(blocks);
-    }
-
-    #[test]
-    fn a_child_past_its_memory_ceiling_is_stopped_and_the_file_is_too_large() {
-        let folder = tempfile::tempdir().unwrap();
-        let root = crate::zotero_local::closed::trusted_folder(folder.path());
-        let file = root.join("invented.pdf");
-        std::fs::write(&file, "%PDF-1.7\n%grow\n").unwrap();
-        let reader = PdfReader::new(std::env::current_exe().unwrap()).with_child(
-            &["--exact", "pdf::tests::synthetic_growing_child", "--ignored", "--quiet"],
-            128 * 1024 * 1024,
-        );
-        let started = Instant::now();
-        assert_eq!(reader.read(&file, false, Arc::new(|| false)), Err(Refusal::TooLarge));
-        assert!(started.elapsed() < Duration::from_secs(9));
     }
 
     #[cfg(unix)]

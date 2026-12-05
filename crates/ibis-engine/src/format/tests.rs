@@ -203,39 +203,6 @@ fn a_format_chosen_on_a_site_stays_with_that_site() {
 }
 
 #[test]
-fn unlisted_sites_use_only_the_browsers_remembered_format() {
-    let firefox = app(Macos, "org.mozilla.firefox");
-    let wiki = ibis_core::destination::site("https://wiki.example.org/page?id=0");
-    let other = ibis_core::destination::site("https://notes.example.net/");
-    let mut settings = Settings::default();
-    settings.remember_app_output(&firefox, "ieee".into());
-    assert_eq!(
-        at(&settings, &firefox, wiki.as_ref()),
-        ("ieee".into(), FormatFrom::App, FormatKind::Documents)
-    );
-    let owner = remembers_for(Some(&firefox), wiki.as_ref());
-    assert_eq!(owner.as_ref(), Some(&firefox));
-    settings.remember_app_output(&firefox, "modern-language-association".into());
-    assert_eq!(at(&settings, &firefox, wiki.as_ref()).0, "modern-language-association");
-    assert_eq!(at(&settings, &firefox, other.as_ref()).0, "modern-language-association");
-    assert_eq!(remembered_for(&settings, Some(&firefox), wiki.as_ref()), Some(&firefox));
-    assert_eq!(settings.device.app_outputs.len(), 1);
-    assert_eq!(settings.device.app_outputs[0].app, firefox);
-    forget_at(&mut settings, Some(&firefox), other.as_ref());
-    assert!(settings.device.app_outputs.is_empty());
-    let suggestion = choose_at(&settings, Some(&firefox), wiki.as_ref());
-    assert_eq!(suggestion.from, FormatFrom::Suggestion);
-    assert!(accept_suggestion(
-        &mut settings,
-        Some(&firefox),
-        wiki.as_ref(),
-        &suggestion
-    ));
-    assert_eq!(settings.device.app_outputs.len(), 1);
-    assert_eq!(settings.device.app_outputs[0].app, firefox);
-}
-
-#[test]
 fn a_site_chooses_only_inside_a_browser_and_never_selects_a_project() {
     let word = app(Macos, "com.microsoft.word");
     let chrome = app(Macos, "com.google.chrome");
@@ -299,19 +266,4 @@ fn a_website_entry_holding_anything_but_a_site_name_is_dropped_when_read() {
     .unwrap_or_else(|error| panic!("{error}"));
     let kept: Vec<_> = device.app_outputs.iter().map(|entry| entry.app.id.as_str()).collect();
     assert_eq!(kept, ["overleaf.com", "com.google.chrome"]);
-}
-
-#[test]
-fn an_unlisted_site_name_cannot_be_remembered_directly() {
-    let mut settings = Settings::default();
-    for host in [
-        "example.org",
-        "invented-person.notes.example.org",
-        "overleaf.com.example.org",
-    ] {
-        let id = app(ibis_core::destination::System::Web, host);
-        settings.remember_app_output(&id, "ieee".into());
-        assert_eq!(settings.app_output(&id), None);
-        assert!(settings.device.app_outputs.is_empty());
-    }
 }

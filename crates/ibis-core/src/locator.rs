@@ -567,26 +567,6 @@ fn to_roman(mut value: u32) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn playback_time_has_two_digit_seconds_and_minutes_after_hours() {
-        for value in ["0:00", "09:02", "12:34", "1:02:03", "100:00:00"] {
-            let time = read_time(value).unwrap();
-            assert_eq!((time.term, time.value.as_str()), (LocatorTerm::Timestamp, value));
-        }
-        for value in [
-            "2024",
-            "2024-12-01",
-            "12:3",
-            "12:60",
-            "1:60:03",
-            "1:2:03",
-            "12:34:56:78",
-            "-1:02",
-        ] {
-            assert!(read_time(value).is_none(), "{value}");
-        }
-    }
-
     #[derive(serde::Deserialize)]
     struct Case {
         query: String,

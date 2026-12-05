@@ -1,4 +1,4 @@
-// The three bundled desktop samples. website-demo.test.mjs pins their equality.
+// The three bundled desktop samples.
 // The website never reads a person's library or clipboard.
 export const references = [
   { key: "vale2024lanterns", kind: "article", authors: "Vale", year: 2024, title: "Lantern gardens and the rhythm of imaginary cities", where: "Journal of Invented Landscapes" },

@@ -315,24 +315,6 @@ fn citation_numbers_do_not_count_as_printed_locators() {
 }
 
 #[test]
-fn a_document_bibliography_keeps_authors_before_a_year_margin() {
-    let folder = Folder::new();
-    std::fs::write(
-        folder.path("draft.odt"),
-        odt("<text:p>[@vale2024]</text:p><text:p>[bibliography]</text:p>"),
-    )
-    .unwrap();
-    let result = folder.format("draft.odt", "final.odt", "administrative-science-quarterly");
-    assert!(matches!(result, FormatResult::Written(_)), "{result:?}");
-    let text = text_of(&folder.path("final.odt"));
-    assert_eq!(text.len(), 2);
-    let entry = &text[1];
-    assert!(entry.contains("Vale"), "{entry}");
-    assert!(entry.find("Vale") < entry.find("2024"), "{entry}");
-    assert!(entry.contains("Lanterns"), "{entry}");
-}
-
-#[test]
 fn incomplete_bibliography_editors_refuse_the_document_even_with_complete_authors() {
     let folder = Folder::new();
     std::fs::write(

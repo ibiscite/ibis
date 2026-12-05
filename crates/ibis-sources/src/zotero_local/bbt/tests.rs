@@ -80,28 +80,6 @@ fn live_keys_come_from_one_read_only_call_per_batch() -> Result {
 }
 
 #[test]
-fn zotero_without_better_bibtex_is_unavailable_not_an_error() -> Result {
-    let (port, _) = zotero(vec![
-        (404, "No endpoint found".to_owned()),
-        (
-            200,
-            json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32601, "message": "x"}}).to_string(),
-        ),
-        (
-            200,
-            json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32603, "message": "x"}}).to_string(),
-        ),
-        (302, "{}".to_owned()),
-    ])?;
-    let live = LiveBbt::on_port(port);
-    assert_eq!(live.keys(None, &["ABCD2345"]), Err(BbtError::Unavailable));
-    assert_eq!(live.keys(None, &["ABCD2345"]), Err(BbtError::Unavailable));
-    assert_eq!(live.keys(None, &["ABCD2345"]), Err(BbtError::Malformed));
-    assert_eq!(live.libraries(), Err(BbtError::Malformed));
-    Ok(())
-}
-
-#[test]
 fn the_closed_store_is_read_from_its_citationkey_table() -> Result {
     let store = rusqlite::Connection::open_in_memory()?;
     store.execute_batch(

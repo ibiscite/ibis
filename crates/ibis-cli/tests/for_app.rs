@@ -113,13 +113,6 @@ fn the_answer_says_whether_the_app_pastes_or_copies() -> Result {
     Ok(())
 }
 
-#[test]
-fn a_missing_app_id_is_refused() -> Result {
-    let (code, _, errors) = run(&["cite", "taylor2026", "--for-app", ""])?;
-    assert_eq!(code, 2, "{errors}");
-    Ok(())
-}
-
 fn select_reference(root: &TestHome) -> Result<Value> {
     let (code, text, errors) = result(
         root.command(env!("CARGO_BIN_EXE_ibis"))

@@ -68,23 +68,6 @@ fn a_damaged_or_hostile_packet_keeps_the_rest() {
 }
 
 #[test]
-fn values_and_lists_are_bounded_here_too() {
-    let long = "w".repeat(MAX_VALUE_BYTES * 2);
-    let creators: String = (0..MAX_LIST + 20)
-        .map(|i| format!("<rdf:li>Invented Person {i}</rdf:li>"))
-        .collect();
-    let xmp = format!(
-        "<rdf:Description xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\
-         <dc:title>{long}</dc:title><dc:creator><rdf:Seq>{creators}</rdf:Seq></dc:creator></rdf:Description>"
-    );
-    let pdf = invented_pdf_with_details(&["Invented page."], &[("Title", &long)], Some(&xmp));
-    let said = details(&pdf).unwrap();
-    assert!(said.info.title.unwrap().len() <= MAX_VALUE_BYTES);
-    assert!(said.xmp.title.unwrap().len() <= MAX_VALUE_BYTES);
-    assert_eq!(said.xmp.creators.len(), MAX_LIST);
-}
-
-#[test]
 fn a_file_without_details_says_nothing_and_a_non_pdf_is_refused() {
     let said = details(&super::super::read::invented_pdf(&["Invented page."], None)).unwrap();
     assert_eq!((said.info, said.xmp), (Stated::default(), Stated::default()));

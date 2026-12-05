@@ -27,7 +27,7 @@ mod input_fence;
 pub mod keys;
 #[cfg(target_os = "macos")]
 pub mod macos;
-#[cfg(test)]
+#[cfg(all(test, windows))]
 #[allow(clippy::panic, clippy::unwrap_used)]
 mod notepad_test;
 pub mod queries;

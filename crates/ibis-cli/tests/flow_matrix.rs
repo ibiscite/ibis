@@ -1,21 +1,19 @@
 //! The flow matrix: what a researcher does with the picker over several
 //! summons (first run, switching apps and formats, changing or editing the
-//! library, Zotero starting, quitting or sharing, typing fast, Escape, page
+//! library, typing fast, Escape, page
 //! shorthand, several references, undo, an engine restart, a large library),
 //! driven through the real private engine a shell starts (`ibis
 //! __picker_stdio`) in a private home. Each cell records what the person sees:
 //! the rows, the notice and the delivered text.
 //!
 //! The table goes to `target/matrix/flows.md`; see `matrix/mod.rs`. Zotero
-//! cells serve an invented library on Zotero's own port, so they run only
-//! where nothing else holds it. Every record is invented.
+//! cells are in the setup matrix. Every record is invented.
 #![cfg(test)]
 
 mod matrix;
 
 use ibis_engine::protocol::{read_response_frame, write_frame};
 use ibis_engine::test_support::TestHome;
-use matrix::zotero::{Zotero, hold_closed, zotero_item};
 use matrix::{Known, Matrix, Outcome};
 use serde_json::{Value, json};
 use std::io::BufReader;
@@ -678,151 +676,6 @@ fn large_library(matrix: &mut Matrix) {
     );
 }
 
-fn zotero(matrix: &mut Matrix) {
-    let setup = "Zotero";
-    let items = || vec![zotero_item("VALEK234", "vale2024", "Lanterns at the Edge of Maps")];
-    let Some(server) = Zotero::start_on(23119, items(), None) else {
-        matrix.push(
-            setup,
-            "picker",
-            "every Zotero flow",
-            "",
-            Outcome::Unsupported("not run: something on this computer holds Zotero's port"),
-        );
-        return;
-    };
-    let home = TestHome::new().unwrap();
-    let mut picker = Picker::start(&home);
-    let chosen = picker.call("settings/change", json!({"operation":"choose-zotero"}));
-    matrix.check(
-        setup,
-        "settings",
-        "choose Zotero while it runs",
-        "",
-        if chosen["result"].is_object() {
-            Ok(())
-        } else {
-            Err(chosen.to_string())
-        },
-    );
-    picker.open(VS_CODE, None, false);
-    let open = picker.typed("vale");
-    matrix.check(
-        setup,
-        "picker",
-        "cite from Zotero",
-        &seen(&open),
-        expect(&open, "preview: [@vale2024]", "the Zotero item"),
-    );
-    let mut odd = server.unexpected.lock().unwrap().clone();
-    drop(server);
-    let not_run = |matrix: &mut Matrix| {
-        matrix.push(
-            setup,
-            "picker",
-            "the rest",
-            "",
-            Outcome::Unsupported("not run: something took Zotero's port"),
-        );
-    };
-    // Held closed at once, so no real Zotero can answer in its place.
-    let Some(closed_port) = hold_closed() else {
-        return not_run(matrix);
-    };
-    picker.open(VS_CODE, None, false);
-    let quit = picker.typed("vale");
-    matrix.check(
-        setup,
-        "picker",
-        "Zotero quit between summons",
-        &seen(&quit),
-        expect(&quit, "preview: [@vale2024]", "the last read kept"),
-    );
-    if !seen(&quit).contains("notice") && !seen(&quit).contains("status") {
-        matrix.confusing("nothing says Zotero has quit and these are the last references read");
-    }
-    let delivered = picker.deliver(&quit);
-    matrix.check(
-        setup,
-        "picker",
-        "Return after Zotero quit",
-        &seen(&delivered),
-        expect(&delivered, "delivered: [@vale2024]", "the citation"),
-    );
-    drop(picker);
-    let mut picker = Picker::start(&home);
-    picker.open(VS_CODE, None, false);
-    let closed = picker.typed("vale");
-    matrix.check(
-        setup,
-        "picker",
-        "Zotero closed when the engine starts",
-        &seen(&closed),
-        // macOS says no library is found; Windows that a closed Zotero's
-        // library cannot be read.
-        if ["No Zotero library was found", "cannot be read while it is closed"]
-            .iter()
-            .any(|said| seen(&closed).contains(said))
-        {
-            Ok(())
-        } else {
-            Err("expected the picker to say Zotero is closed".into())
-        },
-    );
-    drop(closed_port);
-    let Some(server) = Zotero::start_on(23119, items(), None) else {
-        return not_run(matrix);
-    };
-    picker.open(VS_CODE, None, false);
-    let started = picker.typed("vale");
-    matrix.check(
-        setup,
-        "picker",
-        "Zotero started between summons",
-        &seen(&started),
-        expect(&started, "preview: [@vale2024]", "the Zotero item"),
-    );
-    server.sharing_off.store(true, std::sync::atomic::Ordering::Relaxed);
-    drop(picker);
-    let mut picker = Picker::start(&home);
-    picker.open(VS_CODE, None, false);
-    let off = picker.typed("vale");
-    matrix.check(
-        setup,
-        "picker",
-        "sharing turned off",
-        &seen(&off),
-        if seen(&off).contains("Allow other applications") || seen(&off).contains("shar") {
-            Ok(())
-        } else {
-            Err("expected how to turn sharing on".into())
-        },
-    );
-    server.sharing_off.store(false, std::sync::atomic::Ordering::Relaxed);
-    picker.open(VS_CODE, None, false);
-    let on = picker.typed("vale");
-    matrix.check(
-        setup,
-        "picker",
-        "sharing turned on mid-session, next summon",
-        &seen(&on),
-        expect(&on, "preview: [@vale2024]", "the Zotero item"),
-    );
-    odd.extend(server.unexpected.lock().unwrap().iter().cloned());
-    let odd = odd.join("; ");
-    matrix.check(
-        setup,
-        "fake Zotero",
-        "only Zotero's own requests",
-        &odd,
-        if odd.is_empty() {
-            Ok(())
-        } else {
-            Err("unexpected requests".into())
-        },
-    );
-}
-
 #[test]
 fn flow_matrix() {
     let mut matrix = Matrix::default();
@@ -843,6 +696,5 @@ fn flow_matrix() {
     typing(&mut matrix);
     restart(&mut matrix);
     large_library(&mut matrix);
-    zotero(&mut matrix);
     matrix.finish("flows", KNOWN);
 }

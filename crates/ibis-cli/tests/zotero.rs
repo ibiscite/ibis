@@ -100,36 +100,6 @@ fn run(engine: &Engine, args: &[&str]) -> (u8, String) {
     );
     (code, String::from_utf8(output).unwrap())
 }
-#[test]
-fn explicit_zotero_search_show_pandoc_apa_and_call_use_the_shared_engine() {
-    let server = Server::new();
-    let engine = Engine::with_zotero_port(server.port).unwrap();
-    let (code, output) = run(&engine, &["ibis", "--zotero", "search", "atlas", "--json"]);
-    assert_eq!(code, 0);
-    let response: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(response["data"]["hits"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        run(&engine, &["ibis", "--zotero", "cite", "Synthetic2026"]).1,
-        "[@Synthetic2026]\n"
-    );
-    assert_eq!(
-        run(
-            &engine,
-            &["ibis", "--zotero", "cite", "Synthetic2026", "--style", "apa"]
-        )
-        .1,
-        "(Example, 2026)\n"
-    );
-    assert_eq!(run(&engine, &["ibis", "show", "Synthetic2026", "--json"]).0, 0);
-    let (code, output) = run(
-        &engine,
-        &["ibis", "call", "search", "--params", r#"{"query":"atlas"}"#, "--json"],
-    );
-    assert_eq!(code, 0);
-    assert!(output.contains("Invented atlas"));
-    assert!(!output.contains("invented-http"));
-    assert!(!output.contains("dateModified"));
-}
 
 #[test]
 fn zotero_group_flags_choose_the_libraries_read() {

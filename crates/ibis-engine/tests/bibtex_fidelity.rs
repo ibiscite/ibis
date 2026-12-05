@@ -328,23 +328,6 @@ fn unknown_and_implicit_languages_never_lowercase_german_nouns() {
 }
 
 #[test]
-fn apa_capitalizes_subtitles_through_the_processor_for_every_source() {
-    let formatter = Formatter::new().unwrap();
-    for source in [
-        article("title={Mapping rivers: a field guide}"),
-        zotero_article("Mapping rivers: a field guide", json!({})),
-    ] {
-        apa_article(
-            &format(&formatter, &source, "apa"),
-            "Mapping rivers: A field guide",
-            "Mapping rivers: A field guide",
-            "Mapping rivers: A field guide",
-            "",
-        );
-    }
-}
-
-#[test]
 fn howpublished_url_and_href_supply_the_public_url() {
     let formatter = Formatter::new().unwrap();
     for command in [

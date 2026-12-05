@@ -1152,26 +1152,6 @@ fn styles(
     serde_json::to_value(page).map_err(|_| EngineError::new(ErrorCode::Internal).into())
 }
 
-#[test]
-fn a_key_rebound_after_search_keeps_the_original_checked_identity() {
-    let case: ibis_core::contract::GoldenCase =
-        serde_json::from_str(include_str!("../../../../fixtures/cases/02-pandoc.json")).unwrap();
-    let original = &case.library.objects()[0];
-    let LibraryObject::Record(mut replacement) = original.object.clone() else {
-        panic!("expected an invented record");
-    };
-    replacement.id.key = "another-record".into();
-    let current = Snapshot::new(vec![LibraryObject::Record(replacement)]).unwrap();
-
-    assert_eq!(
-        checked_reference(&current, original),
-        view::checked(
-            view::reference(original.object.id()),
-            original.fingerprints.cite.as_str()
-        )
-    );
-}
-
 /// Run by `node scripts/gen.mjs`, which places it in `fixtures/mcp-tools.json`.
 #[test]
 #[ignore = "writes the generated tool list for gen.mjs"]

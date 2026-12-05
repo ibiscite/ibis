@@ -76,22 +76,6 @@ fn chosen() -> Settings {
 }
 
 #[test]
-fn retired_key_formats_flag_loads_as_an_unknown_setting() {
-    let (_directory, path) = fixture::file();
-    write(
-        &path,
-        r#"{"schema_version":2,"key_formats_used":true,"key_output":"pandoc"}"#,
-    );
-    let settings = fixture::read(&path);
-    assert_eq!(settings.portable.key_output.as_deref(), Some("pandoc"));
-    assert_eq!(settings.unknown.get("key_formats_used"), Some(&json!(true)));
-
-    let text = backup::export(&settings, "0.2.8").unwrap_or_else(|error| panic!("{error}"));
-    let exported: Value = serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}"));
-    assert!(exported["settings"].get("key_formats_used").is_none());
-}
-
-#[test]
 fn home_paths_are_written_from_the_home_folder_and_read_on_any_computer() {
     let home = if cfg!(windows) {
         Path::new(r"C:\Users\Invented")

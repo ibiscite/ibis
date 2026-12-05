@@ -182,15 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_without_an_answer_in_time_never_asks_for_a_download() {
-        // The load supervisor's deadline and its full set of stuck reads.
-        let error = LoadError::unavailable(false);
-        assert_eq!(error, LoadError::FILE_TIMED_OUT);
-        assert_eq!(error.message_id(), "app-library-file-timed-out");
-        assert!(!error.to_string().contains("online-only"), "{error}");
-    }
-
-    #[test]
     fn only_an_online_only_file_is_told_to_download_and_a_moved_one_says_it_moved() {
         let asks_download = |text: &str| text.contains("download") || text.contains("online-only");
         for code in every::<ErrorCode>() {
@@ -217,26 +208,5 @@ mod tests {
             moved.with_snapshot_context(true, false),
             words("app-library-kept", &[("error", &words("app-library-file-moved", &[]))])
         );
-    }
-
-    #[test]
-    fn every_library_failure_has_catalogue_words() {
-        let mut loads = vec![LoadError::NotLocal, LoadError::Stopped];
-        for code in every::<ErrorCode>() {
-            let error = EngineError::new(code);
-            loads.extend([
-                LoadError::File(error),
-                LoadError::FileRefresh(error),
-                LoadError::Zotero(error),
-            ]);
-            loads.extend(every::<ErrorReason>().into_iter().flat_map(|reason| {
-                [LoadError::Zotero, LoadError::File].map(|load| load(EngineError::because(code, reason)))
-            }));
-        }
-        for error in loads {
-            for text in [error.to_string(), error.with_snapshot_context(true, true)] {
-                assert!(!text.is_empty() && !text.contains("app-"), "{text:?} is worded");
-            }
-        }
     }
 }

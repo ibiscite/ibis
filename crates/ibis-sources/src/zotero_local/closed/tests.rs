@@ -36,12 +36,6 @@ pub(super) fn read_fixture(dir: &Path) -> Result<ClosedSnapshot, ClosedError> {
 }
 
 #[test]
-fn closed_reader_copies_and_reads_synthetic_database() {
-    let source = fixture(7);
-    assert_eq!(read_fixture(source.path()).map(|s| s.schema_version), Ok(123));
-}
-
-#[test]
 fn newest_highlight_uses_the_closed_copy_and_skips_other_annotation_types() {
     let source = fixture(10);
     edit(

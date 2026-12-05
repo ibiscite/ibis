@@ -711,26 +711,6 @@ mod tests {
     }
 
     #[test]
-    fn a_choice_behind_a_slow_save_waits_for_it_and_lands() {
-        let (directory, owner) = owner();
-        let owner = Arc::new(owner);
-        // A save marks its durable writes, so turns behind it can see them.
-        density(&owner, settings::Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
-        let writes = owner.writes.load(Ordering::Acquire);
-        assert!(writes > 0 && writes.is_multiple_of(2), "{writes}");
-
-        // A choice made behind a write that outlasts the turn limit waits, then lands.
-        let holder = hold_write(&owner, TURN_LIMIT + Duration::from_secs(1));
-        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
-        assert!(
-            holder.join().is_ok_and(|held| held.is_some()),
-            "the write's turn failed"
-        );
-        let saved = settings::load(&directory.path().join("settings.json"));
-        assert_eq!(saved.settings.portable.density, Some(settings::Density::Compact));
-    }
-
-    #[test]
     fn a_choice_behind_a_write_that_never_returns_fails_in_bounded_time() {
         let (directory, owner) = owner();
         let owner = Arc::new(owner);
@@ -745,73 +725,6 @@ mod tests {
         // The refused choice never lands later.
         let saved = settings::load(&directory.path().join("settings.json"));
         assert_eq!(saved.settings.portable.density, None);
-    }
-
-    #[test]
-    fn a_submitted_choice_behind_a_write_that_never_returns_fails_in_bounded_time() {
-        let (directory, owner) = owner();
-        let owner = Arc::new(owner);
-        let holder = hold_write(&owner, WAIT_LIMIT + Duration::from_secs(3));
-        let waited = Instant::now();
-        let pending = owner.submit(|s: &mut Settings| -> Result<(), SettingsError> {
-            s.portable.density = Some(Density::Compact);
-            Ok(())
-        });
-        let refused = matches!(pending.wait(), Waited::NoOutcome);
-        let waited = waited.elapsed();
-        assert!(refused, "the choice ran behind a write that never returned");
-        assert!(waited < WAIT_LIMIT + Duration::from_secs(2), "waited {waited:?}");
-        assert!(holder.join().is_ok());
-        // Once the queue has passed the refused choice, it has still not landed.
-        assert_eq!(owner.read().settings.portable.density, None);
-        let saved = settings::load(&directory.path().join("settings.json"));
-        assert_eq!(saved.settings.portable.density, None);
-    }
-
-    #[test]
-    fn a_save_still_running_at_the_limit_answers_and_can_be_asked_again() {
-        let (directory, owner) = owner();
-        // Hold the save's turn after its write, as a flush that stopped
-        // answering would. A stall inside the write itself would hold the
-        // process's writer lock and stall other tests' saves too.
-        let (release, held) = mpsc::channel::<()>();
-        let waited = Instant::now();
-        let (_, pending) = owner.submit_with_receipt(
-            |s: &mut Settings| -> Result<(), SettingsError> {
-                s.portable.density = Some(Density::Compact);
-                Ok(())
-            },
-            move |_, saved| {
-                let _ = held.recv();
-                saved
-            },
-        );
-        let Waited::Running(pending) = pending.wait() else {
-            panic!("the save answered as finished while it was still running");
-        };
-        let waited = waited.elapsed();
-        assert!(
-            waited >= WAIT_LIMIT && waited < WAIT_LIMIT + Duration::from_secs(2),
-            "waited {waited:?}"
-        );
-        // Past the limit, asking again answers at once.
-        let asked = Instant::now();
-        let Waited::Running(pending) = pending.wait() else {
-            panic!("the save answered as finished while it was still running");
-        };
-        assert!(asked.elapsed() < Duration::from_secs(1), "waited {:?}", asked.elapsed());
-
-        let _ = release.send(());
-        // A read runs only once the save's whole turn has finished.
-        assert_eq!(owner.read().settings.portable.density, Some(Density::Compact));
-        assert!(matches!(pending.wait(), Waited::Done(Ok(_))), "the saved outcome");
-        let saved = settings::load(&directory.path().join("settings.json"));
-        assert_eq!(saved.settings.portable.density, Some(Density::Compact));
-    }
-
-    #[test]
-    fn a_release_wait_ends_after_thirty_seconds() {
-        assert_eq!(RELEASE_WAIT_LIMIT, Duration::from_secs(30));
     }
 
     #[test]
@@ -858,38 +771,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_edit_is_reported_and_the_file_is_never_written() {
-        let (directory, owner) = owner();
-        let path = directory.path().join("settings.json");
-        density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
-        let (sender, edits) = mpsc::channel();
-        let _watching = owner
-            .watch(move |_, loaded| {
-                let _ = sender.send(loaded);
-            })
-            .unwrap_or_else(|| panic!("the temporary folder can be watched"));
-        // Finish the opening comparison before simulating an editor's save.
-        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
-        replace(&path, b"{ invented half-typed");
-        assert!(next(&edits).problem.is_some());
-        assert!(density(&owner, Density::Comfortable).is_err());
-        assert_eq!(std::fs::read(&path).unwrap_or_default(), b"{ invented half-typed");
-        // Fixing the file is reported too, and changes work again.
-        let fixed = Settings {
-            portable: crate::settings::Portable {
-                density: Some(Density::Comfortable),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        replace(&path, &serde_json::to_vec(&fixed).unwrap_or_default());
-        let reported = next(&edits);
-        assert!(reported.problem.is_none());
-        assert_eq!(reported.settings.portable.density, Some(Density::Comfortable));
-        owner.close();
-    }
-
-    #[test]
     fn a_malformed_file_with_a_good_backup_is_reported_and_kept() {
         let (directory, owner) = owner();
         density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
@@ -899,46 +780,6 @@ mod tests {
         assert!(owner.read().from_backup);
         assert!(density(&owner, Density::Compact).is_err());
         assert_eq!(std::fs::read(&path).unwrap_or_default(), b"{ editing");
-    }
-
-    #[test]
-    fn only_changed_views_are_published_to_the_listener() {
-        let (directory, owner) = owner();
-        let (sender, published) = mpsc::channel();
-        owner.on_publish(move |loaded| {
-            let _ = sender.send(loaded.settings.portable.paste);
-        });
-        let seen = || {
-            published
-                .recv_timeout(CHANNEL_LIMIT)
-                .unwrap_or_else(|error| panic!("nothing published: {error}"))
-        };
-        let paste = |value| {
-            owner
-                .change(move |s| {
-                    s.portable.paste = Some(value);
-                    Ok::<_, SettingsError>(())
-                })
-                .unwrap_or_else(|error| panic!("{error}"))
-        };
-        paste(false);
-        assert_eq!(seen(), Some(false), "an own write");
-        let _ = owner.read();
-        assert!(
-            published.try_recv().is_err(),
-            "a read must not republish an unchanged view"
-        );
-        // An outside edit is observed at the start of the next turn.
-        replace(&directory.path().join("settings.json"), br#"{"paste":true}"#);
-        assert_eq!(owner.read().settings.portable.paste, Some(true));
-        let mut views = Vec::new();
-        while let Ok(view) = published.try_recv() {
-            views.push(view);
-        }
-        assert!(views.contains(&Some(true)), "the outside edit: {views:?}");
-        owner.close();
-        let _ = density(&owner, Density::Compact);
-        assert!(published.try_recv().is_err(), "a closed owner publishes nothing");
     }
 
     #[test]

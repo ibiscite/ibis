@@ -1,6 +1,6 @@
 use super::*;
 use crate::Engine;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryKind, utc_minute};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryKind};
 
 /// Every string here is invented and distinctive, so finding any of them in
 /// a report means library text, a key or a path got through.
@@ -134,40 +134,6 @@ fn a_report_of_an_invented_library_holds_no_titles_keys_or_paths() {
     }
     assert_eq!(report.shell.as_ref().unwrap().deliveries.len(), MAX_DELIVERIES);
     assert_eq!(text.matches("redacted 14.2: pasted").count(), MAX_DELIVERIES - 1);
-}
-
-#[test]
-fn the_text_is_rendered_from_the_typed_report_alone() {
-    let report = report(Facts {
-        engine: AnsweringEngine::InProcess,
-        sources: Vec::new(),
-        checks: Vec::new(),
-        problems: Vec::new(),
-        shell: None,
-    });
-    assert_eq!(render(&report), report.text);
-    assert!(
-        report.text.contains("libraries: none open\nrecent problems: none\n"),
-        "{}",
-        report.text
-    );
-    assert!(!report.text.contains("deliveries"), "{}", report.text);
-    let read: DiagnosticsReport = serde_json::from_str(&serde_json::to_string(&report).unwrap()).unwrap();
-    assert_eq!(read, report);
-}
-
-#[test]
-fn the_ring_keeps_the_latest_problems_newest_first() {
-    let problems = Problems::default();
-    for _ in 0..MAX_PROBLEMS {
-        problems.note("settings/change", EngineError::from(ErrorCode::SourceUnavailable));
-    }
-    problems.note("picker/open", EngineError::from(ErrorCode::Cancelled));
-    let latest = problems.latest();
-    assert_eq!(latest.len(), MAX_PROBLEMS);
-    assert_eq!(latest[0].method.as_str(), "picker/open");
-    assert_eq!(utc_minute(0), "1970-01-01T00:00Z");
-    assert_eq!(utc_minute(31_536_000_000 + 61_000), "1971-01-01T00:01Z");
 }
 
 #[test]

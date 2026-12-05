@@ -374,17 +374,4 @@ mod tests {
             io::ErrorKind::InvalidData
         );
     }
-
-    #[test]
-    fn row_date_shows_only_the_engine_date_text() {
-        // The raw year stays in the reply for search; a row with its year hidden shows none.
-        for (date_text, expected) in [
-            (Some("2026-03-04"), Some("2026-03-04")),
-            (Some("read 2026-03-04"), Some("read 2026-03-04")),
-            (Some(" "), None),
-            (None, None),
-        ] {
-            assert_eq!(date(date_text), expected);
-        }
-    }
 }

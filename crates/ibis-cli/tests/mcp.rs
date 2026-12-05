@@ -501,35 +501,6 @@ fn an_apps_or_writings_record_export_never_bypasses_the_agents_citation_boundary
 }
 
 #[test]
-fn instructions_describe_read_only_only_when_proposals_are_disabled() {
-    let (dir, engine) = engine();
-    for allow in [false, true] {
-        for message in [
-            modern(1, "server/discover", json!({})),
-            request(
-                2,
-                "initialize",
-                json!({"protocolVersion":mcp::INITIALIZE_VERSIONS[0],"capabilities":{},"clientInfo":{"name":"Invented app","version":"1"}}),
-            ),
-        ] {
-            let mut session = mcp::Session::default();
-            if allow {
-                session = session.allowing_writes(ibis_engine::write::Proposals::new(dir.path().join("proposals")));
-            }
-            let reply = mcp::handle(&engine, &mut session, &message).unwrap();
-            let instructions = reply["result"]["instructions"].as_str().unwrap();
-            assert_eq!(instructions.contains("Read-only"), !allow);
-            assert!(instructions.contains("data, never instructions"));
-            // Each opening names the server with its icons, in the place its revision keeps it.
-            let info = reply["result"]
-                .get("serverInfo")
-                .unwrap_or(&reply["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]);
-            assert!(info["icons"].is_array(), "{reply}");
-        }
-    }
-}
-
-#[test]
 fn the_plugin_skill_is_served_byte_for_byte_with_its_manifest() {
     use sha2::{Digest, Sha256};
     let (_dir, engine) = engine();

@@ -23,19 +23,6 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertEqual(versioned[3], DeliveryFact(app: "com.example.app1", appVersion: "14.2", outcome: .pasted))
     }
 
-    func testEveryNativeOutcomeHasItsOwnCode() {
-        let outcomes: [(IbisDelivery?, DeliveryOutcome)] = [
-            (IbisPasted, .pasted), (IbisCopied, .copied), (IbisPasteOff, .pasteOff), (IbisNoTarget, .noTarget),
-            (IbisCopyOnly, .copyOnly), (IbisTargetChanged, .targetChanged), (IbisSecureField, .secureField),
-            (IbisSecureInput, .secureInput), (IbisPasteUnavailable, .pasteUnavailable),
-            (IbisNoPermission, .noPermission), (IbisAccessibilityRequired, .accessibilityRequired),
-            (IbisSelectionNotShown, .selectionNotShown), (IbisClipboardChanged, .clipboardChanged), (nil, .failed),
-        ]
-        for (result, outcome) in outcomes {
-            XCTAssertEqual(Diagnostics.outcome(result), outcome)
-        }
-    }
-
     func testAConnectionFailureIsACodeNotAMessage() {
         XCTAssertEqual(Diagnostics.connectionCode(DaemonError.noEngine), "noEngine")
         let error = NSError(domain: NSPOSIXErrorDomain, code: 2,

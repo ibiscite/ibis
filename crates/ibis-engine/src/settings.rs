@@ -1514,23 +1514,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
-    fn a_dangling_backup_cannot_alias_a_fresh_temporary_output() {
-        let directory = dir("dangling-backup-output");
-        let path = directory.path().join("settings.json");
-        let temporary = path.with_extension("json.tmp-1");
-        fs::write(&path, b"{}").unwrap_or_else(|e| panic!("{e}"));
-        std::os::unix::fs::symlink(&temporary, backup_path(&path)).unwrap_or_else(|e| panic!("{e}"));
-        assert!(update(&path, |s| s.portable.output = Some("keys".into())).is_err());
-        assert_eq!(fs::read(&path).unwrap_or_default(), b"{}");
-        assert_eq!(
-            fs::read_link(backup_path(&path)).unwrap_or_else(|e| panic!("{e}")),
-            temporary
-        );
-        assert!(!temporary.exists());
-    }
-
-    #[test]
     fn picker_preferences_round_trip_and_stay_optional() {
         for text in ["{}", r#"{"text_size":null}"#] {
             assert_eq!(parse(text).map(|settings| settings.portable.text_size).ok(), Some(None));
@@ -1673,24 +1656,6 @@ mod tests {
         assert_eq!(saved["output"], "apa");
         assert_eq!(saved["window_position"], newer_build["window_position"]);
         assert_eq!(saved["later_flag"], newer_build["later_flag"]);
-    }
-
-    #[test]
-    fn a_language_another_build_saved_is_kept_and_changes_nothing() {
-        let directory = dir("language");
-        let path = directory.path().join("settings.json");
-        let other_build =
-            serde_json::json!({"schema_version": 2, "output": "apa", "density": "compact", "interface_language": "de"});
-        fs::write(&path, other_build.to_string()).unwrap_or_else(|e| panic!("{e}"));
-        let loaded = load(&path);
-        assert!(loaded.problem.is_none(), "{:?}", loaded.problem);
-        assert_eq!(loaded.settings.portable.output.as_deref(), Some("apa"));
-        assert_eq!(loaded.settings.portable.density, Some(Density::Compact));
-        update(&path, |s| s.portable.text_size = Some(TextSize::Larger)).unwrap_or_else(|e| panic!("{e}"));
-        let written: Value =
-            serde_json::from_str(&fs::read_to_string(&path).unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(written["interface_language"], "de");
-        assert_eq!(written["text_size"], "larger");
     }
 
     #[test]

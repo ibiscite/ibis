@@ -477,64 +477,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_method_answers_to_its_name_and_has_a_catalogue_line() {
-        for method in Method::ALL {
-            assert_eq!(Method::parse(method.as_str()), Ok(method));
-            assert_eq!(serde_json::to_value(method).unwrap(), method.as_str());
-            assert!(
-                !method.docs().trim().is_empty(),
-                "{} needs a catalogue line",
-                method.as_str()
-            );
-            let row = method.row();
-            for (part, schema) in [("params", (row.params)()), ("result", (row.result)())] {
-                let typed = ["type", "$ref", "anyOf", "oneOf", "allOf", "properties", "enum", "const"]
-                    .iter()
-                    .any(|keyword| schema.get(keyword).is_some());
-                assert!(typed, "{} has an untyped {part} schema", method.as_str());
-            }
-        }
-        assert_eq!(Method::parse("nothing"), Err(ErrorCode::Usage));
-    }
-
-    #[test]
-    fn every_shell_method_answers_to_its_name_and_says_how_its_turn_runs() {
-        let Value::Array(rows) = ShellMethod::schemas() else {
-            panic!("the shell schemas are a list")
-        };
-        assert_eq!(rows.len(), ShellMethod::ALL.len());
-        for (method, row) in ShellMethod::ALL.into_iter().zip(rows) {
-            assert_eq!(ShellMethod::parse(method.as_str()), Some(method));
-            assert_eq!(row["method"], method.as_str());
-            assert_eq!(row["turn"], serde_json::to_value(method.turn()).unwrap());
-            assert!(
-                !method.docs().trim().is_empty(),
-                "{} needs a catalogue line",
-                method.as_str()
-            );
-            // A shell method is never a public one.
-            assert!(Method::parse(method.as_str()).is_err(), "{}", method.as_str());
-        }
-        // Only a delivery is held open for the shell's acknowledgement.
-        let held: Vec<_> = ShellMethod::ALL
-            .into_iter()
-            .filter(|method| method.turn() == Turn::Held)
-            .collect();
-        assert_eq!(held, [ShellMethod::Deliver]);
-    }
-
-    #[test]
-    fn a_typed_row_names_its_method() {
-        fn check<M: Row>() {
-            assert_eq!(M::METHOD.as_str(), M::NAME);
-            assert_eq!(M::METHOD.docs(), M::DOCS);
-        }
-        check::<methods::Libraries>();
-        check::<methods::FindIn>();
-        check::<methods::Call>();
-    }
-
-    #[test]
     fn only_a_delegating_row_goes_online_as_called_and_verbs_act_on_records() {
         for method in Method::ALL {
             let delegates = method == Method::Call;

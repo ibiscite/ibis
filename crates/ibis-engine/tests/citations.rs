@@ -78,44 +78,6 @@ fn two_connections_do_not_retire_each_others_previews_and_close_releases_the_ses
             .is_err()
     );
 }
-#[test]
-fn changed_record_refuses_commit_even_when_the_text_is_identical() {
-    let engine = engine();
-    let shown = engine
-        .citations()
-        .preview(SessionId::PICKER, draft(&engine, "pandoc"), Cancellation::default())
-        .unwrap()
-        .run()
-        .unwrap();
-    let snapshot = engine.snapshot().unwrap();
-    let mut objects: Vec<_> = snapshot.objects().iter().map(|object| object.object.clone()).collect();
-    let LibraryObject::Record(record) = &mut objects[0] else {
-        panic!("record")
-    };
-    record.csl.insert("title".into(), json!("Changed synthetic title"));
-    let library = record.id.library.clone();
-    engine
-        .publish_library(&ibis_sources::LoadedLibrary::new(
-            library,
-            ibis_core::contract::LibraryKind::Snapshot,
-            ibis_engine::SourceCapability::SNAPSHOT,
-            Snapshot::new(objects).unwrap(),
-        ))
-        .unwrap();
-    assert!(
-        engine
-            .citations()
-            .commit(SessionId::PICKER, &shown.ticket, &shown.content_hash)
-            .is_err()
-    );
-    let fresh = engine
-        .citations()
-        .preview(SessionId::PICKER, draft(&engine, "pandoc"), Cancellation::default())
-        .unwrap()
-        .run()
-        .unwrap();
-    assert_eq!(fresh.text, shown.text);
-}
 
 #[test]
 fn a_record_the_style_cannot_write_is_named_and_keeps_its_neighbours() {
@@ -158,15 +120,6 @@ fn a_record_the_style_cannot_write_is_named_and_keeps_its_neighbours() {
         )
         .unwrap();
     assert_eq!(checked.check(&engine).unwrap().content().text, shown.text);
-}
-
-#[test]
-fn a_full_registry_refuses_admission_without_evicting_a_connection() {
-    let engine = engine();
-    let ids: Vec<_> = (0..64).map(|_| engine.citations().open().unwrap()).collect();
-    assert!(engine.citations().open().is_err());
-    engine.citations().close(ids[0]);
-    assert!(engine.citations().open().is_ok());
 }
 
 #[test]

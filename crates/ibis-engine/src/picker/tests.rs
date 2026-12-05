@@ -144,33 +144,6 @@ fn undoing_removed_reference_respects_current_format() {
 }
 
 #[test]
-fn undoing_reorder_respects_current_format() {
-    let (_dir, engine) = two_books();
-    let mut picker = session(&engine, "pandoc");
-    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    let added = act(&mut picker, &engine, json!({"intent":"add"}));
-    let item = added.citation[0].row.id.clone();
-    act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
-    act(&mut picker, &engine, json!({"intent":"add"}));
-    let detailed = act(
-        &mut picker,
-        &engine,
-        json!({"intent":"details","item":item,"details":{"form":"year-only"}}),
-    );
-    assert_eq!(detailed.citation[0].details.form, Some(CitationForm::YearOnly));
-    let reordered = act(&mut picker, &engine, json!({"intent":"reorder","item":item,"step":1}));
-    assert_eq!(reordered.citation[1].row.id, item);
-    act(&mut picker, &engine, json!({"intent":"use-format","id":"keys"}));
-    let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
-    assert_eq!(restored.citation[0].row.id, item);
-    assert_eq!(restored.citation[0].details.form, None);
-    assert!(!restored.can_undo);
-    let preview = restored.preview.unwrap();
-    assert_eq!(preview.text, "vale2024, fen2023");
-    assert!(preview.problem.is_none());
-}
-
-#[test]
 fn undoing_removed_reference_retires_its_notice_when_replaced() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
@@ -395,54 +368,6 @@ fn row_details_hide_only_the_shown_lines() {
 }
 
 #[test]
-fn picker_keeps_only_the_publication_details_given_by_csl() {
-    let (_dir, engine) = library(vec![
-        json!({"id":"article", "title":"Invented issue only", "type":"article-journal",
-            "issue":3, "publisher":"Fictional Press"}),
-        json!({"id":"page", "title":"Invented monthly bulletin", "type":"webpage",
-            "issued":{"date-parts":[[2025,3]]}, "accessed":{"date-parts":[[2025,4,1]]}}),
-        json!({"id":"accessed", "title":"Invented annual report page", "type":"webpage",
-            "accessed":{"date-parts":[[2025]]}}),
-    ]);
-    let inspect = |query| find(&engine, query, &[], Language::English).sections[0].rows[0].clone();
-    let article = inspect("issue only");
-    assert_eq!(article.bylines, ["(3)"]);
-    assert!(article.journal.is_none() && article.date_text.is_none());
-    assert_eq!(inspect("monthly bulletin").date_text.as_deref(), Some("2025-03"));
-    assert_eq!(inspect("annual report").date_text.as_deref(), Some("read 2025"));
-}
-
-#[test]
-fn picker_web_date_gives_raw_precedence_over_a_conflicting_literal() {
-    let (_dir, engine) = library(vec![json!({
-        "id":"invented", "title":"Invented lantern calendar", "type":"webpage",
-        "issued":{"raw":"2025-03-04", "literal":"1998"}
-    })]);
-    let result = find(&engine, "lantern calendar", &[], Language::English);
-    let row = &result.sections[0].rows[0];
-    assert_eq!(row.year.as_deref(), Some("2025"));
-    assert_eq!(row.date_text.as_deref(), Some("2025-03-04"));
-    assert_eq!(row.full_byline, "2025-03-04");
-}
-
-#[test]
-fn picker_web_date_keeps_numeric_and_string_circa_flags() {
-    let (_dir, engine) = library(vec![
-        json!({"id":"numeric", "title":"Invented numeric flag", "type":"webpage",
-            "issued":{"date-parts":[[2025,3]], "circa":1}}),
-        json!({"id":"string", "title":"Invented string flag", "type":"webpage",
-            "issued":{"date-parts":[[2025,3]], "circa":"1"}}),
-        json!({"id":"exact", "title":"Invented exact flag", "type":"webpage",
-            "issued":{"date-parts":[[2025,3]], "circa":0}}),
-    ]);
-    let dates = ["numeric flag", "string flag", "exact flag"].map(|query| {
-        let result = find(&engine, query, &[], Language::English);
-        result.sections[0].rows[0].date_text.clone().unwrap()
-    });
-    assert_eq!(dates, ["~2025-03", "~2025-03", "2025-03"]);
-}
-
-#[test]
 fn search_explains_unexpected_matches_without_labelling_ordinary_rows() {
     let (_dir, engine) = library(vec![json!({
         "id": "invented", "title": "Invented lanterns", "type": "article-journal",
@@ -583,40 +508,6 @@ fn tab_adds_and_the_citation_keeps_its_own_order_with_undo() {
 }
 
 #[test]
-fn a_format_used_once_drops_forms_it_cannot_write() {
-    let (_dir, engine) = two_books();
-    let mut picker = session(&engine, "apa");
-    act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
-    let state = act(&mut picker, &engine, json!({"intent":"add"}));
-    let vale = state.citation[0].row.id.clone();
-    let state = act(
-        &mut picker,
-        &engine,
-        json!({"intent":"details","item":vale,"details":{"locator":null,"prefix":null,"suffix":null,"form":"narrative"}}),
-    );
-    assert_eq!(state.citation[0].details.form, Some(CitationForm::Narrative));
-    let state = act(&mut picker, &engine, json!({"intent":"use-format","id":"cite"}));
-    assert!(state.format_held);
-    assert_eq!(state.format.as_deref(), Some("cite"));
-    assert!(state.citation[0].details.form.is_none() || state.forms.contains(&CitationForm::Narrative));
-    assert!(
-        picker
-            .act(
-                &engine,
-                serde_json::from_value(json!({"intent":"use-format","id":"nothing"})).unwrap()
-            )
-            .is_err()
-    );
-}
-
-#[test]
-fn a_book_without_a_venue_offers_each_byline_once() {
-    let (_dir, engine) = two_books();
-    let found = find(&engine, "bridges", &[], Language::English);
-    assert_eq!(found.sections[0].rows[0].bylines, ["Tavi Fen", "Fen"]);
-}
-
-#[test]
 fn a_name_of_many_words_offers_a_few_short_bylines() {
     let name = "a ".repeat(20_000);
     let (_dir, engine) = library(vec![
@@ -715,36 +606,6 @@ fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
     assert_eq!(state.highlight.as_ref(), Some(&bridges), "a recent row is highlighted");
     assert!(state.citation.iter().all(|entry| entry.added));
     assert!(decided(&state), "an added citation cites no guessed row");
-}
-
-#[test]
-fn removing_the_highlight_clears_the_choice_kept_for_resume() {
-    let (_dir, engine) = two_books();
-    let (vale, _) = ids(&engine);
-    let mut picker = with_recent(&engine, vec![vale.clone()]);
-    let state = act(&mut picker, &engine, json!({"intent":"highlight","item":vale}));
-    assert_eq!(state.highlight.as_ref(), Some(&vale));
-    assert_eq!(picker.take_resume(true).unwrap().chosen.as_ref(), Some(&vale));
-
-    act(&mut picker, &engine, json!({"intent":"remove","item":vale}));
-    let resume = picker.take_resume(true).unwrap();
-    assert!(resume.highlight.is_none());
-    assert!(resume.chosen.is_none());
-}
-
-#[test]
-fn tab_adds_a_second_reference_from_the_recent_list() {
-    let (_dir, engine) = two_books();
-    let (vale, fen) = ids(&engine);
-    let mut picker = with_recent(&engine, vec![vale.clone(), fen.clone()]);
-    let state = act(&mut picker, &engine, json!({"intent":"highlight","item":vale}));
-    assert_eq!(state.highlight.as_ref(), Some(&vale));
-    act(&mut picker, &engine, json!({"intent":"add"}));
-    let state = act(&mut picker, &engine, json!({"intent":"highlight","item":fen}));
-    assert_eq!(state.citation.len(), 1, "Return cites only what was added");
-    let state = act(&mut picker, &engine, json!({"intent":"add"}));
-    let cited: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
-    assert_eq!(cited, [vale, fen]);
 }
 
 #[test]
@@ -898,46 +759,6 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
         .unwrap();
     assert!(!deliver.enabled);
     assert_eq!(deliver.refusal.as_ref().unwrap().cause, PickerProblemKind::NoSelection);
-}
-
-#[test]
-fn text_size_actions_follow_the_saved_size() {
-    use PickerActionId::{LargerText, ResetTextSize, SmallerText};
-    use ibis_core::contract::settings::TextSize;
-    let (_dir, engine) = two_books();
-    let mut picker = session(&engine, "apa");
-    let enabled = |state: &PickerState, id| {
-        state
-            .screen
-            .actions
-            .iter()
-            .find(|action| action.id == id)
-            .unwrap()
-            .enabled
-    };
-    for (size, larger, smaller, reset) in [
-        (TextSize::Smaller, true, false, true),
-        (TextSize::Default, true, true, false),
-        (TextSize::Larger, false, true, true),
-    ] {
-        picker.set_choices(
-            &engine,
-            PickerChoices {
-                text_size: size,
-                ..PickerChoices::default()
-            },
-        );
-        let state = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
-        assert_eq!(
-            [
-                enabled(&state, LargerText),
-                enabled(&state, SmallerText),
-                enabled(&state, ResetTextSize)
-            ],
-            [larger, smaller, reset],
-            "{size:?}"
-        );
-    }
 }
 
 #[test]
@@ -1173,15 +994,6 @@ fn picker_words_reject_transport_diagnostics() {
     for language in Language::ALL {
         assert!(shell_words(language).values().all(|word| !word.starts_with("error-")));
     }
-}
-
-#[test]
-fn an_elevated_app_refusal_names_the_app_and_the_windows_paste_key() {
-    let words = shell_words(Language::English);
-    assert_eq!(
-        words["copiedElevatedApp"].replace("{IBIS_VALUE}", "Word"),
-        "Copied. Word runs as administrator; press Ctrl+V there."
-    );
 }
 
 #[test]

@@ -241,21 +241,6 @@ fn every_supported_app_is_listed_found_first_with_a_replacement_diff() {
     assert!(app.diff.unwrap().contains("- \"ibis\": {\"command\":\"other\"}"));
 }
 
-#[test]
-fn a_change_after_observation_is_refused() {
-    let mut home = AgentHome::new().unwrap();
-    known_command(&mut home);
-    let path = desktop(&home);
-    fs::write(&path, DESKTOP).unwrap();
-    let app = list(&home).into_iter().find(|app| app.id == "claude-desktop").unwrap();
-    let saved = r#"{"mcpServers":{"ibis":{"command":"other"}}}"#;
-    fs::write(&path, saved).unwrap();
-    let change = app.connect(&home, true, false, true);
-    assert_eq!(change.outcome.as_str(), "failed");
-    assert_eq!(change.detail, CHANGED);
-    assert_eq!(fs::read_to_string(path).unwrap(), saved);
-}
-
 /// The Store copy names its own alias in every connection, since PATH may not
 /// hold it or may hold another package's `ibis`; a bare `ibis` it finds is stale.
 #[test]

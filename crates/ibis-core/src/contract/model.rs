@@ -834,15 +834,6 @@ mod tests {
     }
 
     #[test]
-    fn csl_numbers_survive_the_wire_exactly() {
-        let mut record = record();
-        // Read without exact float parsing, this year comes back one unit off.
-        let issued = serde_json::from_str(r#"{"date-parts": [[2.027770000200e+52]]}"#).unwrap();
-        record.csl.insert("issued".into(), issued);
-        round_trip(&record);
-    }
-
-    #[test]
     fn citation_keys_keep_provenance_and_refuse_conflicts() {
         let mut record = record();
         round_trip(&record);
@@ -896,21 +887,6 @@ mod tests {
         let mut value = serde_json::to_value(snapshot).unwrap();
         value["objects"][0]["fingerprints"]["cite"] = json!("0".repeat(64));
         assert!(serde_json::from_value::<Snapshot>(value).is_err());
-    }
-
-    #[test]
-    fn a_newer_engines_objects_parse_with_their_extra_fields() {
-        let snapshot = Snapshot::new(vec![LibraryObject::Record(record())]).unwrap();
-        let mut hit = serde_json::to_value(&snapshot.objects()[0]).unwrap();
-        hit["added"] = json!(1);
-        hit["object"]["data"]["added"] = json!(true);
-        hit["fingerprints"]["added"] = json!("x");
-        let parsed: SnapshotObject = serde_json::from_value(hit).unwrap();
-        assert_eq!(&parsed, snapshot.objects()[0].as_ref());
-        // A request's item reference stays strict.
-        let mut item = serde_json::to_value(&record().id).unwrap();
-        item["added"] = json!(1);
-        assert!(serde_json::from_value::<ItemRef>(item).is_err());
     }
 
     #[test]

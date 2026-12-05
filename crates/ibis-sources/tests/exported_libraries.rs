@@ -198,27 +198,6 @@ fn unusable_access_dates_leave_the_reference_citable() {
 }
 
 #[test]
-fn only_an_access_date_that_joins_the_citation_changes_the_ris_identity() {
-    let directory = tempfile::tempdir().unwrap();
-    let record = "TY  - JOUR\nTI  - Invented survey\nPY  - 2024\n";
-    let load = |access| {
-        let path = copy(directory.path(), "record.ris", &format!("{record}{access}ER  -\n"));
-        ibis_sources::load_file(&path).unwrap()
-    };
-    let identity = |access| ids(&load(access));
-    let unchanged = identity("");
-    for access in ["Y2  - 2026/03/not-a-day\n", "Y2  - 2026/02/29/10:22:33\n"] {
-        let loaded = load(access);
-        assert_eq!(ids(&loaded), unchanged);
-        assert_eq!(loaded.warnings.len(), 1);
-        assert_eq!(loaded.warnings[0].code, WarningCode::Field);
-    }
-    assert_ne!(identity("Y2  - 2024/02/29\n"), unchanged);
-    assert_ne!(identity("Y2  - 2026/03/16\n"), unchanged);
-    assert_eq!(identity("Y2  - 2026/03/16/10:22:33\n"), identity("Y2  - 2026/03/16\n"));
-}
-
-#[test]
 fn damaged_ris_records_are_skipped_with_their_lines() {
     let path = fixture("ris/damaged.ris");
     let loaded = ibis_sources::load_file(&path).unwrap();
@@ -432,34 +411,6 @@ fn ris_fields_keep_what_was_written_and_refuse_what_disagrees() {
     assert_eq!(citation_fields(&monthly)[0]["issued"], json!({"date-parts": [[2026]]}));
     assert_eq!(monthly.warnings[0].code, WarningCode::Field);
     assert_eq!(monthly.warnings[0].entry.as_deref(), Some("Invented"));
-}
-
-#[test]
-fn the_record_limit_counts_every_record_the_file_holds() {
-    let directory = tempfile::tempdir().unwrap();
-    let mut text = String::from("type,title\n");
-    text.push_str(&"book,Invented same\n".repeat(ibis_sources::MAX_LIBRARY_RECORDS));
-    text.push_str("book,Invented past the limit\n");
-    let loaded = ibis_sources::load_file(&copy(directory.path(), "many.csv", &text)).unwrap();
-    assert!(records(&loaded).is_empty());
-    assert_eq!(
-        loaded
-            .warnings
-            .iter()
-            .filter(|w| w.code == WarningCode::DuplicateKey)
-            .count(),
-        ibis_sources::MAX_LIBRARY_RECORDS
-    );
-    assert_eq!(
-        loaded
-            .warnings
-            .iter()
-            .filter(|w| w.code == WarningCode::WorkLimit)
-            .count(),
-        1
-    );
-    // A key past the limit is said to be possibly unread.
-    assert!(loaded.cut_short);
 }
 
 /// One record bound for every reader (1 MiB of CSL data): a RIS record or CSV

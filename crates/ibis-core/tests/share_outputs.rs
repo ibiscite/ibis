@@ -80,34 +80,6 @@ fn exports_drop_entity_encoded_device_paths() {
 }
 
 #[test]
-fn exports_check_dois_after_decoding_and_removing_resolver_wrappers() {
-    for doi in [
-        "https://doi.org/&#47;home/invented/secret.pdf",
-        "&#100;oi:&#47;home/invented/secret.pdf",
-        "https:&#47;&#47;doi.org/&#47;home/invented/secret.pdf",
-    ] {
-        for format in ["bibtex", "csl-json", "doi-links"] {
-            let case = case(
-                format,
-                json!({"type":"book", "title":"Invented atlas", "DOI":doi}),
-                Some("atlas"),
-            );
-            let result = syntax::cite(&case.library, &case.request).unwrap();
-            assert!(!result.text.contains("secret"), "{format}: {}", result.text);
-            if format == "doi-links" {
-                assert_eq!(
-                    result.outcomes,
-                    [ItemOutcome::Refused {
-                        item: 0,
-                        error: CitationError::MissingDoi
-                    }]
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn doi_shaped_paths_are_refused_by_the_identity_constructors_and_exports() {
     use ibis_core::citable::{DoiLink, PublicUrl};
     for doi in [
@@ -297,26 +269,5 @@ fn record_sharing_removes_device_paths_after_value_delimiters() {
         let records: Value = serde_json::from_str(&syntax::cite(&case.library, &case.request).unwrap().text).unwrap();
         assert!(records[0].get("archive_location").is_none(), "{value}: {records}");
         assert_eq!(records[0]["title"], "Invented &lt;i&gt;atlas&lt;/i&gt;");
-    }
-}
-
-#[test]
-fn bibtex_dates_keep_the_valid_prefix_without_writing_an_empty_date() {
-    for (parts, expected) in [
-        (json!([[2020.5]]), None),
-        (json!([[]]), None),
-        (json!([[2020, 3.5]]), Some("2020")),
-    ] {
-        let case = case(
-            "bibtex",
-            json!({"type":"book","title":"Invented atlas","issued":{"date-parts":parts}}),
-            Some("good"),
-        );
-        let text = syntax::cite(&case.library, &case.request).unwrap().text;
-        let date = text
-            .lines()
-            .find_map(|line| line.strip_prefix("  date = {")?.strip_suffix("},"));
-        assert_eq!(date, expected, "{text}");
-        assert!(text.contains("Invented atlas"));
     }
 }

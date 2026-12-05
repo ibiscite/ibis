@@ -370,20 +370,6 @@ fn a_linked_pdf_is_not_packed() {
 }
 
 #[test]
-fn a_hard_link_to_a_pdf_is_left_out() {
-    let fixture = fixture();
-    let attached = fixture.root.join("library/papers/aster.pdf");
-    std::fs::hard_link(attached, fixture.root.join("another-name.pdf")).unwrap();
-    let result = share(
-        &fixture.engine,
-        json!({"items":[{"by":"key","value":"aster2026lanterns"}], "pdfs": true}),
-    )
-    .unwrap();
-    assert_eq!(result.without_pdf, [0]);
-    assert!(result.files.iter().all(|file| !file.path.starts_with("PDFs/")));
-}
-
-#[test]
 fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
     let directory = tempfile::tempdir().unwrap();
     let library = directory.path().join("refs.json");

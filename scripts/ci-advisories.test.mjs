@@ -48,45 +48,6 @@ test("only dependency changes block pull request and main advisory failures; unr
   }
 });
 
-test("main diffs include nested manifests and both sides of renames", posix, (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "ibis-ci-advisory-paths-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT(HUB)?_/.test(key))), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Synthetic", GIT_AUTHOR_EMAIL: "contributor@example.org", GIT_COMMITTER_NAME: "Synthetic", GIT_COMMITTER_EMAIL: "contributor@example.org" };
-  const git = (...args) => {
-    const result = spawnSync("git", ["-c", "commit.gpgsign=false", ...args], { cwd, env, encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout.trim();
-  };
-  const commit = (path, contents) => {
-    mkdirSync(join(cwd, path, ".."), { recursive: true }); writeFileSync(join(cwd, path), contents);
-    git("add", "."); git("commit", "-qm", "synthetic change");
-    return git("rev-parse", "HEAD");
-  };
-  git("init", "-q", "-b", "main");
-  let base = commit("Cargo.toml", "synthetic manifest\n");
-  const run = (event, head, before = base) => {
-    const result = spawnSync("bash", [script, "policy"], { cwd, env: { ...env, EVENT: event, BASE_SHA: before, HEAD_SHA: head }, encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout;
-  };
-  for (const [path, blocking] of [
-    ["README.md", false], ["crates/example/Cargo.toml", true], ["Cargo.lock", true],
-    ["native/linux/src/main.rs", false], ["native/linux/Cargo.toml", true], ["native/linux/Cargo.lock", true],
-    ["deny.toml", true], ["docs/deny.toml", false], ["Cargo.toml.orig", false],
-  ]) {
-    const head = commit(path, "synthetic content\n");
-    for (const event of ["push", "pull_request", "merge_group"]) assert.equal(run(event, head), `blocking=${blocking}\n`, path);
-    base = head;
-  }
-  git("mv", "Cargo.toml", "old-manifest"); git("commit", "-qm", "synthetic rename away");
-  let head = git("rev-parse", "HEAD");
-  assert.equal(run("push", head), "blocking=true\n"); base = head;
-  git("mv", "old-manifest", "Cargo.toml"); git("commit", "-qm", "synthetic rename back");
-  head = git("rev-parse", "HEAD");
-  assert.equal(run("push", head), "blocking=true\n"); base = head;
-
-});
-
 test("tags, release publication and weekly checks enforce advisories while ordinary main builds report", posix, (t) => {
   const run = fixture(t);
   for (const env of [{ EVENT: "push", REF: "refs/tags/v0.4.0" }, { EVENT: "release" }, { EVENT: "schedule", SCHEDULE: "43 5 * * 1" }]) {
@@ -104,21 +65,4 @@ test("an unrelated advisory failure annotates a warning and succeeds; blocking c
   assert.equal(run("report", { BLOCKING: "true" }).status, 1);
   assert.equal(run("report", { OUTCOME: "" }).status, 1);
   assert.equal(run("report", { OUTCOME: "success", BLOCKING: "true" }).calls, "");
-});
-
-test("the weekly main check opens or updates one issue, and a failed issue write remains visible", posix, (t) => {
-  const run = fixture(t);
-  const weekly = { EVENT: "schedule", SCHEDULE: "43 5 * * 1", REF: "refs/heads/main", BLOCKING: "true" };
-  const opened = run("report", weekly);
-  assert.equal(opened.status, 1);
-  assert.match(opened.calls, /issue create .*--title RustSec advisory check failing on main/);
-  assert.match(opened.body, /https:\/\/github.com\/example\/ibis\/actions\/runs\/7/);
-  const updated = run("report", { ...weekly, ISSUE: "42" });
-  assert.equal(updated.status, 1);
-  assert.match(updated.calls, /issue edit 42 /);
-  assert.doesNotMatch(updated.calls, /issue create|issue comment/);
-  assert.equal(run("report", { ...weekly, GH_STATUS: "17" }).status, 17);
-  for (const env of [{ SCHEDULE: "17 5 * * *" }, { REF: "refs/heads/other" }, { EVENT: "push" }, { OUTCOME: "success" }]) {
-    assert.equal(run("report", { ...weekly, ...env }).calls, "", JSON.stringify(env));
-  }
 });

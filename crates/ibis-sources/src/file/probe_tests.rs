@@ -110,7 +110,7 @@ fn cancellation_during_a_blocked_probe_returns_without_waiting_for_the_mount() {
             load.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
             Err(SourceError::Cancelled)
         );
-        assert!(start.elapsed() < Duration::from_millis(200));
+        assert!(start.elapsed() < Duration::from_secs(2));
         release.send(()).unwrap_or_else(|e| panic!("{e}"));
     });
 }

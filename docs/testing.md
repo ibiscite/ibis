@@ -21,6 +21,13 @@ and say so on the pull request.
   expires. The picker store decides which controls can hold focus, so tests
   of that rule need no window. Delete tests for withdrawn behaviour and
   review snapshot changes as code.
+- Do not write, and delete on sight: tests that grep source, docs or
+  workflows; exact copies of current lists, words or file names that any
+  intended change breaks; English copy checks; internal counters, call order
+  or private fields; wall-clock limits and real sleeps in the normal run;
+  serde, std or third-party behaviour; a second test of an outcome another
+  test already proves; and window-driven focus or layout tests when the store
+  decides the rule. Regression tests for real past bugs stay.
 
 ## Local commands
 
@@ -72,7 +79,7 @@ python3 crates/ibis-cli/tests/stdio_client.py /path/to/ibis
 | Zotero evidence | [Zotero's own Quick Copy output](../fixtures/zotero/quick-copy/README.md) for 297 invented items in each curated style, compared with Ibis reading them from Zotero and from an exported CSL-JSON file; every difference is listed per style. | Quick Copy text, HTML and bibliography layout only: Word fields and compiled documents are separate evidence. |
 | Word field evidence | [Four invented Word documents](../fixtures/zotero/word) that Zotero refreshed in real Word for Mac: two written in Zotero's format by hand and two that `ibis call fields` wrote through [`plugins/word/mac.mjs`](../plugins/word/mac.mjs), one with footnote citations. The engine must refresh each with no citation change. The [repeatable real-Word run](../plugins/word/README.md#real-word-check) uses `mac.mjs` through Apple Events or `windows.mjs` through COM to insert citations, edit a locator, add a bibliography and check refreshes, including footnotes. | The desktop runs are by hand. The Zotero refresh evidence is from Word for Mac. The Office add-in's document side is checked against a stand-in for Office.js through the real `ibis` (`plugins/word/office.test.mjs`) and has not run in real Word. LibreOffice (reference marks, through UNO) was checked once by hand on Windows with invented documents; Word on the web is unchecked. |
 | LaTeX evidence | [Ibis's BibTeX for every invented item](../fixtures/latex/README.md), from Zotero and from CSL-JSON, compiled with biblatex and Biber under pdfLaTeX in two styles; every finding is listed per style. | Runs only where TeX Live is installed, not yet on hosted CI. |
-| Setup and flow matrices | `setup_matrix.rs` reads each kind of library (none, BibTeX, biblatex, BibDesk, CSL-JSON, RIS, CSV, EndNote XML, a folder of PDFs, Zotero open with and without Better BibTeX or sharing, Zotero closed with its database, several at once) and cites through the command line, MCP and the shared engine, cold and warm. `flow_matrix.rs` drives a shell's private engine through summons: switching apps and formats, changing or editing the library, Zotero starting, quitting or sharing, typing fast, Escape, page shorthand, several references, undo, a restart and a large library (`IBIS_MATRIX_LARGE=100000`). Each writes `target/matrix/`, one pass, fail, known, unsupported or missing line per cell, marked confusing where a researcher would be puzzled. | Zotero is a stand-in for its local API; its flows and closed-database cells run only when nothing holds Zotero's port. Flows run on macOS and Windows; Ibis knows no Linux app yet. |
+| Setup and flow matrices | `setup_matrix.rs` reads each kind of library (none, BibTeX, biblatex, BibDesk, CSL-JSON, RIS, CSV, EndNote XML, a folder of PDFs, Zotero open with and without Better BibTeX or sharing, Zotero closed with its database, several at once) and cites through the command line, MCP and the shared engine, cold and warm. `flow_matrix.rs` drives a shell's private engine through summons: switching apps and formats, changing or editing the library, typing fast, Escape, page shorthand, several references, undo, a restart and a large library (`IBIS_MATRIX_LARGE=100000`). Each writes `target/matrix/`, one pass, fail, known, unsupported or missing line per cell, marked confusing where a researcher would be puzzled. | Zotero is a stand-in for its local API; its flows and closed-database cells run only when nothing holds Zotero's port. Flows run on macOS and Windows; Ibis knows no Linux app yet. |
 | Reference set | [An invented set](../fixtures/reference-set/README.md) in the [layout the spec describes](reference-set.md), read as a library and written again byte for byte; `ibis check` against a set and its quotation check, through the real executable. | Quotations are checked in invented PDFs' text only. |
 | Script tests | Workflow helpers, packages, publication, update feeds, budgets and Markdown links. | Native helpers have separate platform requirements. |
 
@@ -151,7 +158,7 @@ Run CI and Nightly qualification manually on main before stable release. [Previe
 
 ## Performance checks
 
-The engine harness in `crates/ibis-engine/tests/perf.rs` measures release builds with invented 10k and 100k reference libraries. It covers opening, searching, formatting, refreshing, memory and idle CPU. Use a real app for window and desktop latency. `ibis-engine/tests/library_memory.rs` checks heap use.
+The engine harness in `crates/ibis-engine/tests/perf.rs` measures release builds with invented 10k and 100k reference libraries. It covers opening, searching, formatting, refreshing, memory and idle CPU. Use a real app for window and desktop latency.
 
 ```sh
 node scripts/perf.mjs run

@@ -43,39 +43,6 @@ fn incomplete_entries_recover_the_following_record_with_line_numbers() {
 }
 
 #[test]
-fn entry_looking_lines_inside_complete_values_are_preserved() {
-    for (open, close) in [('{', '}'), ('(', ')')] {
-        for (value_open, value_close) in [('{', '}'), ('"', '"')] {
-            let outer = format!(
-                "@article{open}outer,title={value_open}Before\n  @book{{inside,title={{Synthetic}}}}\nAfter{value_close}{close}"
-            );
-            let text = format!("@book{{broken,\n{outer}\n@book{{kept,title={{Retained}}}}\n");
-            let loaded = load(&text);
-            assert_eq!(keys(&loaded), ["kept", "outer"], "{text}: {:?}", loaded.warnings);
-            let title = plain(&loaded, "outer", "title").unwrap_or_default();
-            for fragment in ["before", "@book", "inside,title=", "synthetic", "after"] {
-                assert!(title.to_lowercase().contains(fragment), "{title:?} lost {fragment:?}");
-            }
-            let isolated = load(&outer);
-            assert_eq!(csl(&loaded, "outer"), csl(&isolated, "outer"));
-            assert!(isolated.warnings.is_empty(), "{:?}", isolated.warnings);
-            assert_eq!(loaded.warnings.len(), 1, "{text}: {:?}", loaded.warnings);
-        }
-    }
-}
-
-#[test]
-fn quotes_parentheses_escapes_and_comments_keep_their_structure() {
-    let text = "@book{broken,\n@book(outer, title=\"A (B) C \\\"u and 100%\",\n% ignored ) } { \"\n year={2024})\n@book{kept,title={Retained}}\n";
-    let loaded = load(text);
-    assert_eq!(keys(&loaded), ["kept", "outer"], "{:?}", loaded.warnings);
-    assert_eq!(year(&loaded, "outer"), Some(2024));
-    let title = plain(&loaded, "outer", "title").unwrap_or_default();
-    assert!(title.to_lowercase().contains("a (b) c"));
-    assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
-}
-
-#[test]
 fn stray_closing_braces_in_entry_types_warn_without_dropping_neighbors() {
     for damaged in [
         "@art}icle(k3, title={T3})",
@@ -203,25 +170,6 @@ fn expanded_and_inherited_values_cannot_escape_known_or_unknown_fields() {
 // --- dates ---------------------------------------------------------------------------
 
 #[test]
-fn malformed_separate_date_parts_retain_references_with_warnings() {
-    let loaded = load(&fixture_text("malformed-date-parts.bib"));
-    assert_eq!(keys(&loaded), ["embedded", "nonlatin", "zero"]);
-    assert_eq!(loaded.warnings.len(), 3, "{:?}", loaded.warnings);
-    assert!(all_field(&loaded));
-    assert!(serde_json::to_vec(&loaded.snapshot).is_ok());
-}
-
-#[test]
-fn oversized_uncertain_years_keep_the_reference_and_warn() {
-    let loaded = load(&fixture_text("oversized-range-year.bib"));
-    let all = records(&loaded);
-    assert_eq!(all.len(), 1, "the invalid date must not discard the reference");
-    assert!(!all[0].csl.contains_key("issued"));
-    assert!(loaded.warnings.iter().any(|w| w.code == WarningCode::Field));
-    assert!(serde_json::to_vec(&loaded.snapshot).is_ok());
-}
-
-#[test]
 fn dates_written_with_non_latin_digits_are_read_not_crashed_on() {
     let cases = [
         ("date = {٢٠٢٠-٠٣}", 2020, Some(3)),             // Arabic-Indic
@@ -236,17 +184,6 @@ fn dates_written_with_non_latin_digits_are_read_not_crashed_on() {
         assert_eq!(year(&result, "k"), Some(expected_year), "{field}");
         assert_eq!(month(&result, "k"), expected_month, "{field}");
     }
-}
-
-#[test]
-fn minimized_signed_year_fuzz_input_keeps_its_reference_and_field_warnings() {
-    let source = fixture_text("fuzz-signed-year.bib");
-    assert_eq!(source.as_bytes(), b"@s{h u={},year={- 3},e=c}");
-    let loaded = load(&source);
-    assert_eq!(keys(&loaded), ["h"], "{:?}", loaded.warnings);
-    assert!(csl(&loaded, "h").get("issued").is_none());
-    assert!(!loaded.warnings.is_empty());
-    assert!(all_field(&loaded));
 }
 
 #[test]
@@ -279,4 +216,32 @@ fn malformed_date_parts_keep_the_reference_and_warn_for_each_prefix() {
             }
         }
     }
+}
+
+#[test]
+fn malformed_separate_date_parts_retain_references_with_warnings() {
+    let loaded = load(&fixture_text("malformed-date-parts.bib"));
+    assert_eq!(keys(&loaded), ["embedded", "nonlatin", "zero"]);
+    assert_eq!(loaded.warnings.len(), 3, "{:?}", loaded.warnings);
+    assert!(all_field(&loaded));
+    assert!(serde_json::to_vec(&loaded.snapshot).is_ok());
+}
+#[test]
+fn oversized_uncertain_years_keep_the_reference_and_warn() {
+    let loaded = load(&fixture_text("oversized-range-year.bib"));
+    let all = records(&loaded);
+    assert_eq!(all.len(), 1, "the invalid date must not discard the reference");
+    assert!(!all[0].csl.contains_key("issued"));
+    assert!(loaded.warnings.iter().any(|w| w.code == WarningCode::Field));
+    assert!(serde_json::to_vec(&loaded.snapshot).is_ok());
+}
+#[test]
+fn minimized_signed_year_fuzz_input_keeps_its_reference_and_field_warnings() {
+    let source = fixture_text("fuzz-signed-year.bib");
+    assert_eq!(source.as_bytes(), b"@s{h u={},year={- 3},e=c}");
+    let loaded = load(&source);
+    assert_eq!(keys(&loaded), ["h"], "{:?}", loaded.warnings);
+    assert!(csl(&loaded, "h").get("issued").is_none());
+    assert!(!loaded.warnings.is_empty());
+    assert!(all_field(&loaded));
 }

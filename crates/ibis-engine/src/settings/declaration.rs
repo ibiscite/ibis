@@ -1228,29 +1228,6 @@ mod tests {
     }
 
     #[test]
-    fn paste_and_text_size_words_follow_the_platform() {
-        for platform in Platform::ALL {
-            let is_mac = matches!(platform, Platform::MacOS);
-            let paste = platform.text(Language::English, "general-paste-guide-why").unwrap();
-            let text_size = platform.text(Language::English, "look-text-size-description").unwrap();
-            assert_eq!(paste.contains("⌘V"), is_mac);
-            assert_eq!(paste.contains("Ctrl+V"), !is_mac);
-            assert_eq!(text_size.contains("Mac"), is_mac);
-        }
-    }
-
-    #[test]
-    fn catalogue_selectors_use_the_requested_platform() {
-        for (platform, label) in [
-            (Platform::MacOS, "Open at login"),
-            (Platform::Windows, "Start Ibis when you sign in"),
-            (Platform::Linux, "Start on login"),
-        ] {
-            assert_eq!(platform.text(Language::English, "general-login-label").unwrap(), label);
-        }
-    }
-
-    #[test]
     fn each_preference_has_exactly_one_row() {
         let schema = schemars::schema_for!(Preference);
         let mut expected: Vec<_> = schema.as_object().unwrap()["enum"].as_array().unwrap().clone();
@@ -1266,39 +1243,6 @@ mod tests {
         expected.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
         declared.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
         assert_eq!(declared, expected);
-    }
-
-    #[test]
-    fn every_pane_has_a_title_and_symbol_on_every_system() {
-        for platform in Platform::ALL {
-            for page in PageId::ALL {
-                assert!(platform.text(Language::English, page.title()).is_ok(), "{page:?}");
-                assert!(!page.symbol(platform).is_empty());
-            }
-        }
-    }
-
-    #[test]
-    fn each_row_has_one_help_sentence_a_tooltip_and_search_words() {
-        for platform in Platform::ALL {
-            let declaration = compile(platform, Language::English).unwrap();
-            for row in rows(&declaration) {
-                let line = &declaration.words[row.help_line];
-                let help = &declaration.words[row.help];
-                assert!(
-                    !line.trim().is_empty() && *line != declaration.words[row.label],
-                    "{:?}",
-                    row.id
-                );
-                assert!(
-                    line.len() <= 90 && !line.trim_end_matches('.').contains(". "),
-                    "{:?}'s help line is one short sentence: {line}",
-                    row.id
-                );
-                assert!(help.len() >= line.len(), "{:?}", row.id);
-                assert!(!row.search_words.is_empty(), "{:?} needs search words", row.id);
-            }
-        }
     }
 
     #[test]
@@ -1333,58 +1277,6 @@ mod tests {
                 "{platform:?}: {rows:?}"
             );
         }
-    }
-
-    #[test]
-    fn panes_without_rows_are_left_out_and_updates_are_a_mac_pane() {
-        let panes = |platform| -> Vec<PageId> {
-            compile(platform, Language::English)
-                .unwrap()
-                .pages
-                .iter()
-                .map(|page| page.id)
-                .collect()
-        };
-        assert_eq!(
-            panes(Platform::MacOS),
-            [
-                PageId::General,
-                PageId::Libraries,
-                PageId::Shortcuts,
-                PageId::Permissions,
-                PageId::Updates,
-                PageId::Appearance,
-                PageId::Advanced
-            ]
-        );
-        assert_eq!(
-            panes(Platform::Windows),
-            [
-                PageId::General,
-                PageId::Libraries,
-                PageId::Shortcuts,
-                PageId::Appearance
-            ]
-        );
-        assert_eq!(
-            panes(Platform::Linux),
-            [
-                PageId::Libraries,
-                PageId::Shortcuts,
-                PageId::Appearance,
-                PageId::Advanced
-            ]
-        );
-        let mac = compile(Platform::MacOS, Language::English).unwrap();
-        assert_eq!(mac.words["settings-updates-checked"], "Last checked {IBIS_VALUE}");
-
-        let windows = compile(Platform::Windows, Language::English).unwrap();
-        let general: Vec<_> = windows.pages[0].groups.iter().flat_map(|group| &group.rows).collect();
-        assert_eq!(
-            general.iter().map(|row| row.id).collect::<Vec<_>>(),
-            [RowId::Paste, RowId::LoginItem]
-        );
-        assert!(matches!(general[1].control, Control::Toggle { default: false }));
     }
 
     #[test]

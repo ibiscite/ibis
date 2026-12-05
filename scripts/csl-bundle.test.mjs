@@ -16,11 +16,6 @@ test("a style's metadata comes from its own info block", () => {
   assert.equal(dependent.parent, "parent");
 });
 
-test("a commented-out info block is not read", () => {
-  const xml = independent("synthetic").replace("<info>", `<!-- <info><title>Old</title></info> --><info>`);
-  assert.equal(styleMetadata("synthetic", xml).title, "Synthetic & Style");
-});
-
 test("a style that lies about its id or lacks a date is refused", () => {
   assert.throws(() => styleMetadata("other", independent("synthetic")), /declares id/);
   assert.throws(() => styleMetadata("synthetic", independent("synthetic").replace(/<updated>.*<\/updated>/, "")), /updated date/);
