@@ -90,7 +90,7 @@ Architecture: $architecture
 Maintainer: Ibis project <diyanko@ibiscite.org>
 Section: text
 Priority: optional
-Depends: libgtk-4-1 (>= 4.14), libadwaita-1-0 (>= 1.4), $depends
+Depends: libgtk-4-1 (>= 4.14), libadwaita-1-0 (>= 1.5), $depends
 Homepage: https://ibiscite.org
 Description: $description
  Search a BibTeX library and copy the selected citation.

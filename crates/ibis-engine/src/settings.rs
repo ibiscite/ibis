@@ -316,6 +316,10 @@ pub const DEFAULTS: Defaults = Defaults {
     row_venue: true,
 };
 
+pub const fn paste_default(linux: bool) -> bool {
+    DEFAULTS.paste && !linux
+}
+
 /// A choice as the file stores it: nothing when it is the default.
 pub fn unless_default<T: PartialEq>(value: T, default: T) -> Option<T> {
     (value != default).then_some(value)
@@ -326,7 +330,7 @@ pub fn unless_default<T: PartialEq>(value: T, default: T) -> Option<T> {
 macro_rules! resolved {
     ($($owner:ty),*) => {$(
         impl $owner {
-            pub fn paste(&self) -> bool { self.paste.unwrap_or(DEFAULTS.paste) }
+            pub fn paste(&self) -> bool { self.paste.unwrap_or(paste_default(cfg!(target_os = "linux"))) }
             pub fn menu_bar(&self) -> bool { self.menu_bar.unwrap_or(DEFAULTS.menu_bar) }
             pub fn recent_citations(&self) -> bool { self.recent_citations.unwrap_or(DEFAULTS.recent_citations) }
             pub fn small_surprises(&self) -> bool { self.small_surprises.unwrap_or(DEFAULTS.small_surprises) }

@@ -31,7 +31,7 @@ bash native/linux/deb/check.sh /tmp/ibis-gtk-dev.deb /tmp/ibis-gtk-evidence
 
 ## Local Nightly candidate
 
-Build on Ubuntu 26.04 LTS; it needs GTK 4.14 and libadwaita 1.4 or newer. Use
+Build on Ubuntu 26.04 LTS; it needs GTK 4.14 and libadwaita 1.5 or newer. Use
 the same Nightly version and commit for the shell and the adjacent CLI. Build
 from the repository root after generating the notices above.
 

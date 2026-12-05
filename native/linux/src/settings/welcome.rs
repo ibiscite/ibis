@@ -6,6 +6,8 @@ pub struct Welcome {
     shortcut: adw::ActionRow,
     stack: gtk::Stack,
     try_it: TryIt,
+    paste: Option<Rc<PreferenceRow>>,
+    paste_access: Option<PasteAccess>,
 }
 
 struct TryIt {
@@ -21,8 +23,10 @@ impl Welcome {
     pub fn new(
         parent: &adw::ApplicationWindow,
         declaration: &Declaration,
-        select: impl Fn(String) + 'static,
+        select: impl Fn(LibraryChoice) + 'static,
         open_picker: impl Fn() + 'static,
+        select_preference: impl Fn(Preference, PreferenceValue) + 'static,
+        allow_paste: impl Fn(&gtk::Window) + 'static,
     ) -> Self {
         let onboarding = &declaration.onboarding;
         let text = |id| declaration.words[id].as_str();
@@ -38,9 +42,13 @@ impl Welcome {
         let stack = gtk::Stack::builder().vexpand(true).build();
         let select = Rc::new(select);
         let open_picker = Rc::new(open_picker);
+        let select_preference = Rc::new(select_preference);
+        let allow_paste = Rc::new(allow_paste);
         let mut library = None;
         let mut shortcut = None;
         let mut try_it = None;
+        let mut paste = None;
+        let mut paste_access = None;
         let steps: Vec<_> = onboarding
             .steps
             .iter()
@@ -75,6 +83,24 @@ impl Welcome {
                                 group.add(&view);
                                 shortcut = Some(view);
                             }
+                            (Control::Toggle { .. }, Binding::Preference { key: Preference::Paste }) => {
+                                let select = select_preference.clone();
+                                let control = PreferenceRow::new(row, &declaration.words, select);
+                                if let Some(control) = &control {
+                                    group.add(&control.row);
+                                }
+                                paste = control;
+                            }
+                            (
+                                Control::Status { .. },
+                                Binding::Native {
+                                    key: ibis_engine::settings::declaration::Native::PasteAccess,
+                                },
+                            ) => {
+                                let access = PasteAccess::new(row, &declaration.words, &window, allow_paste.clone());
+                                group.add(&access.row);
+                                paste_access = Some(access);
+                            }
                             (
                                 Control::Action { button },
                                 Binding::Action {
@@ -82,13 +108,16 @@ impl Welcome {
                                 },
                             ) => {
                                 let row = action_row(row, &declaration.words);
+                                let label = text(*button);
                                 let button = gtk::Button::builder()
-                                    .label(text(*button))
+                                    .label(label)
                                     .valign(gtk::Align::Center)
                                     .sensitive(false)
                                     .build();
                                 row.add_suffix(&button);
                                 row.set_activatable_widget(Some(&button));
+                                button.reset_relation(gtk::AccessibleRelation::LabelledBy);
+                                button.update_property(&[gtk::accessible::Property::Label(label)]);
                                 let open_picker = Rc::clone(&open_picker);
                                 button.connect_clicked(glib::clone!(
                                     #[weak]
@@ -152,7 +181,7 @@ impl Welcome {
                 if progress.is_mapped() {
                     progress.announce(&message, gtk::AccessibleAnnouncementPriority::Medium);
                 }
-                back.set_sensitive(step != 0);
+                back.set_visible(step != 0);
                 next.set_visible(step + 1 < steps.len());
             }
         ));
@@ -194,6 +223,8 @@ impl Welcome {
 
         Self {
             window,
+            paste,
+            paste_access,
             library: library.expect("the Linux Welcome declaration has a library"),
             shortcut: shortcut.expect("the Linux Welcome declaration has an opening shortcut"),
             stack,
@@ -239,6 +270,15 @@ impl Welcome {
     pub fn saved(&self, state: &SettingsResult) {
         self.library.saved(state);
         self.try_it.open.set_sensitive(true);
+        if let Some(paste) = &self.paste {
+            paste.confirm(&state.preferences.value(Preference::Paste));
+        }
+    }
+
+    pub fn paste_access(&self, enabled: bool, ready: bool) {
+        if let Some(access) = &self.paste_access {
+            access.update(enabled, ready);
+        }
     }
 
     pub fn unavailable(&self) {
@@ -264,6 +304,8 @@ mod tests {
             &declaration,
             |_| panic!("opening Welcome saved a library"),
             || panic!("navigating Welcome opened the picker"),
+            |_, _| panic!("navigating Welcome saved a preference"),
+            |_| panic!("navigating Welcome asked for paste access"),
         );
         let onboarding = &declaration.onboarding;
         assert!(gtk::test_accessible_has_property(
@@ -289,7 +331,7 @@ mod tests {
                 .unwrap()
                 .text()
         };
-        assert!(!back.is_sensitive());
+        assert!(!back.is_visible());
         for (index, step) in onboarding.steps.iter().enumerate() {
             assert_eq!(title().as_str(), declaration.words[step.title]);
             if index + 1 < onboarding.steps.len() {

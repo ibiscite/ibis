@@ -1,3 +1,4 @@
+mod login;
 mod search;
 mod welcome;
 
@@ -21,6 +22,7 @@ pub struct Settings {
     shortcut: adw::ActionRow,
     pub library: LibraryRow,
     preferences: Vec<Rc<PreferenceRow>>,
+    paste_access: Option<PasteAccess>,
     keys: Rc<KeyRows>,
     toast: adw::ToastOverlay,
     /// The settings file row, whose line names settings Ibis leaves alone.
@@ -36,6 +38,11 @@ pub enum FileAct {
     Undo(u64),
 }
 
+pub enum LibraryChoice {
+    File(String),
+    Zotero,
+}
+
 #[derive(Default)]
 struct FileOptions {
     extensions: Vec<String>,
@@ -46,10 +53,11 @@ impl Settings {
     pub fn new(
         parent: &adw::ApplicationWindow,
         declaration: Rc<Declaration>,
-        select: impl Fn(String) + 'static,
+        select: impl Fn(LibraryChoice) + 'static,
         select_preference: impl Fn(Preference, PreferenceValue) + 'static,
         set_key: impl Fn(PickerActionId, Option<String>) + 'static,
         file_act: impl Fn(FileAct) + 'static,
+        allow_paste: impl Fn(&gtk::Window) + 'static,
     ) -> Self {
         let window = adw::Window::builder()
             .title(word("shortcuts-command-settings"))
@@ -67,6 +75,8 @@ impl Settings {
         let mut shortcut = None;
         let mut library = None;
         let mut preferences = Vec::new();
+        let mut paste_access = None;
+        let allow_paste = Rc::new(allow_paste);
         let mut keys = Vec::new();
         let mut file = None;
         let file_act: Rc<dyn Fn(FileAct)> = Rc::new(file_act);
@@ -110,6 +120,16 @@ impl Settings {
                             library = Some(view);
                             rendered
                         }
+                        Control::Toggle { .. }
+                            if matches!(
+                                row.binding,
+                                Binding::Native {
+                                    key: ibis_engine::settings::declaration::Native::LoginItem
+                                }
+                            ) =>
+                        {
+                            login::row(row, &declaration.words, &window)
+                        }
                         Control::Toggle { .. } | Control::Choice { .. } => {
                             let Some(preference) =
                                 PreferenceRow::new(row, &declaration.words, Rc::clone(&select_preference))
@@ -144,6 +164,12 @@ impl Settings {
                             }
                             shown
                         }
+                        Control::Status { .. } if row.id == ibis_engine::settings::declaration::RowId::PasteAccess => {
+                            let access = PasteAccess::new(row, &declaration.words, &window, allow_paste.clone());
+                            let shown = access.row.clone();
+                            paste_access = Some(access);
+                            shown
+                        }
                         Control::Status { .. } | Control::Text { .. } => continue,
                     };
                     section.add(&rendered);
@@ -176,6 +202,7 @@ impl Settings {
             shortcut: shortcut.expect("the Linux Settings declaration has an opening shortcut"),
             library: library.expect("the Linux Settings declaration has a library"),
             preferences,
+            paste_access,
             keys,
             toast,
             file,
@@ -259,11 +286,55 @@ impl Settings {
         self.keys.set_enabled(false);
         self.library.unavailable();
     }
+
+    pub fn paste_access(&self, enabled: bool, ready: bool) {
+        if let Some(access) = &self.paste_access {
+            access.update(enabled, ready);
+        }
+    }
+}
+
+struct PasteAccess {
+    row: adw::ActionRow,
+    button: gtk::Button,
+}
+
+type AllowPaste = Rc<dyn Fn(&gtk::Window)>;
+
+impl PasteAccess {
+    fn new(row: &Row, words: &BTreeMap<&'static str, String>, window: &adw::Window, allow: AllowPaste) -> Self {
+        let row = action_row(row, words);
+        let button = gtk::Button::builder()
+            .label(word("picker-allow-paste"))
+            .valign(gtk::Align::Center)
+            .build();
+        row.add_suffix(&button);
+        button.connect_clicked(glib::clone!(
+            #[weak]
+            window,
+            move |_| allow(window.upcast_ref())
+        ));
+        let access = Self { row, button };
+        access.update(false, false);
+        access
+    }
+
+    fn update(&self, enabled: bool, ready: bool) {
+        let wayland = crate::desktop_focus::is_wayland(&self.row.display());
+        self.row.set_visible(wayland && enabled);
+        self.row.set_subtitle(&word(if ready {
+            "picker-native-settings-paste-ready"
+        } else {
+            "picker-native-settings-paste-access-needed"
+        }));
+        self.button.set_visible(!ready);
+    }
 }
 
 pub struct LibraryRow {
     row: adw::ActionRow,
     choose: gtk::Button,
+    zotero: gtk::Button,
     problem: adw::ActionRow,
     files: Rc<RefCell<FileOptions>>,
 }
@@ -273,7 +344,7 @@ impl LibraryRow {
         row: &Row,
         words: &BTreeMap<&'static str, String>,
         window: &adw::Window,
-        select: impl Fn(String) + 'static,
+        select: impl Fn(LibraryChoice) + 'static,
     ) -> Self {
         let row = action_row(row, words);
         row.set_subtitle(&word("library-checking"));
@@ -284,15 +355,37 @@ impl LibraryRow {
             .sensitive(false)
             .build();
         row.add_suffix(&choose);
+        let zotero = gtk::Button::builder()
+            .label(word("choice-use-zotero"))
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .build();
+        row.add_suffix(&zotero);
         row.set_activatable_widget(Some(&choose));
         choose.reset_relation(gtk::AccessibleRelation::LabelledBy);
         choose.update_property(&[gtk::accessible::Property::Label(&label)]);
         let problem = adw::ActionRow::builder().use_markup(false).visible(false).build();
         let files = Rc::new(RefCell::new(FileOptions::default()));
         let select = Rc::new(select);
+        zotero.connect_clicked(glib::clone!(
+            #[weak]
+            choose,
+            #[weak]
+            problem,
+            #[strong]
+            select,
+            move |zotero| {
+                problem.set_visible(false);
+                choose.set_sensitive(false);
+                zotero.set_sensitive(false);
+                select(LibraryChoice::Zotero);
+            }
+        ));
         choose.connect_clicked(glib::clone!(
             #[weak]
             window,
+            #[weak]
+            zotero,
             #[weak]
             problem,
             #[strong]
@@ -308,13 +401,16 @@ impl LibraryRow {
                         #[weak]
                         choose,
                         #[weak]
+                        zotero,
+                        #[weak]
                         problem,
                         #[strong]
                         select,
                         move |choice| match choice {
                             FileChoice::Selected(path) => {
                                 choose.set_sensitive(false);
-                                select(path);
+                                zotero.set_sensitive(false);
+                                select(LibraryChoice::File(path));
                             }
                             FileChoice::Dismissed => {
                                 choose.grab_focus();
@@ -331,6 +427,7 @@ impl LibraryRow {
         Self {
             row,
             choose,
+            zotero,
             problem,
             files,
         }
@@ -339,6 +436,7 @@ impl LibraryRow {
     fn loading(&self) {
         self.problem.set_visible(false);
         self.choose.set_sensitive(false);
+        self.zotero.set_sensitive(false);
     }
 
     fn saved(&self, state: &SettingsResult) {
@@ -362,6 +460,11 @@ impl LibraryRow {
         self.row.set_tooltip_text(file);
         self.problem.set_visible(false);
         self.choose.set_sensitive(true);
+        if let Some(presence) = state.zotero_presence {
+            self.zotero
+                .set_visible(presence != ibis_core::contract::settings::ZoteroPresence::Absent);
+        }
+        self.zotero.set_sensitive(true);
     }
 
     /// The engine refused the chosen library, in its own words.
@@ -369,12 +472,14 @@ impl LibraryRow {
         self.problem.set_title(text);
         self.problem.set_visible(true);
         self.choose.set_sensitive(true);
+        self.zotero.set_sensitive(true);
         self.choose.grab_focus();
     }
 
     fn unavailable(&self) {
         show_problem(&self.problem, "settings-read-failed");
         self.choose.set_sensitive(false);
+        self.zotero.set_sensitive(false);
     }
 }
 
@@ -789,6 +894,7 @@ mod tests {
             |_, _| panic!("opening Settings saved a preference"),
             |_, _| panic!("opening Settings saved a key"),
             |_| panic!("opening Settings acted on the settings file"),
+            |_| panic!("opening Settings asked for paste access"),
         );
         for page in &declaration.pages {
             for row in page.groups.iter().flat_map(|group| &group.rows) {
@@ -799,6 +905,18 @@ mod tests {
                     }
                     Control::Shortcut { .. } => settings.shortcut.title(),
                     Control::Library => settings.library.row.title(),
+                    Control::Toggle { .. } if row.id == RowId::LoginItem => {
+                        assert!(
+                            declaration
+                                .search("startup")
+                                .iter()
+                                .any(|hit| hit.row == RowId::LoginItem)
+                        );
+                        continue;
+                    }
+                    Control::Status { .. } if row.id == RowId::PasteAccess => {
+                        settings.paste_access.as_ref().unwrap().row.title()
+                    }
                     Control::Toggle { .. } | Control::Choice { .. } => {
                         let Binding::Preference { key } = row.binding else {
                             panic!("{:?} saves no preference", row.id);

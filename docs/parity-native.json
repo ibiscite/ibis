@@ -31,7 +31,7 @@
           "outcome": "Find the version, release notes, source, licences and problem-report link.",
           "macos": {"state": "open", "note": "The menu opens About. The complete set of links still needs an equivalent."},
           "windows": {"state": "open", "note": "Settings shows the engine version."},
-          "linux": {"state": "open"}
+          "linux": {"state": "kept", "path": "native/linux/src/about.rs"}
         },
         {
           "outcome": "Open the Share an Idea form in your browser.",
@@ -43,7 +43,7 @@
           "outcome": "Open Ibis at login and keep the shortcut ready.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/LoginItem.swift"},
           "windows": {"state": "kept", "path": "native/windows/IbisPicker/WindowsLoginItem.cs"},
-          "linux": {"state": "open"}
+          "linux": {"state": "kept", "path": "native/linux/src/settings/login.rs"}
         },
         {
           "outcome": "Open Ibis from the application launcher.",
@@ -55,7 +55,7 @@
           "outcome": "Open the picker or Settings, or quit from the menu bar or tray while the picker is hidden.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/StatusItemMenu.swift"},
           "windows": {"state": "open", "note": "The development picker has no tray menu."},
-          "linux": {"state": "open", "note": "Settings and Quit are available when the GTK picker is visible."}
+          "linux": {"state": "kept", "path": "native/linux/src/tray.rs"}
         },
         {
           "outcome": "Show or hide the Ibis icon in the macOS menu bar.",
@@ -126,19 +126,19 @@
           "outcome": "Try citing with sample references before connecting a library.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerPractice.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
         },
         {
           "outcome": "Find an existing Zotero installation and use its library.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/IbisApplication.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "kept", "path": "native/linux/src/settings.rs"}
         },
         {
           "outcome": "Read the chosen Zotero library while Zotero is open or closed.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/IbisApplication.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "kept", "path": "native/linux/src/engine.rs"}
         },
         {
           "outcome": "Choose personal and group Zotero libraries, then narrow a search to some of them.",
@@ -205,6 +205,12 @@
           "macos": {"state": "open", "note": "The picker can show recent citations. Recently added references need an equivalent."},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Read the headings of grouped search results without selecting them.",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerView.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerResults.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
         },
         {
           "outcome": "Clear recent citation history.",
@@ -287,7 +293,7 @@
           "outcome": "Put several references in one citation, repeat a source and change its order.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "open", "note": "GTK adds, removes and reorders references. The engine still deduplicates repeated sources."}
         },
         {
           "outcome": "Feel a trackpad tick when adding a reference to a citation.",
@@ -299,25 +305,25 @@
           "outcome": "Add a page, chapter or timestamp, or type it at the end of your search.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "kept", "path": "native/linux/src/details.rs"}
         },
         {
           "outcome": "Use a narrative, author-only, year-only, full or bibliography-only form as the format allows.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "kept", "path": "native/linux/src/details.rs"}
         },
         {
           "outcome": "Add text before and after a reference, including a signal typed in search.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "kept", "path": "native/linux/src/details.rs"}
         },
         {
           "outcome": "Keep your own reference order in a formatted citation.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "kept", "path": "native/linux/src/details.rs"}
         },
         {
           "outcome": "See why a citation would lose information or cannot be copied in this format.",
@@ -341,7 +347,7 @@
           "outcome": "Paste the citation directly into the writing field.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "dropped", "reason": "GTK deliver citations by copying to the clipboard."}
+          "linux": {"state": "kept", "path": "native/linux/src/delivery.rs"}
         },
         {
           "outcome": "See before delivering whether Ibis will paste or copy, and why.",
@@ -350,10 +356,10 @@
           "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
         },
         {
-          "outcome": "Choose whether Ibis may paste and get help granting permission on macOS.",
+          "outcome": "Choose whether Ibis may paste and grant permission when the desktop requires it.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Setup/PermissionHelper.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "dropped", "reason": "GTK copy citations, so there is no paste permission to set."}
+          "linux": {"state": "kept", "path": "native/linux/src/settings.rs"}
         },
         {
           "outcome": "Remember a different paste choice for the current writing app.",
