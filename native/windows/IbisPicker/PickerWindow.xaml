@@ -31,8 +31,9 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Grid x:Name="SearchArea">
-                <TextBox x:Name="Search"
+            <StackPanel x:Name="SearchArea" Spacing="4">
+                <Grid>
+                    <TextBox x:Name="Search"
                          MinHeight="36"
                          Padding="40,6,10,6"
                          PlaceholderText="Search library"
@@ -41,7 +42,7 @@
                          IsTextPredictionEnabled="False"
                          IsEnabled="False"
                          TextChanged="QueryChanged" />
-                <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
+                    <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
                             ShowAsMonochrome="True"
                             Foreground="{ThemeResource PickerMarkBrush}"
                             Width="28" Height="28"
@@ -50,8 +51,13 @@
                             VerticalAlignment="Center"
                             IsHitTestVisible="False"
                             AutomationProperties.AccessibilityView="Raw" />
-            </Grid>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                </Grid>
+                <TextBlock x:Name="ReadsAs" Margin="40,0,0,0" Visibility="Collapsed"
+                           MaxLines="1" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Style="{StaticResource CaptionTextBlockStyle}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top">
                 <Button x:Name="ActionsButton"
                         AutomationProperties.Name="Actions"
                         AutomationProperties.AcceleratorKey="Ctrl+K"
@@ -76,30 +82,46 @@
                   AutomationProperties.Name="Search results"
                   SelectionMode="Single"
                   SelectionChanged="ResultSelected">
+            <ListView.GroupStyle>
+                <GroupStyle>
+                    <GroupStyle.HeaderTemplate>
+                        <DataTemplate x:DataType="local:PickerResultGroup">
+                            <TextBlock Text="{x:Bind Label}" Margin="12,6,0,2"
+                                       AutomationProperties.HeadingLevel="Level2"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                        </DataTemplate>
+                    </GroupStyle.HeaderTemplate>
+                </GroupStyle>
+            </ListView.GroupStyle>
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                 </Style>
             </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
-                <DataTemplate x:DataType="local:PickerRow">
+                <DataTemplate x:DataType="local:PickerResult">
                     <Grid Margin="0,4" ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Text="{x:Bind Title}"
+                            <TextBlock Text="{x:Bind Row.Title}"
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <TextBlock Text="{x:Bind Byline}"
+                            <TextBlock Text="{x:Bind Row.Byline}"
                                        Visibility="{x:Bind BylineVisibility}"
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource CaptionTextBlockStyle}" />
                         </StackPanel>
-                        <TextBlock Grid.Column="1" Text="{x:Bind DateText}"
+                        <FontIcon Grid.Column="1" Glyph="&#xE73E;" FontSize="14"
+                                  Visibility="{x:Bind AddedVisibility, Mode=OneWay}"
+                                  AutomationProperties.Name="{x:Bind AddedLabel}" />
+                        <TextBlock Grid.Column="2" Text="{x:Bind Row.DateText}"
                                    VerticalAlignment="Bottom" HorizontalAlignment="Right"
                                    Style="{StaticResource CaptionTextBlockStyle}" />
                     </Grid>
@@ -138,13 +160,20 @@
                         <MenuFlyout x:Name="FormatMenu" />
                     </DropDownButton.Flyout>
                 </DropDownButton>
-                <TextBlock x:Name="Preview"
-                           Grid.Column="1"
-                           AutomationProperties.Name="Citation preview"
-                           IsTextSelectionEnabled="True"
-                           TextWrapping="Wrap"
-                           VerticalAlignment="Center"
-                           Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <Grid Grid.Column="1" ColumnSpacing="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="CitationPreviewButton" Padding="4,4" Visibility="Collapsed"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Style="{StaticResource SubtleButtonStyle}" Click="CitationPreviewClicked">
+                        <TextBlock x:Name="Preview" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                   Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    </Button>
+                    <Button x:Name="ReferencesButton" Grid.Column="1" Visibility="Collapsed"
+                            Style="{StaticResource SubtleButtonStyle}" Click="ReferencesClicked" />
+                </Grid>
                 <Button x:Name="CopyCitation"
                         Grid.Column="2"
                         Content="Copy"

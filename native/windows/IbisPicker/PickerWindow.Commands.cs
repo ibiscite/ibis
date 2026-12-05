@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -16,15 +17,15 @@ public sealed partial class PickerWindow
     private readonly Button noticeAction = new();
     private PickerScreen? screen;
     private PickerNotice? notice;
+    private FlyoutBase? openFlyout;
+    private bool menuOpen => openFlyout is not null;
 
     private void ConfigureCommands()
     {
-        actionsMenu.Opened += (_, _) => menuOpen = true;
-        actionsMenu.Closed += (_, _) =>
-        {
-            menuOpen = false;
-            dispatcher.TryEnqueue(HideIfInactive);
-        };
+        TrackFlyout(actionsMenu);
+        // A WinUI text box can handle Backspace before it bubbles. Observe it there
+        // as well so the empty field can still take back an added reference.
+        Search.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(SearchKeyDown), handledEventsToo: true);
         noticeAction.Click += (_, _) =>
         {
             if (notice is { } shown && CanActOnNotice(shown))
@@ -36,6 +37,29 @@ public sealed partial class PickerWindow
         {
             if (notice is { } shown && CanRun(PickerActionId.DismissNotice))
                 DismissNotice(shown);
+        };
+    }
+
+    private void TrackFlyout(FlyoutBase flyout)
+    {
+        flyout.Opening += (_, _) => openFlyout = flyout;
+        // WinUI can return focus to the search before Closed; keys typed from
+        // then on belong to the picker.
+        flyout.Closing += (_, _) =>
+        {
+            if (openFlyout == flyout)
+                openFlyout = null;
+        };
+        flyout.Closed += (_, _) =>
+        {
+            if (openFlyout == flyout)
+                openFlyout = null;
+            dispatcher.TryEnqueue(() =>
+            {
+                if (!menuOpen && active && AppWindow.IsVisible && settingsWindow is null && Search.IsEnabled)
+                    Search.Focus(FocusState.Programmatic);
+                HideIfInactive();
+            });
         };
     }
 
@@ -74,8 +98,12 @@ public sealed partial class PickerWindow
             PickerActionId.LocateLibrary => !opening && openedLibrary?.File is not null,
             PickerActionId.Deliver or PickerActionId.Copy => Search.IsEnabled && preview is not null,
             PickerActionId.Format => FormatChooser.IsEnabled,
+            PickerActionId.Toggle => Search.IsEnabled && shownState?.Highlight is not null,
+            PickerActionId.Page => Search.IsEnabled && !InputPending && shownState?.Citation.Length > 0,
+            PickerActionId.KeepOrder => Search.IsEnabled && !InputPending && shownState?.CanKeepOrder == true,
             PickerActionId.ClearSearch => Search.IsEnabled && Search.Text.Length != 0,
-            PickerActionId.Undo or PickerActionId.StartOver => Search.IsEnabled,
+            PickerActionId.Undo => Search.IsEnabled && shownState?.CanUndo == true,
+            PickerActionId.StartOver => Search.IsEnabled && shownState?.Resumed is not null,
             PickerActionId.DismissNotice => notice?.Prompt is not null,
             _ => false,
         };
@@ -114,6 +142,15 @@ public sealed partial class PickerWindow
             case PickerActionId.Format:
                 FormatChooser.Flyout.ShowAt(FormatChooser);
                 break;
+            case PickerActionId.Toggle when shownState?.Highlight is { } item:
+                SubmitAct(new PickerIntentToggle(item));
+                break;
+            case PickerActionId.Page:
+                EditDetails();
+                break;
+            case PickerActionId.KeepOrder when shownState is { } state:
+                SubmitAct(new PickerIntentKeepOrder(!state.KeepOrder));
+                break;
             case PickerActionId.ClearSearch:
                 ClearSearch();
                 break;
@@ -121,7 +158,8 @@ public sealed partial class PickerWindow
                 SubmitAct(new PickerIntentUndo());
                 break;
             case PickerActionId.StartOver:
-                SubmitAct(new PickerIntentStartOver());
+                SubmitAct(new PickerIntentStartOver(), clearSearch: true);
+                Search.Focus(FocusState.Programmatic);
                 break;
             case PickerActionId.DismissNotice:
                 if (notice is { } dismissed)
@@ -143,15 +181,37 @@ public sealed partial class PickerWindow
                 OpenSettings(FocusManager.GetFocusedElement(Layout.XamlRoot) as Control ?? OpenSettingsButton);
             return true;
         }
-        // Return and Space still press a focused button.
-        if (pressed is "Return" or "Space" && FocusManager.GetFocusedElement(Layout.XamlRoot) is ButtonBase)
-            return false;
-
         var origin = FocusManager.GetFocusedElement(Layout.XamlRoot) as Control;
+        bool inSearch = Search.FocusState != FocusState.Unfocused;
+        // Return and Space still press a focused button.
+        if (pressed is "Return" or "Space" && origin is ButtonBase)
+            return false;
+        if (pressed == "Escape" && !inSearch && Search.IsEnabled)
+        {
+            Search.Focus(FocusState.Programmatic);
+            return true;
+        }
+        if (pressed == "Backspace" && inSearch && RemoveLastReference(args))
+            return true;
+
         foreach (var action in screen.Actions)
         {
             if (!action.Keys.Contains(pressed))
                 continue;
+            if (action.Id == PickerActionId.Toggle && inSearch && Search.IsEnabled && (action.Enabled || InputPending))
+            {
+                // In search the engine adds its pending reference and clears the query.
+                if (!args.KeyStatus.WasKeyDown && (InputPending ||
+                    shownState?.Citation.Any(entry => entry.Added && entry.Row.Id == shownState.Highlight) != true))
+                    SubmitAct(new PickerIntentAdd(), clearSearch: true);
+                return true;
+            }
+            if (action.Id is PickerActionId.Deliver or PickerActionId.Copy && Search.IsEnabled && InputPending)
+            {
+                if (!args.KeyStatus.WasKeyDown)
+                    SubmitCopy(copyOnly: action.Id == PickerActionId.Copy);
+                return true;
+            }
             if (CanRun(action.Id))
             {
                 // A held key runs its command once.
@@ -171,6 +231,24 @@ public sealed partial class PickerWindow
         return false;
     }
 
+    private void SearchKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (!menuOpen && args.Key == VirtualKey.Back && PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) == "Backspace" &&
+            RemoveLastReference(args))
+            args.Handled = true;
+    }
+
+    private bool RemoveLastReference(KeyRoutedEventArgs args)
+    {
+        if (InputPending || Search.Text.Length != 0 || shownState is not { Query.Length: 0 } state ||
+            state.Citation.LastOrDefault(entry => entry.Added) is not { } last)
+            return false;
+
+        if (!args.KeyStatus.WasKeyDown)
+            SubmitAct(new PickerIntentRemove(last.Row.Id));
+        return true;
+    }
+
     /// <summary>Ctrl+K: every command that can run now, grouped, with its key.</summary>
     private void OpenActions()
     {
@@ -183,24 +261,42 @@ public sealed partial class PickerWindow
             if (group is not null && heading != group)
                 actionsMenu.Items.Add(new MenuFlyoutSeparator());
             group = heading;
-            var item = new MenuFlyoutItem
-            {
-                Text = action.Label,
-                KeyboardAcceleratorTextOverride = PickerKeys.Shown(action) ?? "",
-            };
-            var id = action.Id;
-            // After the menu has closed, so a command that opens a menu or window keeps it.
-            item.Click += (_, _) => dispatcher.TryEnqueue(() =>
-            {
-                if (Search.IsEnabled)
-                    Search.Focus(FocusState.Programmatic);
-                if (CanRun(id))
-                    Run(id);
-            });
-            actionsMenu.Items.Add(item);
+            actionsMenu.Items.Add(CommandItem(action));
         }
         if (actionsMenu.Items.Count != 0)
             actionsMenu.ShowAt(ActionsButton);
+    }
+
+    private MenuFlyoutItem CommandItem(PickerAction action)
+    {
+        var item = action.Id == PickerActionId.KeepOrder
+            ? new ToggleMenuFlyoutItem { IsChecked = shownState?.KeepOrder == true }
+            : new MenuFlyoutItem();
+        item.Text = action.Label;
+        item.KeyboardAcceleratorTextOverride = PickerKeys.Shown(action) ?? "";
+        RunAfterMenu(item, () =>
+        {
+            if (CanRun(action.Id))
+                Run(action.Id);
+        });
+        return item;
+    }
+
+    private MenuFlyoutItem MenuItem(string label, System.Action run)
+    {
+        var item = new MenuFlyoutItem { Text = label };
+        RunAfterMenu(item, run);
+        return item;
+    }
+
+    private void RunAfterMenu(MenuFlyoutItem item, System.Action run) =>
+        item.Click += (_, _) => dispatcher.TryEnqueue(() => run());
+
+    private static MenuFlyoutItem MenuHeading(string label)
+    {
+        var heading = new MenuFlyoutItem { Text = label, IsEnabled = false };
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        return heading;
     }
 
     private void ActionsClicked(object sender, RoutedEventArgs args)
@@ -217,18 +313,18 @@ public sealed partial class PickerWindow
 
     private void ClearSearch()
     {
-        Search.Text = "";
+        SubmitAct(new PickerIntentClearSearch(), clearSearch: true);
         Search.Focus(FocusState.Programmatic);
     }
 
     /// <summary>The notice's own button runs what the engine offers with it.</summary>
     private static bool CanFix(PickerFix? fix) => fix is PickerFix.ChooseLibrary or PickerFix.LocateLibrary
-        or PickerFix.ReloadLibrary or PickerFix.ClearSearch or PickerFix.ChooseFormat;
+        or PickerFix.ReloadLibrary or PickerFix.ClearSearch or PickerFix.ChooseFormat or PickerFix.EditLocator or PickerFix.EditCitation;
 
     private bool CanActOnNotice(PickerNotice shown) => shown.Action switch
     {
         PickerNoticeAction.Fix => CanFix(shown.Status?.Fix) && !opening,
-        PickerNoticeAction.Undo => Search.IsEnabled,
+        PickerNoticeAction.Undo => Search.IsEnabled && shownState?.CanUndo == true,
         PickerNoticeAction.Respond => shown.Prompt is not null,
         _ => false,
     };
@@ -255,6 +351,10 @@ public sealed partial class PickerWindow
                     case PickerFix.ChooseFormat:
                         if (FormatChooser.IsEnabled)
                             FormatChooser.Flyout.ShowAt(FormatChooser);
+                        return;
+                    case PickerFix.EditLocator:
+                    case PickerFix.EditCitation:
+                        EditDetails(shown.Status?.Item);
                         return;
                 }
                 break;
@@ -283,6 +383,10 @@ public sealed partial class PickerWindow
         if (notice is not { } shown || !CanActOnNotice(shown))
             return null;
         noticeAction.Content = shown.ActionLabel ?? (shown.Command is { } command ? Action(command)?.Label : null);
-        return noticeAction.Content is null ? null : noticeAction;
+        if (noticeAction.Content is not string label)
+            return null;
+        AutomationProperties.SetName(noticeAction, label);
+        AutomationProperties.SetAcceleratorKey(noticeAction, shown.Command is { } id ? PickerKeys.Shown(Action(id)) ?? "" : "");
+        return noticeAction;
     }
 }

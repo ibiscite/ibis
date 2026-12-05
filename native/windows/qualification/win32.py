@@ -1,5 +1,6 @@
 """The few Win32 calls the picker check needs: windows, keys and close."""
 import ctypes
+from contextlib import contextmanager
 from ctypes import wintypes
 
 
@@ -16,7 +17,7 @@ class KEYBDINPUT(ctypes.Structure):
                 ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
 
 
-class MOUSEINPUT(ctypes.Structure):  # Only so the union has SendInput's size.
+class MOUSEINPUT(ctypes.Structure):
     _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
                 ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
 
@@ -26,6 +27,43 @@ class INPUT(ctypes.Structure):
         _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT)]
     _anonymous_ = ("input",)
     _fields_ = [("type", wintypes.DWORD), ("input", _Input)]
+
+
+@contextmanager
+def process_job():
+    """Own the app and its detached engine for the lifetime of the check."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle, boolean = wintypes.HANDLE, wintypes.BOOL
+    for function, arguments, result in (
+            (kernel32.CreateJobObjectW, [ctypes.c_void_p, wintypes.LPCWSTR], handle),
+            (kernel32.OpenProcess, [wintypes.DWORD, boolean, wintypes.DWORD], handle),
+            (kernel32.AssignProcessToJobObject, [handle, handle], boolean),
+            (kernel32.TerminateJobObject, [handle, wintypes.UINT], boolean),
+            (kernel32.CloseHandle, [handle], boolean)):
+        function.argtypes, function.restype = arguments, result
+
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    def own(pid):
+        process = kernel32.OpenProcess(0x0101, False, pid)  # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+        if not process:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            if not kernel32.AssignProcessToJobObject(job, process):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            kernel32.CloseHandle(process)
+
+    try:
+        yield own
+    finally:
+        try:
+            if not kernel32.TerminateJobObject(job, 1):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            kernel32.CloseHandle(job)
 
 
 class Windows:
@@ -43,6 +81,12 @@ class Windows:
                 (user32.IsWindowVisible, [HWND], wintypes.BOOL),
                 (user32.GetForegroundWindow, [], HWND),
                 (user32.SetForegroundWindow, [HWND], wintypes.BOOL),
+                (user32.SetWindowPos, [HWND, HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, UINT], wintypes.BOOL),
+                (user32.GetWindowRect, [HWND, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL),
+                (user32.GetCursorPos, [ctypes.POINTER(wintypes.POINT)], wintypes.BOOL),
+                (user32.SetCursorPos, [ctypes.c_int, ctypes.c_int], wintypes.BOOL),
+                (user32.WindowFromPoint, [wintypes.POINT], HWND),
+                (user32.GetAncestor, [HWND, UINT], HWND),
                 (user32.SendMessageTimeoutW, [HWND, UINT, wintypes.WPARAM, wintypes.LPARAM, UINT, UINT,
                                               ctypes.POINTER(ctypes.c_size_t)], ctypes.c_size_t),
                 (user32.SendInput, [UINT, ctypes.c_void_p, ctypes.c_int], UINT),
@@ -79,6 +123,41 @@ class Windows:
 
     def foreground(self):
         return self.user32.GetForegroundWindow()
+
+    def bring_forward(self, window):
+        if self.user32.SetForegroundWindow(window) or self.foreground() == window:
+            return
+
+        # The popup may already be visible while Windows refuses programmatic activation.
+        # Raise only the owned test window without activating it, then click its visible area.
+        flags = 0x0013  # SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE
+        if not self.user32.SetWindowPos(window, wintypes.HWND(-1), 0, 0, 0, 0, flags):
+            return
+        try:
+            self._activate_visible_window(window)
+        finally:
+            self.user32.SetWindowPos(window, wintypes.HWND(-2), 0, 0, 0, 0, flags)
+
+    def _activate_visible_window(self, window):
+        rect, cursor = wintypes.RECT(), wintypes.POINT()
+        if not self.user32.GetWindowRect(window, ctypes.byref(rect)) or not self.user32.GetCursorPos(ctypes.byref(cursor)):
+            return
+        point = wintypes.POINT(rect.left + (rect.right - rect.left) // 4, rect.top + 24)
+        if self.user32.GetAncestor(self.user32.WindowFromPoint(point), 2) != window:
+            return
+        if not self.user32.SetCursorPos(point.x, point.y):
+            return
+        try:
+            current = wintypes.POINT()
+            if (self.user32.GetCursorPos(ctypes.byref(current)) and (current.x, current.y) == (point.x, point.y) and
+                    self.user32.GetAncestor(self.user32.WindowFromPoint(current), 2) == window):
+                click = (INPUT * 2)()
+                for item, flag in zip(click, (0x0002, 0x0004)):  # LEFTDOWN, LEFTUP
+                    item.mi = MOUSEINPUT(0, 0, 0, flag, 0, 0)
+                self.user32.SendInput(len(click), click, ctypes.sizeof(INPUT))
+        finally:
+            if self.user32.GetCursorPos(ctypes.byref(current)) and (current.x, current.y) == (point.x, point.y):
+                self.user32.SetCursorPos(cursor.x, cursor.y)
 
     def message(self, window, message, wparam=0, lparam=0):
         result = ctypes.c_size_t()

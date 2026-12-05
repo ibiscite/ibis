@@ -10,4 +10,6 @@ internal static partial class SettingsDeclaration
         LanguageConverter.Wire(language).Split('-')[0] == CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, Language.EnUS);
 
     internal static string Text(string id) => Words[LanguageConverter.Wire(Language)][id];
+
+    internal static string Text(string id, string value) => Text(id).Replace("{IBIS_VALUE}", value);
 }

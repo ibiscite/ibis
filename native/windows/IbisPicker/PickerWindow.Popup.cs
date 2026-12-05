@@ -226,10 +226,17 @@ public sealed partial class PickerWindow
         }
     }
 
-    private void HidePopup(bool returnFocus = false, bool keepCapture = false)
+    private void HidePopup(bool returnFocus = false, bool keepCapture = false, bool forDelivery = false)
     {
         ClearCopyConfirmation();
+        CancelResultAnnouncement();
         bool shown = AppWindow.IsVisible;
+        openFlyout?.Hide();
+        if (shown && !forDelivery && !keepCapture)
+        {
+            pendingSearch = null;
+            Enqueue(async engine => await engine.ActAsync(new PickerIntentDismiss(), closing.Token));
+        }
         // Before hiding, while the picker still has the keyboard, so the paste
         // never has to take it back from the background.
         if (returnFocus && shown)

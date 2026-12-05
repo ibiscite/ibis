@@ -78,8 +78,9 @@ internal sealed class PickerEngine : IDisposable
 
     /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
     public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
-        string? app = null, string? identity = null, string? site = null) =>
-        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity, Reload: reload, Site: site), cancellation);
+        string? app = null, string? identity = null, string? site = null, bool resume = false) =>
+        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity,
+            Reload: reload, Resume: resume, Site: site), cancellation);
 
     /// <summary>Whether Settings let Ibis paste into this app.</summary>
     public Task<PasteChoice> CapturePolicyAsync(string app, string? identity, CancellationToken cancellation) =>
@@ -87,6 +88,15 @@ internal sealed class PickerEngine : IDisposable
 
     public Task<PickerState> ActAsync(PickerIntent intent, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerAct, intent, cancellation);
+
+    public Task<FormDetails> FormsAsync(PickerFormsRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerForms, request, cancellation);
+
+    public Task<PickerState> ReadPickerAsync(CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerFormat, new PickerFormatRequest(), cancellation);
+
+    public Task<PickerState> ChangeFormatAsync(PickerChangeFormatRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerChangeFormat, request, cancellation);
 
     /// <summary>Say why this showing copies, or with no reason, that Return pastes into <paramref name="target"/>.</summary>
     public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason? copy, CancellationToken cancellation, string? target = null) =>
