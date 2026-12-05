@@ -896,6 +896,7 @@ impl PreferenceRow {
             | Control::AppDeliveries { .. }
             | Control::Status { .. }
             | Control::EditorEndpoint
+            | Control::AiApps
             | Control::Text { .. }
             | Control::Action { .. } => return None,
         };
