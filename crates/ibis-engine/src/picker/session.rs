@@ -62,6 +62,7 @@ pub struct PickerSession {
     undo: Option<PickerUndo>,
     rendered: Option<(Vec<PickerEntry>, String, bool, PickerPreviewResult)>,
     problem: Option<PickerStatus>,
+    screen_problem: Option<PickerStatus>,
     revision: u64,
     dismissed_at: Option<SystemTime>,
     resumed: Option<String>,
@@ -351,6 +352,24 @@ impl PickerSession {
         self.refresh(engine)
     }
 
+    pub(super) fn screen_text(&mut self, lines: &[String]) -> Result<Option<PickerIntent>, EngineError> {
+        if !self.opening.ready() || self.practice {
+            return Err(EngineError::because(ErrorCode::NotFound, ErrorReason::NoLibraryChosen));
+        }
+        if let Some(query) = super::screen_text::query(lines) {
+            return Ok(Some(PickerIntent::Type { query }));
+        }
+        self.screen_problem = Some(problem_status(
+            self.language,
+            PickerProblemKind::NoScreenText,
+            "picker-native-snip-no-text",
+            None,
+            None,
+            None,
+        ));
+        Ok(None)
+    }
+
     pub fn act(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
         use PickerIntent::*;
         for prompt in notice::learned(&intent) {
@@ -390,6 +409,11 @@ impl PickerSession {
             }
             Online { command } => self.run_online(engine, command)?,
             DismissOnlineResult => self.online.dismiss(),
+            ScreenText { lines } => {
+                if let Some(typed) = self.screen_text(&lines)? {
+                    return self.act(engine, typed);
+                }
+            }
             Type { query } => {
                 if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
@@ -566,6 +590,7 @@ impl PickerSession {
 
     fn search(&mut self, engine: &Engine) -> Result<(), EngineError> {
         self.problem = None;
+        self.screen_problem = None;
         if palette_input(&self.query).is_some() {
             return Ok(());
         }
@@ -805,7 +830,7 @@ impl PickerSession {
         true
     }
 
-    fn state(&mut self, engine: &Engine) -> PickerState {
+    pub(super) fn state(&mut self, engine: &Engine) -> PickerState {
         self.revision += 1;
         let language = self.language;
         let (pending, citation_decided) = self.pending_decided();
@@ -871,6 +896,7 @@ impl PickerSession {
                     .find(|status| status.kind == PickerStatusKind::Citation)
                     .cloned()
             });
+        status.extend(self.screen_problem.iter().cloned());
         let can_deliver = preview.as_ref().is_some_and(|preview| {
             preview.problem.is_none()
                 && !preview.ticket.is_empty()
@@ -918,7 +944,7 @@ impl PickerSession {
             .notice_tip
             .as_ref()
             .map(|(prompt, text)| (*prompt, notice::prompt(text.clone(), *prompt)));
-        let mut notice = self.online.notice().or_else(|| {
+        let notice = {
             self.notice_opening
                 .choose(
                     NoticeCandidates {
@@ -938,7 +964,13 @@ impl PickerSession {
                     &self.notice_memory,
                 )
                 .or(reload)
-        });
+        };
+        let mut notice = self
+            .screen_problem
+            .clone()
+            .map(notice::problem)
+            .or_else(|| self.online.notice())
+            .or(notice);
         if let Some(notice) = notice.as_mut() {
             notice.opening = self.notice_generation;
             notice::resolve_action_label(notice, language);
@@ -1076,7 +1108,9 @@ fn moved(rows: &[ItemRef], highlight: Option<&ItemRef>, step: i32) -> Option<Ite
     rows.get((current + i64::from(step)).clamp(0, last) as usize).cloned()
 }
 
+pub(super) const QUERY_LIMIT: usize = 64 * 1024;
+
 /// Whether a typed query is short enough to search.
 pub(crate) fn accepts_query(query: &str) -> bool {
-    query.len() <= 64 * 1024
+    query.len() <= QUERY_LIMIT
 }

@@ -74,6 +74,49 @@ pub(super) fn two_books() -> (tempfile::TempDir, Engine) {
 }
 
 #[test]
+fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
+    let (_dir, engine) = two_books();
+    let recognized = || PickerIntent::ScreenText {
+        lines: vec!["Imaginary".into(), "lanterns".into()],
+    };
+    assert!(PickerSession::default().act(&engine, recognized()).is_err());
+    let mut picker = session(&engine, "pandoc");
+    let typed = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type", "query":"Imaginary lanterns"}),
+    );
+    act(&mut picker, &engine, json!({"intent":"clear-search"}));
+    let snipped = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"screen-text", "lines":["Imaginary", "lanterns"]}),
+    );
+    assert_eq!(snipped.query, typed.query);
+    assert_eq!(snipped.sections[0].rows[0].id, typed.sections[0].rows[0].id);
+    assert_eq!(snipped.preview.unwrap().text, typed.preview.unwrap().text);
+
+    let empty = act(&mut picker, &engine, json!({"intent":"screen-text", "lines":[]}));
+    assert_eq!(empty.query, snipped.query);
+    assert_eq!(empty.sections[0].rows[0].id, snipped.sections[0].rows[0].id);
+    let status = empty.notice.unwrap().status.unwrap();
+    assert_eq!(status.cause, PickerProblemKind::NoScreenText);
+    assert_eq!(status.text, "No text found in that area.");
+    assert!(status.fix.is_none());
+
+    let action = empty
+        .screen
+        .actions
+        .iter()
+        .find(|action| action.id == PickerActionId::SearchFromScreen);
+    match crate::SYSTEM {
+        System::Macos => assert_eq!(action.unwrap().keys, ["Shift+Command+s"]),
+        System::Windows => assert_eq!(action.unwrap().keys, ["Control+Shift+s"]),
+        _ => assert!(action.is_none()),
+    }
+}
+
+#[test]
 fn undoing_removed_reference_preserves_newer_locator_edits() {
     let (_dir, engine) = two_books();
     for remove in ["remove", "toggle"] {

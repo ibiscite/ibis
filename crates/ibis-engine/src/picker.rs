@@ -16,6 +16,7 @@ pub mod connection;
 mod draft;
 mod format_scope;
 mod practice;
+mod screen_text;
 mod session;
 mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
@@ -688,10 +689,14 @@ pub(crate) fn search(
     };
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
-        let best = result
-            .hits
-            .first()
-            .filter(|hit| !hit.partial && !hit.typo && result.hits.get(1).is_none_or(|next| hit.score > next.score));
+        let best = result.hits.first().filter(|hit| {
+            crate::service::decisive(
+                hit.score,
+                hit.partial,
+                hit.typo,
+                result.hits.get(1).map(|next| next.score),
+            )
+        });
         let list = result.list.as_ref().map(|_| {
             result
                 .hits

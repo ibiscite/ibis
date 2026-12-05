@@ -497,6 +497,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case copy = "copy"
     case deliver = "deliver"
     case clearSearch = "clear-search"
+    case searchFromScreen = "search-from-screen"
     case practice = "practice"
     case focusFooter = "focus-footer"
     case allowPaste = "allow-paste"
@@ -620,6 +621,7 @@ enum PickerFix: String, Codable, Hashable, Sendable {
     case chooseFormat = "choose-format"
     case editLocator = "edit-locator"
     case editCitation = "edit-citation"
+    case allowScreenRecording = "allow-screen-recording"
     case openZotero = "open-zotero"
     case allowPaste = "allow-paste"
 }
@@ -673,6 +675,7 @@ struct PickerFormsRequest: Codable, Hashable, Sendable {
 
 enum PickerIntent: Encodable, Hashable, Sendable {
     case type(query: String)
+    case screenText(lines: [String])
     case highlight(item: ItemRef)
     case move(step: Int64)
     case add
@@ -697,6 +700,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case intent = "intent"
         case query = "query"
+        case lines = "lines"
         case item = "item"
         case step = "step"
         case details = "details"
@@ -719,6 +723,9 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case let .type(query):
             try container.encode("type", forKey: .intent)
             try container.encode(query, forKey: .query)
+        case let .screenText(lines):
+            try container.encode("screen-text", forKey: .intent)
+            try container.encode(lines, forKey: .lines)
         case let .highlight(item):
             try container.encode("highlight", forKey: .intent)
             try container.encode(item, forKey: .item)
@@ -1012,6 +1019,7 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case noMissingFile = "no-missing-file"
     case textSizeLimit = "text-size-limit"
     case noSearch = "no-search"
+    case noScreenText = "no-screen-text"
     case noNotice = "no-notice"
     case pasteNotAllowed = "paste-not-allowed"
 }

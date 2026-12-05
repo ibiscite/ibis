@@ -71,11 +71,8 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
     notice.command = match notice.action {
         Some(PickerNoticeAction::Undo) => Some(PickerActionId::Undo),
         Some(PickerNoticeAction::Respond) => Some(PickerActionId::RespondToNotice),
-        Some(PickerNoticeAction::Fix) => notice
-            .status
-            .as_ref()
-            .and_then(|status| status.fix)
-            .map(|fix| match fix {
+        Some(PickerNoticeAction::Fix) => notice.status.as_ref().and_then(|status| status.fix).and_then(|fix| {
+            Some(match fix {
                 PickerFix::ChooseLibrary => PickerActionId::ChooseLibrary,
                 PickerFix::LocateLibrary => PickerActionId::LocateLibrary,
                 PickerFix::ReloadLibrary => PickerActionId::Reload,
@@ -84,7 +81,9 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
                 PickerFix::EditLocator | PickerFix::EditCitation => PickerActionId::Page,
                 PickerFix::OpenZotero => PickerActionId::OpenSource,
                 PickerFix::AllowPaste => PickerActionId::AllowPaste,
-            }),
+                PickerFix::AllowScreenRecording => return None,
+            })
+        }),
         None => None,
     };
     notice.action_label = id.map(|id| word(language, id, &[]));

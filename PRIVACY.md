@@ -6,6 +6,12 @@ yourself in the app. It has no account or crash-upload service. This page descri
 
 ## What Ibis reads and writes
 
+**Search from Screen** reads only the area you draw or, on macOS while Screen
+Recording access is unavailable, a screenshot you copied. Ibis recognizes the
+text on your device and releases the image as soon as it has read it. Neither
+the image nor the text is saved to disk or sent off the device. Ibis uses
+Screen Recording only to capture the box you draw.
+
 - **Libraries:** chosen files or selected Zotero personal/group libraries.
   Setup can inspect Zotero configuration and its local API greeting. When
   asked to look for libraries, it searches names and modification times of
@@ -65,8 +71,8 @@ yourself in the app. It has no account or crash-upload service. This page descri
 - **Selected text on macOS:** short selections in eligible apps can become
   the search. Ibis reads at opening and checks again before paste, under
   secure-input and permission guards. Text stays in memory and is not saved
-  or logged. Turning pasting off disables this read. It never reads clipboard
-  contents to seed the search.
+  or logged. Turning pasting off disables this read. Opening the picker does
+  not read the clipboard.
 - **Website in front of a browser:** when the picker opens over a browser Ibis
   lists, it reads the front tab's address (macOS: through the Accessibility
   permission, only if already granted; Windows: UI Automation of the address
@@ -161,6 +167,11 @@ A library or manuscript check extracts the identifiers or links locally and
 sends them individually. Services see your IP address, the request URL, and a
 generic Ibis User-Agent. Ibis sends no cookies, email address, referrer, file
 path, document text, or library file with these requests.
+
+The Word pane sends searches and citation data only to Ibis on this computer
+over HTTPS on localhost. Ibis makes the certificate on this device. Ibis does
+not store document text or send it elsewhere. Word loads the Office.js runtime
+from Microsoft separately from these local requests.
 
 | Flow | Destination and consent |
 | --- | --- |

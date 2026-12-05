@@ -4,9 +4,9 @@ use crate::online::{self, *};
 use crate::outputs::OutputsResult;
 use crate::request::*;
 use crate::service::{
-    Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FieldsRequest, FieldsResult,
-    FindInResult, LibrariesResult, OutlineResult, ProjectResult, QuoteResult, ReadResult, Reply, SearchResult,
-    ShareResult, StylesResult, ZoteroLinkResult, answers, parameters,
+    Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
+    FieldsRequest, FieldsResult, FindInResult, LibrariesResult, OutlineResult, ProjectResult, QuoteResult, ReadResult,
+    Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
@@ -457,6 +457,14 @@ rows! {
             answer: answers::fields,
             reply: Reply::Fields,
             needs: Nothing,
+            network: Offline,
+            palette: [],
+        }
+        /// Ranked local references for typed document clues, with each reference's locator.
+        Clues "clues": CluesRequest => CluesResult {
+            answer: answers::clues,
+            reply: Reply::Clues,
+            needs: Records,
             network: Offline,
             palette: [],
         }

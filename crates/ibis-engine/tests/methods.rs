@@ -26,6 +26,7 @@ fn one_method_list_drives_all_front_ends() {
         "quote",
         "share",
         "fields",
+        "clues",
         "styles",
         "outputs",
         "schema",

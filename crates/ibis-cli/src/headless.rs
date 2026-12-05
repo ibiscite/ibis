@@ -471,6 +471,7 @@ impl<'a> Backend<'a> {
                         | Method::ZoteroLink
                         | Method::Cite
                         | Method::Records
+                        | Method::Clues
                         | Method::Styles
                         | Method::Outputs
                         | Method::Schema

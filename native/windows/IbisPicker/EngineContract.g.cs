@@ -963,7 +963,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, Practice, FocusFooter, AllowPaste, LookupOnline, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, LookupOnline, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -994,6 +994,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "copy" => PickerActionId.Copy,
         "deliver" => PickerActionId.Deliver,
         "clear-search" => PickerActionId.ClearSearch,
+        "search-from-screen" => PickerActionId.SearchFromScreen,
         "practice" => PickerActionId.Practice,
         "focus-footer" => PickerActionId.FocusFooter,
         "allow-paste" => PickerActionId.AllowPaste,
@@ -1036,6 +1037,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.Copy => "copy",
         PickerActionId.Deliver => "deliver",
         PickerActionId.ClearSearch => "clear-search",
+        PickerActionId.SearchFromScreen => "search-from-screen",
         PickerActionId.Practice => "practice",
         PickerActionId.FocusFooter => "focus-footer",
         PickerActionId.AllowPaste => "allow-paste",
@@ -1142,7 +1144,7 @@ public sealed partial record PickerEntry(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(PickerFixConverter))]
-public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation, OpenZotero, AllowPaste }
+public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation, AllowScreenRecording, OpenZotero, AllowPaste }
 
 internal sealed class PickerFixConverter : JsonConverter<PickerFix>
 {
@@ -1155,6 +1157,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         "choose-format" => PickerFix.ChooseFormat,
         "edit-locator" => PickerFix.EditLocator,
         "edit-citation" => PickerFix.EditCitation,
+        "allow-screen-recording" => PickerFix.AllowScreenRecording,
         "open-zotero" => PickerFix.OpenZotero,
         "allow-paste" => PickerFix.AllowPaste,
         _ => null,
@@ -1169,6 +1172,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         PickerFix.ChooseFormat => "choose-format",
         PickerFix.EditLocator => "edit-locator",
         PickerFix.EditCitation => "edit-citation",
+        PickerFix.AllowScreenRecording => "allow-screen-recording",
         PickerFix.OpenZotero => "open-zotero",
         PickerFix.AllowPaste => "allow-paste",
         _ => throw new JsonException($"Unknown PickerFix {value}"),
@@ -1209,6 +1213,7 @@ public sealed partial record PickerFormsRequest(
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "intent", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PickerIntentType), "type")]
+[JsonDerivedType(typeof(PickerIntentScreenText), "screen-text")]
 [JsonDerivedType(typeof(PickerIntentHighlight), "highlight")]
 [JsonDerivedType(typeof(PickerIntentMove), "move")]
 [JsonDerivedType(typeof(PickerIntentAdd), "add")]
@@ -1232,6 +1237,8 @@ public sealed partial record PickerFormsRequest(
 public abstract partial record PickerIntent;
 public sealed partial record PickerIntentType(
     [property: JsonPropertyName("query"), JsonRequired] string Query) : PickerIntent;
+public sealed partial record PickerIntentScreenText(
+    [property: JsonPropertyName("lines"), JsonRequired] string[] Lines) : PickerIntent;
 public sealed partial record PickerIntentHighlight(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentMove(
@@ -1527,7 +1534,7 @@ public sealed partial record PickerPreviewResult(
     [property: JsonPropertyName("problem")] PickerStatus? Problem = null);
 
 [JsonConverter(typeof(PickerProblemKindConverter))]
-public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoNotice, PasteNotAllowed }
+public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed }
 
 internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKind>
 {
@@ -1550,6 +1557,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         "no-missing-file" => PickerProblemKind.NoMissingFile,
         "text-size-limit" => PickerProblemKind.TextSizeLimit,
         "no-search" => PickerProblemKind.NoSearch,
+        "no-screen-text" => PickerProblemKind.NoScreenText,
         "no-notice" => PickerProblemKind.NoNotice,
         "paste-not-allowed" => PickerProblemKind.PasteNotAllowed,
         _ => null,
@@ -1574,6 +1582,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         PickerProblemKind.NoMissingFile => "no-missing-file",
         PickerProblemKind.TextSizeLimit => "text-size-limit",
         PickerProblemKind.NoSearch => "no-search",
+        PickerProblemKind.NoScreenText => "no-screen-text",
         PickerProblemKind.NoNotice => "no-notice",
         PickerProblemKind.PasteNotAllowed => "paste-not-allowed",
         _ => throw new JsonException($"Unknown PickerProblemKind {value}"),

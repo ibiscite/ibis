@@ -134,6 +134,12 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("pasteNoPermission", "picker-native-paste-no-permission"),
         ("searchFromScreen", "picker-native-search-from-screen"),
         ("snipNoText", "picker-native-snip-no-text"),
+        ("screenRecordingRequired", "picker-native-screen-recording-required"),
+        (
+            "allowScreenRecording",
+            ibis_core::contract::picker::PickerFix::AllowScreenRecording.label_id(),
+        ),
+        ("copiedScreenshot", "picker-native-copied-screenshot"),
         (
             "pasteAccessibilityRequired",
             "picker-native-paste-accessibility-required",

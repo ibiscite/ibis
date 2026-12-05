@@ -1,9 +1,9 @@
 //! The engine function behind each row of the method table (decision 0057):
 //! written by hand, routed by the table.
 use super::{
-    Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FieldsRequest, FieldsResult,
-    FindInResult, LibrariesResult, OutlineResult, ProjectResult, QuoteResult, ReadResult, Reply, SearchResult,
-    ShareResult, StylesResult, ZoteroLinkResult, error, health,
+    Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
+    FieldsRequest, FieldsResult, FindInResult, LibrariesResult, OutlineResult, ProjectResult, QuoteResult, ReadResult,
+    Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, error, health,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -187,6 +187,10 @@ pub(crate) fn fields(engine: &Engine, request: FieldsRequest, cancel: &Cancellat
         source_findings: false,
     }
     .bounded()
+}
+
+pub(crate) fn clues(engine: &Engine, request: CluesRequest, cancel: &Cancellation) -> Answer<CluesResult> {
+    catalogue(engine.clues(request, cancel)?, cancel)
 }
 
 pub(crate) fn styles(engine: &Engine, request: StylesRequest, cancel: &Cancellation) -> Answer<StylesResult> {

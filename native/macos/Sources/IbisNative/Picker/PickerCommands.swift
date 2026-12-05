@@ -21,7 +21,7 @@ extension PickerStore {
 
     /// The reply decides availability. A native operation can still be in flight.
     func canRun(_ id: PickerActionId) -> Bool {
-        guard !isOpening, !isDelivering, action(id)?.enabled == true else { return false }
+        guard !isOpening, !isDelivering, !isSearchingScreen, action(id)?.enabled == true else { return false }
         return switch id {
         case .focusFooter: searchField?.hasFocus == true
         case .format: !isChangingFormat
@@ -49,9 +49,11 @@ extension PickerStore {
         let commands = engineNotice == nil ? [] : shownNoticeCommands
         // The close button is a symbol, except on the login offer, where it reads Not Now.
         let dismiss = commands.contains(.dismissNotice) && engineNotice?.prompt != .openAtLogin
-        let titled = commands.filter { $0 != .dismissNotice || !dismiss }.map { title($0) }
+        let recordingFix = screenRecordingFix
+        let titled = commands.filter { $0 != .dismissNotice || !dismiss }.map { title($0) } + [recordingFix].compactMap { $0 }
         return PickerNoticeLine.height(text: text, actions: titled, dismiss: dismiss, grid: grid,
-                                       width: panel.map { $0.frame.width > 0 ? $0.frame.width : grid.width } ?? grid.width)
+                                       width: panel.map { $0.frame.width > 0 ? $0.frame.width : grid.width } ?? grid.width,
+                                       lineLimit: recordingFix == nil ? PickerNoticeLine.maximumLines : nil)
     }
 
     @discardableResult
@@ -68,6 +70,7 @@ extension PickerStore {
         switch command {
         case .focusFooter: moveKeyboardFocus(to: .actions)
         case .clearSearch: clearSearch()
+        case .searchFromScreen: searchFromScreen()
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
         case .toggle: if let highlight { toggle(highlight) }
@@ -118,16 +121,17 @@ extension PickerStore {
         return true
     }
 
-    func runFix(_ status: PickerStatus) {
-        switch status.fix {
+    func runFix(_ fix: PickerFix?, item: ItemRef? = nil) {
+        switch fix {
         case .chooseLibrary: panel?.chooseLibrary()
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .reloadLibrary: reload()
         case .clearSearch: clearSearch()
         case .chooseFormat: openFormatMenu()
-        case .editLocator, .editCitation: edit(status.item)
+        case .editLocator, .editCitation: edit(item)
         case .openZotero: panel?.openSource()
         case .allowPaste: PermissionHelper.shared.show()
+        case .allowScreenRecording: ScreenSnip.openSettings()
         case nil: break
         }
     }

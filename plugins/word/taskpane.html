@@ -4,26 +4,78 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ibis</title>
+  <title>Ibis for Word</title>
+  <link rel="icon" href="./icon.png">
   <style>
     :root { color-scheme: light dark; font: 1rem system-ui, sans-serif; }
     body { margin: 1rem; }
-    form { display: grid; gap: .5rem; }
-    input, button { font: inherit; max-width: 100%; }
-    output { display: block; margin-top: .75rem; }
+    h1 { margin: 0; font-size: 1.4rem; }
+    h2 { margin: 0; font-size: 1.1rem; }
+    section { display: grid; gap: .65rem; padding: 1rem 0; border-bottom: 1px solid GrayText; }
+    fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
+    form, fieldset > div, label { display: grid; gap: .5rem; }
+    [hidden] { display: none; }
+    input, button, select { font: inherit; min-width: 0; max-width: 100%; }
+    select, button, input { padding: .3rem; }
+    button { justify-self: start; }
+    input[type="checkbox"] { margin: 0; }
+    output { display: block; margin: .6rem 0; min-height: 1.4em; }
+    p, ol { margin: 0; }
+    ol { padding-left: 1.5rem; }
+    li { margin: .5rem 0; overflow-wrap: anywhere; }
+    li label { margin: .35rem 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+    .confirm { display: flex; align-items: center; gap: .4rem; }
+    .clue-text { font-weight: 600; }
+    .hint { font-size: .875rem; }
   </style>
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
   <script type="module" src="./taskpane.mjs"></script>
 </head>
 <body>
-  <form>
-    <label>Style <input name="style" placeholder="apa"></label>
-    <label>Citation key <input name="key"></label>
-    <label>Page <input name="page"></label>
-    <button name="command" value="insert" disabled>Insert citation</button>
-    <button name="command" value="bibliography" disabled>Insert bibliography</button>
-    <button name="command" value="refresh" disabled>Refresh</button>
-  </form>
-  <output role="status" aria-live="polite"></output>
+  <h1>Ibis</h1>
+  <output id="status" role="status" aria-live="polite">Waiting for desktop Word.</output>
+  <fieldset id="controls" disabled>
+    <section>
+      <h2>Add</h2>
+      <form id="add-search">
+        <label>Search your library <input name="query" type="search" required></label>
+        <button>Search</button>
+      </form>
+      <form id="add">
+        <label>Reference <select name="reference" required></select></label>
+        <label>Page <input name="page"></label>
+        <label>Style for a new document <input name="style" value="apa" spellcheck="false"></label>
+        <button id="insert" disabled>Insert citation</button>
+      </form>
+    </section>
+    <section>
+      <h2>Citations in this document</h2>
+      <label>Citation <select id="citations"></select></label>
+      <div class="actions">
+        <button type="button" id="read">Read citations</button>
+        <button type="button" id="fix" disabled>Fix</button>
+      </div>
+      <form id="edit" hidden>
+        <label>Reference in the citation <select name="entry"></select></label>
+        <label>Page <input name="page"></label>
+        <label>Find a replacement <input name="query" type="search"></label>
+        <button value="search" formnovalidate>Search replacements</button>
+        <label>Replacement <select name="replacement"></select></label>
+        <button value="save">Save citation</button>
+      </form>
+      <div class="actions">
+        <button type="button" id="bibliography">Insert bibliography</button>
+        <button type="button" id="refresh">Refresh document</button>
+      </div>
+    </section>
+    <section>
+      <h2>Write first, cite later</h2>
+      <p>Type clues such as <code>[cite: Rivera, marsh maps, p. 42]</code>.</p>
+      <button type="button" id="find">Find Clues</button>
+      <ol id="clues"></ol>
+      <button type="button" id="cite-all" disabled>Cite All</button>
+    </section>
+  </fieldset>
 </body>
 </html>

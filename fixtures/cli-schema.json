@@ -19609,6 +19609,55 @@
                   "citation"
                 ],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Rewrite one reference in an existing citation. A null locator removes it.",
+                "properties": {
+                  "revise": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "index": {
+                        "format": "uint",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "item": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/$defs/ItemSelector"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "locator": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/$defs/Locator"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "index"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "revise"
+                ],
+                "type": "object"
+              },
+              {
+                "const": "fix",
+                "description": "Restore the formatted text using the references carried by the citation.",
+                "type": "string"
               }
             ]
           },
@@ -20301,6 +20350,243 @@
     },
     {
       "contract": 1,
+      "method": "clues",
+      "needs": "records",
+      "network": "offline",
+      "palette": [],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "clues": {
+            "description": "Contents of the brackets, with any `cite:` marker already removed.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "clues"
+        ],
+        "title": "CluesRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "Clue": {
+            "oneOf": [
+              {
+                "properties": {
+                  "outcome": {
+                    "const": "matched",
+                    "type": "string"
+                  },
+                  "references": {
+                    "items": {
+                      "$ref": "#/$defs/ClueReference"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "references"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "error": {
+                    "$ref": "#/$defs/ClueError"
+                  },
+                  "outcome": {
+                    "const": "invalid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "error"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "ClueCandidate": {
+            "properties": {
+              "authors": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "item": {
+                "$ref": "#/$defs/ItemRef"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "year": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "item",
+              "authors"
+            ],
+            "type": "object"
+          },
+          "ClueError": {
+            "enum": [
+              "empty-reference",
+              "too-long",
+              "too-many-references"
+            ],
+            "type": "string"
+          },
+          "ClueReference": {
+            "properties": {
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/ClueCandidate"
+                },
+                "type": "array"
+              },
+              "decided": {
+                "type": "boolean"
+              },
+              "locator": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Locator"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "prefix": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query",
+              "candidates",
+              "decided"
+            ],
+            "type": "object"
+          },
+          "ItemRef": {
+            "additionalProperties": false,
+            "description": "Identity inside one library; citation keys are intentionally separate.\nNon-item kinds use source-namespaced keys (for example `tag:...`) so\nsource tags and collections cannot collide with native item keys.",
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/RecordId"
+              },
+              "library": {
+                "$ref": "#/$defs/LibraryId"
+              }
+            },
+            "required": [
+              "library",
+              "key"
+            ],
+            "type": "object"
+          },
+          "LibraryId": {
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "Locator": {
+            "additionalProperties": false,
+            "properties": {
+              "term": {
+                "$ref": "#/$defs/LocatorTerm"
+              },
+              "value": {
+                "description": "Literal range or pinpointer, never interpreted as markup.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "term",
+              "value"
+            ],
+            "type": "object"
+          },
+          "LocatorTerm": {
+            "description": "CSL 1.0.2 input locator vocabulary, including the disambiguating `-locator` names.\nhttps://github.com/citation-style-language/schema/blob/v1.0.2/schemas/input/csl-citation.json",
+            "enum": [
+              "act",
+              "appendix",
+              "article-locator",
+              "book",
+              "canon",
+              "chapter",
+              "column",
+              "elocation",
+              "equation",
+              "figure",
+              "folio",
+              "issue",
+              "line",
+              "note",
+              "opus",
+              "page",
+              "paragraph",
+              "part",
+              "rule",
+              "scene",
+              "section",
+              "sub-verbo",
+              "supplement",
+              "table",
+              "timestamp",
+              "title-locator",
+              "verse",
+              "version",
+              "volume"
+            ],
+            "type": "string"
+          },
+          "RecordId": {
+            "type": "string",
+            "x-ibis-opaque": "RecordId"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "clues": {
+            "items": {
+              "$ref": "#/$defs/Clue"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "clues"
+        ],
+        "title": "CluesResult",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
       "method": "styles",
       "needs": "nothing",
       "network": "offline",
@@ -20692,6 +20978,7 @@
               "quote",
               "share",
               "fields",
+              "clues",
               "styles",
               "outputs",
               "schema",
@@ -20743,6 +21030,7 @@
               "quote",
               "share",
               "fields",
+              "clues",
               "styles",
               "outputs",
               "schema",
@@ -20920,6 +21208,7 @@
               "quote",
               "share",
               "fields",
+              "clues",
               "styles",
               "outputs",
               "schema",
@@ -22157,6 +22446,135 @@
                 "type": "string"
               }
             ]
+          },
+          "Clue": {
+            "oneOf": [
+              {
+                "properties": {
+                  "outcome": {
+                    "const": "matched",
+                    "type": "string"
+                  },
+                  "references": {
+                    "items": {
+                      "$ref": "#/$defs/ClueReference"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "references"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "error": {
+                    "$ref": "#/$defs/ClueError"
+                  },
+                  "outcome": {
+                    "const": "invalid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "error"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "ClueCandidate": {
+            "properties": {
+              "authors": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "item": {
+                "$ref": "#/$defs/ItemRef"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "year": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "item",
+              "authors"
+            ],
+            "type": "object"
+          },
+          "ClueError": {
+            "enum": [
+              "empty-reference",
+              "too-long",
+              "too-many-references"
+            ],
+            "type": "string"
+          },
+          "ClueReference": {
+            "properties": {
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/ClueCandidate"
+                },
+                "type": "array"
+              },
+              "decided": {
+                "type": "boolean"
+              },
+              "locator": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Locator"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "prefix": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query",
+              "candidates",
+              "decided"
+            ],
+            "type": "object"
+          },
+          "CluesResult": {
+            "properties": {
+              "clues": {
+                "items": {
+                  "$ref": "#/$defs/Clue"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "clues"
+            ],
+            "type": "object"
           },
           "Collection": {
             "properties": {
@@ -23962,6 +24380,7 @@
               "quote",
               "share",
               "fields",
+              "clues",
               "styles",
               "outputs",
               "schema",
@@ -26223,6 +26642,9 @@
           },
           {
             "$ref": "#/$defs/FieldsResult"
+          },
+          {
+            "$ref": "#/$defs/CluesResult"
           },
           {
             "$ref": "#/$defs/StylesResult"
