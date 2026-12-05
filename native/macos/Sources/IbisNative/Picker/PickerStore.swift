@@ -103,7 +103,7 @@ final class PickerStore: ObservableObject {
     private let beginCitationWrite: () -> ((PickerDeliverResult) -> UInt32)?
     private let acknowledgeNoticeShown: (PickerIntent) async throws -> Void
     private let now: () -> Date
-    private lazy var practiceEngine = engine.practiceConnection()
+    private lazy var practiceEngine = engine.separateConnection()
     private var discoveredZotero: ZoteroPresence?
     private var hasPreviousZotero = false
     private var highlightHidden = false
@@ -376,13 +376,31 @@ final class PickerStore: ObservableObject {
         targetPID = pid
         pasteTargetChanged = false
         pasteDecision = nil
-        open(PickerOpenRequest(app: app, file: file?.path, identity: identity, language: PickerWords.language,
+        open(PickerOpenRequest(app: app, editor: nil, file: file?.path, identity: identity, language: PickerWords.language,
                                reload: nil, resume: true, site: site, summoned: true))
+    }
+
+    var editorRequest: UInt64? { opening?.editor }
+
+    func presentForEditor(_ request: UInt64) {
+        dismiss()
+        copyPreservingSelection = false
+        query = ""
+        catalog = nil
+        state = nil
+        failure = nil
+        targetName = nil
+        targetPID = nil
+        pasteTargetChanged = false
+        pasteDecision = nil
+        open(PickerOpenRequest(app: nil, editor: request, file: file?.path, identity: nil,
+                               language: PickerWords.language, reload: nil, resume: false, site: nil, summoned: true))
     }
 
     func reload() {
         guard let opening else { return }
-        open(PickerOpenRequest(app: opening.app, file: file?.path, identity: opening.identity, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, editor: opening.editor, file: file?.path,
+                               identity: opening.identity, language: opening.language,
                                reload: true, resume: true, site: opening.site, summoned: false))
     }
 
@@ -393,7 +411,8 @@ final class PickerStore: ObservableObject {
         guard let opening else { return }
         catalog = nil
         state = nil
-        open(PickerOpenRequest(app: opening.app, file: nil, identity: opening.identity, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, editor: opening.editor, file: nil,
+                               identity: opening.identity, language: opening.language,
                                reload: nil, resume: true, site: opening.site, summoned: false))
     }
 
@@ -411,7 +430,8 @@ final class PickerStore: ObservableObject {
             do {
                 // The next opening must follow the old window's last intents and dismissal.
                 await dismissal?.value
-                try Task.checkCancellation()
+                // Dismissal follows the editor's opening even if it has already hidden.
+                if request.editor == nil { try Task.checkCancellation() }
                 pump?.cancel()
                 pump = nil
                 outbox.removeAll()
@@ -472,6 +492,7 @@ final class PickerStore: ObservableObject {
         copiedScreenshot = false
         openingGeneration &+= 1
         let wasOpen = opening != nil
+        let wasEditor = editorRequest != nil
         let wasPracticing = practicing
         endPractice()
         let discardSeed = selectionSeed
@@ -481,9 +502,7 @@ final class PickerStore: ObservableObject {
         highlightHidden = true
         if state?.zoteroHighlight != nil { state = catalog?.state }
         openingTask?.cancel()
-        if wasOpen {
-            hiddenDraft = .unconfirmed
-        }
+        if wasOpen { hiddenDraft = wasEditor ? .empty : .unconfirmed }
         if wasOpen && !forDelivery {
             let previousDismissal = dismissal
             let openingTask = openingTask
@@ -503,6 +522,7 @@ final class PickerStore: ObservableObject {
                 let final = try? await engine.act(.dismiss)
                 guard let self else { return }
                 self.pendingDismissals -= 1
+                if wasEditor { return }
                 guard let final else {
                     self.hiddenDraft = .unconfirmed
                     return
@@ -866,7 +886,11 @@ final class PickerStore: ObservableObject {
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
                 if error as? DaemonError == .changed, let opening {
-                    open(PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
+                    if let editor = opening.editor {
+                        panel?.editorRequestEnded(editor)
+                        return
+                    }
+                    open(PickerOpenRequest(app: opening.app, editor: nil, file: opening.file, identity: opening.identity,
                                            language: opening.language, reload: nil, resume: true, site: opening.site,
                                            summoned: false))
                     return
@@ -1098,7 +1122,9 @@ final class PickerStore: ObservableObject {
         refreshPasteDecision(updateNotice: false)
         let current = pasteDecision
         let decision = PickerPasteFeedback.decisionAtReturn(shown: shown, current: current)
-        guard let writeCitation = beginCitationWrite() else { return }
+        let toEditor = editorRequest != nil
+        let writeCitation = toEditor ? nil : beginCitationWrite()
+        guard toEditor || writeCitation != nil else { return }
         let attempt = UUID()
         delivery = attempt
         isDelivering = true
@@ -1112,11 +1138,24 @@ final class PickerStore: ObservableObject {
                 let result = try await engine.deliver(request) { [weak self] grant in
                     guard let self, self.delivery == attempt, self.opening != nil,
                           self.state?.preview?.ticket == request.ticket else { return 0 }
-                    let receipt = writeCitation(grant)
+                    if let editor = grant.editor {
+                        let receipt = editor.copy ? self.beginCitationWrite()?(grant) ?? 0 : 1
+                        self.panel?.dismiss(forDelivery: true)
+                        return receipt
+                    }
+                    let receipt = writeCitation?(grant) ?? 0
                     if receipt != 0 { self.panel?.dismiss(forDelivery: true) }
                     return receipt
                 }
                 guard delivery == attempt else { return }
+                if toEditor {
+                    query = ""
+                    hiddenDraft = .empty
+                    didDeliver?()
+                    delivery = nil
+                    isDelivering = false
+                    return
+                }
                 loginOffer?.recordCitationDelivery(result, copyOnly: copyOnly, shown: shown, decision: decision)
                 switch result {
                 case IbisPasted: didDeliver?()

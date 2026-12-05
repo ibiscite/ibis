@@ -253,6 +253,10 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    func setEditorEndpoint(_ on: Bool) {
+        send { [engine] in try await engine.setEditorEndpoint(on) }
+    }
+
     /// The picker command whose new key is being recorded.
     @Published private(set) var recordingKey: PickerActionId?
     /// The command whose key was asked for last, where its refusal shows.

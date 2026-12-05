@@ -363,6 +363,16 @@ impl PickerSession {
         self.scope.as_ref()
     }
 
+    pub(super) fn is_editor(&self) -> bool {
+        self.opening.editor_form.is_some()
+    }
+
+    pub(super) fn answers_editor(&self, request: &super::editors::Request) -> bool {
+        self.opening.editor_form == Some(request.form)
+            && self.held.is_none()
+            && self.scope.as_ref().and_then(|scope| scope.format.as_deref()) == Some(request.format)
+    }
+
     /// A remembered format changed: the one used once gives way to it. The
     /// change withdraws the shown ticket, so the citation is drawn again even
     /// when it reads the same.
@@ -555,7 +565,10 @@ impl PickerSession {
                 }
             }
             Details { item, details } => {
-                let details = tidy(details);
+                let mut details = tidy(details);
+                if self.is_editor() {
+                    details.form = None;
+                }
                 if let Some((_, current)) = self.added.iter_mut().find(|(row, _)| row.id == item) {
                     if *current != details {
                         self.redo = None;
@@ -575,6 +588,9 @@ impl PickerSession {
                 self.keep_order = on;
             }
             UseFormat { id } => {
+                if self.is_editor() {
+                    return Err(ErrorCode::Usage.into());
+                }
                 let known = id
                     .as_ref()
                     .is_none_or(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
@@ -931,6 +947,7 @@ impl PickerSession {
             .ok_or(ErrorCode::BadInput)?;
         if self.revision != revision
             || !self.opening.ready()
+            || self.is_editor()
             || self.scope.as_ref().is_some_and(|scope| scope.requires_bibliography)
             || self.blocked()
         {
@@ -1009,7 +1026,7 @@ impl PickerSession {
                     .as_ref()
                     .is_some_and(|(drawn, id, order, _)| drawn == &entries && id == format && *order == keep_order);
                 if !unchanged {
-                    let result = preview(engine, &entries, format, keep_order, language);
+                    let result = preview(engine, &entries, format, keep_order, self.opening.editor_form, language);
                     self.rendered = Some((entries.clone(), format.clone(), keep_order, result));
                 }
                 self.rendered.as_ref().map(|(_, _, _, result)| result.clone())
@@ -1060,7 +1077,7 @@ impl PickerSession {
         let copy = self
             .presentation
             .copy
-            .filter(|_| can_deliver && input.is_none())
+            .filter(|_| can_deliver && input.is_none() && !self.is_editor())
             .map(|reason| notice::copy_notice(reason, language));
         let reload = status
             .iter()
@@ -1250,7 +1267,7 @@ impl PickerSession {
             format_scope: self.scope.clone(),
             format,
             format_held: self.held.is_some(),
-            forms: self.forms(),
+            forms: if self.is_editor() { Vec::new() } else { self.forms() },
             preview,
             status,
         }

@@ -17,6 +17,9 @@ pub struct PickerCapturePolicyRequest {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerOpenRequest {
+    /// An editor's request, received on the separate editor wait connection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor: Option<u64>,
     pub file: Option<String>,
     pub app: Option<String>,
     /// A digest of the program proved by the native capture.
@@ -34,6 +37,18 @@ pub struct PickerOpenRequest {
     /// draft refreshes the current window, and a request to start over opens it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summoned: Option<bool>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerEditorWaitRequest {
+    pub after: u64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerEditorWaitResult {
+    pub generation: u64,
+    pub request: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -302,6 +317,14 @@ pub struct PickerDeliverResult {
     pub paste: bool,
     /// A paste puts back what the clipboard held before, once the paste lands.
     pub give_back: bool,
+    /// The engine sends this citation to the editor after the shell acknowledges.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor: Option<PickerEditorDelivery>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerEditorDelivery {
+    pub copy: bool,
 }
 
 #[derive(Default, Serialize, Deserialize, JsonSchema)]

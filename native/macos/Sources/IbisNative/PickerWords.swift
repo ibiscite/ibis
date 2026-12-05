@@ -178,6 +178,14 @@ enum PickerWord {
     case zoteroLibraryHint
     case zoteroPresenceUnknown
     case appTraySettings
+    case citationsEditor
+    case citationsEditorAddress
+    case citationsEditorAddressDescription
+    case citationsEditorCopied
+    case citationsEditorCopy
+    case citationsEditorDescription
+    case citationsEditorLine
+    case citationsEditorWords
     case generalDensityComfortable
     case generalDensityCompact
     case generalLoginDescription
@@ -503,6 +511,14 @@ enum PickerWords {
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
             .appTraySettings: "Settings…",
+            .citationsEditor: "Cite from your editor",
+            .citationsEditorAddress: "Address for your editor",
+            .citationsEditorAddressDescription: "Paste this into the editor’s Cite as You Write URL setting. Anyone with it can open the picker on this computer; switching off and on makes a new one.",
+            .citationsEditorCopied: "Copied",
+            .citationsEditorCopy: "Copy Address",
+            .citationsEditorDescription: "Lets an editor on this computer open the picker and receive the citation you choose, through Better BibTeX’s Cite as You Write. Web pages can’t use it, and nothing leaves this computer.",
+            .citationsEditorLine: "Lets a configured editor open Ibis and receive the citation you choose.",
+            .citationsEditorWords: "cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
             .generalLoginDescription: "Keeps the shortcut ready after a restart.",

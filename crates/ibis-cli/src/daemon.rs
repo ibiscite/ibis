@@ -534,6 +534,9 @@ pub(super) fn run() -> io::Result<()> {
         }
     }
     clients.drain();
+    if let Some(editors) = host.editors.get() {
+        editors.wake();
+    }
     drop(
         clients
             .closed

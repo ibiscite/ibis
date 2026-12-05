@@ -186,6 +186,9 @@ pub enum SettingsChangeRequest {
     SetShortcut {
         binding: Option<String>,
     },
+    SetEditorEndpoint {
+        on: bool,
+    },
     /// Save one picker command's key here; none returns to the default.
     /// The engine refuses a key the system or another Ibis key uses.
     SetKey {
@@ -227,6 +230,7 @@ pub struct SettingsResult {
     /// The saved libraries: one today, or none before one is chosen.
     pub libraries: Vec<SettingsLibrary>,
     pub library_extensions: Vec<String>,
+    pub editor_endpoint: SettingsEditorEndpoint,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -235,6 +239,14 @@ pub struct SettingsResult {
     pub version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build_commit: Option<String>,
+}
+
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsEditorEndpoint {
+    pub on: bool,
+    /// Contains the private token. For display and copying in Settings only.
+    pub address: Option<String>,
+    pub note: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

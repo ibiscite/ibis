@@ -27,6 +27,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private DispatcherQueueTimer? undoTimer;
     private readonly MenuFlyout libraryChoices = new();
     private SettingsResult? saved;
+    private Action<SettingsEditorEndpoint?, bool>? showEditorEndpoint;
     private SettingsCard? libraryCard;
     private Button? libraryAction;
     private MenuFlyoutItem? chooseZotero;
@@ -149,7 +150,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     fileActions.Add(button);
                     card.Content = focus = button;
                 }
-            });
+            },
+            onEditorEndpoint: _ => card.Content = EditorControls(card, label, helpLine, out focus));
         if (card.Content is null)
             return null;
 
@@ -165,6 +167,47 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) => run();
         return button;
+    }
+
+    private StackPanel EditorControls(SettingsCard card, string label, string helpLine, out Control focus)
+    {
+        var toggle = new ToggleSwitch { IsEnabled = false };
+        AutomationProperties.SetName(toggle, label);
+        toggle.Toggled += (_, _) =>
+        {
+            if (applying || !editable || closed)
+                return;
+            pendingPreferences++;
+            toggle.IsEnabled = false;
+            ShowProblem(null);
+            submit(this, new SettingsChangeRequestSetEditorEndpoint(toggle.IsOn));
+        };
+        var copy = Button(Text("citations-editor-copy"), () =>
+        {
+            if (saved?.EditorEndpoint.Address is not { } address)
+                return;
+            try
+            {
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                data.SetText(address);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+            {
+                ShowProblem(Text("settingsSaveFailed"));
+            }
+        });
+        showEditorEndpoint = (endpoint, enabled) =>
+        {
+            toggle.IsOn = endpoint?.On == true;
+            toggle.IsEnabled = enabled;
+            copy.Visibility = endpoint?.Address is null ? Visibility.Collapsed : Visibility.Visible;
+            card.Description = endpoint?.Address is { } address
+                ? $"{Text("citations-editor-address")}\n{address}\n{Text("citations-editor-address-description")}"
+                : endpoint?.Note ?? helpLine;
+        };
+        focus = toggle;
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { copy, toggle } };
     }
 
     private Button KeyControls(PickerActionId command, SettingsCard card, string label, string helpLine)
@@ -489,7 +532,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     internal void Complete(SettingsChangeRequest request, string? problem)
     {
-        if (request is SettingsChangeRequestSet)
+        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint)
         {
             pendingPreferences = Math.Max(0, pendingPreferences - 1);
             if (!closed)
@@ -565,6 +608,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         applying = true;
         try
         {
+            if (pendingPreferences == 0)
+                showEditorEndpoint?.Invoke(saved?.EditorEndpoint, editable);
             foreach (var row in preferences)
             {
                 if (saved is { } state && pendingPreferences == 0)

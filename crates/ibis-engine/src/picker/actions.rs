@@ -70,29 +70,33 @@ impl ScreenInput<'_> {
             .format
             .and_then(outputs::find)
             .is_some_and(|format| format.exports_records);
+        let editor = self.scope.is_some_and(|scope| scope.from == FormatFrom::Editor);
         let paste_target = self
             .presentation
             .target_name
             .as_deref()
-            .filter(|_| self.can_deliver && self.paste_allowed && !shares_references);
-        let copy = w(if shares_references {
+            .filter(|_| self.can_deliver && self.paste_allowed && !shares_references && !editor);
+        let copy = w(if editor {
+            "picker-bar-send"
+        } else if shares_references {
             "picker-native-copy-references"
         } else {
             "picker-native-copy-citation"
         });
         let bar_title =
             paste_target.map_or_else(|| copy.clone(), |app| word(lang, "picker-bar-paste", &[("app", app)]));
-        let bar_short_title = w(if paste_target.is_some() {
-            "picker-native-paste-short"
+        let copy_short_title = w(if editor { "picker-delivery-editor" } else { "key-copy" });
+        let bar_short_title = if paste_target.is_some() {
+            w("picker-native-paste-short")
         } else {
-            "key-copy"
-        });
+            copy_short_title.clone()
+        };
         let selected = self.highlight.is_some() && ready;
         let locate = self.library.is_some_and(|library| library.file.is_some() && !ready);
         let opens_zotero = self
             .library_problem
             .is_some_and(|problem| problem.fix == Some(PickerFix::OpenZotero));
-        let can_format = ready && self.scope.is_some_and(|scope| !scope.requires_bibliography);
+        let can_format = ready && !editor && self.scope.is_some_and(|scope| !scope.requires_bibliography);
         let (larger, smaller, reset) = (
             self.text_size != Size::Larger,
             self.text_size != Size::Smaller,
@@ -113,6 +117,7 @@ impl ScreenInput<'_> {
         let dismissible = self.notice.is_some_and(|notice| notice.dismissible);
         let can_clear = !self.query.trim().is_empty();
         let can_practice = self.library.is_none()
+            && !editor
             && !self.practice
             && self.presentation.zotero_presence == Some(ZoteroPresence::Absent)
             && !self.presentation.has_previous_zotero;
@@ -303,7 +308,7 @@ impl ScreenInput<'_> {
             format_accessibility_label,
             bar_title,
             bar_short_title,
-            copy_short_title: w("key-copy"),
+            copy_short_title,
             paste: paste_target.is_some(),
         }
     }
@@ -359,6 +364,7 @@ impl ScreenInput<'_> {
             )),
             FormatFrom::Yours => Some(w("picker-pick-heading-default", &[])),
             FormatFrom::Writing => None,
+            FormatFrom::Editor => Some(w("picker-editor-waiting", &[("format", name)])),
         }
     }
 

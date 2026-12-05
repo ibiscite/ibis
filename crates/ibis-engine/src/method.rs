@@ -506,6 +506,8 @@ rows! {
         CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice { turn: Read }
         /// Open the picker for a destination, or open it again after a reconnect.
         Open "picker/open": PickerOpenRequest => PickerOpenResult { turn: Read }
+        /// Wait on a separate connection for an editor to open or leave the picker.
+        EditorWait "picker/editor-wait": PickerEditorWaitRequest => PickerEditorWaitResult { turn: Read }
         /// Open the practice, apart from any library.
         PracticeOpen "picker/practice-open": PickerPracticeOpenRequest => PickerPracticeResult { turn: Read }
         /// The practice's typing, moves and completion.

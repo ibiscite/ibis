@@ -289,6 +289,19 @@ impl std::fmt::Debug for EditorEndpoint {
     }
 }
 
+impl EditorEndpoint {
+    pub(super) fn fresh() -> Option<Self> {
+        use std::fmt::Write;
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).ok()?;
+        let mut token = String::with_capacity(32);
+        for byte in bytes {
+            write!(token, "{byte:02x}").ok()?;
+        }
+        Some(Self { port: 23_124, token })
+    }
+}
+
 /// What each unset switch means. Choices with several values own theirs as
 /// their type's `Default`. These are the only place a default is written: the
 /// file names only choices that differ ([`unless_default`]), and the app reads

@@ -3,8 +3,8 @@ use crate::{Cancellation, discovery, health::InspectionPolicy, settings_backup::
 use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
     Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero,
-    SettingsChangeRequest, SettingsFile, SettingsFix, SettingsKey, SettingsLibrary, SettingsReadRequest,
-    SettingsResult, SettingsUndo, TextSize,
+    SettingsChangeRequest, SettingsEditorEndpoint, SettingsFile, SettingsFix, SettingsKey, SettingsLibrary,
+    SettingsReadRequest, SettingsResult, SettingsUndo, TextSize,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use std::path::{Path, PathBuf};
@@ -114,6 +114,20 @@ pub fn change_settings(
                 }
                 Ok(())
             });
+        }
+        SettingsChangeRequest::SetEditorEndpoint { on } => {
+            let endpoint = if on {
+                Some(super::EditorEndpoint::fresh().ok_or(ErrorCode::Internal)?)
+            } else {
+                None
+            };
+            let (saved, ()) = owner
+                .change(|settings| {
+                    settings.device.editor_endpoint = endpoint;
+                    Ok::<_, SettingsError>(())
+                })
+                .map_err(|problem| settings_code(&problem))?;
+            return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::ResetAll {} => {
             let (saved, token) = owner.reset_all().map_err(|problem| settings_code(&problem))?;
@@ -254,6 +268,7 @@ fn previous_nightly_zotero(native: &Path) -> Result<Option<LibrarySetting>, Erro
 
 fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> SettingsResult {
     let portable = &settings.portable;
+    let editor_on = settings.device.editor_endpoint.is_some();
     let custom = portable.keys_here();
     let mut effective = portable.effective_keys();
     SettingsResult {
@@ -280,6 +295,11 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         zotero_presence: None,
         previous_nightly_zotero: None,
+        editor_endpoint: SettingsEditorEndpoint {
+            on: editor_on,
+            address: None,
+            note: editor_on.then(|| word("citations-editor-unavailable")),
+        },
         file: SettingsFile {
             path: file.to_string_lossy().into_owned(),
             note: unknown_note(settings),
@@ -639,6 +659,7 @@ mod tests {
                 key: Preference::Paste,
                 value: PreferenceValue::Switch(cfg!(target_os = "linux")),
             },
+            SettingsChangeRequest::SetEditorEndpoint { on: true },
             SettingsChangeRequest::ChooseFile {
                 file: file.to_string_lossy().into_owned(),
             },
@@ -657,6 +678,7 @@ mod tests {
             .unwrap();
             let expected_library = match &request {
                 SettingsChangeRequest::Set { .. }
+                | SettingsChangeRequest::SetEditorEndpoint { .. }
                 | SettingsChangeRequest::SetShortcut { .. }
                 | SettingsChangeRequest::SetKey { .. }
                 | SettingsChangeRequest::ResetAll {}
@@ -666,6 +688,14 @@ mod tests {
                 SettingsChangeRequest::RestoreNightly {} => {
                     Some(LibrarySetting::Zotero(ZoteroLibrary::Group(42).into()))
                 }
+            };
+            let editor_on = matches!(request, SettingsChangeRequest::SetEditorEndpoint { on: true });
+            let expected_paste = match &request {
+                SettingsChangeRequest::Set {
+                    key: Preference::Paste,
+                    value: PreferenceValue::Switch(on),
+                } => *on,
+                _ => super::super::paste_default(cfg!(target_os = "linux")),
             };
             let mutations = count_mutations(&owner);
             drop(
@@ -678,10 +708,10 @@ mod tests {
 
             let reopened = Owner::open(owner.path().to_owned());
             let saved = read_settings(SettingsReadRequest::Read {}, &reopened, None).unwrap();
+            assert_eq!(saved.editor_endpoint.on, editor_on);
             assert_eq!(reopened.read().settings.portable.library, expected_library);
-            if expected_library.is_none() {
-                assert_eq!(saved.preferences.paste, cfg!(target_os = "linux"));
-            } else {
+            assert_eq!(saved.preferences.paste, expected_paste);
+            if expected_library.is_some() {
                 assert_eq!(saved.libraries.len(), 1);
             }
             assert_eq!(mutations.load(Ordering::Relaxed), 1);
