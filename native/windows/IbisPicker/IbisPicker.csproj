@@ -7,6 +7,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../../../brand/exports/favicon.ico</ApplicationIcon>
     <UseWinUI>true</UseWinUI>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <WinUISDKReferences>false</WinUISDKReferences>
@@ -21,7 +22,12 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7175" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260317003" />
     <Content Include="../../../brand/exports/png/ibis-picker-mark-64.png" Link="Assets/PickerMark.png" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../../brand/exports/favicon.ico" Link="Assets/Tray.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../brand/exports/png/ibis-mark-512.png" Link="Assets/WelcomeMark.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../brand/exports/png/ibis-mark-on-dark-512.png" Link="Assets/WelcomeMarkDark.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../brand/exports/png/ibis-app-icon-512.png" Link="Assets/AboutIcon.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../brand/exports/favicon.ico" Link="Assets/Window.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../brand/exports/ibis-tray-light.ico" Link="Assets/TrayLight.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../brand/exports/ibis-tray-dark.ico" Link="Assets/TrayDark.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../fixtures/website/sample.bib" Link="sample.bib" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

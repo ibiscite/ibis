@@ -2331,18 +2331,7 @@ fn make_row(row: &Row, palette: bool) -> gtk::ListBoxRow {
 }
 
 fn set_search_mark(search: &gtk::Entry, dark: bool) {
-    let position = gtk::EntryIconPosition::Primary;
-    let artwork: &[u8] = if dark {
-        include_bytes!("../../../brand/exports/png/ibis-mark-on-dark-512.png")
-    } else {
-        include_bytes!("../../../brand/exports/png/ibis-mark-512.png")
-    };
-    let bytes = glib::Bytes::from_static(artwork);
-    let stream = gio::MemoryInputStream::from_bytes(&bytes);
-    if let Ok(mark) = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(&stream, 32, 32, true, gio::Cancellable::NONE) {
-        let texture = gdk::Texture::for_pixbuf(&mark);
-        search.set_icon_from_paintable(position, Some(&texture));
-    }
+    search.set_icon_from_paintable(gtk::EntryIconPosition::Primary, Some(&icons::search_mark(dark)));
 }
 
 fn actions_menu(app: &adw::Application, start_over: &gio::SimpleAction) -> gtk::PopoverMenu {

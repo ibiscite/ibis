@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.System;
 
@@ -32,9 +33,10 @@ public sealed partial class SettingsWindow : Window
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile: openFile);
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
+        AboutButton.Content = Text("about");
         BuildPages();
         SystemBackdrop = new MicaBackdrop();
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Tray.ico"));
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
         Activated += (_, args) =>
@@ -227,6 +229,30 @@ public sealed partial class SettingsWindow : Window
 
     private string? version;
     private string? buildCommit;
+
+    private async void ShowAbout(object sender, RoutedEventArgs args)
+    {
+        var icon = new Image
+        {
+            Source = new BitmapImage(new Uri("ms-appx:///Assets/AboutIcon.png")),
+            Width = 80,
+            Height = 80,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        var body = new StackPanel { Spacing = 8 };
+        body.Children.Add(icon);
+        if (version is not null)
+            body.Children.Add(new TextBlock { Text = Version.Text, TextWrapping = TextWrapping.Wrap });
+        await new ContentDialog
+        {
+            XamlRoot = Navigation.XamlRoot,
+            RequestedTheme = Navigation.RequestedTheme,
+            Title = Text("about"),
+            CloseButtonText = Text("closeWindow"),
+            Content = body,
+        }.ShowAsync();
+    }
 
     internal void ShowVersion(SettingsResult state)
     {

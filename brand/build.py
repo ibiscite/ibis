@@ -240,10 +240,10 @@ def mark(paint, uid, depth=True):
     return doc(side, side, defs, body, (512, 512))
 
 
-def menu_bar(turn, uid):
+def menu_bar(turn, uid, colour="#000000"):
     """The one-colour bird the system tints, 16 points tall in the 18 point
     slot. `turn` lowers the beak about the base of the neck for its dip."""
-    box, body = re.fullmatch(r'<svg[^>]* viewBox="([^"]+)">(.*)</svg>\n', mark("#000000", uid, False), re.S).groups()
+    box, body = re.fullmatch(r'<svg[^>]* viewBox="([^"]+)">(.*)</svg>\n', mark(colour, uid, False), re.S).groups()
     x, y, side, _ = (float(value) for value in box.split())
     # The bird's centre sits at (.545, .495) of its export; 0.8 leaves room for the dip.
     frame = f"{x + side * .145:g} {y + side * .095:g} {side * .8:g} {side * .8:g}"
@@ -468,16 +468,20 @@ def png(svg_name, out_name, width, height=None):
     subprocess.run(args + ["--output", str(OUT / "png" / out_name), str(OUT / svg_name)], check=True, env=RENDER_ENV)
 
 
-def ico(svg_name, sizes):
-    entries, payload, images = bytearray(), bytearray(), []
-    for size in sizes:
-        png(svg_name, f"favicon-{size}.png", size)
-        images.append((size, (OUT / "png" / f"favicon-{size}.png").read_bytes()))
+def ico(name, images):
+    entries, payload = bytearray(), bytearray()
     for size, data in images:
         entries += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(data),
                                6 + len(images) * 16 + len(payload))
         payload += data
-    (OUT / "favicon.ico").write_bytes(struct.pack("<HHH", 0, 1, len(images)) + entries + payload)
+    (OUT / name).write_bytes(struct.pack("<HHH", 0, 1, len(images)) + entries + payload)
+
+
+def render_square(svg, size):
+    return subprocess.run(
+        ["rsvg-convert", "--width", str(size), "--height", str(size)],
+        input=svg.encode(), capture_output=True, check=True, env=RENDER_ENV,
+    ).stdout
 
 
 def motion_css():
@@ -642,13 +646,13 @@ def picker_pdfs():
         pdf(name, SET["picker"]["size"], bird["viewBox"], bird["body"], colour)
 
 
-def windows_picker_mark():
-    # WinUI BitmapIcon supplies the foreground, including the system contrast colour.
+def picker_pngs():
+    # WinUI supplies the mask's foreground. GTK's entry takes a coloured image.
     bird = ui_mark(small=True, vector_clip=True)
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{bird["viewBox"]}">{bird["body"]}</svg>'
-    subprocess.run(["rsvg-convert", "--width=64", "--height=64", "--output",
-                    str(OUT / "png/ibis-picker-mark-64.png")],
-                   input=svg.encode(), check=True, env=RENDER_ENV)
+    for variant, colour in (("", "#000000"), ("-light", SCARLET), ("-dark", SCARLET_DARK)):
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{bird["viewBox"]}" '
+               f'color="{colour}">{bird["body"]}</svg>')
+        (OUT / f"png/ibis-picker-mark{variant}-64.png").write_bytes(render_square(svg, 64))
 
 
 def main(root=HERE.parent):
@@ -717,15 +721,18 @@ def main(root=HERE.parent):
         png(f"video/{name}.svg", f"video-{name}.png", 1920, 1080)
     png("video/youtube-banner.svg", "video-youtube-banner.png", 2560, 1440)
     png("video/thumbnail-template.svg", "video-thumbnail-template.png", 1280, 720)
-    ico("favicon-png.svg", (16, 32, 48))
-    for size in (64, 80):
+    for size in (16, 32, 48, 64, 80):
         png("favicon-png.svg", f"favicon-{size}.png", size)
+    ico("favicon.ico", [(size, (OUT / "png" / f"favicon-{size}.png").read_bytes()) for size in (16, 32, 48)])
     (OUT / "favicon-png.svg").unlink()
     (OUT / "site.webmanifest").write_text(json.dumps(MANIFEST, indent=2) + "\n", encoding="utf-8")
     write_palette()
     website_tokens(root)
     picker_pdfs()
-    windows_picker_mark()
+    picker_pngs()
+    for theme, colour in (("light", INK), ("dark", INK_DARK)):
+        svg = menu_bar(0, "tray", colour)
+        ico(f"ibis-tray-{theme}.ico", [(size, render_square(svg, size)) for size in (16, 24, 32, 48)])
     subprocess.run([sys.executable, str(HERE / "desktop_icons.py"),
                     "--msix-assets", str(root / "native/windows/package/msix/Assets"),
                     "--mac-icon", str(root / "native/macos/icon.icns")], check=True)

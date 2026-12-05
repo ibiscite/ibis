@@ -158,8 +158,9 @@ private struct WelcomeView: View {
         let liveShortcut = progress.isLast ? shortcuts.active?.label : nil
         VStack(spacing: 0) {
             VStack(spacing: 10) {
-                if let mark = PickerArt.image(colorScheme == .dark ? "pickerMark-dark" : "pickerMark") {
-                    Image(nsImage: mark).resizable().scaledToFit().frame(height: 52).accessibilityHidden(true)
+                if let mark = NSImage(named: colorScheme == .dark ? "ibis-mark-on-dark-512" : "ibis-mark-512") {
+                    Image(nsImage: mark).renderingMode(.original).resizable().scaledToFit()
+                        .frame(height: 52).accessibilityHidden(true)
                 }
                 Text(SettingsDeclaration.text(step.title))
                     .font(.title.weight(.semibold))

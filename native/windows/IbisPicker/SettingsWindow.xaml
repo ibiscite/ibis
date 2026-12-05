@@ -13,6 +13,7 @@
         </NavigationView.AutoSuggestBox>
         <NavigationView.PaneFooter>
             <StackPanel Margin="16,8,16,12">
+                <HyperlinkButton x:Name="AboutButton" Padding="0,2" Click="ShowAbout" />
                 <TextBlock x:Name="Version" TextWrapping="Wrap" Visibility="Collapsed"
                            Style="{StaticResource CaptionTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
