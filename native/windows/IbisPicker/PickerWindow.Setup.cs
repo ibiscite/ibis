@@ -1,4 +1,5 @@
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System.Runtime.InteropServices;
@@ -108,6 +109,7 @@ public sealed partial class PickerWindow
             ShowPopup(forceForeground: true);
         });
         welcomeWindow = window;
+        ApplyAppearance(window);
         window.Closed += (_, _) => welcomeWindow = null;
         UpdateSettingsRows();
         BringForward(window, fromShortcut);
@@ -128,6 +130,7 @@ public sealed partial class PickerWindow
         Control? returnFocus = AppWindow.IsVisible ? origin : null;
         var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, shortcutRegistered, SearchSettings, OpenSettingsFile);
         settingsWindow = window;
+        ApplyAppearance(window);
         window.Activated += (_, args) =>
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
@@ -241,11 +244,45 @@ public sealed partial class PickerWindow
         }
     }
 
+    private Appearance appearanceChoice = Appearance.System;
+
+    /// <summary>Light, Dark or the system's choice, for the picker and its windows.</summary>
+    private void SetAppearance(Appearance choice)
+    {
+        if (appearanceChoice == choice)
+            return;
+        appearanceChoice = choice;
+        ApplyAppearance(this);
+        if (settingsWindow is { } settings)
+            ApplyAppearance(settings);
+        if (welcomeWindow is { } welcome)
+            ApplyAppearance(welcome);
+    }
+
+    private void ApplyAppearance(Window window)
+    {
+        if (window.Content is FrameworkElement root)
+            root.RequestedTheme = appearanceChoice switch
+            {
+                Appearance.Light => ElementTheme.Light,
+                Appearance.Dark => ElementTheme.Dark,
+                _ => ElementTheme.Default,
+            };
+        if (AppWindowTitleBar.IsCustomizationSupported())
+            window.AppWindow.TitleBar.PreferredTheme = appearanceChoice switch
+            {
+                Appearance.Light => TitleBarTheme.Light,
+                Appearance.Dark => TitleBarTheme.Dark,
+                _ => TitleBarTheme.UseDefaultAppMode,
+            };
+    }
+
     private void ConfirmSettings(SettingsResult state, bool discovered = false)
     {
         if (closing.IsCancellationRequested)
             return;
         savedSettings = state;
+        SetAppearance(state.Preferences.Appearance);
         if (settingsReadProblem is not null)
         {
             settingsReadProblem = null;

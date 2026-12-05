@@ -17,6 +17,7 @@ public sealed partial class PickerWindow
     private const uint NearestMonitor = 2;
     private const uint WindowCornerPreference = 33;
     private const uint RoundedCorners = 2;
+    private const uint ImmersiveDarkMode = 20;
 
     private WindowSubclass? popupSubclass;
     private bool shortcutRegistered;
@@ -45,6 +46,9 @@ public sealed partial class PickerWindow
             uint preference = RoundedCorners;
             DwmSetWindowAttribute(Handle, WindowCornerPreference, in preference, sizeof(uint));
         }
+        // Windows 10 draws a thin top frame in the system's theme unless told Ibis's.
+        PaintFrame();
+        Layout.ActualThemeChanged += (_, _) => PaintFrame();
 
         // Match the existing Windows default opening shortcut, Ctrl+Shift+Y.
         WindowSubclass subclass = PopupWindowMessage;
@@ -55,6 +59,12 @@ public sealed partial class PickerWindow
             notificationArea = new NotificationArea(Handle, shortcutRegistered, (command, previous) =>
                 dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous)));
         }
+    }
+
+    private void PaintFrame()
+    {
+        uint dark = Layout.ActualTheme == ElementTheme.Dark ? 1u : 0u;
+        DwmSetWindowAttribute(Handle, ImmersiveDarkMode, in dark, sizeof(uint));
     }
 
     private void ShowPopup(bool forceForeground = false)

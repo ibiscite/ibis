@@ -220,6 +220,7 @@ public sealed partial class PickerWindow : Window
         else if (opened is not null && state is not null)
         {
             catalog = opened;
+            SetAppearance(opened.Appearance);
             openedLibrary = opened.Libraries.FirstOrDefault();
             Search.IsEnabled = ready;
             ApplyReply(state, libraryRevision, inputRevision, libraryRecovery: opened.Status.FirstOrDefault(
