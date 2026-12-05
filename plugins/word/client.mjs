@@ -33,11 +33,36 @@ export function editText(edit) {
 }
 
 function cite(values) {
+  if (values.item) return [{ item: { by: "id", value: values.item }, locator: page(values.page) }];
   if (!values.key) throw new Error("name the reference with --key");
   return [{
     item: { by: "key", value: values.key },
     ...(values.page ? { locator: { term: "page", value: values.page } } : {}),
   }];
+}
+
+function page(value) {
+  return value?.trim() ? { term: "page", value: value.trim() } : null;
+}
+
+/** The citation list and the identities the pane may edit. */
+export async function citations(doc) {
+  const { fields } = await doc.read();
+  return fields.filter(({ code }) => code.trimStart().startsWith("ADDIN ZOTERO_ITEM CSL_CITATION "))
+    .map((field) => {
+      let items = [];
+      try {
+        const data = JSON.parse(field.code.slice(field.code.indexOf(" CSL_CITATION ") + " CSL_CITATION ".length));
+        items = (data.citationItems ?? []).map((item) => ({
+          title: item.itemData?.title,
+          locator: item.locator ?? "",
+          label: item.label ?? "page",
+        }));
+      } catch {
+        // A damaged field can still be shown by its visible text.
+      }
+      return { ...field, items };
+    });
 }
 
 function request(snapshot, style, set = {}) {
@@ -77,15 +102,21 @@ async function store(doc, snapshot, answer) {
 export async function run(command, values, doc, ibis) {
   let snapshot = await doc.read();
   let set = {};
+  const style = values.defaultStyle && snapshot.prefs ? undefined : values.style;
+  if (values.original && !snapshot.fields.some((field) =>
+    field.id === values.original.id && field.code === values.original.code && field.text === values.original.text
+  )) {
+    throw new Error("The selected citation changed. Read the citations again.");
+  }
   if (command === "insert" || command === "bibliography") {
     // Ask for nothing Ibis would refuse before touching the document.
     const cites = command === "insert" ? cite(values) : null;
-    const notes = command === "insert" && (await ask(ibis, request(snapshot, values.style))).notes;
+    const notes = command === "insert" && (await ask(ibis, request(snapshot, style))).notes;
     const id = await doc.placeholder(command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY, notes);
     snapshot = await doc.read();
     set = { [id]: cites ? { citation: cites } : "bibliography" };
     try {
-      return await store(doc, snapshot, await ask(ibis, request(snapshot, values.style, set)));
+      return await store(doc, snapshot, await ask(ibis, request(snapshot, style, set)));
     } catch (failure) {
       // Leave no empty field behind, nor a footnote made to hold it; a
       // client removes only its own placeholder, still empty.
@@ -99,8 +130,43 @@ export async function run(command, values, doc, ibis) {
   }
   if (command === "edit") {
     set = { [values.field]: { citation: cite(values) } };
+  } else if (command === "revise") {
+    set = { [values.field]: { revise: {
+      index: values.index,
+      item: values.item ? { by: "id", value: values.item } : null,
+      locator: values.keepLocator ?? page(values.page),
+    } } };
+  } else if (command === "fix") {
+    set = { [values.field]: "fix" };
   } else if (command !== "refresh") {
     throw new Error(`unknown command: ${command}`);
   }
-  return store(doc, snapshot, await ask(ibis, request(snapshot, values.style, set)));
+  return store(doc, snapshot, await ask(ibis, request(snapshot, style, set)));
+}
+
+/** Read typed clues before asking the engine. The Word revision stays in the pane. */
+export async function findClues(doc, lookup) {
+  const scan = await doc.clues();
+  const matches = [];
+  // Keep each request within the method's clue-count limit.
+  for (let at = 0; at < scan.clues.length; at += 100) {
+    const batch = scan.clues.slice(at, at + 100);
+    matches.push(...(await lookup({ clues: batch.map((clue) => clue.query) })).clues);
+  }
+  return { scan, matches };
+}
+
+/** Format every selected clue before queuing any edits in Word. */
+export async function citeClues(doc, scan, selected, ibis, newStyle) {
+  const snapshot = await doc.read();
+  const style = snapshot.prefs ? undefined : newStyle;
+  const { notes } = await ask(ibis, request({ prefs: snapshot.prefs, fields: [] }, style));
+  return doc.replaceClues(scan, selected, notes, (ordered) => {
+    if (!unchanged(snapshot, { prefs: ordered.prefs, fields: ordered.original })) {
+      throw new Error("The document changed. Find Clues again.");
+    }
+    return ask(ibis, request(ordered, style, Object.fromEntries(
+      selected.map(({ index, references }) => [`clue-${index}`, { citation: references }]),
+    )));
+  });
 }

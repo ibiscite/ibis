@@ -22,6 +22,12 @@ jiff = "1.0.3"
 console = { version = "0.16.6", default-features = false, features = ["std"] }
 icu_properties = "2.4.0"
 unicode-segmentation = "1.13.3"
+httparse = "1.10.1"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
+tempfile = "3.27.0"
 
 [target.'cfg(unix)'.dependencies]
 # Parser resource limits and the daemon's peer credentials and socket waits.
@@ -38,6 +44,7 @@ tokio = { version = "1.54.1", features = ["net", "rt-multi-thread", "sync", "tim
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
+rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
 ibis-engine = { path = "../ibis-engine", features = ["test-support"] }
 insta = "1.49.0"
 # Builds invented closed Zotero databases for the setup matrix.

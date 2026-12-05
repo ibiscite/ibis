@@ -50,6 +50,7 @@ pub mod server;
 mod settings_backup;
 mod sources;
 mod toggle;
+mod word;
 mod writings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,11 +214,11 @@ fn command() -> Command {
     // document's fields come from its add-in, through `ibis call fields`.
     for method in Method::ALL
         .into_iter()
-        .filter(|method| !matches!(method, Method::Records | Method::Fields))
+        .filter(|method| !matches!(method, Method::Records | Method::Fields | Method::Clues))
     {
         let subcommand = Command::new(method.as_str());
         root = root.subcommand(match method {
-            Method::Records | Method::Fields => subcommand,
+            Method::Records | Method::Fields | Method::Clues => subcommand,
             Method::Libraries => subcommand.about("List the libraries and their warnings"),
             Method::Search => subcommand
                 .about("Find references")
@@ -710,6 +711,7 @@ fn command() -> Command {
         .subcommand(writings::command())
         .subcommand(proposals::command())
         .subcommand(sources::command())
+        .subcommand(word::command())
         .subcommand(
             Command::new("completions").about("Print shell completions").arg(
                 Arg::new("shell")
@@ -1350,6 +1352,9 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     mode: OutputMode,
 ) -> Result<Execution, Failure> {
     let (name, args) = matches.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
+    if name == "word" {
+        return word::run(engine, matches, args, defaults, output).map(Execution::Stdio);
+    }
     let keep_folder = name == "sources" && args.get_one::<String>("action").map(String::as_str) == Some("keep");
     let shared = Method::parse(name).is_ok()
         || name == "mcp"
@@ -1565,7 +1570,7 @@ fn open_libraries(
     ) || called.is_some_and(|called| {
         matches!(
             called.as_str(),
-            "search" | "show" | "cite" | "outline" | "read" | "find-in" | "share"
+            "search" | "show" | "cite" | "outline" | "read" | "find-in" | "share" | "clues"
         )
     });
     let app = if asked || (defaults == Defaults::App && !named && reads_app) {
@@ -1731,7 +1736,7 @@ fn run_method<R: BufRead>(
         _ => human::Holdings::NoLibrary,
     };
     let params = match method {
-        Method::Records | Method::Fields => return Err(EngineError::new(ErrorCode::Usage).into()),
+        Method::Records | Method::Fields | Method::Clues => return Err(EngineError::new(ErrorCode::Usage).into()),
         Method::Libraries => json!({"action":"list"}),
         Method::Search => {
             let query = args.get_one::<String>("query").map_or("", String::as_str);

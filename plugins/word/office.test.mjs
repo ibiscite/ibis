@@ -8,7 +8,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { run } from "./client.mjs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { citations, citeClues, findClues, run } from "./client.mjs";
 import { fields } from "./mac.mjs";
 import { document } from "./office.mjs";
 
@@ -28,6 +30,13 @@ function ibis(params) {
   return fields(process.env.IBIS || "ibis", ["--file", library], params);
 }
 
+async function lookup(params) {
+  const { stdout } = await promisify(execFile)(process.env.IBIS || "ibis", [
+    "call", "clues", "--file", library, "--params", JSON.stringify(params), "--json",
+  ]);
+  return JSON.parse(stdout).data;
+}
+
 // Word's object model, as far as office.mjs uses it. The main text is a list
 // of fields and note references; the selection is a place in that list.
 class Result {
@@ -40,7 +49,7 @@ class Result {
   }
   load() {}
   compareLocationWith(range) {
-    return { value: range.owner === this.owner ? "Equal" : "Before" };
+    return relation(this.owner.story, this.owner, range.owner);
   }
   insertText(text, where) {
     const run = { text, font: {} };
@@ -70,6 +79,12 @@ class Result {
   }
 }
 
+function relation(story, from, to) {
+  const here = story.indexOf(from);
+  const there = story.indexOf(to);
+  return { value: here < there ? "Before" : here > there ? "After" : "Equal" };
+}
+
 class Field {
   constructor(story) {
     this.story = story;
@@ -81,6 +96,54 @@ class Field {
   delete() {
     this.story.splice(this.story.indexOf(this), 1);
   }
+}
+
+class TextRange {
+  constructor(story, text, makeNote) {
+    this.story = story;
+    this.owner = this;
+    this.text = text;
+    this.makeNote = makeNote;
+  }
+  compareLocationWith(range) {
+    return relation(this.story, this, range.owner);
+  }
+  insertField(where, type) {
+    assert.deepEqual([where, type], ["Replace", "Addin"]);
+    const field = new Field(this.story);
+    this.story.splice(this.story.indexOf(this), 1, field);
+    return field;
+  }
+  getRange(where) {
+    assert.equal(where, "Start");
+    return { insertFootnote: () => this.makeNote(this.story.indexOf(this)) };
+  }
+  delete() {
+    this.story.splice(this.story.indexOf(this), 1);
+  }
+}
+
+function storyBody(story) {
+  return {
+    load() {},
+    get text() { return story.map((item) => item.result?.text ?? item.text ?? "\u0002").join(" "); },
+    fields: { load() {}, get items() { return story.filter((item) => item instanceof Field); } },
+    search(pattern, options) {
+      return {
+        load() {},
+        get items() {
+          return story.filter((item) => item instanceof TextRange && (options.matchWildcards
+            ? /^\[cite:[^\[\]\r\n\v]+\]$/i.test(item.text)
+            : item.text.toLowerCase() === pattern));
+        },
+      };
+    },
+    getRange: () => ({ insertField: () => {
+      const field = new Field(story);
+      story.push(field);
+      return field;
+    } }),
+  };
 }
 
 class Word {
@@ -102,7 +165,8 @@ class Word {
           },
         },
         body: {
-          fields: { load() {}, get items() { return word.main.filter((item) => item instanceof Field); } },
+          ...storyBody(word.main),
+          get text() { return storyBody(word.main).text; },
           footnotes: { load() {}, get items() { return notes(); } },
           endnotes: { load() {}, items: [] },
         },
@@ -112,30 +176,23 @@ class Word {
             return this.place(new Field(this.main));
           },
           insertFootnote: () => {
-            const note = { notes: [], delete: () => this.main.splice(this.main.indexOf(note), 1) };
-            note.reference = {
-              owner: note,
-              compareLocationWith: (range) => {
-                const [here, there] = [this.main.indexOf(note), this.main.indexOf(range.owner)];
-                return { value: here < there ? "Before" : here > there ? "After" : "Equal" };
-              },
-            };
-            note.body = {
-              load() {},
-              get text() { return note.notes.map((field) => field.result.text).join(""); },
-              fields: { load() {}, get items() { return note.notes; } },
-              getRange: () => ({ insertField: () => {
-                const field = new Field(note.notes);
-                note.notes.push(field);
-                return field;
-              } }),
-            };
-            this.place(note);
-            return note;
+            const spot = this.caret;
+            this.caret += 1;
+            return this.noteAt(spot);
           },
         }),
       },
     };
+  }
+  noteAt(index) {
+    const note = { notes: [], delete: () => this.main.splice(this.main.indexOf(note), 1) };
+    note.reference = { owner: note, compareLocationWith: (range) => relation(this.main, note, range.owner) };
+    note.body = storyBody(note.notes);
+    this.main.splice(index, 0, note);
+    return note;
+  }
+  type(text) {
+    return this.place(new TextRange(this.main, text, (index) => this.noteAt(index)));
   }
   place(item) {
     this.main.splice(this.caret, 0, item);
@@ -145,9 +202,88 @@ class Word {
   /** Every citation's text, a note's as `[n] text`. */
   texts() {
     let note = 0;
-    return this.main.map((item) => (item.notes ? `[${(note += 1)}] ${item.notes[0].result.text}` : item.result.text));
+    return this.main.map((item) => item.notes
+      ? `[${(note += 1)}] ${item.notes.map((part) => part.result?.text ?? part.text).join(" ")}`
+      : item.result?.text ?? item.text);
   }
 }
+
+function confirm(found, indices) {
+  return indices.map((index) => ({
+    index,
+    references: found.matches[index].references.map(({ candidates, locator }) => ({
+      item: { by: "id", value: candidates[0].item },
+      locator,
+    })),
+  }));
+}
+
+test("Find Clues previews matches and Cite All writes the confirmed fields in document order", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  word.type("[cite: Vale lanterns, p. 7]");
+  word.type("[cite: Vale lanterns]");
+  word.type("[cite: leave this alone]");
+  await run("insert", { style: "apa", key: "fen2023" }, doc, ibis);
+  word.caret = word.main.length;
+  word.type("[cite: Fen invented hills; Vale lanterns, p42]");
+  const before = word.texts();
+  const found = await findClues(doc, lookup);
+  assert.deepEqual(word.texts(), before);
+  assert.equal(found.matches[0].references[0].locator.value, "7");
+  assert.equal(found.matches[3].references[1].locator.value, "42");
+  assert.equal(found.matches[1].references[0].candidates.length, 1);
+  assert.equal(found.matches[2].references[0].candidates.length, 0);
+  const result = await citeClues(doc, found.scan, confirm(found, [0, 3]), async (request) => {
+    if (request.fields.length) assert.deepEqual(request.fields.map(({ id }) => id), ["clue-0", "b1", "clue-3"]);
+    return ibis(request);
+  }, "apa");
+  assert.deepEqual(result.changed, []);
+  assert.equal(word.texts()[1], "[cite: Vale lanterns]");
+  assert.equal(word.texts()[2], "[cite: leave this alone]");
+  const fields = (await doc.read()).fields;
+  assert.deepEqual(fields.map(({ id }) => id), ["b1", "b2", "b3"]);
+  assert.match(fields[0].text, /Vale.*7/);
+  assert.match(fields[1].text, /Fen/);
+  assert.deepEqual((await citations(doc)).map(({ items }) => items.map(({ locator }) => locator)), [["7"], [""], ["", "42"]]);
+});
+
+test("Cite All writes notes in order and can cite a clue inside an existing note", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  word.type("[cite: Vale lanterns, p42]");
+  const note = word.noteAt(1);
+  note.notes.push(new TextRange(note.notes, "[cite: Fen invented hills]"));
+  const found = await findClues(doc, lookup);
+  await citeClues(doc, found.scan, confirm(found, [0, 1]), ibis, "chicago-notes-bibliography");
+  assert.deepEqual((await doc.read()).fields.map(({ note }) => note), [1, 2]);
+  assert.match(word.texts()[0], /Vale.*42/);
+  assert.match(word.texts()[1], /Fen/);
+});
+
+test("Cite All leaves the document alone when a clue changes after Find Clues", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  const clue = word.type("[cite: Vale lanterns]");
+  const found = await findClues(doc, lookup);
+  clue.text = "[cite: Fen invented hills]";
+  await assert.rejects(citeClues(doc, found.scan, confirm(found, [0]), ibis, "apa"), /Find Clues again/);
+  assert.deepEqual(word.texts(), ["[cite: Fen invented hills]"]);
+});
+
+test("the pane rewrites a selected field's page and fixes manual text using its embedded reference", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await run("insert", { style: "apa", key: "vale2024", page: "7" }, doc, ibis);
+  const [original] = await citations(doc);
+  const embeddedOnly = (params) => fields(process.env.IBIS || "ibis", [], params);
+  await run("revise", { field: original.id, original, index: 0, page: "41" }, doc, embeddedOnly);
+  assert.match(word.texts()[0], /41/);
+  word.main[0].result.insertText("Edited by hand", "Replace");
+  const [edited] = await citations(doc);
+  await run("fix", { field: edited.id, original: edited }, doc, embeddedOnly);
+  assert.match(word.texts()[0], /41/);
+});
 
 const apa = (word, command, values) => run(command, { style: "apa", ...values }, document(word.context), ibis);
 

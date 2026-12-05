@@ -679,10 +679,14 @@ pub(crate) fn search(
     };
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
-        let best = result
-            .hits
-            .first()
-            .filter(|hit| !hit.partial && !hit.typo && result.hits.get(1).is_none_or(|next| hit.score > next.score));
+        let best = result.hits.first().filter(|hit| {
+            crate::service::decisive(
+                hit.score,
+                hit.partial,
+                hit.typo,
+                result.hits.get(1).map(|next| next.score),
+            )
+        });
         let list = result.list.as_ref().map(|_| {
             result
                 .hits

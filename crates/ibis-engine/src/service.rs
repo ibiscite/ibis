@@ -36,11 +36,13 @@ mod receipt;
 pub use prepared::{CitationCommitError, PreparedCitation};
 pub(crate) mod answers;
 pub use answers::MethodSchema;
+mod clues;
 mod document;
 mod project;
 mod reading;
 mod share;
 mod shorthand;
+pub use clues::{CluesRequest, CluesResult};
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Field, FieldCite, FieldEdit,
     FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
@@ -186,6 +188,11 @@ pub struct DispatchResult<T = Value> {
     pub text: Option<String>,
     pub source_findings: bool,
 }
+/// Whether the best-ranked hit is strong enough to choose without asking.
+pub(crate) fn decisive(score: u32, partial: bool, typo: bool, next: Option<u32>) -> bool {
+    !partial && !typo && next.is_none_or(|next| score > next)
+}
+
 impl<T: Serialize> DispatchResult<T> {
     /// Every frontend shares the same serialized result budget.
     pub fn bounded(self) -> Result<Self, EngineError> {
@@ -225,6 +232,7 @@ pub enum Reply {
     FindIn(health::Checked<FindInResult>),
     Share(health::Checked<ShareResult>),
     Fields(FieldsResult),
+    Clues(CluesResult),
     Styles(StylesResult),
     Outputs(crate::outputs::OutputsResult),
     Schema(Vec<answers::MethodSchema>),

@@ -20,6 +20,8 @@ mod native;
 #[path = "daemon/windows.rs"]
 mod native;
 
+#[cfg(windows)]
+pub(crate) use native::create_user_file;
 use native::{Address, Stream};
 
 const PROTOCOL: u32 = 1;

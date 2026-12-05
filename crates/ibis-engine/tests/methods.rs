@@ -18,6 +18,7 @@ fn one_method_list_drives_all_front_ends() {
         "find-in",
         "share",
         "fields",
+        "clues",
         "styles",
         "outputs",
         "schema",

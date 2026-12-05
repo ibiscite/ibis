@@ -431,6 +431,20 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--expect FILE` | CSL-JSON records the library should hold exactly, without their ids, in any order |
 | `--changed-from REVISION` | A revision an earlier check printed: check that the library changed since |
 
+**`ibis word`**: Serve the Ibis task pane for desktop Word
+
+**`ibis word setup`**: Create the localhost certificate and sideload manifest
+
+| Option | Does |
+| --- | --- |
+| `--trust` | Trust the certificate for this user |
+
+**`ibis word serve`**: Serve the task pane over HTTPS on 127.0.0.1:37477
+
+| Option | Does |
+| --- | --- |
+| `--file PATH` | Open a local library file; repeat for several |
+
 **`ibis completions`**: Print shell completions
 
 | Option | Does |
@@ -596,6 +610,39 @@ fields.
 
 [`plugins/word`](../plugins/word/README.md) has two clients: one that drives
 Word for Mac through Apple Events, as Zotero does, and an Office add-in.
+The add-in uses `ibis word setup` to make its local certificate and manifest
+and `ibis word serve` to run the pane on desktop Word for Mac and Windows.
+An existing field can send `set: "fix"` to restore formatted text from its
+embedded records or `set: {"revise":{"index":0,"item":null,"locator":{"term":"page","value":"42"}}}`
+to change one reference's locator. The zero-based index names the reference
+within the field. Give an item selector to swap the reference, or null to
+keep it. A null locator clears it.
+
+### Resolving typed citation clues
+
+Run `ibis call clues --stdin` or use RPC with these parameters.
+
+```json
+{"clues":["Rivera, marsh maps, p. 42","10.1234/abcd; Vale lanterns, pp. 7-9"]}
+```
+
+Send the text after `cite:` and inside the brackets. A request takes up to
+100 clue strings. The reply data is an object with a `clues` array in input
+order. Each entry is `{"outcome":"matched","references":[...]}`, with each
+semicolon-separated reference in order, or `{"outcome":"invalid","error":"empty-reference"}`.
+The other error codes are `too-long` (over 64 KiB for one clue) and
+`too-many-references`. An invalid clue leaves the other clues' results in place.
+
+Each reference has `query` (string), `locator` (a `{term,value}` pair or
+null), `prefix` (a typed citation signal or null), `candidates` (an array of
+up to five, best first), and `decided` (boolean). Each candidate has `item`
+(an item ref with `library` and `key`), `title` and `year` (strings or null),
+and `authors` (an array of strings). Matching uses the open local library,
+including exact DOI matches, and the picker's rules for locators such as
+`p. 42`, `p42` and `pp. 7-9`. A candidate is decided when the best match
+has every word, has no typo, and ranks above any other match. A reference
+with no match has empty candidates and `decided: false`.
+`ibis schema clues` lists both shapes.
 
 ### Checking a manuscript
 

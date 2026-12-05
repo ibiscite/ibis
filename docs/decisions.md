@@ -63,3 +63,4 @@ Read the record for the decision and its rationale. The linked guides own curren
 - [0074 A narrow support window, the latest systems first](decisions/0074-latest-os-first.md)
 - [0075 A solo project, tested on the maintainer's machines, core first](decisions/0075-solo-project.md)
 - [0076 Parallel lanes over one engine, thin clients everywhere](decisions/0076-lanes-and-thin-clients.md)
+- [0077 Ibis serves the Word add-in on localhost](decisions/0077-word-localhost.md)

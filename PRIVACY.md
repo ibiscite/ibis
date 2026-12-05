@@ -156,6 +156,11 @@ peer's user token. The engine holds loaded libraries and sessions in memory
 and has no network listener. Temporary runtime files contain no reference
 data. Zotero and MCP keep the data flows listed below.
 
+The Word pane sends searches and citation data only to Ibis on this computer
+over HTTPS on localhost. Ibis makes the certificate on this device. Ibis does
+not store document text or send it elsewhere. Word loads the Office.js runtime
+from Microsoft separately from these local requests.
+
 | Flow | Destination and consent |
 | --- | --- |
 | Running Zotero | `127.0.0.1:23119`, after choosing Zotero. Reads metadata and Better BibTeX keys; requests stay on this computer. |

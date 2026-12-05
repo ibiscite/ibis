@@ -23,6 +23,7 @@ fn every_method_refuses_a_field_it_does_not_know() {
         Method::FindIn => json!({"attachment":"att:invented","query":"lantern"}),
         Method::Share => json!({"items":[{"by":"key","value":"one"}]}),
         Method::Fields => json!({"app":"word","style":"apa","fields":[]}),
+        Method::Clues => json!({"clues":["lantern"]}),
         Method::Styles | Method::Outputs => json!({}),
         Method::Schema => json!({"method":"cite"}),
         Method::Call => json!({"method":"outputs","params":{}}),
