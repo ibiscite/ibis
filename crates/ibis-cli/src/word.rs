@@ -325,6 +325,15 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/html; charset=utf-8",
             include_bytes!("../../../plugins/word/taskpane.html"),
         ),
+        "/taskpane.css" => (
+            "text/css; charset=utf-8",
+            include_bytes!("../../../plugins/word/taskpane.css"),
+        ),
+        "/tokens.css" => (
+            "text/css; charset=utf-8",
+            include_bytes!("../../../website/shared/tokens.css"),
+        ),
+        "/favicon.svg" => ("image/svg+xml", include_bytes!("../../../brand/exports/favicon.svg")),
         "/taskpane.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/taskpane.mjs"),
