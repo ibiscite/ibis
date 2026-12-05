@@ -35,6 +35,7 @@ enum PickerWord {
     case compact
     case copied
     case copiedClipboardChanged
+    case copiedElevatedApp
     case copiedWithReason
     case copyCitation
     case copyDiagnostics
@@ -334,6 +335,7 @@ enum PickerWords {
             .compact: "Compact",
             .copied: "Copied. Press ⌘V to paste.",
             .copiedClipboardChanged: "Copied. The clipboard changed since. Copy the citation again.",
+            .copiedElevatedApp: "Copied. {IBIS_VALUE} runs as administrator; press Ctrl+V there.",
             .copiedWithReason: "Copied. {IBIS_VALUE} Press ⌘V to paste.",
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",

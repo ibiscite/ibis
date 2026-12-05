@@ -155,6 +155,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
             "reason",
             "clipboard-changed",
         ),
+        ("copiedElevatedApp", "picker-native-copied-elevated-app", "app", VALUE),
         ("citedHere", "picker-recent-heading", "state", "cited"),
         ("recentlyAdded", "picker-recent-heading", "state", "added"),
         ("paste", "picker-bar-paste", "app", VALUE),
