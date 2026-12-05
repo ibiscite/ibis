@@ -14,6 +14,7 @@ yourself in the app. It has no account or crash-upload service. This page descri
   read from one private copy in the app's per-user cache. It remains between
   reads and is replaced when those source files change; clearing the app cache
   removes it. No source database is opened by SQLite or modified by Ibis.
+- With Zotero in front, Ibis reads your newest highlight from Zotero on this computer to offer it and keeps it only while the picker is open.
 - **Attachment text:** `ibis outline`, `ibis read` and `ibis find-in` read
   the text Zotero keeps for the files it indexed: from Zotero while it runs,
   or from the `.zotero-ft-cache` file in the attachment's storage folder while

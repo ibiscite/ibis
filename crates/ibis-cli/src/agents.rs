@@ -32,7 +32,7 @@ pub(crate) fn command() -> Command {
         .arg_required_else_help(true)
         .subcommand(
             Command::new("setup")
-                .about("Add Ibis's read-only MCP server to each AI app found here")
+                .about("Add Ibis's read-only MCP server to each AI app found here, after showing what it writes where")
                 .after_help(format!(
                     "Other servers and settings are kept. A different ibis entry is shown and replaced only if you agree (or with --replace).\nUndo with: ibis agents remove\nBy hand: {GUIDE}"
                 ))
@@ -74,6 +74,9 @@ fn home_here() -> Option<Home> {
             .map(|path| std::env::split_paths(&path).collect())
             .unwrap_or_default(),
         codex_home: std::env::var_os("CODEX_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute()),
+        copilot_home: std::env::var_os("COPILOT_HOME")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute()),
         ibis: None,
@@ -129,6 +132,12 @@ fn run_in<R: BufRead, E: Write>(
         "setup" | "remove" => {
             let setup = action == "setup";
             let changes = apps.iter().filter(|app| app.would_change(setup)).count();
+            // A person reads exactly what would be written before saying yes.
+            if interactive && !dry_run && !yes && changes > 0 {
+                for app in apps.iter().filter(|app| app.would_change(setup)) {
+                    let _ = writeln!(errors, "{}: {}", app.name, app.plan_text(home, setup));
+                }
+            }
             let go = dry_run
                 || changes == 0
                 || yes
@@ -190,6 +199,11 @@ fn report(action: &str, lines: &[Line], home: &Home, dry_run: bool) -> DispatchR
             "No supported AI app was found here. Set one up by hand: {GUIDE}\n"
         ));
     }
+    let width = lines
+        .iter()
+        .map(|line| line.app.name.chars().count())
+        .max()
+        .unwrap_or(0);
     for line in lines {
         let detail = if line.change.detail.is_empty() {
             String::new()
@@ -197,7 +211,7 @@ fn report(action: &str, lines: &[Line], home: &Home, dry_run: bool) -> DispatchR
             format!(": {}", line.change.detail)
         };
         text.push_str(&format!(
-            "{:<16} {}{detail}\n",
+            "{:<width$} {}{detail}\n",
             line.app.name,
             line.change.outcome.as_str().replace('-', " ")
         ));

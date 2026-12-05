@@ -48,7 +48,7 @@ try {
     # Any other owned control reports only its AutomationId and control type.
     if ($ownsFocus) {
         $evidence.focus = 'other'
-        $known = @('Search', 'OpenSettingsButton', 'Results', 'FormatChooser', 'CopyCitation')
+        $known = @('Search', 'ScreenSearchButton', 'OpenSettingsButton', 'Results', 'FormatChooser', 'CopyCitation')
         $ancestor = $focused
         $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
         for ($depth = 0; $ancestor -and $depth -lt 20; $depth++) {

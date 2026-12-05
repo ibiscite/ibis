@@ -5,14 +5,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { inflateRawSync } from "node:zlib";
-import { NAME, SYSTEMS, bundle, manifest, server, systemOf, version } from "./mcpb.mjs";
+import { NAME, SYSTEMS, bundle, manifest, server, systemOf } from "./mcpb.mjs";
+
+const VERSION = "1.2.4-nightly.20260101000000";
 
 test("each bundle runs `ibis mcp` on its own system with the release version", () => {
   for (const [system, { platform }] of Object.entries(SYSTEMS)) {
-    const shown = manifest(system);
+    const shown = manifest(system, VERSION);
     assert.equal(shown.manifest_version, "0.3");
     assert.deepEqual(shown.compatibility.platforms, [platform]);
-    assert.equal(shown.version, version());
+    assert.equal(shown.version, VERSION);
     assert.equal(shown.server.type, "binary");
     assert.deepEqual(shown.server.mcp_config.args, ["mcp", "--app-libraries"]);
   }
@@ -59,13 +61,13 @@ test("a bundle holds the command, its notices, the icon and the manifest", { ski
     // Another release's command is refused, and the bundle already there stays.
     writeFileSync(out, "earlier bundle");
     command("0.0.1-invented");
-    assert.throws(() => bundle(out, [archive]), /not ibis/);
+    assert.throws(() => bundle(out, VERSION, [archive]), /not ibis/);
     assert.equal(readFileSync(out, "utf8"), "earlier bundle");
-    command(version());
-    assert.equal(bundle(out, [archive]), "Linux");
+    command(VERSION);
+    assert.equal(bundle(out, VERSION, [archive]), "Linux");
     const files = unzipped(readFileSync(out));
     assert.deepEqual(Object.keys(files).sort(), ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt", "ibis", "icon.png", "manifest.json"]);
-    assert.deepEqual(JSON.parse(files["manifest.json"].text), manifest("Linux"));
+    assert.deepEqual(JSON.parse(files["manifest.json"].text), manifest("Linux", VERSION));
     assert.equal(files.ibis.mode, 0o100755);
     assert.equal(files.ibis.text, readFileSync(join(cli, "ibis"), "utf8"));
     // Where a zip tool is installed, it reads the same bundle.
@@ -81,17 +83,17 @@ test("a bundle holds the command, its notices, the icon and the manifest", { ski
 
 test("the registry entry meets the registry's limits and names each release bundle", () => {
   const hex = "0123456789abcdef".repeat(4);
-  const entry = server({ macOS: hex, Linux: hex });
+  const entry = server("1.2.3", { macOS: hex, Linux: hex });
   assert.equal(entry.name, NAME);
   assert.ok(entry.description.length <= 100, entry.description);
-  assert.equal(entry.version, version());
+  assert.equal(entry.version, "1.2.3");
   for (const item of entry.packages) {
     assert.equal(item.registryType, "mcpb");
     // The registry requires "mcp" in the address.
-    assert.match(item.identifier, /^https:\/\/github\.com\/ibiscite\/ibis\/releases\/download\/v[^/]+\/ibis-mcp-[A-Za-z]+\.mcpb$/);
+    assert.match(item.identifier, /^https:\/\/github\.com\/ibiscite\/ibis\/releases\/download\/v1\.2\.3\/ibis-mcp-[A-Za-z]+\.mcpb$/);
     assert.match(item.fileSha256, /^[a-f0-9]{64}$/);
     assert.deepEqual(item.transport, { type: "stdio" });
   }
-  assert.throws(() => server({}), /bundles must be named/);
-  assert.throws(() => server({ Amiga: hex }), /bundles must be named/);
+  assert.throws(() => server("1.2.3", {}), /bundles must be named/);
+  assert.throws(() => server("1.2.3", { Amiga: hex }), /bundles must be named/);
 });

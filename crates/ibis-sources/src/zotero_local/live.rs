@@ -11,12 +11,70 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::Highlight;
 use crate::zotero_local::api::{Response, Transport, TransportError};
 use ibis_core::source::IdentityClaims;
 pub use ibis_core::zotero::Library;
 use serde_json::Value;
 
 const KEY_BATCH: usize = 50;
+
+/// The server filters itemType, but cannot filter annotationType. Walk only
+/// a few one-item pages, newest first, before giving up on an opening.
+pub(crate) fn newest_highlight(
+    transport: &mut impl Transport,
+    library: Library,
+    cancelled: &impl Fn() -> bool,
+) -> Result<Option<Highlight>, LiveError> {
+    let prefix = LiveReader::new(library).prefix();
+    let mut budget = Budget {
+        limits: Limits {
+            requests: 16,
+            ..Limits::default()
+        },
+        started: Instant::now(),
+        cancelled,
+    };
+    for start in 0..8 {
+        let response = budget.get(
+            transport,
+            &format!("{prefix}/items?itemType=annotation&sort=dateModified&direction=desc&limit=1&start={start}"),
+        )?;
+        let rows = rows(&response)?;
+        let annotation = match rows.as_slice() {
+            [] => return Ok(None),
+            [row] if row["data"]["itemType"] == "annotation" => &row["data"],
+            _ => return Err(LiveError::Incomplete),
+        };
+        if annotation["deleted"] == true
+            || !matches!(annotation["annotationType"].as_str(), Some("highlight" | "underline"))
+        {
+            continue;
+        }
+        let Some(attachment) = annotation["parentItem"].as_str().filter(|key| valid_key(key)) else {
+            return Ok(None);
+        };
+        let response = budget.get(transport, &format!("{prefix}/items/{attachment}"))?;
+        let row: Value = serde_json::from_slice(&response.body).map_err(|_| LiveError::Incomplete)?;
+        let data = &row["data"];
+        if data["key"] != attachment
+            || data["itemType"] != "attachment"
+            || data["contentType"] != "application/pdf"
+            || data["deleted"] == true
+        {
+            continue;
+        }
+        return Ok((|| {
+            Highlight::new(
+                data["parentItem"].as_str()?,
+                annotation["annotationPageLabel"].as_str(),
+                annotation["annotationText"].as_str()?,
+                timestamp(annotation["dateModified"].as_str()?)?,
+            )
+        })());
+    }
+    Err(LiveError::Limit)
+}
 
 /// Raw bibliographic data. Locations, versions and modification watermarks are
 /// provider state, never fields passed to the shared source mapper.
@@ -502,7 +560,7 @@ fn rows(response: &Response) -> Result<Vec<Value>, LiveError> {
 fn valid_key(key: &str) -> bool {
     key.len() == 8 && key.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
 }
-fn timestamp(text: &str) -> Option<i64> {
+pub(super) fn timestamp(text: &str) -> Option<i64> {
     let bytes = text.as_bytes();
     if bytes.len() != 20
         || bytes[4] != b'-'
@@ -720,4 +778,52 @@ fn item_data(data: &serde_json::Map<String, Value>, key: &str, kind: &str) -> Re
         creators,
         fields,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn newest_highlight_reads_one_item_per_page_and_trims_at_a_word_boundary() {
+    use serde_json::json;
+    use std::collections::VecDeque;
+    struct Fake(VecDeque<(&'static str, Value)>);
+    impl Transport for Fake {
+        fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+            let (expected, body) = self.0.pop_front().unwrap();
+            assert_eq!(path, expected);
+            Ok(Response {
+                status: 200,
+                headers: vec![("Zotero-API-Version".into(), "3".into())],
+                body: serde_json::to_vec(&body).unwrap(),
+            })
+        }
+    }
+    let whole_words = "éclair ".repeat(39);
+    let mut zotero = Fake(VecDeque::from([
+        (
+            "users/0/items?itemType=annotation&sort=dateModified&direction=desc&limit=1&start=0",
+            json!([{"data":{"itemType":"annotation","annotationType":"note"}}]),
+        ),
+        (
+            "users/0/items?itemType=annotation&sort=dateModified&direction=desc&limit=1&start=1",
+            json!([{"data":{
+                "itemType":"annotation","annotationType":"highlight","parentItem":"FILE0001",
+                "annotationPageLabel":"xxiv","annotationText":format!("{whole_words}experiment"),
+                "dateModified":"2026-10-27T12:00:00Z"
+            }}]),
+        ),
+        (
+            "users/0/items/FILE0001",
+            json!({"data":{
+                "itemType":"attachment","contentType":"application/pdf","key":"FILE0001","parentItem":"SYNTH001"
+            }}),
+        ),
+    ]));
+    let highlight = newest_highlight(&mut zotero, Library::User, &|| false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(highlight.parent_key, "SYNTH001");
+    assert_eq!(highlight.page_label.as_deref(), Some("xxiv"));
+    assert_eq!(highlight.excerpt, whole_words.trim_end());
+    assert_eq!(highlight.excerpt.chars().count(), 272);
+    assert!(zotero.0.is_empty());
 }

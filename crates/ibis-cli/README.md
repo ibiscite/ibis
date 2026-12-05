@@ -43,6 +43,7 @@ Generate completions directly from the installed binary's Clap command tree:
 ibis completions bash
 ibis completions zsh
 ibis completions fish
+ibis completions powershell
 ```
 
 For the current shell session:
@@ -58,6 +59,15 @@ source <(ibis completions zsh)
 # fish
 ibis completions fish | source
 ```
+
+In PowerShell, run this line in your current session and add it to your
+`$PROFILE` to load completions in future sessions.
+
+```powershell
+ibis completions powershell | Out-String | Invoke-Expression
+```
+
+Windows PowerShell 5.1 completes flags only after the first letter, such as `--d`.
 
 Add the corresponding line to your shell's startup file to load it next time,
 or save the generated script and source it. Regenerate saved scripts after an

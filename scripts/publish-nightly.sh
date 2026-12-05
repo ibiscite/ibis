@@ -22,6 +22,8 @@ cat > notes.md <<EOF
 
 **Command line.** On macOS, unpack \`ibis-<system>.tar.gz\` and put \`ibis\` on your PATH. On Windows, run \`ibis.exe\` from the extracted folder.
 
+**AI assistants:** \`ibis-mcp-macOS.mcpb\` installs Ibis Nightly's command line in Claude Desktop with a double-click. For every other assistant, see https://ibiscite.org/setup.
+
 **First launch.** macOS may say the app cannot be checked for malicious software: open System Settings → Privacy & Security and choose Open Anyway.
 
 Compare the \`SHA256SUMS-*.txt\` files below with \`shasum -a 256 <file>\` on macOS or \`Get-FileHash <file>\` in PowerShell. Check provenance with \`gh attestation verify <file> --repo $REPO --source-ref refs/heads/main --signer-workflow $REPO/.github/workflows/preview.yml\`. Add \`--predicate-type https://cyclonedx.org/bom\` to verify the SBOM attached as \`*.cdx.json\`.

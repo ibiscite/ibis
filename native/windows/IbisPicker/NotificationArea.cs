@@ -5,14 +5,14 @@ namespace IbisPicker;
 // Explorer owns the icon and the native menu handles mouse and keyboard input.
 internal sealed class NotificationArea : IDisposable
 {
-    internal enum Command : uint { Open = 1, ChooseLibrary, Settings, Quit }
+    internal enum Command : uint { Open = 1, ScreenSearch, ChooseLibrary, Settings, Quit }
 
     private const uint Callback = 0x8001;
     private const uint Add = 0, Modify = 1, Delete = 2, SetFocus = 3, SetVersion = 4;
     private const uint ContextMenu = 0x007B, Select = 0x0400, KeySelect = 0x0401;
     private readonly nint window;
     private readonly bool shortcutRegistered;
-    private readonly Action<Command> invoke;
+    private readonly Action<Command, nint> invoke;
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private nint icon;
     private uint iconDpi;
@@ -21,7 +21,7 @@ internal sealed class NotificationArea : IDisposable
 
     internal bool IsRegistered { get; private set; }
 
-    internal NotificationArea(nint window, bool shortcutRegistered, Action<Command> invoke)
+    internal NotificationArea(nint window, bool shortcutRegistered, Action<Command, nint> invoke)
     {
         this.window = window;
         this.shortcutRegistered = shortcutRegistered;
@@ -89,7 +89,7 @@ internal sealed class NotificationArea : IDisposable
             case Select:
             case KeySelect:
             case 0x0202 when !version4: // WM_LBUTTONUP
-                invoke(Command.Open);
+                invoke(Command.Open, GetForegroundWindow());
                 break;
         }
         return true;
@@ -101,20 +101,23 @@ internal sealed class NotificationArea : IDisposable
         if (menu == 0)
             return;
         uint command;
+        nint previous = GetForegroundWindow();
         try
         {
             string open = SettingsDeclaration.Text("open");
             AppendMenu(menu, 0, (nuint)Command.Open, shortcutRegistered ? open + "\tCtrl+Shift+Y" : open);
+            AppendMenu(menu, 0, (nuint)Command.ScreenSearch, SettingsDeclaration.Text("searchFromScreen"));
             AppendMenu(menu, 0, (nuint)Command.ChooseLibrary, SettingsDeclaration.Text("choose"));
             AppendMenu(menu, 0, (nuint)Command.Settings, SettingsDeclaration.Text("settings"));
             AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
             AppendMenu(menu, 0, (nuint)Command.Quit, SettingsDeclaration.Text("quit"));
-            nint previous = GetForegroundWindow();
             SetForegroundWindow(window);
             // Return the selected command and accept right-click selection.
             command = TrackPopupMenuEx(menu, 0x0102, x, y, window, 0);
             PostMessage(window, 0, 0, 0); // Let Explorer dismiss the menu on a click away.
-            if (command == 0 && GetForegroundWindow() == window)
+            if (command == (uint)Command.ScreenSearch && previous != 0 && previous != window)
+                SetForegroundWindow(previous);
+            else if (command == 0 && GetForegroundWindow() == window)
             {
                 var data = Data();
                 if (previous == 0 || previous == window || !SetForegroundWindow(previous))
@@ -126,7 +129,7 @@ internal sealed class NotificationArea : IDisposable
             DestroyMenu(menu);
         }
         if (command != 0)
-            invoke((Command)command);
+            invoke((Command)command, previous);
     }
 
     /// <summary>A quiet Windows notification from the icon, for news while the picker is hidden.</summary>
