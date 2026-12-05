@@ -840,6 +840,8 @@ internal static partial class SettingsDeclaration {
             ["choose"] = "Choose Library…",
             ["settings"] = "Settings…",
             ["quit"] = "Quit Ibis",
+            ["about"] = "About Ibis",
+            ["closeWindow"] = "Close Window",
             ["settingsSearch"] = "Search Settings",
             ["settingsNoResults"] = "No settings match ‘{IBIS_VALUE}’",
             ["chooseLibraryFile"] = "Choose a Library File…",

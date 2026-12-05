@@ -54,7 +54,7 @@ if $nightly; then
 else
   install -D -m 644 "$here/$id.desktop" "$desktop"
 fi
-install -D -m 644 "$root/brand/exports/png/ibis-mark-512.png" "$stage/usr/share/icons/hicolor/512x512/apps/$id.png"
+install -D -m 644 "$root/brand/exports/png/ibis-app-icon-512.png" "$stage/usr/share/icons/hicolor/512x512/apps/$id.png"
 install -D -m 644 "$root/native/linux/ibis-mark-symbolic.svg" "$stage/usr/share/icons/hicolor/scalable/status/$id-symbolic.svg"
 for crate in gtk4 libadwaita; do
   if ! grep -q "^  $crate " "$notices/THIRD-PARTY-NOTICES.txt"; then
