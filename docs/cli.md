@@ -315,6 +315,49 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--suffix TEXT` | Text after the key before it |
 | `--omit-author` | Leave out the author of the key before it |
 
+**`ibis lookup`**:  Look up a DOI, PubMed ID or arXiv ID and format its reference. Sends only the identifier.
+
+| Option | Does |
+| --- | --- |
+| `DOI_OR_PMID` |  |
+| `--style STYLE` | CSL style ID, default APA |
+
+**`ibis add-lookup`**:  Append a reference to an existing BibTeX file or send it to Zotero on this computer.
+
+| Option | Does |
+| --- | --- |
+| `--bib FILE` |  |
+| `--to-zotero` |  |
+
+**`ibis undo-lookup`**:  Remove the unchanged BibTeX entry that a previous add appended.
+
+| Option | Does |
+| --- | --- |
+| `--bib FILE` |  |
+
+**`ibis retraction-check`**:  Check a DOI, library or manuscript for updates listed by Crossref.
+
+| Option | Does |
+| --- | --- |
+| `DOI` |  |
+| `--library` | Check every open library |
+| `--document FILE` | Check a manuscript and the references it cites |
+
+**`ibis dead-link-check`**:  Check links for availability and follow public web redirects.
+
+| Option | Does |
+| --- | --- |
+| `URL` |  |
+| `--library` | Check every open library |
+| `--document FILE` | Check a manuscript and the references it cites |
+
+**`ibis archive-link`**:  Find a Wayback snapshot, or explicitly ask Wayback to save the link.
+
+| Option | Does |
+| --- | --- |
+| `URL` |  |
+| `--save` | Ask Wayback to make a public snapshot if none exists |
+
 **`ibis project`**: Check citation keys against a project's own .bib, read-only
 
 | Option | Does |
@@ -702,6 +745,48 @@ fields.
 The [Word runners and Office add-in](../plugins/word/README.md) drive Word through
 Apple Events, COM or Office.js. The [LibreOffice Writer runner](../plugins/libreoffice/README.md)
 opens and saves an `.odt` in headless Writer through UNO using a temporary profile.
+
+### Online actions
+
+Turn on **Online actions** in **Settings → Permissions**. The CLI and MCP read
+the same app setting. For a headless profile, set `"online_actions": true`
+in its `settings.json`. Ibis makes these requests when you run the action.
+
+```sh
+ibis lookup DOI --style apa --json
+ibis lookup pmid:1234567
+ibis retraction-check DOI
+ibis retraction-check --library --file references.bib
+ibis dead-link-check https://example.com/
+ibis dead-link-check --document manuscript.md --file references.bib
+ibis archive-link https://example.com/
+ibis archive-link https://example.com/ --save
+```
+
+Use `--library` with `--file`, `--zotero`, or `--app-libraries` to check every
+open library. A manuscript check includes identifiers and links written in
+the manuscript and in the references it cites from the open libraries.
+Crossref can list retractions, corrections, expressions of concern, and
+notices about other works. An empty Crossref update list means only that
+Crossref listed no updates. A link check reports whether a public link is
+alive, redirected, dead, or could not be checked. With `--json`, a Wayback
+result provides `data.snapshot_url` when it has a snapshot URL. Save asks
+Wayback to make a public snapshot only if the check finds none.
+
+Pipe a lookup's `data.record` to add it to an existing BibTeX file, or use
+`--to-zotero` to send it to a running Zotero. Save the addition's JSON output
+if you want to undo it. The undo receipt removes the bytes appended by that
+addition as long as they still match.
+
+```sh
+ibis lookup DOI --json | jq '.data.record' |
+  ibis add-lookup --bib references.bib --json > addition.json
+jq '.data.undo' addition.json | ibis undo-lookup --bib references.bib
+ibis lookup DOI --json | jq '.data.record' | ibis add-lookup --to-zotero
+```
+
+See [Privacy](../PRIVACY.md#network-and-diagnostics) for the destinations and
+data each action sends.
 
 ### Checking a manuscript
 
@@ -1159,6 +1244,15 @@ in-text citation and a reference entry, and copy the result. The card asks for
 no network and only for clipboard writing; it shows library text as text, never
 as markup. Every other client gets the same answers as text and
 `structuredContent`.
+
+### Online tools
+
+With **Online actions** enabled, MCP offers `lookup`, `retraction_check`,
+`dead_link_check`, and `archive_link`. Use them when the person requests
+the action. The tool schemas use the same arguments and results as the
+engine methods. Saving a public snapshot, `add_lookup`, and `undo_lookup`
+also require the server to be started with `--allow-writes`. See
+[Privacy](../PRIVACY.md#network-and-diagnostics) for what leaves the computer.
 
 ### MCP Bundle and Registry listing
 

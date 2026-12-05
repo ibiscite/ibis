@@ -59,6 +59,7 @@ pub mod catalogue;
 
 /// Which format a citation uses (decision 0042).
 pub mod format;
+pub mod online;
 pub mod outputs;
 
 /// Each delivery pastes at most once, across processes and restarts.

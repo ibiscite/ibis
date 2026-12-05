@@ -98,11 +98,13 @@ pub enum BackupError {
 
 /// The backup text for `settings`, made by Ibis `version` on this system.
 pub fn export(settings: &Settings, version: &str) -> Result<String, BackupError> {
+    let mut portable = settings.portable.clone();
+    portable.online_actions = None;
     let backup = serde_json::json!({
         MARKER: FORMAT,
         "made_by": version,
         "made_on": crate::SYSTEM,
-        "settings": settings.portable,
+        "settings": portable,
     });
     let text =
         serde_json::to_string_pretty(&backup).map_err(|_| BackupError::Invalid("the backup could not be written"))?;
@@ -314,6 +316,7 @@ pub fn plan(current: &Settings, backup: &Backup, exists: impl FnOnce(&Path) -> b
         ..current.clone()
     };
     restored.portable.schema_version = SCHEMA_VERSION;
+    restored.portable.online_actions = current.portable.online_actions;
     let mut notes = Vec::new();
     // Each system keeps its own shortcut unless the backup has one for it.
     let mut shortcuts: BTreeMap<System, String> = current.portable.shortcut.by_system().clone();

@@ -91,3 +91,32 @@ fn explicit_identifiers_are_normalized_and_malformed_values_are_ignored() {
         ]
     );
 }
+
+#[test]
+fn online_lookup_uses_the_shared_normalizers_and_only_public_lookup_schemes() {
+    use ibis_core::identifier::{Identifier, parse_lookup, parse_query};
+
+    for (text, kind, value) in [
+        (
+            "https://doi.org/10.1000/Invented%3Fpart?discard=invented#section",
+            "doi",
+            "10.1000/invented?part",
+        ),
+        ("https://arxiv.org/pdf/2101.00001v2.pdf", "arxiv", "2101.00001"),
+        ("PMID:0012345", "pmid", "12345"),
+    ] {
+        let expected = Some(Identifier::new(kind, value.into()));
+        assert_eq!(parse_query(text), expected);
+        assert_eq!(parse_lookup(text), expected);
+    }
+    assert_eq!(parse_lookup("0012345"), parse_query("PMID:12345"));
+    assert!(parse_query("0012345").is_none());
+    for text in [
+        "978-0-306-40615-7",
+        "https://example.invalid/invented",
+        "https://invented@doi.org/10.1000/invented",
+        "https://doi.org/10.1000/%2E%2E/invented",
+    ] {
+        assert!(parse_lookup(text).is_none(), "{text}");
+    }
+}

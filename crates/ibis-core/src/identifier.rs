@@ -154,7 +154,7 @@ impl Scheme {
         }
         if let Some(path) = strip_link(text, self.hosts) {
             if self.name == "doi" {
-                return doi(&percent_decode(path.split('#').next()?));
+                return doi(&percent_decode(path.split(['?', '#']).next()?));
             }
             let path = link_path(path);
             let path = match self.name {
@@ -194,6 +194,34 @@ pub fn parse_query(query: &str) -> Option<Identifier> {
             .read(candidate, false)
             .map(|value| Identifier::new(scheme.name, value))
     })
+}
+
+/// The DOI named by a complete input. Resolver query and fragment parameters
+/// belong to the URL, while encoded delimiters remain part of the DOI.
+pub fn public_doi(text: &str) -> Option<String> {
+    parse_query(text).filter(|id| id.kind == "doi").map(|id| id.value)
+}
+
+/// The identifiers accepted by an explicit online lookup. In this context
+/// an unprefixed number can name a PMID.
+pub fn parse_lookup(text: &str) -> Option<Identifier> {
+    let text = trim_wrapping(text.trim());
+    if text.len() > MAX_QUERY_LEN {
+        return None;
+    }
+    SCHEMES.iter().find_map(|scheme| {
+        matches!(scheme.name, "doi" | "pmid" | "arxiv")
+            .then(|| scheme.read(text, scheme.name == "pmid"))
+            .flatten()
+            .map(|value| Identifier::new(scheme.name, value))
+    })
+}
+
+const ARXIV_DOI_PREFIX: &str = "10.48550/arxiv.";
+
+/// The equivalent DOI of a canonical arXiv ID.
+pub fn arxiv_doi(id: &str) -> String {
+    format!("{ARXIV_DOI_PREFIX}{id}")
 }
 
 /// Longer pasted text is searched as words, never as an identifier.
@@ -326,8 +354,8 @@ fn with_equivalents(mut ids: Vec<Identifier>) -> Vec<Identifier> {
     let equivalents = ids
         .iter()
         .filter_map(|id| match id.kind.as_str() {
-            "arxiv" => Some(Identifier::new("doi", format!("10.48550/arxiv.{}", id.value))),
-            "doi" => arxiv_id(id.value.strip_prefix("10.48550/arxiv.")?).map(|v| Identifier::new("arxiv", v)),
+            "arxiv" => Some(Identifier::new("doi", arxiv_doi(&id.value))),
+            "doi" => arxiv_id(id.value.strip_prefix(ARXIV_DOI_PREFIX)?).map(|v| Identifier::new("arxiv", v)),
             "patent" => {
                 let kind = id.value.get(2..)?.find(|c: char| c.is_ascii_alphabetic())?;
                 Some(Identifier::new("patent", id.value[..kind + 2].into()))

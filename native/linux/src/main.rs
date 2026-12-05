@@ -8,7 +8,9 @@ use adw::prelude::*;
 use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
-use ibis_core::contract::picker::{PickerActionId, PickerLibraryCondition, PickerPalette, PickerState};
+use ibis_core::contract::picker::{
+    PickerActionId, PickerLibraryCondition, PickerNoticeKind, PickerPalette, PickerState,
+};
 use ibis_core::contract::settings::{Preference, PreferenceValue};
 use ibis_core::destination::PASTE_DEADLINE_MS;
 use ibis_engine::catalogue;
@@ -177,6 +179,19 @@ impl PickerApplication {
             }
         ));
         app.add_action(&choose);
+        let actions = gio::SimpleAction::new("actions", None);
+        actions.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                if let Some(window) = state.window.borrow().as_ref()
+                    && window.picker.online_actions.is_visible()
+                {
+                    window.picker.online_actions.popup();
+                }
+            }
+        ));
+        app.add_action(&actions);
 
         if !shortcut::is_wayland() {
             return;
@@ -313,6 +328,7 @@ enum Input {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
+    Online(PickerActionId),
     /// Copy the citation; from a row, only while the engine still highlights that row.
     Copy(Option<ItemRef>, bool),
 }
@@ -322,6 +338,7 @@ struct Picker {
     results: gtk::ListBox,
     preview: gtk::Label,
     status: gtk::Label,
+    online_actions: gtk::MenuButton,
     copy: gtk::Button,
     format: format::Selector,
     choose_library: gtk::Button,
@@ -336,6 +353,7 @@ struct Picker {
     search_revision: Cell<u64>,
     ticket: RefCell<Option<Preview>>,
     palette: RefCell<Option<PickerPalette>>,
+    online_result: RefCell<Option<String>>,
     accept_row_input: Cell<bool>,
     closed: Cell<bool>,
     /// The row the engine last highlighted.
@@ -426,10 +444,15 @@ impl Picker {
             .tooltip_text(word("shortcuts-command-more"))
             .menu_model(&menu)
             .build();
+        let online_actions = gtk::MenuButton::builder()
+            .label(word("palette-actions-title"))
+            .visible(false)
+            .build();
         let header = adw::HeaderBar::new();
         header.set_title_widget(Some(&search));
         header.set_decoration_layout(Some(":close"));
         header.pack_end(&menu_button);
+        header.pack_end(&online_actions);
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&content));
@@ -450,6 +473,7 @@ impl Picker {
             results,
             preview,
             status,
+            online_actions,
             copy,
             format,
             choose_library,
@@ -464,6 +488,7 @@ impl Picker {
             search_revision: Cell::new(0),
             ticket: RefCell::new(None),
             palette: RefCell::new(None),
+            online_result: RefCell::new(None),
             accept_row_input: Cell::new(false),
             closed: Cell::new(false),
             highlighted: RefCell::default(),
@@ -721,6 +746,8 @@ impl Picker {
         self.accept_row_input.set(false);
         self.ticket.take();
         self.palette.take();
+        self.online_result.take();
+        self.online_actions.set_visible(false);
         self.preview.set_text("");
         self.copy.set_sensitive(false);
         self.pending.borrow_mut().retain(|input| {
@@ -769,6 +796,11 @@ impl Picker {
                 Input::Move(step) => Turn::Move(step),
                 Input::Highlight(item) => Turn::Highlight(item),
                 Input::UseFormat(id) => Turn::UseFormat(id),
+                Input::Online(PickerActionId::CopyOnlineResult) => {
+                    self.copy_online_result();
+                    continue;
+                }
+                Input::Online(command) => Turn::Online(command),
                 Input::Copy(row, submit) => {
                     // A summon's reply can replace the rows a double-click chose from.
                     let moved = row.is_some_and(|row| self.highlighted.borrow().as_ref() != Some(&row));
@@ -790,6 +822,10 @@ impl Picker {
                         }
                         match action {
                             Some(Copy | Deliver) => {}
+                            Some(CopyOnlineResult) => {
+                                self.copy_online_result();
+                                continue;
+                            }
                             Some(Settings) => {
                                 if let Some(app) = gio::Application::default() {
                                     app.activate_action("settings", None);
@@ -1018,6 +1054,7 @@ impl Picker {
         }
 
         self.format.confirm(state.format.as_deref(), &state.screen);
+        self.show_online_actions(&state);
         self.palette.replace(state.palette);
         let notice = state.notice.map(|notice| notice.text);
         self.highlighted.replace(state.highlight.clone());
@@ -1087,6 +1124,50 @@ impl Picker {
         self.next();
     }
 
+    fn show_online_actions(self: &Rc<Self>, state: &PickerState) {
+        self.online_result.replace(
+            state
+                .notice
+                .as_ref()
+                .filter(|notice| matches!(notice.kind, PickerNoticeKind::OnlineResult))
+                .filter(|_| action(&state.screen, PickerActionId::CopyOnlineResult).is_some_and(|copy| copy.enabled))
+                .map(|notice| notice.text.clone()),
+        );
+        let actions = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        for action in state
+            .screen
+            .actions
+            .iter()
+            .filter(|action| action.enabled && PickerActionId::ONLINE.contains(&action.id))
+        {
+            let button = gtk::Button::builder()
+                .label(&action.label)
+                .css_classes(["flat"])
+                .build();
+            let command = action.id;
+            button.connect_clicked(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| {
+                    picker.online_actions.popdown();
+                    picker.enqueue(Input::Online(command));
+                    picker.search.grab_focus();
+                }
+            ));
+            actions.append(&button);
+        }
+        let visible = actions.first_child().is_some();
+        let popover = gtk::Popover::builder().child(&actions).build();
+        self.online_actions.set_popover(Some(&popover));
+        self.online_actions.set_visible(visible);
+    }
+
+    fn copy_online_result(&self) {
+        if let Some(text) = self.online_result.borrow().as_deref() {
+            self.search.clipboard().set_text(text);
+        }
+    }
+
     fn announce_status(&self) {
         let text = self.status.text();
         if !text.is_empty() {
@@ -1106,6 +1187,9 @@ impl Picker {
         }
         self.pending.borrow_mut().clear();
         self.ticket.take();
+        self.palette.take();
+        self.online_result.take();
+        self.online_actions.set_visible(false);
         self.preview.set_text("");
         self.copy.set_sensitive(false);
         if let Some(view) = self.settings.get() {

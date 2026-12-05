@@ -93,6 +93,7 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
                 Peek => word(language, "palette-words-peek", &[]),
                 Settings => word(language, "palette-words-settings", &[]),
                 Deliver => "cite".to_owned(),
+                LookupOnline => crate::method::Method::Lookup.as_str().to_owned(),
                 _ => String::new(),
             };
             let label = normalize(&format!("{} {keywords}", action.label));

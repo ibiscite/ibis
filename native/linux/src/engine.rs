@@ -81,6 +81,7 @@ pub enum Turn {
     Highlight(ItemRef),
     UseFormat(String),
     RunPalette,
+    Online(PickerActionId),
     Copy(Preview, String),
 }
 
@@ -140,6 +141,7 @@ impl Stream {
             Turn::Move(step) => self.act(&PickerIntent::Move { step }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
             Turn::RunPalette => self.act(&PickerIntent::RunPalette),
+            Turn::Online(command) => self.act(&PickerIntent::Online { command }),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::Copy(preview, delivery) => {
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {

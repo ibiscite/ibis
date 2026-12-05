@@ -154,7 +154,13 @@ The command line and MCP share a local engine. On Unix a private domain
 socket checks the peer's user ID. On Windows a local named pipe checks the
 peer's user token. The engine holds loaded libraries and sessions in memory
 and has no network listener. Temporary runtime files contain no reference
-data. Zotero and MCP keep the data flows listed below.
+data. **Online actions** in Settings → Permissions is off by default. It
+stays on this computer and is left out of exported settings backups.
+Turning it on permits the requests below when you explicitly run an action.
+A library or manuscript check extracts the identifiers or links locally and
+sends them individually. Services see your IP address, the request URL, and a
+generic Ibis User-Agent. Ibis sends no cookies, email address, referrer, file
+path, document text, or library file with these requests.
 
 | Flow | Destination and consent |
 | --- | --- |
@@ -164,7 +170,11 @@ data. Zotero and MCP keep the data flows listed below.
 | Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › About. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
 | Windows installation | Downloads Microsoft's WebView2 bootstrapper/runtime if missing. Microsoft's runtime updates are separate. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
-| DOI lookup | Planned for the native Mac app, not in this release ([0069](docs/decisions/0069-doi-lookup.md)). Off until you agree once. Then a pasted DOI that is not in your library can be looked up at `doi.org`: only that DOI is sent, never your library, search or document. |
+| Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID to NCBI’s citation exporter or its E-utilities summary endpoint. An arXiv ID goes through its DataCite DOI. |
+| Retraction and correction checks | Each DOI goes to Crossref. |
+| Link checks | Each public HTTP or HTTPS URL goes to its host. Ibis follows public redirects and reports the final URL, if reached. URL query parameters are part of the request. |
+| Wayback snapshots | The link goes to `archive.org` to check for a snapshot. Only an explicit save request sends it to `web.archive.org` to create a public snapshot. |
+| Add a looked-up reference | Ibis appends the reference to the BibTeX file you choose, or sends its bibliographic fields to the running Zotero connector at `127.0.0.1:23119`. The Zotero request stays on this computer. |
 | AI clients | `ibis mcp` passes bibliographic fields and citations over stdio to its caller, and attachment text from libraries where you allow it. With `--allow-writes` it also takes proposed changes, kept on this computer as above. That client may send what it receives to its own service. [MCP privacy boundary](docs/cli.md#ai-agents-mcp). |
 
 The web interface has window-scoped native commands rather than file,

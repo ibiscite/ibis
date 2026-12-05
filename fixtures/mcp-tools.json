@@ -1499,5 +1499,809 @@
       "type": "object"
     },
     "title": "List your proposals"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": " Look up a DOI, PubMed ID or arXiv ID and format its reference. Sends only the identifier.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "identifier": {
+          "description": "DOI, PMID (digits, pmid: or a PubMed link), or a recognized arXiv ID.",
+          "type": "string"
+        },
+        "style": {
+          "description": "CSL style ID. Defaults to APA.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "identifier"
+      ],
+      "title": "LookupRequest",
+      "type": "object"
+    },
+    "name": "lookup",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "citation": {
+              "type": "string"
+            },
+            "record": true
+          },
+          "required": [
+            "record",
+            "citation"
+          ],
+          "title": "LookupResult"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Look up a DOI or PMID"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": " Check a DOI, library or manuscript for updates listed by Crossref.",
+    "inputSchema": {
+      "$defs": {
+        "CheckScope": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "const": "one",
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "library": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/LibraryId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scope": {
+                  "const": "library",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "document": {
+                  "type": "string"
+                },
+                "scope": {
+                  "const": "manuscript",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "document"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "LibraryId": {
+          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/CheckScope"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "title": "CheckOnlineRequest",
+      "type": "object"
+    },
+    "name": "retraction_check",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$defs": {
+            "RetractionCheck": {
+              "properties": {
+                "doi": {
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/$defs/RetractionStatus"
+                },
+                "updates": {
+                  "items": {
+                    "$ref": "#/$defs/WorkUpdate"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "doi",
+                "status",
+                "updates"
+              ],
+              "type": "object"
+            },
+            "RetractionStatus": {
+              "enum": [
+                "updates-listed",
+                "no-updates-listed",
+                "no-crossref-record",
+                "could-not-check",
+                "invalid-doi"
+              ],
+              "type": "string"
+            },
+            "UpdateKind": {
+              "enum": [
+                "retracted",
+                "partially-retracted",
+                "withdrawn",
+                "corrected",
+                "concern",
+                "reinstated"
+              ],
+              "type": "string"
+            },
+            "WorkUpdate": {
+              "properties": {
+                "is_notice": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "$ref": "#/$defs/UpdateKind"
+                },
+                "related_doi": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "is_notice"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "checks": {
+              "items": {
+                "$ref": "#/$defs/RetractionCheck"
+              },
+              "type": "array"
+            },
+            "unresolved_citations": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "checks",
+            "unresolved_citations"
+          ],
+          "title": "RetractionResult"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Check Crossref for updates"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": " Check links for availability and follow public web redirects.",
+    "inputSchema": {
+      "$defs": {
+        "CheckScope": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "const": "one",
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "library": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/LibraryId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scope": {
+                  "const": "library",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "document": {
+                  "type": "string"
+                },
+                "scope": {
+                  "const": "manuscript",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "document"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "LibraryId": {
+          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/CheckScope"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "title": "CheckOnlineRequest",
+      "type": "object"
+    },
+    "name": "dead_link_check",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$defs": {
+            "LinkCheck": {
+              "properties": {
+                "final_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "http_status": {
+                  "format": "uint16",
+                  "maximum": 65535,
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "$ref": "#/$defs/LinkStatus"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url",
+                "status"
+              ],
+              "type": "object"
+            },
+            "LinkStatus": {
+              "enum": [
+                "alive",
+                "redirected",
+                "dead",
+                "could-not-check",
+                "invalid-url"
+              ],
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "checks": {
+              "items": {
+                "$ref": "#/$defs/LinkCheck"
+              },
+              "type": "array"
+            },
+            "unresolved_citations": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "checks",
+            "unresolved_citations"
+          ],
+          "title": "LinkResult"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Check web links"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": " Find a Wayback snapshot, or explicitly ask Wayback to save the link.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "save": {
+          "default": false,
+          "description": "Explicitly allow Wayback to take a public snapshot if none exists.",
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "title": "ArchiveRequest",
+      "type": "object"
+    },
+    "name": "archive_link",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$defs": {
+            "ArchiveStatus": {
+              "enum": [
+                "existing",
+                "no-snapshot",
+                "saved",
+                "requested"
+              ],
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "snapshot_url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "$ref": "#/$defs/ArchiveStatus"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "ArchiveResult"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Find or request a Wayback snapshot"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": " Append a reference to an existing BibTeX file or send it to Zotero on this computer.",
+    "inputSchema": {
+      "$defs": {
+        "Destination": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "bibtex",
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "path"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "zotero",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "destination": {
+          "$ref": "#/$defs/Destination"
+        },
+        "record": true
+      },
+      "required": [
+        "record",
+        "destination"
+      ],
+      "title": "AddRequest",
+      "type": "object"
+    },
+    "name": "add_lookup",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$defs": {
+            "BibUndo": {
+              "additionalProperties": false,
+              "properties": {
+                "appended": {
+                  "$ref": "#/$defs/Fingerprint"
+                },
+                "file": {
+                  "$ref": "#/$defs/Fingerprint"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "length": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "offset": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "key",
+                "file",
+                "offset",
+                "length",
+                "appended"
+              ],
+              "type": "object"
+            },
+            "Fingerprint": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "oneOf": [
+            {
+              "properties": {
+                "destination": {
+                  "const": "bibtex",
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "undo": {
+                  "$ref": "#/$defs/BibUndo"
+                }
+              },
+              "required": [
+                "destination",
+                "key",
+                "undo"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "destination": {
+                  "const": "zotero",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "destination"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "Added"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Add a looked-up reference"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": " Remove the unchanged BibTeX entry that a previous add appended.",
+    "inputSchema": {
+      "$defs": {
+        "BibUndo": {
+          "additionalProperties": false,
+          "properties": {
+            "appended": {
+              "$ref": "#/$defs/Fingerprint"
+            },
+            "file": {
+              "$ref": "#/$defs/Fingerprint"
+            },
+            "key": {
+              "type": "string"
+            },
+            "length": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "offset": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "key",
+            "file",
+            "offset",
+            "length",
+            "appended"
+          ],
+          "type": "object"
+        },
+        "Fingerprint": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "undo": {
+          "$ref": "#/$defs/BibUndo"
+        }
+      },
+      "required": [
+        "path",
+        "undo"
+      ],
+      "title": "UndoRequest",
+      "type": "object"
+    },
+    "name": "undo_lookup",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key"
+          ],
+          "title": "Undone"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Undo a BibTeX addition"
   }
 ]

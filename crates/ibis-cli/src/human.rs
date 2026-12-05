@@ -200,7 +200,17 @@ fn summary_reply(
             Some(lines.join("\n"))
         }
         // `ibis share` writes its own report, naming the keys it was given.
-        Reply::Citation(_) | Reply::Quote(_) | Reply::Schema(_) | Reply::Share(_) | Reply::Fields(_) => None,
+        Reply::Citation(_)
+        | Reply::Quote(_)
+        | Reply::Schema(_)
+        | Reply::Share(_)
+        | Reply::Fields(_)
+        | Reply::Lookup(_)
+        | Reply::Added(_)
+        | Reply::Undone(_)
+        | Reply::Retractions(_)
+        | Reply::Links(_)
+        | Reply::Archive(_) => None,
     }
 }
 

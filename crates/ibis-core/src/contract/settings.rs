@@ -78,6 +78,7 @@ macro_rules! preference_table {
             RowYear row_year: bool,
             RowVenue row_venue: bool,
             Paste paste: bool,
+            OnlineActions online_actions: bool,
             GiveBackClipboard give_back_clipboard: bool,
         }
     };

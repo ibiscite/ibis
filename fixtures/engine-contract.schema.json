@@ -1185,6 +1185,17 @@
       "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
       "oneOf": [
         {
+          "type": "string",
+          "enum": [
+            "online-actions-off",
+            "online-service",
+            "online-not-found",
+            "online-input",
+            "online-zotero",
+            "online-bib"
+          ]
+        },
+        {
           "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
           "type": "string",
           "const": "strict-citation"

@@ -483,6 +483,24 @@ enum SettingsDeclaration {
                         )
                     ],
                     title: nil
+                ),
+                SettingsGroup(
+                    footer: nil,
+                    id: "online",
+                    rows: [
+                        SettingsRow(
+                            binding: .preference(key: .onlineActions),
+                            capability: .always,
+                            control: .toggle(default: false),
+                            enabledWhen: nil,
+                            help: "settings-online-actions-help",
+                            helpLine: "settings-online-actions-help",
+                            id: .onlineActions,
+                            label: "settings-online-actions",
+                            searchWords: ["settings-online-actions-words"]
+                        )
+                    ],
+                    title: nil
                 )
             ],
             id: .permissions,
@@ -726,6 +744,7 @@ enum SettingsDeclaration {
     static let keyPractice = pages[2].groups[1].rows[20]
     static let permissionsPage = pages[3]
     static let pasteAccess = pages[3].groups[0].rows[0]
+    static let onlineActions = pages[3].groups[1].rows[0]
     static let updatesPage = pages[4]
     static let updates = pages[4].groups[0].rows[0]
     static let automaticUpdates = pages[4].groups[0].rows[1]
@@ -934,6 +953,9 @@ enum SettingsDeclaration {
         "settings-key-notice-action": .settingsKeyNoticeAction,
         "settings-key-words": .settingsKeyWords,
         "settings-look": .settingsLook,
+        "settings-online-actions": .settingsOnlineActions,
+        "settings-online-actions-help": .settingsOnlineActionsHelp,
+        "settings-online-actions-words": .settingsOnlineActionsWords,
         "settings-paste-access-line": .settingsPasteAccessLine,
         "settings-paste-words": .settingsPasteWords,
         "settings-permission-words": .settingsPermissionWords,

@@ -13,6 +13,7 @@ use super::actions::ScreenInput;
 use super::{PickerChoices, PickerOpening};
 
 mod notice;
+mod online;
 mod palette;
 use ibis_core::search::query::palette_input;
 pub use notice::NoticeMemory;
@@ -47,6 +48,7 @@ pub struct PickerSession {
     scope: Option<PickerFormatScope>,
     held: Option<String>,
     query: String,
+    palette_source_query: String,
     palette_rows: Vec<ItemRef>,
     palette_highlight: Option<ItemRef>,
     palette_action: Option<PickerActionId>,
@@ -72,6 +74,7 @@ pub struct PickerSession {
     notice_prompt: Option<NoticePrompt>,
     removal_notice: Option<(Instant, String)>,
     choices: PickerChoices,
+    online: online::Online,
 }
 
 impl PickerSession {
@@ -312,12 +315,19 @@ impl PickerSession {
                 }
                 self.notice_memory.record(prompt, feedback);
             }
+            Online { command } => self.run_online(engine, command)?,
+            DismissOnlineResult => self.online.dismiss(),
             Type { query } => {
                 if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
                 }
                 self.palette_detail = None;
-                self.query = query;
+                let previous = std::mem::replace(&mut self.query, query);
+                if palette_input(&self.query).is_none() {
+                    self.online.dismiss();
+                } else if palette_input(&previous).is_none() {
+                    self.palette_source_query = previous;
+                }
                 self.search(engine)?;
             }
             Highlight { item } => {
@@ -368,6 +378,9 @@ impl PickerSession {
                     Some(Action::Undo) => return self.act(engine, Undo),
                     Some(Action::StartOver) => return self.act(engine, StartOver),
                     Some(Action::ClearSearch) => return self.act(engine, ClearSearch),
+                    Some(action) if Action::ONLINE.contains(&action) && action != Action::CopyOnlineResult => {
+                        self.run_online(engine, action)?;
+                    }
                     _ => {}
                 }
             }
@@ -439,11 +452,13 @@ impl PickerSession {
             }
             ClearSearch => {
                 self.query.clear();
+                self.online.dismiss();
                 self.search(engine)?;
             }
             Dismiss => self.dismiss_at(SystemTime::now()),
             StartOver => {
                 self.delivered();
+                self.online.dismiss();
                 self.search(engine)?;
             }
         }
@@ -473,6 +488,7 @@ impl PickerSession {
             return Ok(());
         }
         self.palette_rows.clear();
+        self.palette_source_query.clear();
         self.palette_highlight = None;
         self.palette_action = None;
         self.palette_detail = None;
@@ -827,7 +843,7 @@ impl PickerSession {
                 ))
             })
             .flatten();
-        let mut notice = self
+        let notice = self
             .notice_opening
             .choose(
                 NoticeCandidates {
@@ -844,6 +860,7 @@ impl PickerSession {
                 &self.notice_memory,
             )
             .or(reload);
+        let mut notice = self.online.notice().or(notice);
         if let Some(notice) = notice.as_mut() {
             notice.opening = self.notice_generation;
             notice::resolve_action_label(notice, language);
@@ -898,6 +915,7 @@ impl PickerSession {
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),
             keys: &self.choices.keys,
+            online: &self.offered_online(engine),
             text_size: self.choices.text_size,
         }
         .screen();

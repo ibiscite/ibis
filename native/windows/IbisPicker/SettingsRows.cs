@@ -469,6 +469,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private static bool Flag(SettingsPreferences state, SettingsPreference key) => key switch
     {
         SettingsPreference.Paste => state.Paste,
+        SettingsPreference.OnlineActions => state.OnlineActions,
         SettingsPreference.GiveBackClipboard => state.GiveBackClipboard,
         SettingsPreference.RowAuthors => state.RowAuthors,
         SettingsPreference.RowYear => state.RowYear,

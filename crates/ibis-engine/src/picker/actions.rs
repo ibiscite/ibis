@@ -34,6 +34,7 @@ pub(super) struct ScreenInput<'a> {
     pub notice: Option<&'a PickerNotice>,
     pub citation_problem: Option<&'a PickerStatus>,
     pub keys: &'a std::collections::BTreeMap<PickerActionId, Vec<String>>,
+    pub online: &'a [PickerActionId],
     pub text_size: Size,
 }
 
@@ -140,6 +141,16 @@ impl ScreenInput<'_> {
         ];
         let actions = commands
             .into_iter()
+            .chain(self.online.iter().map(|&id| {
+                (
+                    id,
+                    w(crate::keys::label_id(id)),
+                    "settings-online-actions",
+                    true,
+                    Select,
+                    false,
+                )
+            }))
             .filter(|(_, _, _, _, _, mac_only)| {
                 !self.palette || !mac_only || crate::SYSTEM == ibis_core::destination::System::Macos
             })

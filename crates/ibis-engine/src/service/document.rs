@@ -27,7 +27,7 @@ use ibis_sources::document::Refusal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -268,6 +268,7 @@ pub(super) struct Scanned {
     /// goes by now, or why the libraries cannot give it.
     keys: Vec<(String, Result<ResolvedKey, Problem>)>,
     findings: Vec<Finding>,
+    links: ibis_sources::document::DirectLinks,
 }
 
 pub(super) struct ResolvedKey {
@@ -346,16 +347,60 @@ fn write_export(input: &Path, destination: &Path, bytes: &[u8], cancel: &Cancell
     Ok(())
 }
 
+pub(crate) struct OnlineDocument {
+    pub snapshot: Arc<ibis_core::contract::Snapshot>,
+    pub items: Option<BTreeSet<ItemRef>>,
+    pub links: ibis_sources::document::DirectLinks,
+    pub unresolved: usize,
+}
+
 impl Engine {
+    pub(crate) fn online_manuscript(&self, path: &Path, cancel: &Cancellation) -> Result<OnlineDocument, EngineError> {
+        let unreadable = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
+        let scanned = self
+            .scan_manuscript_with_links(path, true, cancel)?
+            .map_err(|_| unreadable())?;
+        if !scanned.manuscript.complete() {
+            return Err(unreadable());
+        }
+        let items = (!scanned.manuscript.cites_everything)
+            .then(|| scanned.found().into_iter().map(|found| found.item.clone()).collect());
+        let unresolved = scanned.keys.iter().filter(|(_, record)| record.is_err()).count();
+        Ok(OnlineDocument {
+            snapshot: scanned.state.index.snapshot().clone(),
+            items,
+            links: scanned.links,
+            unresolved,
+        })
+    }
+
     /// Read `document` and look up every key it cites. Word and OpenDocument
     /// files are read by the same child that `ibis format` uses.
     fn scan_manuscript(&self, document: &Path, cancel: &Cancellation) -> Result<Result<Scanned, Refusal>, EngineError> {
+        self.scan_manuscript_with_links(document, false, cancel)
+    }
+
+    fn scan_manuscript_with_links(
+        &self,
+        document: &Path,
+        online_links: bool,
+        cancel: &Cancellation,
+    ) -> Result<Result<Scanned, Refusal>, EngineError> {
         let Some(reader) = &self.documents else {
             return Ok(Err(Refusal::Unavailable));
         };
         if let Some(kind) = TextKind::of(document) {
             return match ibis_sources::document::read_text(document, MAX_TEXT_BYTES as u64, stop(cancel)) {
-                Ok(text) => self.scan(kind, &text, cancel),
+                Ok(text) => {
+                    let mut scanned = self.scan(kind, &text, cancel)?;
+                    if online_links
+                        && let Ok(scanned) = &mut scanned
+                        && let Err(refusal) = scanned.links.text(&text)
+                    {
+                        return Ok(Err(refusal));
+                    }
+                    Ok(scanned)
+                }
                 Err(refusal) => {
                     cancel.check()?;
                     Ok(Err(refusal))
@@ -366,7 +411,13 @@ impl Engine {
             return Ok(Err(Refusal::Unsupported));
         };
         let read = ibis_sources::document::read(document, ibis_sources::document::MAX_OFFICE_BYTES, stop(cancel))
-            .and_then(|bytes| reader.scan_office(&bytes, &*stop(cancel)));
+            .and_then(|bytes| {
+                if online_links {
+                    reader.scan_office_links(&bytes, &*stop(cancel))
+                } else {
+                    reader.scan_office(&bytes, &*stop(cancel))
+                }
+            });
         cancel.check()?;
         let office = match read {
             Ok(office) if office.kind == kind => office,
@@ -409,7 +460,12 @@ impl Engine {
             ibis_sources::document::Kind::Docx => ManuscriptKind::Docx,
             ibis_sources::document::Kind::Odt => ManuscriptKind::Odt,
         };
-        self.resolve(kind, manuscript, cancel)
+        self.resolve(kind, manuscript, cancel).map(|result| {
+            result.map(|mut scanned| {
+                scanned.links = office.links;
+                scanned
+            })
+        })
     }
 
     /// Scan a manuscript's text in the document child and look up every key it cites.
@@ -510,6 +566,7 @@ impl Engine {
             manuscript,
             keys,
             findings,
+            links: Default::default(),
         }))
     }
 
