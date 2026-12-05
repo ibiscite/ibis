@@ -41,7 +41,7 @@ async function lookup(params) {
 class Result {
   constructor(text) {
     this.runs = [{ text, font: {} }];
-    this.indent = null;
+    this.indents = [];
   }
   get text() {
     return this.runs.map((run) => run.text).join("").replaceAll("\n", "\r");
@@ -53,27 +53,24 @@ class Result {
   insertText(text, where) {
     const run = { text, font: {} };
     if (where === "Replace") this.runs = [run];
+    else if (where === "End") this.runs.push(run);
     else throw new Error(`unexpected ${where}`);
     return this.part(run);
   }
+  // Word for Windows puts text inserted after a run outside the field, so the
+  // pieces offer no insertText of their own.
   part(run) {
-    return {
-      font: { set: (font) => Object.assign(run.font, font) },
-      insertText: (text, where) => {
-        assert.equal(where, "After");
-        const next = { text, font: {} };
-        this.runs.splice(this.runs.indexOf(run) + 1, 0, next);
-        return this.part(next);
-      },
-    };
+    return { font: { set: (font) => Object.assign(run.font, font) } };
   }
   get paragraphs() {
-    const result = this;
+    const count = this.text.split("\r").length;
+    const indents = (this.indents = Array.from({ length: count }, () => [0, 0]));
     return {
       load() {},
-      get items() {
-        return [{ set leftIndent(value) { result.indent = [value, result.indent?.[1]]; }, set firstLineIndent(value) { result.indent = [result.indent?.[0], value]; } }];
-      },
+      items: indents.map((indent) => ({
+        set leftIndent(value) { indent[0] = value; },
+        set firstLineIndent(value) { indent[1] = value; },
+      })),
     };
   }
 }
@@ -97,6 +94,16 @@ class Field {
   }
 }
 
+// Ibis makes each field from Open XML: one empty Addin field with a result.
+const FIELD_XML = '<w:fldChar w:fldCharType="begin"/> ADDIN <w:fldChar w:fldCharType="separate"/><w:fldChar w:fldCharType="end"/>';
+function made(story, xml) {
+  const kinds = [...xml.matchAll(/w:fldCharType="(\w+)"/g)].map((match) => match[1]);
+  assert.deepEqual(kinds, ["begin", "separate", "end"]);
+  assert.match(xml, /> ADDIN </);
+  return new Field(story);
+}
+const inserted = (field) => ({ fields: { getFirst: () => field } });
+
 class TextRange {
   constructor(story, text, makeNote) {
     this.story = story;
@@ -107,11 +114,11 @@ class TextRange {
   compareLocationWith(range) {
     return relation(this.story, this, range.owner);
   }
-  insertField(where, type) {
-    assert.deepEqual([where, type], ["Replace", "Addin"]);
-    const field = new Field(this.story);
+  insertOoxml(xml, where) {
+    assert.equal(where, "Replace");
+    const field = made(this.story, xml);
     this.story.splice(this.story.indexOf(this), 1, field);
-    return field;
+    return inserted(field);
   }
   getRange(where) {
     assert.equal(where, "Start");
@@ -137,10 +144,11 @@ function storyBody(story) {
         },
       };
     },
-    getRange: () => ({ insertField: () => {
-      const field = new Field(story);
+    getRange: () => ({ insertOoxml: (xml, where) => {
+      assert.equal(where, "Start");
+      const field = made(story, xml);
       story.push(field);
-      return field;
+      return inserted(field);
     } }),
   };
 }
@@ -170,9 +178,9 @@ class Word {
           endnotes: { load() {}, items: [] },
         },
         getSelection: () => ({
-          insertField: (where, type) => {
-            assert.deepEqual([where, type], ["End", "Addin"]);
-            return this.place(new Field(this.main));
+          insertOoxml: (xml, where) => {
+            assert.equal(where, "End");
+            return inserted(this.place(made(this.main, xml)));
           },
           insertFootnote: () => {
             const spot = this.caret;
@@ -186,7 +194,8 @@ class Word {
   noteAt(index) {
     const note = { notes: [], delete: () => this.main.splice(this.main.indexOf(note), 1) };
     note.reference = { owner: note, compareLocationWith: (range) => relation(this.main, note, range.owner) };
-    note.body = storyBody(note.notes);
+    // A note's text starts with its reference mark, as in Word.
+    note.body = { ...storyBody(note.notes), get text() { return `\u0002 ${storyBody(note.notes).text}`; } };
     this.main.splice(index, 0, note);
     return note;
   }
@@ -296,7 +305,7 @@ test("citations, a locator edit and a bibliography in Zotero's fields", async ()
   const [, , bibliography] = word.main;
   assert.match(bibliography.code, /^ ADDIN ZOTERO_BIBL /);
   assert.equal(bibliography.result.text.split("\r").length, 2);
-  assert.deepEqual(bibliography.result.indent, [36, -36]);
+  assert.deepEqual(bibliography.result.indents, [[36, -36], [36, -36]]);
   const italic = bibliography.result.runs.filter((run) => run.font.italic).map((run) => run.text.trim());
   assert.ok(italic.includes("Lanterns of the North"), JSON.stringify(italic));
   assert.match(word.main[0].code, /^ ADDIN ZOTERO_ITEM CSL_CITATION \{"citationID"/);
@@ -354,7 +363,7 @@ test("a refused footnote takes away only its own note, wherever the notes moved"
     if (params.fields.some((field) => field.set)) {
       const caret = word.caret;
       word.caret = 0;
-      const own = word.context.document.getSelection().insertFootnote("").body.getRange("Start").insertField();
+      const own = word.context.document.getSelection().insertFootnote("").body.getRange("Start").insertOoxml(FIELD_XML, "Start").fields.getFirst();
       own.code = " PRINTDATE ";
       own.result.runs = [{ text: "Invented note.", font: {} }];
       word.caret = caret + 1;
