@@ -175,9 +175,10 @@ final class PickerAnnouncementTests: XCTestCase {
                        query: String = "", count: String? = nil, canUndo: Bool = false, revision: UInt64 = 1) -> PickerState {
         PickerState(canKeepOrder: false, canRedo: false, canUndo: canUndo, citation: entries, citationDecided: true, countLabel: count, format: nil,
                     formatHeld: false, formatScope: nil, forms: [], highlight: highlight?.id, keepOrder: false,
-                    notice: notice, palette: nil, preview: nil, query: query, readsAs: nil, resumed: nil, revision: revision, screen: PickerScreen(actions: [], barShortTitle: "", barTitle: "", copyShortTitle: "",
+                    notice: notice, palette: nil, preview: nil, query: query, readsAs: nil, resumed: nil, revision: revision, screen: PickerScreen(actions: [], copyShortTitle: "",
+                    deliveryPlan: DeliveryPlan(action: .copy, reason: nil, recovery: nil, shortTitle: "", targetLabel: nil, title: ""),
                     empty: nil, formatAccessibilityLabel: "", formatContext: nil, formatName: "", formatOwner: nil,
-                    paste: false, rememberedFormatOwner: nil, searchPrompt: ""), sections: [PickerSection(kind: .best, rows: [lantern, bridge])], status: [],
+                    rememberedFormatOwner: nil, searchPrompt: ""), sections: [PickerSection(kind: .best, rows: [lantern, bridge])], status: [],
                     zoteroHighlight: nil, zoteroHighlightPending: false)
     }
 

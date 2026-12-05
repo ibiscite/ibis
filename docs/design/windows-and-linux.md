@@ -52,11 +52,10 @@ Chosen on 2026-11-29 with the rows ([picker](picker.md#rows-by-reference-type)),
 first run ([choice screens](choice-screens.md)) and updates
 ([0019](../decisions/0019-updates.md)), which hold on all three systems.
 
-- **Paste on Linux** is currently copy-only in the GTK picker. The planned
-  RemoteDesktop portal support for GNOME and Plasma will put the citation on
-  the clipboard and send Ctrl+V. The desktop will ask once and keep the answer.
-  If permission is refused, Ibis will copy the citation and explain why.
-  An input method that types the citation stays a later trial.
+- **Paste on Linux** starts off. With paste enabled, GTK checks focus on X11
+  or requests keyboard permission through the desktop’s Remote Desktop portal
+  on Wayland. When a paste is unavailable, Ibis copies and explains why.
+  The Linux setting applies to the desktop.
   [#2284](https://github.com/ibiscite/ibis/issues/2284)
 - **Linux packages:** Flathub once the GTK app pastes. It updates with the
   system, and the Zotero and `.bib` folders are granted through the file

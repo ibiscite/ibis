@@ -54,15 +54,19 @@ final class EditorRequestsTests: XCTestCase {
         let picker = try await engine.open(PickerOpenRequest(app: nil, editor: id, file: nil,
                                                            identity: nil, language: .enUS, reload: nil,
                                                            resume: false, site: nil, summoned: true))
-        XCTAssertEqual(picker.state.screen.barTitle, "Send to Editor")
+        XCTAssertEqual(picker.state.screen.deliveryPlan.action, .sendToEditor)
+        XCTAssertEqual(picker.state.screen.deliveryPlan.title, "Send to Editor")
         let state = try await engine.act(.type(query: "lanterns"))
         let preview = try XCTUnwrap(state.preview)
-        _ = try await engine.deliver(PickerDeliverRequest(contentHash: preview.contentHash,
-                                                         delivery: token, paste: false, ticket: preview.ticket)) { grant in
+        let delivery = PickerDeliverRequest(contentHash: preview.contentHash, delivery: token,
+                                            intent: .return(refusal: nil, shown: .sendToEditor, shownReason: nil),
+                                            ticket: preview.ticket)
+        let receipt = try await engine.deliver(delivery) { grant in
             XCTAssertEqual(grant.editor?.copy, false)
-            XCTAssertFalse(grant.paste)
+            XCTAssertEqual(grant.plan.action, .sendToEditor)
             return 1
         }
+        XCTAssertNil(receipt)
         let (body, response) = try await editor.value
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertEqual(String(decoding: body, as: UTF8.self), #"\textcite{vale2024lanterns}"#)

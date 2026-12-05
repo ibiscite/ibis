@@ -136,16 +136,14 @@ that times out waiting for the delivery lock retries once if another writer
 saved during the wait.
 
 A shell that writes the clipboard itself, such as the
-[WinUI picker](../native/windows/README.md), starts `ibis __picker_daemon`.
-It authenticates the
-same-user socket or named pipe and relays one picker session, from search
-through Copy, to the warm engine. The engine checks the same preview ticket
-as on the private stream and waits for the shell's word on its clipboard
-write, which the relay passes on; a shell that never answers closes the
-connection. Such a connection copies only: the engine never grants it a
-paste, whatever it asks. While a delivery waits for that word, a drain for a
-newer build waits too. When no daemon can be reached or it is full, the relay
-serves the shell with an engine of its own, as `ibis __picker_stdio` does.
+[WinUI picker](../native/windows/README.md) or [GTK picker](../native/linux/README.md),
+starts `ibis __picker_daemon`. It authenticates the same-user socket or
+named pipe and relays the picker session to the warm engine. The engine checks
+the preview ticket and holds the delivery until the shell acknowledges the
+native write. A relay that can paste holds the delivery fence across that
+turn. A drain for a newer build waits for the acknowledgement or its
+deadline. If the daemon is unreachable or full, the relay serves the shell
+with an engine of its own, as `ibis __picker_stdio` does.
 The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
 
@@ -411,7 +409,12 @@ newer choices. Formats per app live in `settings.json`; paste choices live in
 `apps.json`. Nothing polls while hidden. Storage and data flows are documented
 in [PRIVACY.md](../PRIVACY.md).
 
-Native copy writes the prepared result. Paste uses a one-use proof tied to
+The picker screen's `DeliveryPlan` names the action, target and any reason
+for Copy. Return carries the plan that was shown. The engine can revoke an
+offered paste before granting the checked write, and a shown Copy stays Copy.
+After acknowledging the write, shells send a typed `DeliveryEffect` to
+`picker/delivery-receipt` for the wording. That read can be retried without
+repeating a clipboard write or paste. Paste uses a one-use proof tied to
 the target, picker presentation and clipboard generation:
 
 - **macOS:** requires Accessibility and paste-event authorization. Captured
@@ -423,7 +426,9 @@ the target, picker presentation and clipboard generation:
   surface are not fully detectable.
 - **Windows:** `ibis-native` owns the clipboard and guarded Ctrl+V. The guard
   checks target identity, clipboard sequence and held keys.
-- **Linux:** copies and reports why; the person pastes.
+- **Linux:** paste starts off. With paste enabled, GTK checks focus on X11
+  or uses the keyboard granted by the desktop's Wayland portal. It uses the
+  same held delivery turn with a desktop-wide permission and no app ID.
 
 Paste refusals do not retry; permission recovery needs a fresh summon and
 Enter. Platform coverage is in [compatibility](compatibility.md).

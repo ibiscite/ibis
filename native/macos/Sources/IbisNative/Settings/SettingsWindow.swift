@@ -69,6 +69,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         model.refreshPasteAccess()
         loginItem.refresh()
+        model.read()
         if model.pane == .ai { model.aiApps.refresh() }
     }
     func windowDidResignKey(_ notification: Notification) {
@@ -257,6 +258,12 @@ final class SettingsModel: ObservableObject {
 
     func setEditorEndpoint(_ on: Bool) {
         send { [engine] in try await engine.setEditorEndpoint(on) }
+    }
+
+    func setAppDelivery(_ app: String, _ choice: AppPaste?) {
+        send(confirming: { $0.appDeliveries.first { $0.app == app }?.choice == choice }) { [engine] in
+            try await engine.setAppDelivery(app, choice)
+        }
     }
 
     /// The picker command whose new key is being recorded.

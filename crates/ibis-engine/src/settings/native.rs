@@ -129,6 +129,22 @@ pub fn change_settings(
                 .map_err(|problem| settings_code(&problem))?;
             return Ok(result(&saved, owner.path(), opened));
         }
+        SettingsChangeRequest::SetAppDelivery { app, choice } => {
+            let loaded = owner.read();
+            let saved = loaded.cites().map_err(settings_code)?;
+            let app = ibis_core::destination::AppId {
+                id: app,
+                system: crate::SYSTEM,
+            };
+            crate::grants::Grants::beside(owner.path())
+                .edit_delivery(&app, choice)
+                .map_err(|error| match error.kind() {
+                    std::io::ErrorKind::InvalidInput | std::io::ErrorKind::PermissionDenied => ErrorCode::BadInput,
+                    std::io::ErrorKind::NotFound => ErrorCode::NotFound,
+                    _ => ErrorCode::SourceUnavailable,
+                })?;
+            return Ok(result(saved, owner.path(), opened));
+        }
         SettingsChangeRequest::ResetAll {} => {
             let (saved, token) = owner.reset_all().map_err(|problem| settings_code(&problem))?;
             let mut reply = result(&saved, owner.path(), opened);
@@ -273,6 +289,9 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
     let mut effective = portable.effective_keys();
     SettingsResult {
         preferences: preferences(portable),
+        app_deliveries: crate::grants::Grants::beside(file)
+            .delivery_apps(crate::SYSTEM)
+            .unwrap_or_default(),
         shortcut: portable.shortcut.here().map(str::to_owned),
         keys: crate::keys::COMMANDS
             .into_iter()
@@ -681,6 +700,7 @@ mod tests {
                 | SettingsChangeRequest::SetEditorEndpoint { .. }
                 | SettingsChangeRequest::SetShortcut { .. }
                 | SettingsChangeRequest::SetKey { .. }
+                | SettingsChangeRequest::SetAppDelivery { .. }
                 | SettingsChangeRequest::ResetAll {}
                 | SettingsChangeRequest::UndoReset { .. } => None,
                 SettingsChangeRequest::ChooseFile { .. } => Some(LibrarySetting::Bibtex(file.clone())),

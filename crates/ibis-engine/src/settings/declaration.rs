@@ -73,6 +73,13 @@ pub enum Control {
     Library,
     /// Live app connections and a copyable setup snippet for other clients.
     AiApps,
+    /// Remembered apps and each app's own paste choice.
+    AppDeliveries {
+        paste: &'static str,
+        copy_only: &'static str,
+        forget: &'static str,
+        empty: &'static str,
+    },
     /// A system fact the shell reports, in words the engine chose for each state.
     Status {
         states: &'static [StatusState],
@@ -135,6 +142,7 @@ pub enum Binding {
     PickerKey {
         command: PickerActionId,
     },
+    AppDeliveries {},
 }
 
 /// When a row can be changed.
@@ -235,6 +243,7 @@ impl PageId {
 pub enum RowId {
     Shortcut,
     Paste,
+    AppDeliveries,
     OnlineActions,
     GiveBackClipboard,
     PasteAccess,
@@ -322,6 +331,8 @@ pub enum Capability {
     Always,
     // Ibis presses the paste key in the app it opened from.
     NativePaste,
+    // The native picker can identify the destination app.
+    PerAppPaste,
     // The system asks the person to allow that paste, as macOS does.
     PastePermission,
     // Ibis puts back what the clipboard held before a paste.
@@ -719,6 +730,22 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 [paste_row(platform), row(Preference::GiveBackClipboard)]
                     .into_iter()
                     .chain(matches!(platform, Platform::Linux).then(|| paste_access_row(platform)))
+                    .chain(std::iter::once(Row {
+                        id: RowId::AppDeliveries,
+                        label: "settings-app-delivery",
+                        help_line: "settings-app-delivery-line",
+                        help: "settings-app-delivery-help",
+                        search_words: &["settings-paste-words"],
+                        control: Control::AppDeliveries {
+                            paste: "picker-native-paste",
+                            copy_only: "settings-app-delivery-copy-only",
+                            forget: "settings-app-delivery-forget",
+                            empty: "settings-app-delivery-empty",
+                        },
+                        binding: Binding::AppDeliveries {},
+                        enabled_when: None,
+                        capability: Capability::PerAppPaste,
+                    }))
                     .collect(),
             ),
             group(
@@ -1019,6 +1046,7 @@ impl Platform {
         match capability {
             Capability::Always => true,
             Capability::NativePaste | Capability::LoginItem => true,
+            Capability::PerAppPaste => matches!(self, Self::MacOS | Self::Windows),
             Capability::PastePermission => matches!(self, Self::MacOS | Self::Linux),
             Capability::ClipboardRestore | Capability::PickerAppearance | Capability::Updates => {
                 matches!(self, Self::MacOS)
@@ -1094,6 +1122,12 @@ impl Control {
                 "citations-editor-copy",
                 "citations-editor-copied",
             ],
+            Self::AppDeliveries {
+                paste,
+                copy_only,
+                forget,
+                empty,
+            } => vec![paste, copy_only, forget, empty],
             Self::Toggle { .. } | Self::Library => Vec::new(),
         }
     }
@@ -1319,6 +1353,7 @@ mod tests {
                 let preference = matches!(row.binding, Binding::Preference { .. });
                 let drawn = match &row.control {
                     Control::Shortcut { .. } | Control::Library | Control::AiApps => true,
+                    Control::AppDeliveries { .. } => matches!(platform, Platform::Windows),
                     Control::Toggle { .. } => {
                         preference || matches!(row.binding, Binding::Native { key: Native::LoginItem })
                     }
@@ -1404,7 +1439,11 @@ mod tests {
             .flat_map(|group| group.rows)
             .filter_map(|row| match row.binding {
                 Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
-                Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } | Binding::AiApps => None,
+                Binding::Native { .. }
+                | Binding::Action { .. }
+                | Binding::PickerKey { .. }
+                | Binding::AiApps
+                | Binding::AppDeliveries {} => None,
             })
             .collect();
         expected.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
@@ -1533,9 +1572,14 @@ mod tests {
         let general: Vec<_> = windows.pages[0].groups.iter().flat_map(|group| &group.rows).collect();
         assert_eq!(
             general.iter().map(|row| row.id).collect::<Vec<_>>(),
-            [RowId::Paste, RowId::LoginItem]
+            [
+                RowId::Paste,
+                RowId::AppDeliveries,
+                RowId::LoginItem,
+                RowId::EditorEndpoint
+            ]
         );
-        assert!(matches!(general[1].control, Control::Toggle { default: false }));
+        assert!(matches!(general[2].control, Control::Toggle { default: false }));
     }
 
     #[test]

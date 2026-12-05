@@ -16,12 +16,13 @@ use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    NoticePrompt, PickerActionId, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition,
+    DeliveryAction, DeliveryEffect, DeliveryIntent, NoticePrompt, PasteUncertainty, PickerActionId,
+    PickerDeliveryReceiptRequest, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition,
     PickerLocator, PickerNoticeKind, PickerPalette, PickerPracticeRequest, PickerSection, PickerSectionKind,
     PickerState,
 };
 use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsResult};
-use ibis_core::destination::PASTE_DEADLINE_MS;
+use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
 use ibis_native::shortcut_portal::{Event, Failure};
@@ -568,7 +569,7 @@ enum Input {
         seen: Option<ItemRef>,
         activated_row: bool,
         copy_only: bool,
-        paste_shown: bool,
+        shown: Option<(DeliveryAction, Option<CopyReason>)>,
     },
 }
 
@@ -594,7 +595,7 @@ struct Picker {
     practice_can_complete: Cell<bool>,
     ordering: Cell<Option<bool>>,
     delivery: delivery::Delivery,
-    paste_shown: Cell<bool>,
+    delivery_shown: Cell<Option<(DeliveryAction, Option<CopyReason>)>>,
     copy_keys: RefCell<Vec<Binding>>,
     status: gtk::Label,
     empty_detail: gtk::Label,
@@ -776,7 +777,7 @@ impl Picker {
             practice_can_complete: Cell::default(),
             ordering: Cell::default(),
             delivery: delivery::Delivery::default(),
-            paste_shown: Cell::default(),
+            delivery_shown: Cell::default(),
             copy_keys: RefCell::default(),
             status,
             empty_detail,
@@ -1238,7 +1239,7 @@ impl Picker {
             self.delivery.wanted.set(value == PreferenceValue::Switch(true));
             if value == PreferenceValue::Switch(false) {
                 self.delivery.stop();
-                self.paste_shown.set(false);
+                self.delivery_shown.set(None);
             }
         }
         self.enqueue(Input::SetPreference(key, value));
@@ -1412,7 +1413,7 @@ impl Picker {
             seen,
             activated_row,
             copy_only,
-            paste_shown: self.paste_shown.get(),
+            shown: self.delivery_shown.get(),
         });
     }
 
@@ -1524,7 +1525,7 @@ impl Picker {
                     seen,
                     activated_row,
                     mut copy_only,
-                    paste_shown,
+                    shown,
                 } => {
                     if self.practice.get() {
                         if !copy_only && self.practice_can_complete.get() {
@@ -1607,11 +1608,17 @@ impl Picker {
                         self.announce_status();
                         continue;
                     };
-                    Turn::Copy(
-                        ticket,
-                        glib::uuid_string_random().replace('-', ""),
-                        !copy_only && paste_shown && self.paste_shown.get() && self.paste_ready(),
-                    )
+                    let (shown, shown_reason) = shown.unwrap_or((DeliveryAction::Copy, None));
+                    let intent = if copy_only {
+                        DeliveryIntent::Copy {}
+                    } else {
+                        DeliveryIntent::Return {
+                            shown,
+                            shown_reason,
+                            refusal: (!self.paste_ready()).then_some(CopyReason::PasteUnavailable),
+                        }
+                    };
+                    Turn::Copy(ticket, glib::uuid_string_random().replace('-', ""), intent)
                 }
             };
             self.request(turn, stream);
@@ -1625,7 +1632,6 @@ impl Picker {
         let summoning = matches!(turn, Turn::Open { summoned: true, .. });
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_) | Turn::ChooseZotero);
         let sets_query = matches!(turn, Turn::RunPalette | Turn::Edit(_));
-        let requested_paste = matches!(turn, Turn::Copy(_, _, true));
         let reading_settings = matches!(turn, Turn::ReadSettings | Turn::Discover);
         let previewing_format = matches!(turn, Turn::FormatPreview(_));
         let editing = match &turn {
@@ -1664,6 +1670,7 @@ impl Picker {
             match reply {
                 Ok(Reply::Copy(grant)) => {
                     let to_editor = grant.editor.is_some();
+                    let pasting = grant.plan.action == DeliveryAction::Paste;
                     let text = grant.text;
                     // The engine holds its checked delivery only through the ack deadline.
                     let current = picker.presentation.get() == presentation
@@ -1677,22 +1684,34 @@ impl Picker {
                                     .clipboard()
                                     .set_content(Some(&gdk::ContentProvider::for_value(&text.to_value())))
                                     .is_ok()));
-                    let mut pasted = false;
-                    if (copied || to_editor && current)
+                    let mut receipt_presentation = presentation;
+                    let mut hid = false;
+                    let mut effect = if copied {
+                        DeliveryEffect::Copied {
+                            reason: if pasting {
+                                Some(CopyReason::PasteUnavailable)
+                            } else {
+                                grant.plan.reason
+                            },
+                        }
+                    } else {
+                        DeliveryEffect::WriteFailed {}
+                    };
+                    if (copied && pasting || to_editor && current)
                         && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
                     {
-                        let keyboard = picker.delivery.keyboard.borrow().clone();
-                        let display = picker.search.display();
                         picker.hide();
                         if to_editor {
                             picker.editor.set(None);
+                            window.set_visible(false);
                         } else {
+                            let keyboard = picker.delivery.keyboard.borrow().clone();
+                            let display = picker.search.display();
                             picker.delivery.focus.handoff();
-                        }
-                        window.set_visible(false);
-                        let hidden_generation = picker.presentation.get();
-                        if grant.paste {
-                            pasted = picker
+                            window.set_visible(false);
+                            hid = true;
+                            receipt_presentation = picker.presentation.get();
+                            let pasted = picker
                                 .delivery
                                 .focus
                                 .paste(
@@ -1703,45 +1722,55 @@ impl Picker {
                                         !window.is_visible()
                                             && !picker.closed.get()
                                             && picker.delivery.enabled.get()
-                                            && picker.presentation.get() == hidden_generation
+                                            && picker.presentation.get() == receipt_presentation
                                     },
                                 )
                                 .await;
+                            effect = if pasted {
+                                DeliveryEffect::PasteSent {}
+                            } else {
+                                DeliveryEffect::Unknown {
+                                    uncertainty: PasteUncertainty::PartialInput,
+                                }
+                            };
                         }
                     }
-                    let ack = gio::spawn_blocking(move || stream.acknowledge(copied).map(|()| stream)).await;
+                    let ack = gio::spawn_blocking(move || {
+                        let request = (!to_editor).then(|| PickerDeliveryReceiptRequest {
+                            effect,
+                            attempted_paste: pasting,
+                            target_label: grant.plan.target_label,
+                            language: catalogue::language(),
+                        });
+                        stream.acknowledge(copied, request).map(|receipt| (stream, receipt))
+                    })
+                    .await;
                     if picker.closed.get() {
                         return;
                     }
-                    let same_presentation = picker.presentation.get() == presentation;
-                    if same_presentation && !to_editor {
-                        let message = if copied {
-                            "picker-copied"
-                        } else {
-                            "picker-native-request-failed"
-                        };
-                        picker.toast.add_toast(adw::Toast::new(&word(message)));
-                    }
-                    if copied && requested_paste && !pasted {
-                        let message = word("picker-native-paste-copy-only");
-                        picker.toast.add_toast(adw::Toast::new(&message));
-                        if let Some(app) = gio::Application::default() {
-                            let notice = gio::Notification::new(&word("picker-copied"));
-                            notice.set_body(Some(&message));
-                            app.send_notification(Some("paste-unavailable"), &notice);
-                        }
-                    }
+                    let same_presentation = picker.presentation.get() == receipt_presentation;
                     if picker.search_revision.get() == submitted_revision {
-                        if copied && !submitted_query.is_empty() {
+                        if (copied || to_editor && current) && !submitted_query.is_empty() {
                             picker.search.set_text("");
                         } else {
                             picker.search_changed();
                         }
-                        if copied && same_presentation {
+                        if copied && same_presentation && !to_editor {
                             picker.search.grab_focus();
                         }
                     }
-                    if let Ok(Ok(stream)) = ack {
+                    if let Ok(Ok((stream, receipt))) = ack {
+                        if same_presentation && let Some(receipt) = receipt {
+                            picker.toast.add_toast(adw::Toast::new(&receipt.text));
+                            if hid
+                                && !matches!(receipt.effect, DeliveryEffect::PasteSent {})
+                                && let Some(app) = gio::Application::default()
+                            {
+                                let notice = gio::Notification::new(&word("picker-native-app"));
+                                notice.set_body(Some(&receipt.text));
+                                app.send_notification(Some("delivery"), &notice);
+                            }
+                        }
                         picker.stream.set(Some(stream));
                         picker.next();
                     } else {
@@ -1950,7 +1979,10 @@ impl Picker {
                 .filter(|action| action.enabled)
                 .map(|_| state.keep_order),
         );
-        self.paste_shown.set(state.screen.paste);
+        self.delivery_shown.set(Some((
+            state.screen.delivery_plan.action,
+            state.screen.delivery_plan.reason,
+        )));
         let empty = state.screen.empty.as_ref();
         self.practice_action.replace(empty.and_then(|empty| {
             empty

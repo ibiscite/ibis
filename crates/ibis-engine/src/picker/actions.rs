@@ -12,7 +12,7 @@ pub(super) struct ScreenInput<'a> {
     pub library_problem_detail: Option<&'a str>,
     pub practice: bool,
     pub presentation: &'a PickerPresentation,
-    pub paste_allowed: bool,
+    pub delivery_plan: DeliveryPlan,
     pub target_app: Option<&'a str>,
     pub query: &'a str,
     pub has_rows: bool,
@@ -66,31 +66,13 @@ impl ScreenInput<'_> {
             format_owner.as_deref(),
             remembered_format_owner.as_deref(),
         );
-        let shares_references = self
-            .format
-            .and_then(outputs::find)
-            .is_some_and(|format| format.exports_records);
         let editor = self.scope.is_some_and(|scope| scope.from == FormatFrom::Editor);
-        let paste_target = self
-            .presentation
-            .target_name
-            .as_deref()
-            .filter(|_| self.can_deliver && self.paste_allowed && !shares_references && !editor);
-        let copy = w(if editor {
-            "picker-bar-send"
-        } else if shares_references {
-            "picker-native-copy-references"
+        let copy = if self.delivery_plan.action == DeliveryAction::Paste {
+            super::delivery::copy_title(lang, false)
         } else {
-            "picker-native-copy-citation"
-        });
-        let bar_title =
-            paste_target.map_or_else(|| copy.clone(), |app| word(lang, "picker-bar-paste", &[("app", app)]));
-        let copy_short_title = w(if editor { "picker-delivery-editor" } else { "key-copy" });
-        let bar_short_title = if paste_target.is_some() {
-            w("picker-native-paste-short")
-        } else {
-            copy_short_title.clone()
+            self.delivery_plan.title.clone()
         };
+        let bar_title = self.delivery_plan.title.clone();
         let selected = self.highlight.is_some() && ready;
         let locate = self.library.is_some_and(|library| library.file.is_some() && !ready);
         let opens_zotero = self
@@ -306,10 +288,12 @@ impl ScreenInput<'_> {
             remembered_format_owner,
             format_name,
             format_accessibility_label,
-            bar_title,
-            bar_short_title,
-            copy_short_title,
-            paste: paste_target.is_some(),
+            delivery_plan: self.delivery_plan.clone(),
+            copy_short_title: if editor {
+                self.delivery_plan.short_title.clone()
+            } else {
+                w("key-copy")
+            },
         }
     }
 

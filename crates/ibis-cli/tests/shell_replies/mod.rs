@@ -160,6 +160,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
                 ShellMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
                 ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
+                ShellMethod::DeliveryReceipt => decode::<PickerDeliveryReceiptRequest, DeliveryReceipt>(turn),
                 ShellMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
                 ShellMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
                 ShellMethod::SettingsAi => decode::<SettingsAiRequest, SettingsAiResult>(turn),
@@ -222,7 +223,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert_eq!(both.citation[0].row.title, "Invented Lantern");
     let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver")).unwrap();
     assert_eq!(delivered.text, "[@lantern; @bridge]");
-    assert!(!delivered.paste);
+    assert_eq!(delivered.plan.action, DeliveryAction::Copy);
     // After the acknowledgement the citation is spent: the next search starts a new one.
     let after: PickerState = serde_json::from_value(turn("picker-deliver", 1)["result"].clone()).unwrap();
     assert_eq!(after.citation.len(), 1);

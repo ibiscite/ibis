@@ -268,6 +268,9 @@ struct SettingsRowView: View {
             }
         case .aiApps:
             SettingsAiPane(title: title, helpLine: helpLine, model: model.aiApps)
+        case let .appDeliveries(copyOnly, empty, forget, paste):
+            SettingsAppDeliveries(model: model, title: title, helpLine: helpLine, copyOnly: copyOnly,
+                                  empty: empty, forget: forget, paste: paste)
         case let .status(states):
             if let state = statusState(states) { status(state) }
         case let .action(button):
@@ -299,7 +302,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .pickerKey, .aiApps:
+        case .native, .action, .pickerKey, .aiApps, .appDeliveries:
             nil
         }
     }

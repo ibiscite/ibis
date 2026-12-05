@@ -30,7 +30,7 @@ final class PickerNoticeTests: XCTestCase {
             defer { store.dismiss() }
 
             store.offerNotices([prompt], completedDeliveries: 3)
-            store.present(app: "com.example.invented-writer")
+            store.present(app: fixture.opening.app)
             try await eventually { store.libraryReady && store.settled && store.engineNotice?.prompt == prompt }
 
             XCTAssertEqual(store.noticeCommands, [.respondToNotice, .dismissNotice])
@@ -57,7 +57,7 @@ final class PickerNoticeTests: XCTestCase {
         var decision = IbisNoPermission
         var grants: [Bool] = []
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
-            grants.append(grant.paste)
+            grants.append(grant.plan.action == .paste)
             return 0
         }, nativePasteDecision: { _, _, _ in decision })
         defer { store.dismiss() }
@@ -97,7 +97,7 @@ final class PickerNoticeTests: XCTestCase {
         let (reply, releaseReply) = AsyncStream<Void>.makeStream()
         var waitingForReply = false
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
-            grants.append(grant.paste)
+            grants.append(grant.plan.action == .paste)
             return 1
         }, acknowledgeNoticeShown: { _ in
             waitingForReply = true
@@ -111,7 +111,7 @@ final class PickerNoticeTests: XCTestCase {
         }
 
         store.offerNotices([.openAtLogin], completedDeliveries: 3)
-        store.present(app: "com.example.invented-writer", name: "Invented Writer", pid: 42)
+        store.present(app: fixture.opening.app, name: "Invented Writer", pid: 42)
         try await eventually { store.libraryReady && store.settled }
         store.type("lantern")
         try await eventually { store.settled && store.canRun(.deliver) }
@@ -146,13 +146,13 @@ final class PickerNoticeTests: XCTestCase {
         store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
         defer { store.dismiss() }
         store.offerUpdate(true)
-        store.present(app: "com.example.invented-writer")
+        store.present(app: fixture.opening.app)
         try await eventually { store.libraryReady && store.settled && store.engineNotice?.prompt == .restartToUpdate }
         store.dismiss()
         try await store.waitForDismissal()
 
         store.offerUpdate(false)
-        store.present(app: "com.example.invented-writer")
+        store.present(app: fixture.opening.app)
         try await eventually { store.libraryReady && store.settled }
         XCTAssertNotEqual(store.engineNotice?.prompt, .restartToUpdate)
     }
@@ -169,7 +169,7 @@ final class PickerNoticeTests: XCTestCase {
         defer { store.dismiss() }
 
         func open() async throws {
-            store.present(app: "com.example.invented-writer")
+            store.present(app: fixture.opening.app)
             try await eventually { store.libraryReady && store.settled }
         }
 

@@ -892,6 +892,11 @@
           "description": "A changed citation replaces only the old citation, selected.",
           "type": "string",
           "const": "citation-not-selected"
+        },
+        {
+          "description": "A durable claim could already have sent paste for this Return.",
+          "type": "string",
+          "const": "prior-paste"
         }
       ]
     },

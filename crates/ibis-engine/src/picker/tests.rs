@@ -1,5 +1,7 @@
+use super::delivery::{Context, deliver, receipt};
 use super::*;
 use crate::format::FormatFrom;
+use ibis_core::destination::System;
 use serde_json::json;
 
 pub(super) fn library(records: Vec<serde_json::Value>) -> (tempfile::TempDir, Engine) {
@@ -263,7 +265,7 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
     let request = |preview: PickerPreviewResult| PickerDeliverRequest {
         ticket: preview.ticket,
         content_hash: preview.content_hash,
-        paste: false,
+        intent: DeliveryIntent::Copy {},
         delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
     };
     let old = act(&mut picker, &engine, json!({"intent":"type","query":"bridge"}));
@@ -273,8 +275,7 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
         &engine,
         &settings,
         request(old.preview.unwrap()),
-        false,
-        None,
+        Context::default(),
         |_| true,
         |_| panic!("missing file must withhold the grant"),
     );
@@ -285,8 +286,7 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
         &engine,
         &settings,
         request(current.preview.unwrap()),
-        false,
-        None,
+        Context::default(),
         |_| true,
         |grant| grant.text,
     )
@@ -695,7 +695,7 @@ fn format_preview_renders_the_highlight_and_draft_without_changing_the_delivery_
     assert!(refs.contains("Imaginary lanterns") && !refs.contains("p. 12"), "{refs}");
     let selected = act(&mut picker, &engine, json!({"intent":"use-format","id":"reading-list"}));
     assert_eq!(selected.preview.unwrap().text, refs);
-    assert_eq!(selected.screen.bar_title, "Copy References");
+    assert_eq!(selected.screen.delivery_plan.title, "Copy References");
     assert_eq!(selected.citation[0].note.as_deref(), Some("p. 12"));
     assert!(
         picker
@@ -1024,17 +1024,17 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
         &engine,
         json!({
             "intent":"presentation",
-            "presentation": {"target_name":"TextEdit"}
+            "presentation": {"target_name":"TextEdit","paste_ready":true}
         }),
     );
     let found = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    assert!(found.screen.paste);
-    assert_eq!(found.screen.bar_title, "Paste into TextEdit");
+    assert_eq!(found.screen.delivery_plan.action, DeliveryAction::Paste);
+    assert_eq!(found.screen.delivery_plan.title, "Paste into TextEdit");
     assert!(found.screen.empty.is_none());
 
     let missed = act(&mut picker, &engine, json!({"intent":"type","query":"zzznevermatched"}));
-    assert!(!missed.screen.paste);
-    assert_eq!(missed.screen.bar_title, "Copy Citation");
+    assert_eq!(missed.screen.delivery_plan.action, DeliveryAction::Copy);
+    assert_eq!(missed.screen.delivery_plan.title, "Copy Citation");
     let empty = missed.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::NoMatches));
     assert_eq!(empty.title, "No matches in references.bib");
@@ -1240,11 +1240,7 @@ fn picker_notice_order_follows_the_shell_surface() {
     act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
 
     for (notice_surface, expected_kind, expected_text) in [
-        (
-            "delivery",
-            "copy",
-            word(Language::English, "picker-native-paste-copy-only", &[]),
-        ),
+        ("delivery", "copy", "Copy Only is set for this app.".to_owned()),
         ("copy-only-status", "problem", "1 entry to check".to_owned()),
     ] {
         let state = act(
@@ -1287,7 +1283,7 @@ fn a_paste_that_needs_permission_offers_to_turn_on_pasting() {
         );
         let notice = state.notice.unwrap();
         assert!(matches!(notice.kind, PickerNoticeKind::Copy));
-        if allows {
+        if allows && crate::SYSTEM == System::Macos {
             assert!(matches!(notice.action, Some(PickerNoticeAction::Fix)));
             assert!(notice.command == Some(PickerActionId::AllowPaste));
             assert_eq!(notice.action_label.as_deref(), Some("Turn On Pasting…"));
@@ -1328,23 +1324,52 @@ fn picker_words_reject_transport_diagnostics() {
 }
 
 #[test]
-fn an_elevated_app_refusal_names_the_app_and_the_windows_paste_key() {
-    let words = shell_words(Language::English);
+fn delivery_receipts_name_the_effect_and_the_platform_key() {
+    let copied = |system, reason, app: Option<&str>| {
+        receipt(
+            system,
+            PickerDeliveryReceiptRequest {
+                language: Language::English,
+                effect: DeliveryEffect::Copied { reason },
+                target_label: app.map(str::to_owned),
+                attempted_paste: true,
+            },
+        )
+        .text
+    };
     assert_eq!(
-        words["copiedElevatedApp"].replace("{IBIS_VALUE}", "Word"),
-        "Copied. Word runs as administrator; press Ctrl+V there."
+        copied(System::Windows, Some(CopyReason::ElevatedApp), Some("Word")),
+        "Copied. Word runs as administrator. Press Ctrl+V there."
     );
-}
-
-#[test]
-fn windows_copy_notices_name_ctrl_v_and_the_mac_keeps_command_v() {
-    let words = shell_words(Language::English);
-    assert_eq!(words["copiedCtrlV"], "Copied. Press Ctrl+V to paste.");
-    assert_eq!(words["copied"], "Copied. Press ⌘V to paste.");
-    assert!(words["copiedWithReasonCtrlV"].ends_with("Press Ctrl+V to paste."));
     assert_eq!(
-        words["shortcutNeedsCtrlOrAlt"],
-        "Include Ctrl or Alt. Shift alone is not enough."
+        copied(System::Macos, Some(CopyReason::SecureField), None),
+        "Copied. This field hides what you type. Press ⌘V to paste."
+    );
+    assert_eq!(copied(System::Linux, None, None), "Copied. Press Ctrl+V to paste.");
+    let sent = receipt(
+        System::Windows,
+        PickerDeliveryReceiptRequest {
+            effect: DeliveryEffect::PasteSent {},
+            target_label: Some("Word".into()),
+            attempted_paste: true,
+            language: Language::English,
+        },
+    );
+    assert_eq!(sent.text, "Paste sent to Word.");
+    let uncertain = receipt(
+        System::Windows,
+        PickerDeliveryReceiptRequest {
+            effect: DeliveryEffect::Unknown {
+                uncertainty: PasteUncertainty::PartialInput,
+            },
+            target_label: Some("Word".into()),
+            attempted_paste: true,
+            language: Language::English,
+        },
+    );
+    assert_eq!(
+        uncertain.text,
+        "Ibis couldn’t finish sending paste. Check Word and press Ctrl+V there only if the citation is missing."
     );
 }
 

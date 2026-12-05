@@ -60,6 +60,7 @@ internal sealed class PickerEngine : IDisposable
     private readonly Stream input;
     private readonly BufferedStream output;
     private int nextId;
+    private Language language = Language.EnUS;
 
     public PickerEngine(string program, bool useDaemon)
     {
@@ -78,9 +79,12 @@ internal sealed class PickerEngine : IDisposable
 
     /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
     public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
-        string? app = null, string? identity = null, string? site = null, bool resume = false, bool? summoned = null, ulong? editor = null) =>
-        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, Editor: editor, File: file, Identity: identity,
+        string? app = null, string? identity = null, string? site = null, bool resume = false, bool? summoned = null, ulong? editor = null)
+    {
+        this.language = language;
+        return CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, Editor: editor, File: file, Identity: identity,
             Reload: reload, Resume: resume, Site: site, Summoned: summoned), cancellation);
+    }
 
     public Task<PickerEditorWaitResult> WaitForEditorAsync(ulong after, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerEditorWait, new PickerEditorWaitRequest(after), cancellation);
@@ -112,11 +116,10 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerState> ChangeFormatAsync(PickerChangeFormatRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerChangeFormat, request, cancellation);
 
-    /// <summary>Say why this showing copies, or with no reason, that Return pastes into <paramref name="target"/>.</summary>
-    public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason? copy, CancellationToken cancellation, string? target = null) =>
-        ActAsync(new PickerIntentPresentation(copy is null
-            ? new PickerPresentation(NoticeSurface: PickerNoticeSurface.Delivery, TargetName: target)
-            : new PickerPresentation(Copy: copy, NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
+    /// <summary>Report the capture's capability. The engine combines it with saved policy.</summary>
+    public Task<PickerState> SetCopyPresentationAsync(CopyReason? copy, CancellationToken cancellation, string? target = null) =>
+        ActAsync(new PickerIntentPresentation(new PickerPresentation(Copy: copy, TargetName: target,
+            NoticeSurface: PickerNoticeSurface.CopyOnlyStatus, PasteReady: copy is null)), cancellation);
 
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation, bool discover = false) =>
         CallAsync(EngineMethods.SettingsRead, discover ? new SettingsReadRequestDiscover() : new SettingsReadRequestRead(), cancellation);
@@ -135,35 +138,43 @@ internal sealed class PickerEngine : IDisposable
     public Task<SettingsSearchResult> SearchSettingsAsync(string query, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsSearch, new SettingsSearchRequest(query), cancellation);
 
-    public Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
-        DeliverAsync(preview, paste: false, grant => write(grant.Text) ? 1u : 0u, _ => Task.CompletedTask, cancellation);
+    public async Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
+        (await DeliverAsync(preview, new DeliveryIntentCopy(), grant => write(grant.Text) ? 1u : 0u,
+            _ => throw new InvalidOperationException("A copy cannot run a paste."), cancellation))?.Effect is DeliveryEffectCopied;
 
     /// <summary>
     /// Ask the engine for the citation, let the shell write it (<paramref name="write"/> returns a receipt, 0 when
     /// nothing was written), and run a granted paste before the acknowledgement: the engine and the relay hold the
-    /// delivery until then. True when the citation was written.
+    /// delivery until then. Return the engine's receipt for a native delivery.
     /// </summary>
-    public async Task<bool> DeliverAsync(PickerPreviewResult preview, bool paste, Func<PickerDeliverResult, uint> write,
-        Func<uint, Task> pasteWritten, CancellationToken cancellation)
+    public async Task<DeliveryReceipt?> DeliverAsync(PickerPreviewResult preview, DeliveryIntent intent, Func<PickerDeliverResult, uint> write,
+        Func<uint, Task<DeliveryEffect>> pasteWritten, CancellationToken cancellation)
     {
         long started = Stopwatch.GetTimestamp();
         var grant = await CallAsync(EngineMethods.PickerDeliver, new PickerDeliverRequest(
-            ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"), Paste: paste, Ticket: preview.Ticket), cancellation);
+            ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"), Intent: intent, Ticket: preview.Ticket), cancellation);
 
+        bool pasting = grant.Plan.Action == DeliveryAction.Paste;
+        DeliveryEffect effect;
         uint receipt = 0;
         try
         {
             if (!cancellation.IsCancellationRequested && Stopwatch.GetElapsedTime(started) < CopyGrantBudget &&
-                (paste || !grant.Paste) && !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0'))
+                (!pasting || intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste, Refusal: null }) &&
+                !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0'))
                 receipt = write(grant);
-            if (receipt != 0 && grant.Paste)
-                await pasteWritten(receipt);
-            return receipt != 0;
+            effect = receipt == 0 ? new DeliveryEffectWriteFailed() :
+                pasting ? await pasteWritten(receipt) : new DeliveryEffectCopied(grant.Plan.Reason);
         }
         finally
         {
             await WriteFrameAsync(receipt != 0 ? "true"u8.ToArray() : "false"u8.ToArray(), cancellation);
         }
+        if (grant.Editor is not null)
+            return null;
+
+        return await CallAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(
+            AttemptedPaste: pasting, Effect: effect, Language: language, TargetLabel: grant.Plan.TargetLabel), cancellation);
     }
 
     private async Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,

@@ -37,10 +37,12 @@ enum SettingsBinding: Hashable, Sendable {
     case action(key: SettingsAction)
     case aiApps
     case pickerKey(command: PickerActionId)
+    case appDeliveries
 }
 enum SettingsCapability: String, Hashable, Sendable {
     case always = "always"
     case nativePaste = "native-paste"
+    case perAppPaste = "per-app-paste"
     case pastePermission = "paste-permission"
     case clipboardRestore = "clipboard-restore"
     case loginItem = "login-item"
@@ -61,6 +63,7 @@ enum SettingsControl: Hashable, Sendable {
     case shortcut(recordable: Bool, unavailable: String?)
     case library
     case aiApps
+    case appDeliveries(copyOnly: String, empty: String, forget: String, paste: String)
     case status(states: [SettingsStatusState])
     case text(placeholder: String?)
     case action(button: String)
@@ -139,6 +142,22 @@ enum SettingsDeclaration {
                             id: .giveBackClipboard,
                             label: "picker-native-settings-give-back",
                             searchWords: ["picker-native-settings-give-back-words"]
+                        ),
+                        SettingsRow(
+                            binding: .appDeliveries,
+                            capability: .perAppPaste,
+                            control: .appDeliveries(
+                                copyOnly: "settings-app-delivery-copy-only",
+                                empty: "settings-app-delivery-empty",
+                                forget: "settings-app-delivery-forget",
+                                paste: "picker-native-paste"
+                            ),
+                            enabledWhen: nil,
+                            help: "settings-app-delivery-help",
+                            helpLine: "settings-app-delivery-line",
+                            id: .appDeliveries,
+                            label: "settings-app-delivery",
+                            searchWords: ["settings-paste-words"]
                         )
                     ],
                     title: "general-paste-title"
@@ -774,6 +793,7 @@ enum SettingsDeclaration {
     static let generalPage = pages[0]
     static let paste = pages[0].groups[0].rows[0]
     static let giveBackClipboard = pages[0].groups[0].rows[1]
+    static let appDeliveries = pages[0].groups[0].rows[2]
     static let loginItem = pages[0].groups[1].rows[0]
     static let editorEndpoint = pages[0].groups[2].rows[0]
     static let librariesPage = pages[1]
@@ -1009,6 +1029,7 @@ enum SettingsDeclaration {
         "picker-native-notice-dismiss": .pickerNativeNoticeDismiss,
         "picker-native-open": .pickerNativeOpen,
         "picker-native-open-source": .pickerNativeOpenSource,
+        "picker-native-paste": .pickerNativePaste,
         "picker-native-paste-copy-mode": .pickerNativePasteCopyMode,
         "picker-native-settings-give-back": .pickerNativeSettingsGiveBack,
         "picker-native-settings-give-back-description": .pickerNativeSettingsGiveBackDescription,
@@ -1029,6 +1050,12 @@ enum SettingsDeclaration {
         "picker-undo": .pickerUndo,
         "settings-advanced-title": .settingsAdvancedTitle,
         "settings-ai": .settingsAi,
+        "settings-app-delivery": .settingsAppDelivery,
+        "settings-app-delivery-copy-only": .settingsAppDeliveryCopyOnly,
+        "settings-app-delivery-empty": .settingsAppDeliveryEmpty,
+        "settings-app-delivery-forget": .settingsAppDeliveryForget,
+        "settings-app-delivery-help": .settingsAppDeliveryHelp,
+        "settings-app-delivery-line": .settingsAppDeliveryLine,
         "settings-appearance-words": .settingsAppearanceWords,
         "settings-density-words": .settingsDensityWords,
         "settings-file": .settingsFile,

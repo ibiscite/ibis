@@ -811,6 +811,12 @@ settings-windows-startup-enabled-by-policy = Windows policy keeps Ibis on at sig
 settings-windows-startup-read-failed = Ibis could not read the Windows startup setting.
 settings-windows-startup-change-failed = Windows did not change whether Ibis starts when you sign in.
 settings-paste-words = paste copy clipboard Enter
+settings-app-delivery = App delivery
+settings-app-delivery-line = Choose what Enter does in each app.
+settings-app-delivery-help = Choose what Enter does in each app. Forget removes the app’s saved choice.
+settings-app-delivery-copy-only = Copy Only
+settings-app-delivery-forget = Forget
+settings-app-delivery-empty = Apps appear here after you deliver a citation.
 settings-appearance-words = dark mode light theme system
 look-appearance = Appearance
 look-appearance-description = Follow the system, or choose Light or Dark for Ibis.
@@ -1667,34 +1673,65 @@ row-item-type =
         [webpage] Web page
        *[other] {""}
     }
-copied-notice-pasted-into = Pasted into { $app }
-copied-notice-pasted = Pasted
-# Every "copied, not pasted" sentence says why and ends with its fix, written
-# with ⌘V; other systems show Ctrl+V.
-copied-notice-reason =
+picker-paste-refusal =
     { $reason ->
-        [paste-off] Copied. Pasting is off in Settings. Press ⌘V to paste.
-        [unsupported-system] Copied. Ibis can’t paste on this system yet. Press ⌘V to paste.
-        [no-target] Copied. There was no app to paste into. Press ⌘V to paste.
-        [unknown-app] Copied. Automatic paste is not approved for this app. Press ⌘V to paste.
-        [copy-only] Copied. Copy Only is set for this app. Press ⌘V to paste.
-        [nonstandard-shortcut] Copied. This app’s paste key does something else. Use its own paste command.
-        [target-changed] Copied. The target app or window changed. Press ⌘V to paste.
-        [clipboard-changed] Copied. The clipboard changed since. Copy the citation again.
-        [paste-expired] Copied. The paste expired. Press ⌘V to paste.
-        [no-permission] Copied. Ibis needs your OK to paste. Press ⌘V to paste.
-        [accessibility-required] Copied. Ibis needs Accessibility access to paste safely. Press ⌘V to paste.
-        [terminal] Copied. Not pasted into a terminal. Press ⌘V to paste.
-        [remote-desktop] Copied. Not pasted into a remote desktop. Press ⌘V to paste.
-        [virtual-machine] Copied. Not pasted into a virtual machine. Press ⌘V to paste.
-        [secure-field] Copied. This field hides what you type. Press ⌘V to paste.
-        [secure-input] Copied. Secure typing is on, possibly in another app. Press ⌘V to paste.
-        [elevated-app] Copied. This app runs as administrator; press Ctrl+V there.
-        [key-release-failed] Copied. Ibis couldn’t release the keys it pressed. Press and release Ctrl and V to paste.
-        [selection-not-shown] Copied. Ibis replaces only text it showed you. Press ⌘V to replace it.
-        [citation-not-selected] Copied. Ibis replaces a citation only when it is selected. Select it, then press ⌘V.
-       *[paste-unavailable] Copied. Ibis couldn’t confirm where the text would go. Press ⌘V to paste.
+        [paste-off] Pasting is off in Settings.
+        [unsupported-system] Automatic paste is unavailable here.
+        [no-target] There’s no app to paste into.
+        [unknown-app] Allow automatic paste for this app in Settings.
+        [copy-only] Copy Only is set for this app.
+        [nonstandard-shortcut] Use this app’s own paste command.
+        [target-changed] The target app or window changed.
+        [clipboard-changed] The clipboard changed. Copy the citation again.
+        [paste-expired] The paste expired.
+        [no-permission] Ibis needs your OK to paste.
+        [accessibility-required] Ibis needs Accessibility access to paste safely.
+        [terminal] Ibis leaves pasting into a terminal to you.
+        [remote-desktop] Ibis leaves pasting into a remote desktop to you.
+        [virtual-machine] Ibis leaves pasting into a virtual machine to you.
+        [secure-field] This field hides what you type.
+        [secure-input] Secure Keyboard Entry is on.
+        [elevated-app] { $named ->
+            [yes] { $app } runs as administrator.
+           *[no] The app runs as administrator.
+        }
+        [selection-not-shown] Ibis replaces only text it showed you.
+        [citation-not-selected] Ibis replaces a citation only when it is selected.
+        [prior-paste] A paste may already have been sent.
+       *[paste-unavailable] Ibis couldn’t confirm where the text would go.
     }
+picker-delivery-copied =
+    { $reason ->
+        [explicit-copy] Copied. Press { $key } to paste.
+        [clipboard-changed] { picker-paste-refusal }
+        [nonstandard-shortcut] Copied. { picker-paste-refusal }
+        [terminal] Copied. Use the terminal’s paste command.
+        [citation-not-selected] Copied. Select the old citation, then press { $key }.
+        [elevated-app] { $named ->
+            [yes] Copied. { $app } runs as administrator. Press { $key } there.
+           *[no] Copied. The app runs as administrator. Press { $key } to paste.
+        }
+        [prior-paste] Copied. { picker-paste-refusal } { picker-delivery-check }
+       *[refused] Copied. { picker-paste-refusal } Press { $key } to paste.
+    }
+picker-delivery-paste-sent =
+    { $named ->
+        [yes] Paste sent to { $app }.
+       *[no] Paste sent.
+    }
+picker-delivery-check =
+    { $named ->
+        [yes] Check { $app } and press { $key } there only if the citation is missing.
+       *[no] Check your document and press { $key } only if the citation is missing.
+    }
+picker-delivery-uncertain =
+    { $reason ->
+        [ctrl-held] Ibis sent paste. Press and release Ctrl before typing.
+        [v-held] Ibis sent paste. Press and release V, then delete the v it types.
+        [ctrl-and-v-held] Ibis sent paste. Press and release Ctrl, then V, and delete the v it types.
+       *[partial-input] Ibis couldn’t finish sending paste. { picker-delivery-check }
+    }
+picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
 update-title = Updating Ibis
 app-newer-installed = A newer Ibis is installed. Quit and reopen to use it.
 update-downloading = Downloading
@@ -2451,26 +2488,6 @@ picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-text-reset = Default Text Size
 picker-native-density = Row density
-picker-native-copied =
-    { $platform ->
-        [windows] Copied. Press Ctrl+V to paste.
-       *[other] Copied. Press ⌘V to paste.
-    }
-picker-native-paste-off = Pasting is off in Settings.
-picker-native-paste-no-target = There’s no app to paste into.
-picker-native-paste-copy-only = Automatic paste is unavailable in this app.
-picker-native-paste-target-changed = The target app or window changed.
-picker-native-paste-secure-field = This field hides what you type.
-picker-native-paste-secure-input = Secure Keyboard Entry is on.
-picker-native-paste-unavailable = Ibis couldn’t confirm where the text would go.
-# Windows only: the system drops keys sent to an app running as administrator.
-picker-native-copied-elevated-app = Copied. { $app } runs as administrator; press Ctrl+V there.
-# Windows: the paste reached the app, but a key Ibis pressed stayed down.
-# Each names the keys still down and never asks for a second paste.
-picker-native-paste-ctrl-held = Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.
-picker-native-paste-v-held = Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.
-picker-native-paste-ctrl-and-v-held = Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.
-picker-native-paste-no-permission = Ibis needs your OK to paste.
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = Search from Screen
 picker-native-snip-no-text = No text found in that area.
@@ -2481,15 +2498,8 @@ picker-allow-screen-recording = Open Screen Recording Settings
 picker-use-copied-screenshot = Use Copied Screenshot
 picker-native-copied-screenshot = From your copied screenshot.
 picker-native-reading-screen-text = Reading…
-picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
 picker-allow-paste = Turn On Pasting…
-picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.
 picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
-picker-native-copied-with-reason =
-    { $platform ->
-        [windows] Copied. { $reason } Press Ctrl+V to paste.
-       *[other] Copied. { $reason } Press ⌘V to paste.
-    }
 picker-native-access-title = Allow { $app } to paste
 picker-native-access-why = { $app } needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.
 picker-native-access-turn-on = Turn on { $app } in the list
@@ -2504,7 +2514,6 @@ picker-native-read-more =
         [one] then 1 more reference
        *[other] then { $count } more references
     }
-picker-native-copy-failed = The clipboard changed or could not be written.
 picker-native-engine-disconnected = The Ibis engine stopped. Try again.
 picker-native-engine-invalid = The Ibis engine sent an invalid response.
 picker-native-engine-peer = Ibis could not verify its local engine.

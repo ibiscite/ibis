@@ -164,7 +164,13 @@ fn an_unreadable_file_grants_nothing_until_each_app_is_chosen_again() -> io::Res
     fs::write(&path, "not json")?;
     assert_eq!(grants.paste_for(&app, None), Err(CopyReason::PasteUnavailable));
     assert!(!grants.take_plugin_note(&word()));
-    grants.set_choice(&app, AppPaste::Paste, identity('a'))?;
+    grants.remember(&app, identity('a').as_deref());
+    assert_eq!(
+        grants.paste_for(&app, identity('a').as_deref()),
+        Err(CopyReason::PasteUnavailable)
+    );
+    assert_eq!(grants.delivery_apps(System::Macos)?[0].choice, AppPaste::CopyOnly);
+    grants.edit_delivery(&app, Some(AppPaste::Paste))?;
     assert_eq!(
         grants.paste_for(&app, identity('a').as_deref()),
         Ok(Some(AppPaste::Paste))
