@@ -150,6 +150,7 @@ enum PickerWord {
     case shortcuts
     case showAs
     case snipNoText
+    case snipUnavailable
     case startOver
     case startupChangeFailed
     case startupDisabledByPolicy
@@ -465,6 +466,7 @@ enum PickerWords {
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
             .snipNoText: "No text found in that area.",
+            .snipUnavailable: "Windows could not open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.",
             .startOver: "Start Over",
             .startupChangeFailed: "Windows did not change whether Ibis starts when you sign in.",
             .startupDisabledByPolicy: "Windows policy prevents Ibis from starting when you sign in.",

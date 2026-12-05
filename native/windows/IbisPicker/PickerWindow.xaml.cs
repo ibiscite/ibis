@@ -235,7 +235,7 @@ public sealed partial class PickerWindow : Window
 
         if (captured == capture)
         {
-            ApplyScreenQuery();
+            ApplyScreenText();
             if (active && AppWindow.IsVisible && settingsWindow is null)
                 FocusPicker();
         }
@@ -330,15 +330,27 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    private void ApplyScreenQuery()
+    /// <summary>The engine turns the snip's lines into a search, or says it found no text.</summary>
+    private void ApplyScreenText()
     {
-        if (pendingScreenQuery is not { } query)
+        if (offerCopiedScreenshot)
+        {
+            offerCopiedScreenshot = false;
+            if (Search.IsEnabled)
+                OfferCopiedScreenshot();
             return;
-        pendingScreenQuery = null;
-        if (query.Length == 0)
-            SetNoticeBar(SettingsDeclaration.Text("snipNoText"));
-        else
-            Search.Text = query;
+        }
+        if (pendingScreenLines is not { } lines)
+            return;
+        pendingScreenLines = null;
+        if (!Search.IsEnabled)
+            return;
+
+        pendingSearch = null;
+        long source = libraryRevision;
+        long input = ++inputRevision;
+        InvalidatePreview();
+        Enqueue(engine => Act(engine, new PickerIntentScreenText(lines), source, input));
     }
 
     private void ResultSelected(object sender, SelectionChangedEventArgs args)
@@ -415,13 +427,14 @@ public sealed partial class PickerWindow : Window
         try
         {
             var state = await engine.ActAsync(intent, closing.Token);
-            if (intent is PickerIntentType or PickerIntentClearSearch or PickerIntentStartOver)
+            if (intent is PickerIntentType or PickerIntentScreenText or PickerIntentClearSearch or PickerIntentStartOver)
                 searchRefusal = null;
             ApplyReply(state, source, input, intent);
         }
         catch (PickerRequestException refusal)
         {
-            if (intent is PickerIntentType or PickerIntentClearSearch or PickerIntentStartOver or PickerIntentMove or PickerIntentHighlight)
+            if (intent is PickerIntentType or PickerIntentScreenText or PickerIntentClearSearch or PickerIntentStartOver
+                or PickerIntentMove or PickerIntentHighlight)
                 searchRefusal = refusal;
             await RecoverPicker(engine, source, input, refusal);
         }
@@ -796,7 +809,7 @@ public sealed partial class PickerWindow : Window
         SetNotice(null);
         SetLibraryEmpty(null);
         SetStatus(SettingsDeclaration.Text("disconnected"));
-        ApplyScreenQuery();
+        ApplyScreenText();
         ShowSettingsReadProblem(Status.Text);
         if (active && settingsWindow is null)
             OpenSettingsButton.Focus(FocusState.Programmatic);

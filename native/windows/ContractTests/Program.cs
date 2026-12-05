@@ -10,35 +10,6 @@ using IbisPicker;
 // decoding, and the client writes each request frame from generated records
 // alone. Capture them first: cargo test -p ibis --locked --test daemon shell_replies
 var failures = new List<string>();
-var screenQueries = new (string Text, string Query)[]
-{
-    (" \r\n\t", ""),
-    ("  Lantern gardens and the rhythm\r\n of imagi-\r\nnary   cities  ", "Lantern gardens and the rhythm of imaginary cities"),
-    ("Maps of imagi\u00ad\nnary coasts", "Maps of imaginary coasts"),
-    ("A well-known map\nwith an author", "A well-known map with an author"),
-    ("Lanterns at the Edge of Maps\n(DOI: https://doi.org/10.0000/invented.lantern).", "10.0000/invented.lantern"),
-    ("Lanterns at the Edge of Maps\n10 .0000/invented . lantern", "10.0000/invented.lantern"),
-    ("10.0000/invented.lantern. An invented reference", "10.0000/invented.lantern"),
-    ("Title\n10.1234/(SAMPLE)123(4).", "10.1234/(SAMPLE)123(4)"),
-    ("Volume 10.12/3\nAn invented reference", "Volume 10.12/3 An invented reference"),
-    (new string('x', 250) + "\nDOI 10.0000/invented.lantern", "10.0000/invented.lantern"),
-    (string.Concat(Enumerable.Repeat("Maps ", 35)) + "Longer-word", string.Join(" ", Enumerable.Repeat("Maps", 35))),
-    (new string('x', 179) + "𐐀suffix", new string('x', 179)),
-};
-foreach (var (text, query) in screenQueries)
-{
-    string actual = ScreenQuery.FromText(text);
-    if (actual != query)
-        failures.Add($"screen query: expected '{query}', got '{actual}'");
-}
-if (args is ["--screen-query"])
-{
-    foreach (string failure in failures)
-        Console.Error.WriteLine(failure);
-    if (failures.Count == 0)
-        Console.WriteLine($"Passed {screenQueries.Length} screen query cases.");
-    return failures.Count == 0 ? 0 : 1;
-}
 string corpus = Path.GetFullPath(Path.Combine(Here(), "../../../target/shell-replies"));
 var turns = Directory.Exists(corpus) ? Turns(corpus) : new List<Turn>();
 if (turns.Count == 0)

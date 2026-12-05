@@ -134,6 +134,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("pasteNoPermission", "picker-native-paste-no-permission"),
         ("searchFromScreen", "picker-native-search-from-screen"),
         ("snipNoText", "picker-native-snip-no-text"),
+        ("snipUnavailable", "picker-native-snip-unavailable"),
         ("screenRecordingRequired", "picker-native-screen-recording-required"),
         (
             "allowScreenRecording",

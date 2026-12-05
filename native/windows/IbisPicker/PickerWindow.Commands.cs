@@ -27,6 +27,7 @@ public sealed partial class PickerWindow
         Search.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(ReportMouseInput), true);
         ActionsButton.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(ReportMouseInput), true);
         TrackFlyout(actionsMenu);
+        copiedScreenshotAction.Click += (_, _) => UseCopiedScreenshot();
         noticeAction.Click += (_, _) =>
         {
             if (notice is { } shown && CanActOnNotice(shown))
@@ -106,6 +107,7 @@ public sealed partial class PickerWindow
             PickerActionId.ClearSearch => Search.IsEnabled && Search.Text.Length != 0,
             PickerActionId.Undo => Search.IsEnabled && shownState?.CanUndo == true,
             PickerActionId.StartOver => Search.IsEnabled && shownState?.Resumed is not null,
+            PickerActionId.SearchFromScreen => Search.IsEnabled && !opening,
             PickerActionId.DismissNotice => notice?.Prompt is not null || notice?.Kind == PickerNoticeKind.OnlineResult,
             PickerActionId.LookupOnline or PickerActionId.RetractionCheck or PickerActionId.DeadLinkCheck
                 or PickerActionId.ArchiveLink or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex
@@ -137,6 +139,9 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Reload:
                 ReloadLibrary();
+                break;
+            case PickerActionId.SearchFromScreen:
+                SearchFromScreen(Handle);
                 break;
             case PickerActionId.Deliver:
                 SubmitCopy();
@@ -215,6 +220,8 @@ public sealed partial class PickerWindow
         // Return and Space still press a focused button.
         if (pressed is "Return" or "Space" && origin is ButtonBase)
             return false;
+        if (pressed == "Escape" && CancelScreenReading())
+            return true;
         if (pressed == "Escape" && !inSearch && Search.IsEnabled)
         {
             Search.Focus(FocusState.Programmatic);
@@ -329,7 +336,7 @@ public sealed partial class PickerWindow
                 await Copy(engine, source, input, action == PickerActionId.Copy, waiting: false, shownState?.Highlight);
                 return;
             case PickerActionId.Settings or PickerActionId.ChooseLibrary or PickerActionId.Format or PickerActionId.Reload:
-            case PickerActionId.CopyOnlineResult:
+            case PickerActionId.CopyOnlineResult or PickerActionId.SearchFromScreen:
                 if (CanRun(action))
                     Run(action, origin);
                 return;
