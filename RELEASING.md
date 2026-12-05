@@ -45,6 +45,8 @@ release app token, starting
 
 1. Build the Apple silicon and Intel Mac packages. Compare CSL
    output with the preceding release; new failures block numbered publication.
+   Jobs that build or test never hold an OIDC identity: `attest-builds`,
+   which only downloads and attests, records the build's provenance.
 2. Apply configured [macOS signing](docs/code-signing.md) and verify provenance.
    The verify job then opens every package on its own system
    (`scripts/verify-packages.py`): checksums, notices, the version from the tag
@@ -54,13 +56,18 @@ release app token, starting
    version, notices removed) and fails unless each is refused. Install, publish
    and nightly jobs require it. Packages are then installed and started.
    Intel macOS is verified but not run, and its release-notes row says so.
-3. The sbom job attests each final package to its CycloneDX SBOM
+3. The sbom job attests each final package's provenance and binds it to its CycloneDX SBOM
    (`scripts/sbom.py`, written by the build on its own system: the Rust
    crates that target links, the embedded citeproc-js, CSL and Zotero files).
 4. Stable publishing waits in `updates` for approval. It verifies exact-tag
    checksums, provenance and SBOM attestations (`scripts/verify-sboms.sh`),
    attaches packages and SBOMs to the draft, then publishes it. Numbered publishing is serialized and never changes a
    public release.
+5. The `registry` job lists the release's MCP Bundle in the official MCP
+   Registry with the workflow's OIDC identity. It is the only job that
+   publishes with that identity, runs no build or third-party package, and
+   waits in the `registry` environment, which admits only `v*` tags. It runs
+   once the repository variable `MCP_REGISTRY` is `publish`.
 
 At 02:07 UTC, and again at 08:07, 14:07 and 20:07 (GitHub often starts these
 hours late), Preview builds the nightly from main's head if its push CI passed
