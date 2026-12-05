@@ -36,9 +36,11 @@ enum PickerWord {
     case compact
     case copied
     case copiedClipboardChanged
+    case copiedCtrlV
     case copiedElevatedApp
     case copiedScreenshot
     case copiedWithReason
+    case copiedWithReasonCtrlV
     case copyCitation
     case copyDiagnostics
     case copyFailed
@@ -144,8 +146,10 @@ enum PickerWord {
     case settingsSaveFailed
     case settingsSearch
     case settingsSearchResults
+    case shortcutAltGr
     case shortcutInUse
     case shortcutInvalid
+    case shortcutNeedsCtrlOrAlt
     case shortcutNeedsModifier
     case shortcutNotAssigned
     case shortcutNotSaved
@@ -357,9 +361,11 @@ enum PickerWords {
             .compact: "Compact",
             .copied: "Copied. Press ⌘V to paste.",
             .copiedClipboardChanged: "Copied. The clipboard changed since. Copy the citation again.",
+            .copiedCtrlV: "Copied. Press Ctrl+V to paste.",
             .copiedElevatedApp: "Copied. {IBIS_VALUE} runs as administrator; press Ctrl+V there.",
             .copiedScreenshot: "From your copied screenshot.",
             .copiedWithReason: "Copied. {IBIS_VALUE} Press ⌘V to paste.",
+            .copiedWithReasonCtrlV: "Copied. {IBIS_VALUE} Press Ctrl+V to paste.",
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
             .copyFailed: "The clipboard changed or could not be written.",
@@ -465,8 +471,10 @@ enum PickerWords {
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
+            .shortcutAltGr: "Ctrl+Alt with a typing key is used for AltGr on Windows. Try another shortcut.",
             .shortcutInUse: "Another app or the system may be using that shortcut. Try another.",
             .shortcutInvalid: "Ibis cannot use that key combination. Try another shortcut.",
+            .shortcutNeedsCtrlOrAlt: "Include Ctrl or Alt. Shift alone is not enough.",
             .shortcutNeedsModifier: "Include Control, Option or Command. Shift alone is not enough.",
             .shortcutNotAssigned: "Not assigned",
             .shortcutNotSaved: "Ibis could not confirm that the shortcut was saved.",
@@ -527,7 +535,7 @@ enum PickerWords {
             .onboardingShortcutLine: "Press the shortcut wherever you write. Choose another if an app already uses it.",
             .onboardingShortcutTitle: "Open Ibis from any app",
             .onboardingTitle: "Welcome to Ibis",
-            .onboardingTryHelp: "Opens Ibis, as the shortcut does.",
+            .onboardingTryHelp: "Opens the picker so you can try a search.",
             .onboardingTryLabel: "Search your library",
             .onboardingTryLine: "Type a few words of a title or an author, then press Return.",
             .onboardingTryShortcut: "Press {IBIS_VALUE} in any app.",

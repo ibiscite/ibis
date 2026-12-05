@@ -12,11 +12,11 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | Get verified updates in the background and install them when ready. | [Kept](../native/macos/Sources/IbisNative/App/NightlyUpdater.swift) | Open | Open |
 | Check for updates on demand and see whether Ibis is current. | Open | Open | Open |
 | Turn off automatic Nightly update checks. | Dropped. Decision 0071 makes Mac Nightly updates automatic. | Open | Open |
-| Find the version, release notes, source, licences and problem-report link. | Open. The menu opens About. The complete set of links still needs an equivalent. | Open. Settings shows the engine version. | Open |
+| Find the version, release notes, source, licences and problem-report link. | Open. The menu opens About. The complete set of links still needs an equivalent. | Open. Settings shows the engine version. | [Kept](../native/linux/src/about.rs) |
 | Open the Share an Idea form in your browser. | Open | Open | Open |
-| Open Ibis at login and keep the shortcut ready. | [Kept](../native/macos/Sources/IbisNative/Settings/LoginItem.swift) | [Kept](../native/windows/IbisPicker/WindowsLoginItem.cs) | Open |
+| Open Ibis at login and keep the shortcut ready. | [Kept](../native/macos/Sources/IbisNative/Settings/LoginItem.swift) | [Kept](../native/windows/IbisPicker/WindowsLoginItem.cs) | [Kept](../native/linux/src/settings/login.rs) |
 | Open Ibis from the application launcher. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | [Kept](../native/windows/IbisPicker/App.xaml.cs) | [Kept](../native/linux/src/main.rs) |
-| Open the picker or Settings, or quit from the menu bar or tray while the picker is hidden. | [Kept](../native/macos/Sources/IbisNative/App/StatusItemMenu.swift) | Open. The development picker has no tray menu. | Open. Settings and Quit are available when the GTK picker is visible. |
+| Open the picker or Settings, or quit from the menu bar or tray while the picker is hidden. | [Kept](../native/macos/Sources/IbisNative/App/StatusItemMenu.swift) | Open. The development picker has no tray menu. | [Kept](../native/linux/src/tray.rs) |
 | Show or hide the Ibis icon in the macOS menu bar. | Open | Dropped. This setting applies to macOS. | Dropped. This setting applies to macOS. |
 | Summon the picker over the active app with a system-wide shortcut. | [Kept](../native/macos/Sources/IbisNative/App/OpeningShortcut.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Popup.cs) | [Kept](../native/linux/src/shortcut.rs) |
 | See the current shortcut, change it, or recover from a conflict. | [Kept](../native/macos/Sources/IbisNative/App/OpeningShortcuts.swift) | Open | Open. Settings shows the Wayland portal’s assigned shortcut. The full change and fallback flow remains open. |
@@ -32,9 +32,9 @@ Track what each native shell still needs before release. Kept outcomes link to t
 
 | Outcome | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Try citing with sample references before connecting a library. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerPractice.swift) | Open | Open |
-| Find an existing Zotero installation and use its library. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | Open | Open |
-| Read the chosen Zotero library while Zotero is open or closed. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | Open | Open |
+| Try citing with sample references before connecting a library. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerPractice.swift) | Open | [Kept](../native/linux/src/main.rs) |
+| Find an existing Zotero installation and use its library. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | Open | [Kept](../native/linux/src/settings.rs) |
+| Read the chosen Zotero library while Zotero is open or closed. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | Open | [Kept](../native/linux/src/engine.rs) |
 | Choose personal and group Zotero libraries, then narrow a search to some of them. | Open. The picker can connect to Zotero. Choosing and filtering groups needs an equivalent. | Open | Open |
 | Choose a Zotero profile and use a saved copy when live sharing is unavailable. | Open | Open | Open |
 | Find nearby bibliography files and confirm which one to use. | Open | Open | Open |
@@ -46,6 +46,7 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | See library warnings and reload when the library changes. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | Open. Library notices are visible. An equivalent refresh flow still needs evidence. |
 | Search by title, creator, year, key or identifier, including romanised Hangul author names. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Show recent citations and recently added references when search is empty. | Open. The picker can show recent citations. Recently added references need an equivalent. | Open | Open |
+| Read the headings of grouped search results without selecting them. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerView.swift) | [Kept](../native/windows/IbisPicker/PickerResults.cs) | [Kept](../native/linux/src/main.rs) |
 | Clear recent citation history. | Open | Open | Open |
 | Turn off recent citations so Ibis stops keeping citation history. | Open | Open | Open |
 | Start a search from text selected in the writing app. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open |
@@ -63,18 +64,18 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | Copy a key citation for Pandoc, LaTeX, Typst or another supported syntax. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Copy a formatted citation or full reference entry with links and styling where supported. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open. The development picker copies plain text. | Open. The development picker copies plain text. |
 | Copy Zotero markers for the RTF/ODF Scan add-on. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open |
-| Put several references in one citation, repeat a source and change its order. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open |
+| Put several references in one citation, repeat a source and change its order. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open. GTK adds, removes and reorders references. The engine still deduplicates repeated sources. |
 | Feel a trackpad tick when adding a reference to a citation. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Dropped. The trackpad tick applies to macOS. | Dropped. The trackpad tick applies to macOS. |
-| Add a page, chapter or timestamp, or type it at the end of your search. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open |
-| Use a narrative, author-only, year-only, full or bibliography-only form as the format allows. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | Open |
-| Add text before and after a reference, including a signal typed in search. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open |
-| Keep your own reference order in a formatted citation. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | Open |
+| Add a page, chapter or timestamp, or type it at the end of your search. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/details.rs) |
+| Use a narrative, author-only, year-only, full or bibliography-only form as the format allows. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | [Kept](../native/linux/src/details.rs) |
+| Add text before and after a reference, including a signal typed in search. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/details.rs) |
+| Keep your own reference order in a formatted citation. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | [Kept](../native/linux/src/details.rs) |
 | See why a citation would lose information or cannot be copied in this format. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Resume an unfinished citation and undo draft edits. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open |
 | Choose Change Last Citation to bring back and revise what you just delivered. | Open | Open | Open |
-| Paste the citation directly into the writing field. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Dropped. GTK deliver citations by copying to the clipboard. |
+| Paste the citation directly into the writing field. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/delivery.rs) |
 | See before delivering whether Ibis will paste or copy, and why. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
-| Choose whether Ibis may paste and get help granting permission on macOS. | [Kept](../native/macos/Sources/IbisNative/Setup/PermissionHelper.swift) | Open | Dropped. GTK copy citations, so there is no paste permission to set. |
+| Choose whether Ibis may paste and grant permission when the desktop requires it. | [Kept](../native/macos/Sources/IbisNative/Setup/PermissionHelper.swift) | Open | [Kept](../native/linux/src/settings.rs) |
 | Remember a different paste choice for the current writing app. | Open | Open | Open |
 | See the suggested format for the current app, then remember or forget your choice there. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | Open |
 | Recognise supported browser sites and remember a format for each site. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open. Remembering a format for the browser remains open. |

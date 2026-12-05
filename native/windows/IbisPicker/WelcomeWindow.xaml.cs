@@ -18,7 +18,7 @@ public sealed partial class WelcomeWindow : Window
     internal SettingsRows Rows { get; }
 
     internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, bool shortcutRegistered, Action openPicker)
+        Action reloadLibrary, OpeningShortcutHost opening, Action openPicker)
     {
         InitializeComponent();
         Title = SettingsDeclaration.Text(Words.Title);
@@ -26,7 +26,7 @@ public sealed partial class WelcomeWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Tray.ico"));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.IsMaximizable = false;
-        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, shortcutRegistered, openPicker);
+        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openPicker);
         steps = Words.Steps.Select(step =>
         {
             var panel = new StackPanel { Spacing = 4 };

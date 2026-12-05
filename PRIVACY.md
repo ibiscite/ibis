@@ -86,6 +86,17 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **Windows paste:** checks foreground window/process, integrity and password
   field status through UI Automation. Uncertain or disallowed targets copy
   instead. Delivery safeguards are in [architecture](docs/architecture.md#desktop-app).
+- **Linux paste:** automatic paste starts off. On Wayland, turning it on can
+  open the desktop’s Remote Desktop prompt for keyboard permission. Ibis
+  requests a persistent keyboard grant and stores the desktop’s restore token
+  privately beside `settings.json`. **Turn On Pasting…** restores the grant in
+  a new Ibis session. Turning pasting off discards Ibis’s token. Ibis uses
+  opaque accessibility window identities on Wayland and X11 focus identities
+  on X11 to check that the previous window has focus. These identities stay in
+  memory. Ibis sends Ctrl+V once for each successful paste attempt. It requests
+  no screen, pointer or remote clipboard access and reads no fields or window
+  titles. If it cannot verify focus or use the desktop integration, the
+  citation stays on the local clipboard.
 - **Command line:** on macOS and Linux the app's first launch links
   `~/.local/bin/ibis` to its bundled command, unless another `ibis` comes first
   on PATH, with a receipt and a `command-settled` marker in
@@ -125,8 +136,9 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **Deliveries:** `deliveries.json` holds random IDs and times of the last 64
   Returns, none older than an hour, so a Return pastes at most once. It holds
   nothing about the citation, the app or the document.
-- **Start at login:** enabling it creates a macOS login item, Windows startup
-  value or Linux autostart file. Disabling it removes the launch entry.
+- **Start at login:** enabling it creates a macOS login item or Windows startup
+  value. On Linux the Background portal manages the autostart entry and
+  reports its decision. Disabling startup removes the launch entry.
 
 Ibis does not save searches. WebViews, OS caches, swap and crash dumps can
 contain runtime data. A terminal or launcher may retain standard-error output;

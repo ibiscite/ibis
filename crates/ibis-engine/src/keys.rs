@@ -188,7 +188,7 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Toggle => &["Shift+Return"],
         Deliver => &["Return"],
         Copy if mac => &["Alt+Return"],
-        Copy if system == System::Windows => &["Control+Shift+c", "Alt+Return"],
+        Copy if system == System::Windows || linux => &["Control+Shift+c", "Alt+Return"],
         Copy => &["Control+Shift+c"],
         Page if mac => &["Command+l"],
         Page => &["Control+l"],

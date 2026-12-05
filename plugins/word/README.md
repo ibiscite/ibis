@@ -90,7 +90,8 @@ the Word settings subfolder aside before running setup again.
 Serve binds to `127.0.0.1:37477`. At startup it loads the local library files named
 with `--file` or the files already chosen in the Ibis app. For a Zotero
 library, pass a locally exported bibliography. Word loads Microsoft's
-Office.js runtime. The pane sends searches and document requests to Ibis
+Office.js runtime. The pane's [Fluent UI assets](vendor/README.md) are built
+into Ibis. The pane sends searches and document requests to Ibis
 over localhost. Automatic startup with the daemon or app is a follow-up.
 
 ### Sideload the manifest
@@ -108,7 +109,7 @@ over localhost. Automatic startup with the daemon or app is a follow-up.
 
 In **Cite**, search for a reference and use the arrow keys or click to
 highlight it. Add a page if needed, then press Enter or choose **Insert
-Citation**. Use **Citation Style** to set the style for a new document.
+Citation**. Choose a citation style for a new document or type a CSL style ID.
 A document with Zotero preferences keeps its own style.
 
 In **In This Document**, open a citation to edit its pages or choose **Swap**

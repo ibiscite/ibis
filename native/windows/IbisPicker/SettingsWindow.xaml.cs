@@ -25,11 +25,11 @@ public sealed partial class SettingsWindow : Window
     internal SettingsRows Rows { get; }
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, bool shortcutRegistered, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile)
+        Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile)
     {
         InitializeComponent();
         this.search = search;
-        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, shortcutRegistered, openFile: openFile);
+        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile: openFile);
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
         BuildPages();

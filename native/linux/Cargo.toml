@@ -11,8 +11,11 @@ publish = false
 nightly = []
 
 [dependencies]
-adw = { package = "libadwaita", version = "0.9", features = ["v1_4"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+gdk4-wayland = { version = "0.11", features = ["v4_12"] }
+gdk4-x11 = "0.11"
+futures-util = "0.3.34"
 ibis-core = { path = "../../crates/ibis-core" }
 ibis-engine = { path = "../../crates/ibis-engine" }
 ibis-native = { path = "../../crates/ibis-native" }
@@ -20,6 +23,8 @@ rustix = { version = "1.1.6", features = ["process"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tokio = { version = "1.52", features = ["rt", "sync", "time"] }
+x11rb = { version = "0.13.2", features = ["xtest"] }
+zbus = "5.19.0"
 
 [lints.rust]
 unsafe_code = "forbid"

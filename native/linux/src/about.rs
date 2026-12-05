@@ -1,0 +1,66 @@
+use adw::prelude::*;
+use ibis_engine::{about, catalogue};
+
+const COPY_VERSION: &str = "ibis:copy-version";
+
+pub fn show(app: &adw::Application, version: &str) -> adw::AboutDialog {
+    let dialog = adw::AboutDialog::builder()
+        .application_name(crate::word("picker-native-app"))
+        .application_icon(crate::application_id())
+        .version(version)
+        .comments(crate::word("about-mission"))
+        .license_type(match about::LICENCE {
+            "AGPL-3.0-or-later" => gtk::License::Agpl30,
+            _ => gtk::License::Custom,
+        })
+        .issue_url(about::PROBLEMS)
+        .build();
+    dialog.add_link(&crate::word("about-source"), about::SOURCE);
+    dialog.add_link(&crate::word("app-tray-whats-new"), about::RELEASES);
+    dialog.add_link(&crate::word("about-copy-version"), COPY_VERSION);
+    let line = catalogue::text("about-version", None, &[("version", version)]).unwrap_or_else(|| version.to_owned());
+    dialog.connect_activate_link(move |dialog, uri| {
+        if uri != COPY_VERSION {
+            return false;
+        }
+        dialog.clipboard().set_text(&line);
+        true
+    });
+    dialog.present(gtk::Widget::NONE);
+    if let Some(window) = dialog.root().and_downcast::<gtk::Window>() {
+        window.set_application(Some(app));
+    }
+    dialog
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn about_copies_the_full_version_and_uses_engine_metadata() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.About")
+            .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gtk::gio::Cancellable::NONE).unwrap();
+        let picker = adw::ApplicationWindow::builder().application(&app).build();
+        picker.present();
+        let dialog = show(&app, "0.0.0-invented");
+        let window = dialog.root().and_downcast::<gtk::Window>().unwrap();
+        assert_eq!(window.application().as_ref(), Some(app.upcast_ref()));
+        assert_ne!(&window, picker.upcast_ref::<gtk::Window>());
+        assert_eq!(dialog.issue_url(), about::PROBLEMS);
+        assert_eq!(dialog.license_type(), gtk::License::Agpl30);
+        assert!(dialog.emit_by_name::<bool>("activate-link", &[&COPY_VERSION]));
+        let clipboard = window.clipboard();
+        let text = gtk::glib::MainContext::default()
+            .block_on(clipboard.read_text_future())
+            .unwrap();
+        assert_eq!(text.as_deref(), Some("Version 0.0.0-invented"));
+        window.close();
+        picker.close();
+    }
+}

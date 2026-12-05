@@ -1,7 +1,7 @@
 //! The Settings window every shell draws: panes, groups, rows, help lines and
 //! search words. Each shell has one renderer per control kind, so a setting
 //! declared here needs no shell code on any system.
-use super::DEFAULTS;
+use super::{DEFAULTS, paste_default};
 use crate::catalogue;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerActionId;
@@ -683,12 +683,16 @@ fn shortcut_row(platform: Platform) -> Row {
 }
 
 /// Whether the system lets Ibis paste, with the way to allow it.
-fn paste_access_row() -> Row {
+fn paste_access_row(platform: Platform) -> Row {
     Fact {
         id: RowId::PasteAccess,
         label: "picker-native-settings-paste-access",
         help_line: "settings-paste-access-line",
-        help: "general-paste-guide-why",
+        help: if matches!(platform, Platform::Linux) {
+            "settings-paste-access-line"
+        } else {
+            "general-paste-guide-why"
+        },
         search_words: &["settings-paste-words", "settings-permission-words"],
         control: Control::Status { states: PASTE_ACCESS },
         key: Native::PasteAccess,
@@ -704,7 +708,10 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             group(
                 "delivery",
                 Some("general-paste-title"),
-                vec![row(Preference::Paste), row(Preference::GiveBackClipboard)],
+                [paste_row(platform), row(Preference::GiveBackClipboard)]
+                    .into_iter()
+                    .chain(matches!(platform, Platform::Linux).then(|| paste_access_row(platform)))
+                    .collect(),
             ),
             group(
                 "startup",
@@ -749,7 +756,14 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             ]
         }
         PageId::Permissions => vec![
-            group("paste", None, vec![paste_access_row()]),
+            group(
+                "paste",
+                None,
+                (!matches!(platform, Platform::Linux))
+                    .then(|| paste_access_row(platform))
+                    .into_iter()
+                    .collect(),
+            ),
             group("online", None, vec![row(Preference::OnlineActions)]),
         ],
         PageId::Updates => vec![group(
@@ -833,6 +847,14 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
     }
 }
 
+fn paste_row(platform: Platform) -> Row {
+    let mut paste = row(Preference::Paste);
+    paste.control = Control::Toggle {
+        default: paste_default(matches!(platform, Platform::Linux)),
+    };
+    paste
+}
+
 /// The Welcome window every shell shows on first run, when no library is saved
 /// yet, and from its Help menu. Each step draws its rows with the same renderers
 /// as Settings, so a row's status and fix come from the engine there too.
@@ -889,7 +911,7 @@ fn onboarding(platform: Platform) -> Onboarding {
                 StepId::Paste,
                 "onboarding-paste-title",
                 "onboarding-paste-line",
-                vec![row(Preference::Paste), paste_access_row()],
+                vec![paste_row(platform), paste_access_row(platform)],
             ),
             step(
                 StepId::Shortcut,
@@ -956,11 +978,11 @@ impl Platform {
     fn supports(self, capability: Capability) -> bool {
         match capability {
             Capability::Always => true,
-            Capability::NativePaste | Capability::LoginItem => matches!(self, Self::MacOS | Self::Windows),
-            Capability::PastePermission
-            | Capability::ClipboardRestore
-            | Capability::PickerAppearance
-            | Capability::Updates => matches!(self, Self::MacOS),
+            Capability::NativePaste | Capability::LoginItem => true,
+            Capability::PastePermission => matches!(self, Self::MacOS | Self::Linux),
+            Capability::ClipboardRestore | Capability::PickerAppearance | Capability::Updates => {
+                matches!(self, Self::MacOS)
+            }
             Capability::SettingsFile => true,
         }
     }
@@ -1222,9 +1244,8 @@ mod tests {
                     assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
                 }
                 Platform::Linux => {
-                    assert!(paste_rows.is_empty());
-                    assert!(!declaration.words.contains_key("general-paste-title"));
-                    assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
+                    assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess]);
+                    assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
                 }
             }
         }
@@ -1240,9 +1261,7 @@ mod tests {
                 let drawn = match &row.control {
                     Control::Shortcut { .. } | Control::Library => true,
                     Control::Toggle { .. } => {
-                        preference
-                            || (matches!(platform, Platform::Windows)
-                                && matches!(row.binding, Binding::Native { key: Native::LoginItem }))
+                        preference || matches!(row.binding, Binding::Native { key: Native::LoginItem })
                     }
                     Control::Choice { .. } => preference,
                     Control::Action { .. } => matches!(
@@ -1251,7 +1270,13 @@ mod tests {
                             key: Action::OpenSettingsFile | Action::ResetSettings
                         }
                     ),
-                    Control::Status { .. } | Control::Text { .. } => false,
+                    Control::Status { .. } => matches!(
+                        row.binding,
+                        Binding::Native {
+                            key: Native::PasteAccess
+                        }
+                    ),
+                    Control::Text { .. } => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
                 // Neither window dims a row by another switch yet.
@@ -1425,6 +1450,7 @@ mod tests {
         assert_eq!(
             panes(Platform::Linux),
             [
+                PageId::General,
                 PageId::Libraries,
                 PageId::Shortcuts,
                 PageId::Permissions,
@@ -1469,9 +1495,8 @@ mod tests {
                     assert_eq!(rows(StepId::Paste), [RowId::Paste]);
                     assert!(paste.contains("Alt+Return") && paste.contains("pastes"));
                 }
-                // Where Ibis cannot paste, the step explains copying and has nothing to set.
                 Platform::Linux => {
-                    assert!(rows(StepId::Paste).is_empty());
+                    assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
                     assert!(paste.contains("Ctrl+V") && paste.contains("copies"));
                 }
             }

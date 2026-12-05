@@ -662,7 +662,13 @@ impl<'a> Connection<'a> {
         // fresh as its opening; one still loading leaves the file alone.
         self.saved = (!ready).then(|| (PickerDraft::default(), Instant::now()));
         if ready {
-            if fresh {
+            if request.reload {
+                self.session.set_remark(super::word(
+                    self.language,
+                    "library-reloaded",
+                    &[("name", &result.libraries[0].name)],
+                ));
+            } else if fresh {
                 self.milestone();
             }
             self.keep();

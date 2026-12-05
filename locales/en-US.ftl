@@ -280,7 +280,11 @@ picker-native-window-menu = Window
 picker-native-close-window = Close Window
 picker-native-help-menu = Help
 picker-native-paste-step-return = Return to your document and open Ibis again. Press Return to try again.
-picker-native-shortcut-needs-modifier = Include Control, Option or Command. Shift alone is not enough.
+picker-native-shortcut-needs-modifier =
+    { $platform ->
+        [windows] Include Ctrl or Alt. Shift alone is not enough.
+       *[other] Include Control, Option or Command. Shift alone is not enough.
+    }
 picker-native-copy-diagnostics = Copy Diagnostics
 picker-native-diagnostics-copied = Diagnostics copied. They hold no titles, keys or file paths.
 # Read by screen readers; never the citation.
@@ -669,6 +673,9 @@ shortcuts-record = Type a shortcut…
 shortcuts-use-default = Use Default
 shortcuts-change = Change…
 shortcuts-not-assigned = Not assigned
+shortcuts-awaiting-approval = The shortcut is waiting for approval in your desktop’s window.
+shortcuts-open-from-launcher = Open Ibis from your application launcher to set up the shortcut.
+shortcuts-parent-unavailable = Ibis could not open the desktop’s shortcut window.
 shortcuts-configure-failed = The desktop could not open its shortcut settings. Try again.
 shortcuts-failed = Ibis could not change the shortcut. Try again.
 shortcuts-read-failed = Ibis could not check the shortcut. Try reopening Settings.
@@ -765,6 +772,7 @@ about-copied = Copied
 about-copy-version = Copy Version
 about-version-copied = Version copied.
 about-copy-failed = The version could not be copied.
+about-copy-version = Copy Version
 about-version = Version { $version }
 about-mission = One shortcut to cite from your library in any app.
 about-updates = Updates
@@ -1131,12 +1139,14 @@ onboarding-paste-title =
     { $platform ->
         [macos] Let Ibis paste for you
         [windows] Ibis pastes for you
+        [linux] Let Ibis paste for you
        *[other] You paste with Ctrl+V
     }
 onboarding-paste-line =
     { $platform ->
         [macos] macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.
         [windows] Return pastes the citation into the app you came from. Alt+Return copies it instead.
+        [linux] On Wayland, your desktop asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press Ctrl+V.
        *[other] Ibis copies the citation, and you press Ctrl+V where you’re typing.
     }
 onboarding-shortcut-title = Open Ibis from any app
@@ -1153,7 +1163,7 @@ onboarding-try-line =
        *[other] Type a few words of a title or an author, then press Enter.
     }
 onboarding-try-label = Search your library
-onboarding-try-help = Opens Ibis, as the shortcut does.
+onboarding-try-help = Opens the picker so you can try a search.
 setup-own-library = Use Your Own Library
 setup-own-library-help = Choose Zotero or a library file instead of samples
 setup-empty-line = Add references to it, or choose another library.
@@ -1562,6 +1572,7 @@ library-opening = Opening { $name }…
 library-opening-unnamed = Opening library…
 library-reloading = Reloading { $name }…
 library-reloading-unnamed = Reloading library…
+library-reloaded = Reloaded { $name }
 library-zotero-not-read = { $name } could not be read. { $reason }
 library-open-zotero-then-reload = Open Zotero, then reload.
 library-file-not-opened = The library could not be opened: { $name }. { $reason } Choose it again or reconnect the drive.
@@ -2422,7 +2433,11 @@ picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-text-reset = Default Text Size
 picker-native-density = Row density
-picker-native-copied = Copied. Press ⌘V to paste.
+picker-native-copied =
+    { $platform ->
+        [windows] Copied. Press Ctrl+V to paste.
+       *[other] Copied. Press ⌘V to paste.
+    }
 picker-native-paste-off = Pasting is off in Settings.
 picker-native-paste-no-target = There’s no app to paste into.
 picker-native-paste-copy-only = Automatic paste is unavailable in this app.
@@ -2452,7 +2467,11 @@ picker-native-paste-accessibility-required = Ibis needs Accessibility access to 
 picker-allow-paste = Turn On Pasting…
 picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.
 picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
-picker-native-copied-with-reason = Copied. { $reason } Press ⌘V to paste.
+picker-native-copied-with-reason =
+    { $platform ->
+        [windows] Copied. { $reason } Press Ctrl+V to paste.
+       *[other] Copied. { $reason } Press ⌘V to paste.
+    }
 picker-native-access-title = Allow { $app } to paste
 picker-native-access-why = { $app } needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.
 picker-native-access-turn-on = Turn on { $app } in the list
@@ -2484,6 +2503,7 @@ picker-native-copy-references = Copy References
 picker-native-format-preview = Preview
 picker-native-format-preview-unavailable = No preview available
 picker-native-paste-short = Paste
+picker-native-linux-paste-destination = the previous app
 picker-native-no-matches-in = No matches in { $name }
 
 picker-native-remember-format = Remember for { $app }

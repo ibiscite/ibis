@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { citations, citeClues, findClues, run } from "./client.mjs";
 import { document as wordDocument } from "./office.mjs";
+import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 const words = {
   views: "Word task pane",
@@ -133,17 +134,21 @@ export function mountPane(page, office, word, host, platform) {
   const controls = get("controls");
   const status = get("status");
   const welcome = get("welcome");
+  const systemDark = page.defaultView.matchMedia("(prefers-color-scheme: dark)");
+  let appliedTheme;
   function applyTheme(theme) {
     const background = luminance(theme?.bodyBackgroundColor);
     const foreground = luminance(theme?.bodyForegroundColor);
-    if (background == null) delete page.documentElement.dataset.theme;
-    else {
-      const dark = foreground == null || background === foreground ? background < 0.179 : background < foreground;
-      page.documentElement.dataset.theme = dark ? "dark" : "light";
-    }
+    const dark = background == null ? systemDark.matches
+      : foreground == null || background === foreground ? background < 0.179 : background < foreground;
+    const next = dark ? "dark" : "light";
+    if (next === appliedTheme) return;
+    appliedTheme = page.documentElement.dataset.theme = next;
+    globalThis.Fluent.setTheme(dark ? webDarkTheme : webLightTheme);
   }
   const officeTheme = office.context?.officeTheme;
   applyTheme(officeTheme);
+  systemDark.addEventListener("change", () => applyTheme(office.context?.officeTheme));
   // Word for Windows updates officeTheme without raising OfficeThemeChanged,
   // so look again when the pane gains focus and every few seconds.
   if (officeTheme) {
@@ -160,9 +165,6 @@ export function mountPane(page, office, word, host, platform) {
       // Some hosts expose the theme without supporting its change event.
     }
   }
-  if (platform === office.PlatformType.PC || platform === office.PlatformType.Mac) {
-    page.documentElement.dataset.system = platform === office.PlatformType.PC ? "windows" : "mac";
-  }
   if (host !== office.HostType.Word || ![office.PlatformType.PC, office.PlatformType.Mac].includes(platform)
     || !office.context.requirements.isSetSupported("WordApi", "1.5")) {
     welcome.dataset.refused = "";
@@ -172,8 +174,30 @@ export function mountPane(page, office, word, host, platform) {
 
   const withWord = (callback) => word.run((context) => callback(wordDocument(context)));
   const fields = (params) => rpc("fields", params);
-  const newStyle = () => get("style").value.trim() || "apa";
-  const tabs = [...page.querySelectorAll('[role="tab"]')];
+  const style = get("style");
+  const newStyle = () => {
+    const typed = style.control.value.trim();
+    return (typed === style.displayValue ? style.value : typed) || "apa";
+  };
+  // Fluent matches the displayed title on blur. Commit a typed CSL ID too,
+  // including IDs that are prefixes of a suggested title.
+  style.addEventListener("change", (event) => {
+    if (event.target !== style.control) return;
+    const typed = style.control.value.trim();
+    const match = style.options.find(({ freeform, value, text }) => !freeform && (value === typed || text === typed));
+    if (match) {
+      style.control.value = match.text;
+    } else {
+      const custom = style.querySelector("fluent-option[freeform]");
+      custom.value = typed;
+      style.control.value = custom.text;
+    }
+  }, { capture: true });
+  style.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") event.preventDefault();
+  });
+  const tablist = get("tabs");
+  const views = get("views");
   let activeTab;
   let busy = false;
   const dismiss = get("dismiss");
@@ -189,21 +213,43 @@ export function mountPane(page, office, word, host, platform) {
     return node;
   }
 
-  function button(className, text, action) {
-    const node = element("button", className, text);
-    node.type = "button";
+  function button(appearance, text, action) {
+    const node = element("fluent-button", null, text);
+    if (appearance) node.setAttribute("appearance", appearance);
     node.addEventListener("click", action);
     return node;
   }
 
+  function icon(name, slot) {
+    const namespace = "http://www.w3.org/2000/svg";
+    const svg = page.createElementNS(namespace, "svg");
+    const use = page.createElementNS(namespace, "use");
+    svg.setAttribute("class", "icon");
+    svg.setAttribute("aria-hidden", "true");
+    if (slot) svg.setAttribute("slot", slot);
+    use.setAttribute("href", `#icon-${name}`);
+    svg.append(use);
+    return svg;
+  }
+
+  rpc("styles", { limit: 100 }).then(({ styles }) => {
+    const list = get("style-options");
+    for (const { id, title, curated } of styles) {
+      if (!curated || id === "apa") continue;
+      const option = element("fluent-option", null, title);
+      option.setAttribute("value", id);
+      list.append(option);
+    }
+  }).catch(() => {
+    // The field still accepts a style ID when the catalogue is unavailable.
+  });
+
   function tell(message, tone = "info") {
     if (message) {
-      status.dataset.tone = tone;
+      status.setAttribute("intent", tone);
       status.querySelector("use").setAttribute("href", `#icon-${tone}`);
-    } else {
-      delete status.dataset.tone;
     }
-    dismiss.hidden = !message;
+    status.hidden = !message;
     get("status-text").textContent = message;
   }
 
@@ -219,9 +265,15 @@ export function mountPane(page, office, word, host, platform) {
     if (busy) return;
     const focused = page.activeElement;
     busy = true;
-    controls.disabled = true;
+    tablist.inert = views.inert = true;
     trigger.dataset.busy = "";
     trigger.setAttribute("aria-busy", "true");
+    const spinner = element("fluent-spinner");
+    spinner.setAttribute("size", "tiny");
+    spinner.setAttribute("slot", "start");
+    spinner.setAttribute("aria-hidden", "true");
+    if (trigger.getAttribute("appearance") === "primary") spinner.setAttribute("appearance", "inverted");
+    trigger.prepend(spinner);
     tell("");
     try {
       await action();
@@ -229,11 +281,12 @@ export function mountPane(page, office, word, host, platform) {
       showError(error);
     } finally {
       busy = false;
-      controls.disabled = false;
+      tablist.inert = views.inert = false;
+      spinner.remove();
       delete trigger.dataset.busy;
       trigger.removeAttribute("aria-busy");
       if (page.activeElement === page.body) {
-        const target = focused?.isConnected && !focused.matches(":disabled") && !focused.closest("[hidden]")
+        const target = focused?.isConnected && !focused.disabled && !focused.closest("[hidden]")
           && focused !== page.body ? focused : fallback?.();
         target?.focus({ preventScroll: true });
       }
@@ -247,21 +300,24 @@ export function mountPane(page, office, word, host, platform) {
     node.replaceChildren(element("span", "row-title", title || words.untitled), byline);
   }
 
-  function searchBox(label, list) {
+  function searchBox(label) {
     const box = get("search-box").content.firstElementChild.cloneNode(true);
-    const input = box.querySelector("input");
-    input.placeholder = label;
-    input.setAttribute("aria-label", label);
-    input.setAttribute("aria-controls", list.id);
-    const clear = box.querySelector("button");
+    box.setAttribute("placeholder", label);
+    const clear = box.querySelector("fluent-button");
     clear.setAttribute("aria-label", words.clearSearch);
     clear.title = words.clearSearch;
     return box;
   }
 
   // The main search and in-place swaps share the same keyboard and selection rules.
-  function picker(input, list, empty, { choose, highlight, chooseOnClick = false }) {
-    const clear = input.parentElement.querySelector("button");
+  function picker(box, list, empty, { choose, highlight, chooseOnClick = false }) {
+    const input = box.control;
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-label", box.getAttribute("placeholder"));
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-expanded", "false");
+    input.ariaControlsElements = [list];
+    const clear = box.querySelector("fluent-button");
     let timer;
     let version = 0;
     let results = [];
@@ -272,11 +328,11 @@ export function mountPane(page, office, word, host, platform) {
       selected = index;
       const row = rows[index];
       if (row) {
-        input.setAttribute("aria-activedescendant", row.id);
+        input.ariaActiveDescendantElement = row;
         row.setAttribute("aria-selected", "true");
         if (scroll) row.scrollIntoView({ block: "nearest" });
       } else {
-        input.removeAttribute("aria-activedescendant");
+        input.ariaActiveDescendantElement = null;
       }
       highlight?.(Boolean(row));
     }
@@ -292,7 +348,7 @@ export function mountPane(page, office, word, host, platform) {
       rows = [];
     }
     function clearQuery() {
-      input.value = "";
+      box.value = "";
       clear.hidden = true;
       reset();
       input.focus({ preventScroll: true });
@@ -301,7 +357,7 @@ export function mountPane(page, office, word, host, platform) {
     input.addEventListener("input", () => {
       clear.hidden = !input.value;
       reset();
-      if (status.dataset.tone === "error") tell("");
+      if (status.getAttribute("intent") === "error") tell("");
       const query = input.value.trim();
       if (!query) return;
       const request = version;
@@ -344,6 +400,7 @@ export function mountPane(page, office, word, host, platform) {
       if (busy || event.isComposing || event.keyCode === 229) return;
       if (event.key === "Enter") {
         event.preventDefault();
+        event.stopPropagation();
         if (rows[selected]) choose(results[selected]);
       } else if (rows.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
         event.preventDefault();
@@ -373,24 +430,17 @@ export function mountPane(page, office, word, host, platform) {
   const insert = get("insert");
   const add = get("insert-form");
   const results = get("results");
-  const searchControl = searchBox(words.searchLibrary, results);
-  const query = searchControl.querySelector("input");
+  const query = searchBox(words.searchLibrary);
   query.id = "query";
-  get("library-search").append(searchControl);
+  get("library-search").append(query);
   const library = picker(query, results, get("search-empty"), {
-    choose: () => add.requestSubmit(insert),
+    choose: () => add.requestSubmit(),
     highlight: (selected) => { insert.disabled = !selected; },
   });
   add.addEventListener("submit", (event) => {
     event.preventDefault();
     const selected = library.selected();
     if (selected) void perform(insert, () => write("insert", { item: selected.id, page: get("page").value }));
-  });
-  get("style-toggle").addEventListener("click", (event) => {
-    const editor = get("style-editor");
-    editor.hidden = !editor.hidden;
-    event.currentTarget.setAttribute("aria-expanded", String(!editor.hidden));
-    if (!editor.hidden) get("style").focus();
   });
 
   const citationList = get("citations");
@@ -406,12 +456,10 @@ export function mountPane(page, office, word, host, platform) {
       const initialPage = original.label === "page" ? String(original.locator) : "";
       const reference = element("div", "reference");
       const title = element("span", "row-title", original.title || (original.missing ? words.missing : words.untitled));
-      const locator = element("input", "field page");
+      const locator = element("fluent-text-input", "page", words.page);
+      locator.setAttribute("control-size", "small");
       locator.value = initialPage;
-      locator.setAttribute("aria-label", words.pageFor(title.textContent));
       if (original.locator && original.label !== "page") locator.placeholder = `${original.label} ${original.locator}`;
-      const pageLabel = element("label", "page-label", words.page);
-      pageLabel.append(locator);
       let replacement;
       changes.push(() => {
         if (!replacement && locator.value.trim() === initialPage.trim()) return null;
@@ -424,7 +472,7 @@ export function mountPane(page, office, word, host, platform) {
       const id = `swap-${++swapId}`;
       let panel;
       let panelPicker;
-      const swap = button("small", words.swap, () => {
+      const swap = button("subtle", words.swap, () => {
         if (closeSwap === close) {
           close();
           return;
@@ -437,22 +485,21 @@ export function mountPane(page, office, word, host, platform) {
         results.setAttribute("aria-label", words.references);
         results.id = `${id}-results`;
         results.hidden = true;
-        const searchControl = searchBox(words.searchReplacement, results);
-        const query = searchControl.querySelector("input");
+        const query = searchBox(words.searchReplacement);
         const empty = element("p", "empty");
         empty.hidden = true;
-        panel.append(searchControl, results, empty);
+        panel.append(query, results, empty);
+        reference.append(panel);
         panelPicker = picker(query, results, empty, {
           chooseOnClick: true,
           choose: (match) => {
             replacement = match;
             title.textContent = match.title || words.untitled;
-            locator.setAttribute("aria-label", words.pageFor(title.textContent));
+            locator.control.setAttribute("aria-label", words.pageFor(title.textContent));
             close();
             swap.focus({ preventScroll: true });
           },
         });
-        reference.append(panel);
         swap.setAttribute("aria-expanded", "true");
         closeSwap = close;
         query.focus();
@@ -465,15 +512,18 @@ export function mountPane(page, office, word, host, platform) {
       }
       swap.setAttribute("aria-expanded", "false");
       swap.setAttribute("aria-controls", id);
-      reference.append(title, pageLabel, swap);
+      swap.setAttribute("size", "small");
+      swap.prepend(icon("link", "start"));
+      reference.append(title, locator, swap);
       form.append(reference);
     }
     const actions = element("div", "editor-actions");
-    const cancel = button("secondary", words.cancel, () => {
+    const cancel = button(null, words.cancel, () => {
       closeEditor?.();
       toggle.focus({ preventScroll: true });
     });
-    const save = element("button", "primary", words.save);
+    const save = element("fluent-button", null, words.save);
+    save.setAttribute("appearance", "primary");
     save.type = "submit";
     actions.append(cancel, save);
     form.append(actions);
@@ -489,23 +539,26 @@ export function mountPane(page, office, word, host, platform) {
         () => get(toggle.id) ?? get("read"));
     });
     row.append(form);
+    for (const reference of form.querySelectorAll(".reference")) {
+      const title = reference.querySelector(".row-title");
+      reference.querySelector(".page").control.setAttribute("aria-label", words.pageFor(title.textContent));
+    }
     row.dataset.open = "";
     toggle.setAttribute("aria-expanded", "true");
+    toggle.querySelector("use").setAttribute("href", "#icon-chevron-down");
     closeEditor = () => {
       closeSwap?.();
       form.remove();
       delete row.dataset.open;
       toggle.setAttribute("aria-expanded", "false");
+      toggle.querySelector("use").setAttribute("href", "#icon-chevron-right");
       closeEditor = undefined;
     };
   }
 
   function statusNote(text) {
     const note = element("span", "status-note");
-    const icon = status.querySelector(".message-icon").cloneNode(true);
-    icon.classList.remove("message-icon");
-    icon.querySelector("use").setAttribute("href", "#icon-warning");
-    note.append(icon, text);
+    note.append(icon("warning"), text);
     return note;
   }
 
@@ -516,28 +569,32 @@ export function mountPane(page, office, word, host, platform) {
       const row = element("li", "citation");
       const name = citation.text || words.emptyCitation;
       const titles = citation.items.map((item) => item.title || (item.missing ? words.missing : words.untitled));
-      const toggle = button("row citation-toggle", null, () => {
+      const toggle = button("subtle", null, () => {
         const wasOpen = toggle.getAttribute("aria-expanded") === "true";
         closeEditor?.();
         if (!wasOpen && citation.items.length) editCitation(citation, row, toggle);
       });
+      toggle.className = "list-button";
       toggle.id = `citation-${index}`;
       if (citation.items.length) {
-        toggle.classList.add("disclosure");
         toggle.setAttribute("aria-expanded", "false");
         toggle.setAttribute("aria-controls", `edit-${index}`);
+        toggle.append(icon("chevron-right", "end"));
       } else {
         toggle.disabled = true;
       }
-      toggle.append(element("span", "row-title", name));
-      if (titles.length) toggle.append(element("span", "row-meta", titles.join(" · ")));
+      const copy = element("span", "row-copy");
+      copy.append(element("span", "row-title", name));
+      if (titles.length) copy.append(element("span", "row-meta", titles.join(" · ")));
+      toggle.append(copy);
       row.append(toggle);
       const issues = [citation.edited && words.manual, citation.missing && words.missing, citation.locked && words.locked].filter(Boolean);
       if (issues.length) {
         const caution = element("div", "caution");
         const note = statusNote(issues.join(" · "));
-        const fix = button("small", words.fix, () => void perform(fix,
+        const fix = button("subtle", words.fix, () => void perform(fix,
           () => write("fix", { field: citation.id, original: citation }), () => get(toggle.id) ?? get("read")));
+        fix.setAttribute("size", "small");
         caution.append(note, fix);
         row.append(caution);
       }
@@ -584,8 +641,7 @@ export function mountPane(page, office, word, host, platform) {
       }
 
       const picks = match.references.map(() => 0);
-      const include = element("input");
-      include.type = "checkbox";
+      const include = element("fluent-checkbox");
       include.setAttribute("aria-label", words.include(clue));
       include.disabled = !match.references.every(({ candidates }) => candidates.length);
       include.checked = !include.disabled && match.references.every(({ decided }) => decided);
@@ -613,11 +669,15 @@ export function mountPane(page, office, word, host, platform) {
       const alternatives = element("div", "alternatives");
       alternatives.id = `alternatives-${index}`;
       alternatives.hidden = true;
-      const disclosure = button("icon-button disclosure", null, () => {
+      const disclosure = button("subtle", null, () => {
         alternatives.hidden = !alternatives.hidden;
         disclosure.setAttribute("aria-expanded", String(!alternatives.hidden));
         disclosure.setAttribute("aria-label", alternatives.hidden ? words.pick : words.hideMatches);
+        disclosure.querySelector("use").setAttribute("href", alternatives.hidden ? "#icon-chevron-down" : "#icon-chevron-up");
       });
+      disclosure.setAttribute("icon-only", "");
+      disclosure.setAttribute("size", "small");
+      disclosure.append(icon("chevron-down"));
       disclosure.setAttribute("aria-label", words.pick);
       disclosure.title = words.pick;
       disclosure.setAttribute("aria-expanded", "false");
@@ -631,14 +691,17 @@ export function mountPane(page, office, word, host, platform) {
         if (match.references.length > 1) alternatives.append(element("p", "row-meta", query));
         const list = element("div", "alternative-list");
         const buttons = candidates.slice(0, 5).map((candidate, choice) => {
-          const pick = button("row", null, () => {
+          const pick = button("subtle", null, () => {
             buttons[picks[at]].setAttribute("aria-pressed", "false");
             picks[at] = choice;
             pick.setAttribute("aria-pressed", "true");
             showPicks();
           });
           pick.setAttribute("aria-pressed", String(choice === 0));
-          recordRow(pick, candidate);
+          pick.className = "list-button";
+          const copy = element("span", "row-copy");
+          recordRow(copy, candidate);
+          pick.append(copy);
           return pick;
         });
         list.append(...buttons);
@@ -676,38 +739,19 @@ export function mountPane(page, office, word, host, platform) {
     tell(result.changed.length ? `${message} ${words.changed}` : message, result.changed.length ? "warning" : "success");
   }, () => find));
 
-  function open(tab, focus = false) {
-    if (busy || tab === activeTab) return;
+  function open(tab) {
+    if (busy || !tab || tab === activeTab) return;
     activeTab = tab;
-    for (const option of tabs) {
-      const selected = option === tab;
-      option.setAttribute("aria-selected", String(selected));
-      option.tabIndex = selected ? 0 : -1;
-      get(option.getAttribute("aria-controls")).hidden = !selected;
-    }
     rememberView(page, tab.id);
-    if (focus) tab.focus();
     if (tab.id === "tab-document") void perform(read, listCitations, () => tab);
   }
 
-  for (const [index, tab] of tabs.entries()) {
-    tab.addEventListener("click", () => open(tab));
-    tab.addEventListener("keydown", (event) => {
-      const at = {
-        ArrowLeft: (index + tabs.length - 1) % tabs.length,
-        ArrowRight: (index + 1) % tabs.length,
-        Home: 0,
-        End: tabs.length - 1,
-      }[event.key];
-      if (at == null) return;
-      event.preventDefault();
-      open(tabs[at], true);
-    });
-  }
+  tablist.addEventListener("change", (event) => open(event.detail));
   welcome.hidden = true;
   controls.hidden = false;
-  controls.disabled = false;
-  open(tabs.find((tab) => tab.id === readView(page)) ?? tabs[0]);
+  const saved = get(readView(page));
+  if (saved?.parentElement === tablist) tablist.activeid = saved.id;
+  if (tablist.activetab) open(tablist.activetab);
 }
 
 function start(page) {
@@ -725,5 +769,6 @@ function start(page) {
 
 if (globalThis.document) {
   start(document);
+  await import("./vendor/web-components.min.js");
   globalThis.Office?.onReady(({ host, platform }) => mountPane(document, Office, globalThis.Word, host, platform));
 }

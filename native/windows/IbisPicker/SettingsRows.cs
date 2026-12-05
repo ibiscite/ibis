@@ -10,7 +10,7 @@ namespace IbisPicker;
 
 /// <summary>Draws declared Settings rows and keeps their controls in sync with engine replies.</summary>
 internal sealed class SettingsRows(Window window, InfoBar status, Action<SettingsRows, SettingsChangeRequest> submit,
-    Action<Window, SettingsRows, string?> chooseFile, Action reloadLibrary, bool shortcutRegistered,
+    Action<Window, SettingsRows, string?> chooseFile, Action reloadLibrary, OpeningShortcutHost opening,
     Action? openPicker = null, Action<SettingsRows>? openFile = null)
 {
     internal sealed record RenderedRow(SettingsCard Card, Control? Focus);
@@ -46,12 +46,21 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private int pendingPreferences;
     private PickerActionId? recording;
     private PickerActionId? pendingKey;
+    private SettingsCard? openingCard;
+    private Button? openingRecord;
+    private Button? openingReset;
+    private InfoBar? openingWarning;
+    private string openingHelpLine = "";
+    private string? openingProblem;
+    private bool recordingOpening;
+    private bool openingPending;
+    private bool holdingOpening;
 
     private static string Text(string id) => SettingsDeclaration.Text(id);
 
     internal bool LibraryMenuOpen => libraryChoices.IsOpen;
     internal bool IsClosed => closed;
-    internal string? LiveShortcut => shortcutRegistered ? PickerWindow.OpeningShortcut : null;
+    internal string? LiveShortcut => opening.Label();
 
     internal RenderedRow? Add(SettingsRow row, Panel parent)
     {
@@ -108,24 +117,15 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     focus = KeyControls(command, card, label, helpLine);
                     return;
                 }
-                // Windows shows the registered opening shortcut.
                 if (row.Binding is not SettingsBinding.Native { Key: SettingsNative.OpeningShortcut })
                     return;
-                card.Content = new TextBlock
+                warning = openingWarning = new InfoBar
                 {
-                    Text = LiveShortcut ?? Text("shortcutNotAssigned"),
-                    Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+                    IsClosable = false,
+                    Severity = InfoBarSeverity.Warning,
+                    Message = Text(shortcut.Unavailable ?? "missingShortcut"),
                 };
-                if (!shortcutRegistered)
-                {
-                    warning = new InfoBar
-                    {
-                        IsOpen = true,
-                        IsClosable = false,
-                        Severity = InfoBarSeverity.Warning,
-                        Message = Text(shortcut.Unavailable ?? "missingShortcut"),
-                    };
-                }
+                focus = OpeningControls(card, label, helpLine);
             },
             onLibrary: _ => card.Content = focus = LibraryButton(card),
             onStatus: _ => { },
@@ -190,9 +190,110 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         return record;
     }
 
+    /// <summary>The shortcut that opens Ibis: Windows registers it, and the engine saves it.</summary>
+    private Button OpeningControls(SettingsCard card, string label, string helpLine)
+    {
+        openingCard = card;
+        openingHelpLine = helpLine;
+        var record = openingRecord = new Button { MinWidth = 120, IsEnabled = false };
+        AutomationProperties.SetName(record, label);
+        var reset = openingReset = Button(Text("shortcuts-use-default"), () => ChangeOpening(null));
+        reset.Visibility = Visibility.Collapsed;
+        record.Click += (_, _) =>
+        {
+            if (!openingPending)
+                RecordOpening(!recordingOpening);
+        };
+        record.LostFocus += (_, _) =>
+        {
+            if (recordingOpening)
+                RecordOpening(false);
+        };
+        record.PreviewKeyDown += RecordOpeningKey;
+        card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { reset, record } };
+        UpdateOpening();
+        return record;
+    }
+
+    private void RecordOpening(bool on)
+    {
+        if (on)
+            Record(null);
+        recordingOpening = on;
+        HoldOpening();
+        UpdateOpening();
+    }
+
+    // While a recorder listens, the opening shortcut must reach it rather than open the picker.
+    private void HoldOpening()
+    {
+        bool held = !closed && (recordingOpening || recording is not null);
+        if (held != holdingOpening)
+            opening.Hold(holdingOpening = held);
+    }
+
+    private void RecordOpeningKey(object sender, KeyRoutedEventArgs args)
+    {
+        if (!recordingOpening)
+            return;
+        // Tab still moves on, so the recorder never traps the keyboard.
+        if (args.Key == Windows.System.VirtualKey.Tab)
+        {
+            RecordOpening(false);
+            return;
+        }
+        args.Handled = true;
+        if (PickerKeys.IsModifier(args.Key) || args.KeyStatus.WasKeyDown)
+            return;
+        string? pressed = PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode);
+        RecordOpening(false);
+        if (pressed != "Escape")
+            ChangeOpening(pressed ?? args.Key.ToString());
+    }
+
+    private void ChangeOpening(string? binding)
+    {
+        if (closed || !editable || openingPending)
+            return;
+        openingPending = true;
+        openingProblem = null;
+        UpdateOpening();
+        opening.Change(this, binding);
+    }
+
+    /// <summary>The engine's answer to a new opening shortcut; a refusal shows under the row.</summary>
+    internal void CompleteOpening(string? problem)
+    {
+        if (closed)
+            return;
+        openingPending = false;
+        openingProblem = problem;
+        UpdateOpening();
+        if (problem is not null && openingCard is { } card && FrameworkElementAutomationPeer.FromElement(card) is { } peer)
+            peer.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantMostRecent, problem, "OpeningShortcut");
+    }
+
+    private void UpdateOpening()
+    {
+        if (openingRecord is not { } record || openingReset is not { } reset || openingCard is not { } card)
+            return;
+        string shown = recordingOpening ? Text("recordShortcut") : LiveShortcut ?? Text("shortcutNotAssigned");
+        record.Content = shown;
+        AutomationProperties.SetItemStatus(record, shown);
+        record.IsEnabled = editable && !openingPending;
+        reset.Visibility = saved?.Shortcut is not null ? Visibility.Visible : Visibility.Collapsed;
+        reset.IsEnabled = editable && !openingPending;
+        card.Description = openingProblem ?? openingHelpLine;
+        if (openingWarning is { } warning)
+            warning.IsOpen = LiveShortcut is null && openingProblem is null;
+    }
+
     private void Record(PickerActionId? command)
     {
+        if (command is not null && recordingOpening)
+            RecordOpening(false);
         recording = command;
+        HoldOpening();
         foreach (var row in keys)
         {
             string label = command == row.Command ? Text("recordShortcut") : row.Shown;
@@ -341,6 +442,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             pendingPreferences = 0;
             pendingKey = null;
+            openingPending = false;
             if (libraryRequestPending)
                 choosing = libraryRequestPending = false;
         }
@@ -355,6 +457,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
         UpdatePreferences();
         UpdateKeys();
+        UpdateOpening();
         UpdateLibrary();
         foreach (var button in fileActions)
             button.IsEnabled = connected;
@@ -443,6 +546,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal void Close()
     {
         closed = true;
+        HoldOpening();
         undoTimer?.Stop();
         libraryChoices.Hide();
     }
@@ -537,3 +641,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         _ => "",
     };
 }
+
+/// <summary>What Settings needs from the window that owns the opening shortcut.</summary>
+internal sealed record OpeningShortcutHost(Func<string?> Label, Action<SettingsRows, string?> Change, Action<bool> Hold);

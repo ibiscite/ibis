@@ -3,11 +3,34 @@ use super::*;
 /// Each result points to the live control on its Settings page.
 type Target = (Hit, adw::PreferencesPage, adw::ActionRow);
 
-pub fn layout(pages: adw::ViewStack, targets: Vec<Target>, declaration: Rc<Declaration>) -> adw::ToolbarView {
+pub fn layout(
+    window: &adw::Window,
+    pages: adw::ViewStack,
+    targets: Vec<Target>,
+    declaration: Rc<Declaration>,
+) -> adw::ToolbarView {
+    let label = word("settings-search");
     let entry = gtk::SearchEntry::builder()
-        .placeholder_text(word("settings-search"))
+        .placeholder_text(&label)
         .width_chars(24)
         .build();
+    entry.update_property(&[gtk::accessible::Property::Label(&label)]);
+    entry.set_key_capture_widget(Some(window));
+    entry.connect_search_started(|entry| {
+        entry.grab_focus();
+    });
+    let shortcuts = gtk::ShortcutController::new();
+    shortcuts.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("<Control>f"),
+        Some(gtk::CallbackAction::new(glib::clone!(
+            #[weak]
+            entry,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, _| entry.grab_focus().into()
+        ))),
+    ));
+    window.add_controller(shortcuts);
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&entry));
     let switcher = adw::ViewSwitcher::builder().stack(&pages).build();
@@ -95,6 +118,30 @@ pub fn layout(pages: adw::ViewStack, targets: Vec<Target>, declaration: Rc<Decla
                         if !row.activatable_widget().is_some_and(|widget| widget.grab_focus()) {
                             row.set_focusable(true);
                             row.grab_focus();
+                        }
+                        if let Some(viewport) = row
+                            .ancestor(gtk::Viewport::static_type())
+                            .and_downcast::<gtk::Viewport>()
+                        {
+                            // A newly selected page can have focus before its first allocation.
+                            row.add_tick_callback(glib::clone!(
+                                #[weak]
+                                viewport,
+                                #[upgrade_or]
+                                glib::ControlFlow::Break,
+                                move |row, _| {
+                                    if !row.root().and_then(|root| root.focus()).is_some_and(|focus| {
+                                        focus == *row.upcast_ref::<gtk::Widget>() || focus.is_ancestor(row)
+                                    }) {
+                                        return glib::ControlFlow::Break;
+                                    }
+                                    if row.height() == 0 || viewport.height() == 0 {
+                                        return glib::ControlFlow::Continue;
+                                    }
+                                    viewport.scroll_to(row, None);
+                                    glib::ControlFlow::Break
+                                }
+                            ));
                         }
                     }
                 ));
