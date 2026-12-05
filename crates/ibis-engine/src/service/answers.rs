@@ -3,7 +3,7 @@
 use super::{
     Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FieldsRequest, FieldsResult,
     FindInResult, LibrariesResult, OutlineResult, ProjectResult, ReadResult, Reply, SearchResult, ShareResult,
-    StylesResult, error, health,
+    StylesResult, ZoteroLinkResult, error, health,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -70,6 +70,14 @@ pub(crate) fn search(engine: &Engine, request: SearchRequest, cancel: &Cancellat
 
 pub(crate) fn show(engine: &Engine, request: ShowRequest, _: &Cancellation) -> Checked<SnapshotObject> {
     checked(engine.show_checked(&request)?, ExitCode::Ok)
+}
+
+pub(crate) fn zotero_link(
+    engine: &Engine,
+    request: ZoteroLinkRequest,
+    cancel: &Cancellation,
+) -> Checked<ZoteroLinkResult> {
+    checked(engine.zotero_link(&request, cancel)?, ExitCode::Ok)
 }
 
 pub(crate) fn cite(engine: &Engine, request: CitationRequest, cancel: &Cancellation) -> Checked<CitationResult> {

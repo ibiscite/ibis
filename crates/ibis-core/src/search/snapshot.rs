@@ -29,6 +29,18 @@ pub struct PastedList<'a> {
     pub missing: Vec<String>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct SearchScope<'a> {
+    pub libraries: Option<&'a [LibraryId]>,
+    pub items: Option<&'a std::collections::HashSet<&'a ItemRef>>,
+}
+
+impl SearchScope<'_> {
+    fn allows(self, entry: &Entry) -> bool {
+        in_scope(entry, self.libraries) && self.items.is_none_or(|items| items.contains(entry.identity()))
+    }
+}
+
 struct Entry {
     position: usize,
     record: Arc<PreparedRecord>,
@@ -188,6 +200,22 @@ impl SnapshotIndex {
         scope: Option<&[LibraryId]>,
         stop: &dyn Fn() -> bool,
     ) -> Option<Option<PastedList<'_>>> {
+        self.pasted_list_within(
+            query,
+            SearchScope {
+                libraries: scope,
+                items: None,
+            },
+            stop,
+        )
+    }
+
+    pub fn pasted_list_within(
+        &self,
+        query: &str,
+        scope: SearchScope<'_>,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Option<PastedList<'_>>> {
         if stop() {
             return None;
         }
@@ -216,7 +244,7 @@ impl SnapshotIndex {
     fn resolve_list(
         &self,
         mut parsed: pasted::Entries<'_>,
-        scope: Option<&[LibraryId]>,
+        scope: SearchScope<'_>,
         stop: &dyn Fn() -> bool,
         raw: bool,
     ) -> Option<Option<PastedList<'_>>> {
@@ -237,7 +265,7 @@ impl SnapshotIndex {
             if n % super::STOP_CHECK_INTERVAL == 0 && stop() {
                 return None;
             }
-            if !in_scope(record, scope) {
+            if !scope.allows(record) {
                 continue;
             }
             let mut first = None;
@@ -336,7 +364,16 @@ impl SnapshotIndex {
         scope: Option<&[LibraryId]>,
         stop: &dyn Fn() -> bool,
     ) -> Option<Vec<RecordHit<'_>>> {
-        self.search_with_total(query, limit, scope, stop).map(|(hits, _)| hits)
+        self.search_with_total(
+            query,
+            limit,
+            SearchScope {
+                libraries: scope,
+                items: None,
+            },
+            stop,
+        )
+        .map(|(hits, _)| hits)
     }
 
     /// The same ranked page, with the match count before truncation.
@@ -344,10 +381,32 @@ impl SnapshotIndex {
         &self,
         query: &str,
         limit: usize,
-        scope: Option<&[LibraryId]>,
+        scope: SearchScope<'_>,
         stop: &dyn Fn() -> bool,
     ) -> Option<(Vec<RecordHit<'_>>, usize)> {
-        self.search_matching(query, limit, |entry| in_scope(entry, scope), stop)
+        if scope.items.is_some() && query.trim().is_empty() {
+            let mut hits = Vec::new();
+            let mut total = 0;
+            for entry in &self.entries {
+                if stop() {
+                    return None;
+                }
+                if scope.allows(entry) {
+                    total += 1;
+                    if hits.len() < limit {
+                        hits.push(RecordHit {
+                            item: &self.snapshot.objects()[entry.position],
+                            score: 0,
+                            matched: Vec::new(),
+                            typo: false,
+                            partial: false,
+                        });
+                    }
+                }
+            }
+            return Some((hits, total));
+        }
+        self.search_matching(query, limit, |entry| scope.allows(entry), stop)
     }
 
     /// Rank only records with a playback position for an unlabelled time.
@@ -355,14 +414,14 @@ impl SnapshotIndex {
         &self,
         query: &str,
         limit: usize,
-        scope: Option<&[LibraryId]>,
+        scope: SearchScope<'_>,
         stop: &dyn Fn() -> bool,
     ) -> Option<(Vec<RecordHit<'_>>, usize)> {
         self.search_matching(
             query,
             limit,
             |entry| {
-                in_scope(entry, scope)
+                scope.allows(entry)
                     && matches!(
                         &self.snapshot.objects()[entry.position].object,
                         LibraryObject::Record(record) if record.has_playback_time()

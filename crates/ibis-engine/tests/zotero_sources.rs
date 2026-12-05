@@ -6,6 +6,54 @@ use serde_json::json;
 use std::sync::atomic::Ordering;
 
 #[test]
+fn tag_filter_scopes_pasted_keys_and_keeps_citation_fingerprints() {
+    use ibis_core::contract::{ItemRef, LibraryObject, Snapshot, Tag};
+    use std::sync::Arc;
+
+    let server = fixture::Server::new();
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    let cancel = Cancellation::default();
+    engine
+        .dispatch(Method::Libraries, &json!({"action":"open-zotero"}), &cancel)
+        .unwrap();
+    let original = engine.snapshot().unwrap();
+    let first = original.objects()[0].object.clone();
+    let id = first.id().clone();
+    let LibraryObject::Record(mut second) = first.clone() else {
+        panic!("reference")
+    };
+    second.id.key = "SYNTH567".into();
+    second.citation_keys[0].value = "Unsorted2026".into();
+    let records = vec![first, LibraryObject::Record(second)];
+    let before = Snapshot::new(records.clone()).unwrap();
+    let mut objects = records;
+    objects.push(LibraryObject::Tag(Tag {
+        id: ItemRef {
+            library: id.library.clone(),
+            key: "tag:maps".into(),
+        },
+        name: "Maps".into(),
+        items: vec![id.clone()],
+    }));
+    let filtered = Snapshot::new(objects).unwrap();
+    assert_eq!(before.fingerprints().cite, filtered.fingerprints().cite);
+    assert_ne!(before.fingerprints().full, filtered.fingerprints().full);
+    let engine = Engine::from_snapshot(Arc::new(filtered));
+    let result = engine
+        .dispatch(
+            Method::Search,
+            &json!({
+                "query":"@Unsorted2026 @Synthetic2026","tag":"maps","limit":1,
+            }),
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(result.data["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(result.data["hits"][0]["item"]["object"]["data"]["id"], json!(id));
+    assert_eq!(result.data["list"]["missing"], json!(["Unsorted2026"]));
+}
+
+#[test]
 fn unaccepted_zotero_reload_keeps_search_and_health_private() {
     let server = fixture::Server::new();
     let engine = Engine::with_zotero_port(server.port).unwrap();

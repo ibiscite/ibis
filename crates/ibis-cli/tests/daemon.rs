@@ -417,6 +417,7 @@ fn the_socket_and_stdio_return_the_generated_methods() {
         let params = match method {
             Method::Search => json!({"query":"lantern"}),
             Method::Show | Method::Entry | Method::Outline => json!({"item":{"by":"key","value":"lantern"}}),
+            Method::ZoteroLink => json!({"item":{"by":"key","value":"lantern"},"target":{"kind":"reveal"}}),
             Method::Cite => json!({"items":[{"item":item}], "output":output}),
             Method::Records => {
                 json!({"records":[{"id":"invented","type":"book","title":"Invented"}],"output":{"kind":"preset","name":"apa"}})

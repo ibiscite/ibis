@@ -101,6 +101,8 @@ mod typed_calls {
             query: "lanterns".into(),
             limit: 10,
             libraries: None,
+            tag: None,
+            collection: None,
             interpret_locator: false,
         };
         assert_eq!(
@@ -228,6 +230,8 @@ mod typed_calls {
             query: "lantern".into(),
             limit: 10,
             libraries: None,
+            tag: None,
+            collection: None,
             interpret_locator: false,
         };
         assert_eq!(
@@ -252,6 +256,8 @@ mod typed_calls {
             query: "invented".into(),
             limit: 1000,
             libraries: None,
+            tag: None,
+            collection: None,
             interpret_locator: false,
         };
         assert_eq!(

@@ -83,6 +83,8 @@ pub struct RawItem {
     pub item_type: String,
     pub creators: Vec<RawCreator>,
     pub fields: BTreeMap<String, String>,
+    pub tags: Vec<String>,
+    pub collections: Vec<String>,
     /// Keys Better BibTeX keeps outside Zotero's own fields (see [`crate::zotero_local::bbt`]).
     pub better_bibtex_keys: Vec<String>,
 }
@@ -133,6 +135,7 @@ pub struct ClosedLibrary {
     /// personal library or a name past the size limit.
     pub name: String,
     pub items: Vec<ClosedItem>,
+    pub collections: BTreeMap<String, super::CollectionData>,
 }
 
 #[derive(Clone, PartialEq, Eq)]

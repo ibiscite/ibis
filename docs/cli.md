@@ -86,6 +86,31 @@ ibis search "Coastal Field Film 12:34" --shorthand --file media.csl.json
 ibis cite coastal-video --locator 12:34 --style apa --file media.csl.json
 ```
 
+Search Zotero by tag with `--tag` or by collection name or key with
+`--collection`. Use either filter on its own or combine them with search
+words. A repeated collection name searches every match and shows each
+library, parent and key. Use the key to pick a collection. A collection filter
+matches references filed directly in that collection. The MCP `search` tool
+takes the same filters as `tag` and `collection`.
+
+If two libraries share a collection key, use `LIBRARY/KEY` with the library
+ID from the JSON result.
+
+```sh
+ibis search --zotero --tag maps --collection Reading
+ibis zotero-link --zotero atlas2026
+ibis zotero-link --zotero atlas2026 --pdf --page 3
+```
+
+`zotero-link` prints a link you can open in Zotero. To choose among several
+PDFs, pass `--attachment` with the Zotero attachment key. Count pages from the
+start of the PDF when using `--page`.
+
+For a reference without a citation key, pass `--id` with its
+`item.object.data.id` from `ibis search --json`. Turn on **Allow other
+applications** in Zotero's Advanced settings to search a running Zotero.
+Better BibTeX is optional.
+
 At a terminal, search aligns the **key**, dim author/year and title. Titles
 end with `…` at the terminal width (80 columns if unavailable). Keys wider
 than a third of the screen get their own line, with the details indented;
@@ -187,6 +212,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `--keys` | Print only citation keys, one per line in rank order |
 | `WORDS` | Words from the author, title, year or citation key; quote several words |
+| `--tag NAME` | Search references with this Zotero tag |
+| `--collection NAME_OR_KEY` | Search references in this Zotero collection |
 | `--limit N` | Return at most N results, from 1 to 1000 |
 | `--shorthand` | Read a signal before the words ("see") and a page after them ("417"), as the picker does |
 
@@ -196,6 +223,16 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `KEY` | The citation key of the reference |
 | `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
+
+**`ibis zotero-link`**: Print a link to a reference or PDF in Zotero
+
+| Option | Does |
+| --- | --- |
+| `KEY` | The citation key of the reference |
+| `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
+| `--pdf` | Link to the reference's PDF |
+| `--attachment KEY` | Choose the PDF by its Zotero attachment key |
+| `--page N` | Open at the file's own page, counting from 1 |
 
 **`ibis cite`**: Write a citation
 

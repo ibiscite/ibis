@@ -97,7 +97,7 @@ fn serve(items: &[Value]) -> TestResult<u16> {
             json!({"key": item["key"], "version": 1, "data": data})
         })
         .collect();
-    let total = items.len();
+    let items_total = items.len();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let mut stream = BufReader::new(stream);
@@ -106,13 +106,17 @@ fn serve(items: &[Value]) -> TestResult<u16> {
                 head.push_str(&line);
                 line.clear();
             }
-            let (status, body) = if head.starts_with("POST ") {
+            let collections = head.contains("/collections?");
+            let (status, body) = if collections {
+                ("200 OK", json!([]))
+            } else if head.starts_with("POST ") {
                 ("404 Not Found", json!({}))
             } else if head.contains("format=versions") {
                 ("200 OK", Value::Object(versions.clone()))
             } else {
                 ("200 OK", Value::Array(listed.clone()))
             };
+            let total = if collections { 0 } else { items_total };
             let body = body.to_string();
             let _ = write!(
                 stream.get_mut(),

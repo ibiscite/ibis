@@ -68,6 +68,12 @@ pub struct SearchRequest {
     /// Omitted searches every loaded library; an empty list searches none.
     #[serde(default)]
     pub libraries: Option<Vec<LibraryId>>,
+    /// Match a Zotero tag by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
+    /// Match a Zotero collection by name, key, or library ID and key separated by a slash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<String>,
     /// Read a locator typed at the end of the query (`smith p 45`) and search
     /// for the rest; the result says what was read so it can be undone.
     #[serde(default)]
@@ -88,6 +94,25 @@ pub enum ItemSelector {
 #[serde(deny_unknown_fields)]
 pub struct ShowRequest {
     pub item: ItemSelector,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ZoteroLinkRequest {
+    pub item: ItemSelector,
+    pub target: ZoteroLinkTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ZoteroLinkTarget {
+    Reveal {},
+    Pdf {
+        /// The key of the PDF attachment. Omit when the reference has one PDF.
+        attachment: Option<String>,
+        /// The file's own page, counting from 1.
+        page: Option<std::num::NonZeroU32>,
+    },
 }
 
 /// Human key arguments are resolved against one engine snapshot, never by a frontend.

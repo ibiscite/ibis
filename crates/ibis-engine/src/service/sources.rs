@@ -209,7 +209,12 @@ pub(super) fn info(loaded: &LoadedLibrary) -> LibraryInfo {
         kind: loaded.kind,
         capabilities: loaded.capabilities.to_vec(),
         revision: loaded.snapshot.fingerprints().full.clone(),
-        objects: loaded.snapshot.objects().len(),
+        objects: loaded
+            .snapshot
+            .objects()
+            .iter()
+            .filter(|item| !matches!(item.object, LibraryObject::Collection(_) | LibraryObject::Tag(_)))
+            .count(),
         warnings: loaded.warnings.iter().take(MAX_WARNING_DETAILS).cloned().collect(),
         warnings_total: loaded.warnings.len(),
         refresh_error: None,

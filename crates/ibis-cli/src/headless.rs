@@ -465,6 +465,7 @@ impl<'a> Backend<'a> {
                     method,
                     Method::Search
                         | Method::Show
+                        | Method::ZoteroLink
                         | Method::Cite
                         | Method::Records
                         | Method::Styles

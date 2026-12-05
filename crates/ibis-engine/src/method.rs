@@ -5,7 +5,7 @@ use crate::request::*;
 use crate::service::{
     Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FieldsRequest, FieldsResult,
     FindInResult, LibrariesResult, OutlineResult, ProjectResult, ReadResult, Reply, SearchResult, ShareResult,
-    StylesResult, answers, parameters,
+    StylesResult, ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
@@ -305,6 +305,14 @@ rows! {
             needs: Records,
             network: Offline,
             palette: [Reference],
+        }
+        /// A link to show a reference or open its PDF in Zotero.
+        ZoteroLink "zotero-link": ZoteroLinkRequest => Checked<ZoteroLinkResult> {
+            answer: answers::zotero_link,
+            reply: Reply::ZoteroLink,
+            needs: Records,
+            network: Offline,
+            palette: [],
         }
         /// A citation or bibliography of references from the open libraries, in a style or a key format.
         Cite "cite": CitationRequest => Checked<CitationResult> {

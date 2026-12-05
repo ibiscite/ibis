@@ -16,9 +16,9 @@ use crate::{
     LoadedLibrary, SourceWarning, WarningCode,
     zotero::{self, MappingError, MappingWarning, ZoteroCreator, ZoteroItem},
 };
-use ibis_core::contract::ItemRef;
-use ibis_core::contract::LibraryKind;
-use ibis_core::contract::{CitationKeySource, ErrorReason, LibraryId, LibraryObject, Snapshot};
+use ibis_core::contract::{
+    CitationKeySource, Collection, ErrorReason, ItemRef, LibraryId, LibraryKind, LibraryObject, Snapshot, Tag,
+};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::{
@@ -461,6 +461,8 @@ impl ZoteroSource {
                     key: raw.key.clone(),
                     item_type: raw.item_type.clone(),
                     fields: raw.fields.clone(),
+                    tags: raw.tags.clone(),
+                    collections: raw.collections.clone(),
                     creators: raw
                         .creators
                         .iter()
@@ -474,6 +476,7 @@ impl ZoteroSource {
                         .collect(),
                     better_bibtex_keys: bbt_keys.get(&raw.key).cloned().into_iter().collect(),
                 }),
+                reader.collections(),
                 warnings,
                 ZoteroMode::Live,
                 cancelled,
@@ -571,6 +574,8 @@ impl ZoteroSource {
                     ZoteroItem {
                         key: raw.key.clone(),
                         item_type: raw.item_type.clone(),
+                        tags: raw.tags.clone(),
+                        collections: raw.collections.clone(),
                         fields: raw
                             .fields
                             .iter()
@@ -591,6 +596,7 @@ impl ZoteroSource {
                         better_bibtex_keys: raw.better_bibtex_keys.clone(),
                     }
                 }),
+                &found.collections,
                 warnings,
                 mode,
                 cancelled,
@@ -604,10 +610,11 @@ impl ZoteroSource {
         self.closed_groups = closed_groups(snapshot);
         Ok(loaded)
     }
-    fn map_items(
+    fn map_items<'a>(
         &self,
         library: LibraryId,
         items: impl IntoIterator<Item = ZoteroItem>,
+        collections: impl IntoIterator<Item = (&'a String, &'a crate::zotero_local::CollectionData)>,
         mut warnings: Vec<SourceWarning>,
         mode: ZoteroMode,
         cancelled: &impl Fn() -> bool,
@@ -619,6 +626,25 @@ impl ZoteroSource {
             .iter()
             .any(|warning| warning.code == WarningCode::CitationKeysUnavailable);
         let mut parsed = crate::ParsedLibrary::default();
+        let collection_id = |key: &str| ItemRef {
+            library: library.clone(),
+            key: format!("collection:{key}"),
+        };
+        let mut collections: BTreeMap<_, _> = collections
+            .into_iter()
+            .map(|(key, data)| {
+                (
+                    key.as_str(),
+                    Collection {
+                        id: collection_id(key),
+                        parent: data.parent.as_deref().map(collection_id),
+                        name: data.name.clone(),
+                        items: Vec::new(),
+                    },
+                )
+            })
+            .collect();
+        let mut tags = BTreeMap::<String, Vec<ItemRef>>::new();
         let candidates = crate::candidates::Candidates::collect(items, |item| (vec![(item.key.clone(), None)], item));
         for item in candidates.finish(&mut parsed.duplicate_keys, &mut parsed.warnings) {
             if cancelled() {
@@ -671,6 +697,14 @@ impl ZoteroSource {
                             .because(cause, field)
                             .for_entry(label.as_deref())
                     }));
+                    for name in item.tags {
+                        tags.entry(name).or_default().push(mapped.record.id.clone());
+                    }
+                    for key in item.collections {
+                        if let Some(collection) = collections.get_mut(key.as_str()) {
+                            collection.items.push(mapped.record.id.clone());
+                        }
+                    }
                     parsed.records.push(mapped.record);
                 }
                 Err(MappingError::UnsupportedType) => warnings.push(
@@ -695,8 +729,33 @@ impl ZoteroSource {
             }
         }
         warnings.extend(parsed.warnings);
-        let snapshot = Snapshot::new(parsed.records.into_iter().map(LibraryObject::Record).collect())
-            .map_err(|_| ZoteroError::InvalidData)?;
+        let ordered = |mut items: Vec<ItemRef>| {
+            items.sort_unstable();
+            items.dedup();
+            items
+        };
+        let objects = parsed
+            .records
+            .into_iter()
+            .map(LibraryObject::Record)
+            .chain(collections.into_values().map(|mut collection| {
+                collection.items = ordered(collection.items);
+                LibraryObject::Collection(collection)
+            }))
+            .chain(tags.into_iter().map(|(name, items)| {
+                LibraryObject::Tag(Tag {
+                    id: ItemRef {
+                        library: library.clone(),
+                        key: format!(
+                            "tag:{}",
+                            ibis_core::contract::Fingerprint::of_bytes(name.as_bytes()).as_str()
+                        ),
+                    },
+                    name,
+                    items: ordered(items),
+                })
+            }));
+        let snapshot = Snapshot::new(objects.collect()).map_err(|_| ZoteroError::InvalidData)?;
         if cancelled() {
             return Err(LiveError::Cancelled.into());
         }
@@ -1170,6 +1229,7 @@ mod tests {
                     .map_items(
                         LibraryId::digest(b"invented"),
                         [item],
+                        [],
                         vec![],
                         ZoteroMode::Live,
                         &|| false,
@@ -1277,7 +1337,10 @@ mod tests {
     struct ParityApi;
     impl Transport for ParityApi {
         fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-            let body = if path.ends_with("format=versions") {
+            let collections = path.contains("/collections?");
+            let body = if collections {
+                json!([])
+            } else if path.ends_with("format=versions") {
                 json!({"SYNTH001":1,"SYNTH002":1})
             } else {
                 json!([{"key":"SYNTH001","version":1,"data":{"key":"SYNTH001","version":1,"itemType":"book",
@@ -1294,7 +1357,7 @@ mod tests {
                     ("X-Zotero-Version".into(), "10.0.6".into()),
                     ("Zotero-Server-ID".into(), "invented-parity".into()),
                     ("Last-Modified-Version".into(), "1".into()),
-                    ("Total-Results".into(), "2".into()),
+                    ("Total-Results".into(), if collections { "0" } else { "2" }.into()),
                 ],
             })
         }
@@ -1369,6 +1432,8 @@ mod tests {
                     bbt.lock().unwrap().clone()
                 } else if head.contains("format=versions") {
                     (200, json!({"SYNTH001":1,"SYNTH002":1}))
+                } else if head.contains("/collections?") {
+                    (200, json!([]))
                 } else {
                     (
                         200,
@@ -1380,11 +1445,12 @@ mod tests {
                         ]),
                     )
                 };
+                let total = if head.contains("/collections?") { 0 } else { 2 };
                 let answer = serde_json::to_vec(&answer).unwrap();
                 let _ = write!(
                     stream.get_mut(),
                     "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\n\
-                     X-Zotero-Version: 7.0.11\r\nZotero-Server-ID: invented-bbt\r\nLast-Modified-Version: 1\r\nTotal-Results: 2\r\n\r\n",
+                     X-Zotero-Version: 7.0.11\r\nZotero-Server-ID: invented-bbt\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
                     answer.len()
                 );
                 let _ = stream.get_mut().write_all(&answer);
@@ -1471,6 +1537,7 @@ mod tests {
                     group_id: None,
                     name: String::new(),
                     items: vec![item],
+                    collections: Default::default(),
                 }],
                 warnings: vec![],
                 better_bibtex_unknown: unknown,
@@ -1560,6 +1627,8 @@ mod tests {
                     )
                 } else if head.contains("format=versions") {
                     (200, json!({"SYNTH001":1}))
+                } else if head.contains("/collections?") {
+                    (200, json!([]))
                 } else {
                     (
                         200,
@@ -1567,11 +1636,12 @@ mod tests {
                         "title":title,"creators":[],"dateAdded":"2026-10-26T12:00:00Z","dateModified":"2026-10-26T12:00:00Z"}}]),
                     )
                 };
+                let total = if head.contains("/collections?") { 0 } else { 1 };
                 let answer = serde_json::to_vec(&answer).unwrap();
                 let _ = write!(
                     stream.get_mut(),
                     "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\n\
-                     X-Zotero-Version: 7.0.11\r\nZotero-Server-ID: invented-groups\r\nLast-Modified-Version: 1\r\nTotal-Results: 1\r\n\r\n",
+                     X-Zotero-Version: 7.0.11\r\nZotero-Server-ID: invented-groups\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
                     answer.len()
                 );
                 let _ = stream.get_mut().write_all(&answer);
@@ -1626,7 +1696,7 @@ mod tests {
         struct Switching(Vec<u64>);
         impl Transport for Switching {
             fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-                let (headers, body) = if path.contains("limit=1") {
+                let (headers, body) = if path.contains("/items/top?limit=1&") {
                     (vec![], json!([{"library":{"id":self.0.remove(0)}}]))
                 } else {
                     let headers = [
@@ -1638,7 +1708,11 @@ mod tests {
                     ];
                     (
                         headers.map(|(name, value)| (name.into(), value.into())).to_vec(),
-                        json!({}),
+                        if path.contains("/collections?") {
+                            json!([])
+                        } else {
+                            json!({})
+                        },
                     )
                 };
                 Ok(Response {
@@ -1861,6 +1935,7 @@ mod tests {
             library_id,
             group_id,
             name: String::new(),
+            collections: Default::default(),
             items: vec![closed::ClosedItem {
                 data: closed::RawItem {
                     key: "SYNTH001".into(),
@@ -2085,7 +2160,10 @@ mod tests {
     struct ItemsApi(Vec<Value>);
     impl Transport for ItemsApi {
         fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-            let body = if path.ends_with("format=versions") {
+            let collections = path.contains("/collections?");
+            let body = if collections {
+                json!([])
+            } else if path.ends_with("format=versions") {
                 Value::Object(
                     self.0
                         .iter()
@@ -2114,7 +2192,10 @@ mod tests {
                     ("X-Zotero-Version".into(), "10.0.6".into()),
                     ("Zotero-Server-ID".into(), "invented-goldens".into()),
                     ("Last-Modified-Version".into(), "1".into()),
-                    ("Total-Results".into(), self.0.len().to_string()),
+                    (
+                        "Total-Results".into(),
+                        if collections { 0 } else { self.0.len() }.to_string(),
+                    ),
                 ],
             })
         }
