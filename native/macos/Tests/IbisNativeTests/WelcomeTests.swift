@@ -32,7 +32,8 @@ final class WelcomeTests: XCTestCase {
         var applied = 0
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}) { _ in applied += 1 }
+                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {},
+                                    applied: { _ in applied += 1 })
         welcome.progress.index = 2
         welcome.showWindow(nil)
         defer { welcome.close() }
@@ -60,7 +61,7 @@ final class WelcomeTests: XCTestCase {
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}) { _ in }
+                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}, applied: { _ in })
         let window = try XCTUnwrap(welcome.window)
 
         shortcuts.beginRecording()

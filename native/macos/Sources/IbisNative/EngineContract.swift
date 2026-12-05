@@ -496,7 +496,7 @@ struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
     let identity: String?
 }
 
-enum PickerChangeFormatRequest: Encodable, Hashable, Sendable {
+enum PickerChangeFormatRequest: Codable, Hashable, Sendable {
     case remember(expected: PickerFormatScope, format: String)
     case forget(expected: PickerFormatScope)
 
@@ -504,6 +504,20 @@ enum PickerChangeFormatRequest: Encodable, Hashable, Sendable {
         case action = "action"
         case expected = "expected"
         case format = "format"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let tag = try container.decode(String.self, forKey: .action)
+        switch tag {
+        case "remember":
+            self = try .remember(expected: container.decode(PickerFormatScope.self, forKey: .expected), format: container.decode(String.self, forKey: .format))
+        case "forget":
+            self = try .forget(expected: container.decode(PickerFormatScope.self, forKey: .expected))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .action, in: container,
+                                                  debugDescription: "Unknown PickerChangeFormatRequest tag: \(tag)")
+        }
     }
 
     func encode(to encoder: Encoder) throws {

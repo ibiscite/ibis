@@ -28,13 +28,13 @@ function type(shape) {
   }
 }
 
-function declaration(name, shape) {
+function declaration(name, shape, decodable) {
   switch (shape.kind) {
     case "enum": {
       const cases = shape.values.map((wire) => `    case ${fieldName(wire)} = ${JSON.stringify(wire)}`);
       return `enum ${name}: String, Codable, Hashable, Sendable {\n${cases.join("\n")}\n}`;
     }
-    case "union": return taggedUnion(name, shape);
+    case "union": return taggedUnion(name, shape, decodable);
     case "record": {
       const fields = shape.fields.map(({ wire, type: field }) =>
         ({ wire, name: fieldName(wire), line: `    let ${fieldName(wire)}: ${type(field)}` }));
@@ -77,8 +77,8 @@ function scalarCases(name, kinds) {
   ].join("\n");
 }
 
-// An internally tagged enum: requests only, so encode.
-function taggedUnion(name, { tag, variants }) {
+// An internally tagged enum can also be carried inside a reply.
+function taggedUnion(name, { tag, variants }, decodable) {
   const keys = new Map([[tag, fieldName(tag)]]);
   const cases = variants.map(({ wire, fields }) => {
     for (const field of fields) keys.set(field.wire, fieldName(field.wire));
@@ -95,12 +95,34 @@ function taggedUnion(name, { tag, variants }) {
       : `            try container.encode(${field.name}, forKey: .${field.name})`),
   ].join("\n"));
   return [
-    `enum ${name}: Encodable, Hashable, Sendable {`,
+    `enum ${name}: ${decodable ? "Codable" : "Encodable"}, Hashable, Sendable {`,
     ...lines,
     "",
     "    private enum CodingKeys: String, CodingKey {",
     ...[...keys].map(([wire, key]) => `        case ${key} = ${JSON.stringify(wire)}`),
     "    }",
+    ...(decodable ? [
+      "",
+      "    init(from decoder: Decoder) throws {",
+      "        let container = try decoder.container(keyedBy: CodingKeys.self)",
+      `        let tag = try container.decode(String.self, forKey: .${fieldName(tag)})`,
+      "        switch tag {",
+      ...cases.flatMap(({ wire, name, fields }) => {
+        const values = fields.map(({ name, type }) => {
+          const optional = type.endsWith("?");
+          const read = optional ? "decodeIfPresent" : "decode";
+          const valueType = optional ? type.slice(0, -1) : type;
+          return `${name}: container.${read}(${valueType}.self, forKey: .${name})`;
+        });
+        const value = values.length ? `try .${name}(${values.join(", ")})` : `.${name}`;
+        return [`        case ${JSON.stringify(wire)}:`, `            self = ${value}`];
+      }),
+      "        default:",
+      `            throw DecodingError.dataCorruptedError(forKey: .${fieldName(tag)}, in: container,`,
+      `                                                  debugDescription: "Unknown ${name} tag: \\(tag)")`,
+      "        }",
+      "    }",
+    ] : []),
     "",
     "    func encode(to encoder: Encoder) throws {",
     "        var container = encoder.container(keyedBy: CodingKeys.self)",
@@ -114,6 +136,9 @@ function taggedUnion(name, { tag, variants }) {
 
 export function swiftBindings(schemas) {
   const { methods, types } = contractShapes(schemas);
+  // A reply or refusal schema includes its nested types in $defs.
+  const replyTypes = new Set(schemas.flatMap(({ result, error }) =>
+    [result, error].flatMap(({ title, $defs }) => [title, ...Object.keys($defs ?? {})])));
   const calls = methods.map(({ method, turn, docs, params, result }) => {
     // Named for the method, so a request type can be named for what it holds.
     const name = `${method.split("/").map((part) => camel(part[0].toUpperCase() + part.slice(1))).join("")}Method`;
@@ -131,7 +156,7 @@ export function swiftBindings(schemas) {
     "protocol PickerRPC {\n    static var name: String { get }\n    associatedtype Parameters: Encodable\n    associatedtype Reply: Decodable\n}",
     "/// A method that only reads, or opens again: safe to send again after a reconnect.\nprotocol ReconnectableRPC: PickerRPC {}",
     ...calls,
-    ...types.map(({ name, shape }) => declaration(name, shape)),
+    ...types.map(({ name, shape }) => declaration(name, shape, replyTypes.has(name))),
     "",
   ].join("\n\n");
 }
