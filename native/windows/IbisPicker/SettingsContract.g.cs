@@ -403,6 +403,31 @@ internal static partial class SettingsDeclaration {
             [
                 new SettingsGroup(
                     null,
+                    "online",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.OnlineActions),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-online-actions-help",
+                            "settings-online-actions-help",
+                            SettingsRowId.OnlineActions,
+                            "settings-online-actions",
+                            ["settings-online-actions-words"]
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.Permissions,
+            "Permissions",
+            "settings-permissions"
+        ),
+        new SettingsPage(
+            [
+                new SettingsGroup(
+                    null,
                     "picker",
                     [
                         new SettingsRow(
@@ -609,7 +634,11 @@ internal static partial class SettingsDeclaration {
             ["settings-key-notice-action"] = "Notice Action",
             ["settings-key-words"] = "shortcut key keyboard hotkey accelerator binding",
             ["settings-look"] = "Appearance",
+            ["settings-online-actions"] = "Online actions",
+            ["settings-online-actions-help"] = "Send only the DOI, PMID, or link needed when you ask.",
+            ["settings-online-actions-words"] = "privacy internet network PubMed Crossref Wayback retraction lookup check links archive",
             ["settings-paste-words"] = "paste copy clipboard Enter",
+            ["settings-permissions"] = "Permissions",
             ["settings-picker-keys"] = "In the picker",
             ["settings-row-authors"] = "Show authors",
             ["settings-row-authors-line"] = "Each result names who wrote it under its title.",

@@ -10,6 +10,7 @@ use ibis_core::syntax::marker::{self, Found};
 
 mod archive;
 mod docx;
+mod links;
 mod odt;
 mod xml;
 
@@ -55,13 +56,12 @@ struct Edits {
 }
 
 /// Every paragraph of the document, the body's first and in order.
-fn paragraphs(bytes: &[u8]) -> Result<(Kind, Vec<Paragraph>), Refusal> {
-    let mut archive = archive::Archive::open(bytes)?;
-    let kind = kind(&mut archive)?;
+fn paragraphs(archive: &mut archive::Archive<'_>) -> Result<(Kind, Vec<Paragraph>), Refusal> {
+    let kind = kind(archive)?;
     let mut frames = xml::Frames::default();
     match kind {
-        Kind::Docx => docx::scan(&mut archive, &mut frames)?,
-        Kind::Odt => odt::scan(&mut archive, &mut frames)?,
+        Kind::Docx => docx::scan(archive, &mut frames)?,
+        Kind::Odt => odt::scan(archive, &mut frames)?,
     }
     Ok((kind, frames.paragraphs))
 }
@@ -75,12 +75,14 @@ struct Read {
     bibliography: Option<usize>,
 }
 
-fn read(bytes: &[u8]) -> Result<Read, Refusal> {
-    let (kind, paragraphs) = paragraphs(bytes)?;
+fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
+    let mut archive = archive::Archive::open(bytes)?;
+    let (kind, paragraphs) = paragraphs(&mut archive)?;
     let mut read = Read {
         paragraphs: Vec::new(),
         scan: OfficeScan {
             kind,
+            links: Default::default(),
             citations: Vec::new(),
             problems: Vec::new(),
             left: Vec::new(),
@@ -89,6 +91,9 @@ fn read(bytes: &[u8]) -> Result<Read, Refusal> {
         spans: Vec::new(),
         bibliography: None,
     };
+    if online_links {
+        links::read(&mut archive, kind, &mut read.scan.links)?;
+    }
     let mut markers_left = super::MAX_CITATIONS;
     let mut references_left = super::MAX_CITATIONS;
     let mut counts = std::collections::BTreeMap::<Part, usize>::new();
@@ -115,6 +120,9 @@ fn read(bytes: &[u8]) -> Result<Read, Refusal> {
                 },
             }
         };
+        if online_links && matches!(paragraph.part, Part::Body | Part::Note | Part::Header) {
+            read.scan.links.text(&paragraph.text)?;
+        }
         if paragraph.part == Part::Hidden {
             continue;
         }
@@ -170,7 +178,11 @@ fn read(bytes: &[u8]) -> Result<Read, Refusal> {
 /// What the parent sees of the document: its kind, body citations, problems
 /// and markers left outside the body.
 pub(super) fn scan(bytes: &[u8]) -> Result<OfficeScan, Refusal> {
-    read(bytes).map(|read| read.scan)
+    read(bytes, false).map(|read| read.scan)
+}
+
+pub(super) fn scan_links(bytes: &[u8]) -> Result<OfficeScan, Refusal> {
+    read(bytes, true).map(|read| read.scan)
 }
 
 /// The document with each body citation, in order, replaced by `citations`
@@ -181,7 +193,7 @@ pub(super) fn write(
     entries: &[DocumentEntry],
     hanging_indent: bool,
 ) -> Result<Vec<u8>, Refusal> {
-    let read = read(bytes)?;
+    let read = read(bytes, false)?;
     if !read.scan.problems.is_empty() || read.spans.len() != citations.len() || citations.is_empty() {
         return Err(Refusal::Mismatch);
     }
@@ -220,7 +232,7 @@ fn apply(bytes: &[u8], kind: Kind, paragraphs: &[Paragraph], edits: &Edits) -> R
 /// [`apply`] after reading `bytes`: for tests of the writer alone.
 #[cfg(test)]
 fn write_edits(bytes: &[u8], edits: &Edits) -> Result<Vec<u8>, Refusal> {
-    let (kind, paragraphs) = paragraphs(bytes)?;
+    let (kind, paragraphs) = paragraphs(&mut archive::Archive::open(bytes)?)?;
     apply(bytes, kind, &paragraphs, edits)
 }
 

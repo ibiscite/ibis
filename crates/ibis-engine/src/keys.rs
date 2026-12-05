@@ -192,6 +192,8 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Settings => &["Control+,"],
         Actions if mac => &["Command+k"],
         Actions => &["Control+k"],
+        LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink | AddLookupBibtex
+        | AddLookupZotero | UndoLookup | CopyOnlineResult => &[],
         RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library | Practice => {
             &[]
         }
@@ -237,6 +239,15 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         Copy => "picker-native-copy-citation",
         Deliver => "settings-key-deliver",
         Practice => "setup-samples",
+        LookupOnline => "picker-online-lookup",
+        RetractionCheck => "picker-online-retraction",
+        DeadLinkCheck => "picker-online-dead-link",
+        ArchiveLink => "picker-online-archive",
+        SaveArchiveLink => "picker-online-save",
+        AddLookupBibtex => "picker-online-bibtex",
+        AddLookupZotero => "picker-online-zotero",
+        UndoLookup => "picker-online-undo",
+        CopyOnlineResult => "picker-online-copy",
     }
 }
 

@@ -76,7 +76,10 @@ public sealed partial class PickerWindow
             PickerActionId.Format => FormatChooser.IsEnabled,
             PickerActionId.ClearSearch => Search.IsEnabled && Search.Text.Length != 0,
             PickerActionId.Undo or PickerActionId.StartOver => Search.IsEnabled,
-            PickerActionId.DismissNotice => notice?.Prompt is not null,
+            PickerActionId.DismissNotice => notice?.Prompt is not null || notice?.Kind == PickerNoticeKind.OnlineResult,
+            PickerActionId.LookupOnline or PickerActionId.RetractionCheck or PickerActionId.DeadLinkCheck
+                or PickerActionId.ArchiveLink or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex
+                or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
             _ => false,
         };
     }
@@ -122,6 +125,24 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.StartOver:
                 SubmitAct(new PickerIntentStartOver());
+                break;
+            case PickerActionId.LookupOnline:
+            case PickerActionId.RetractionCheck:
+            case PickerActionId.DeadLinkCheck:
+            case PickerActionId.ArchiveLink:
+            case PickerActionId.SaveArchiveLink:
+            case PickerActionId.AddLookupBibtex:
+            case PickerActionId.AddLookupZotero:
+            case PickerActionId.UndoLookup:
+                SubmitAct(new PickerIntentOnline(id));
+                break;
+            case PickerActionId.CopyOnlineResult:
+                if (notice is { Kind: PickerNoticeKind.OnlineResult } result)
+                {
+                    var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                    data.SetText(result.Text);
+                    Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+                }
                 break;
             case PickerActionId.DismissNotice:
                 if (notice is { } dismissed)
@@ -271,7 +292,9 @@ public sealed partial class PickerWindow
 
     private void DismissNotice(PickerNotice shown)
     {
-        if (shown.Prompt is { } prompt)
+        if (shown.Kind == PickerNoticeKind.OnlineResult)
+            SubmitAct(new PickerIntentDismissOnlineResult());
+        else if (shown.Prompt is { } prompt)
             SubmitAct(new PickerIntentNoticeFeedback(NoticeFeedback.Dismissed, shown.Opening, prompt));
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);

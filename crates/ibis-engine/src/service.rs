@@ -246,6 +246,12 @@ pub enum Reply {
     Styles(StylesResult),
     Outputs(crate::outputs::OutputsResult),
     Schema(Vec<answers::MethodSchema>),
+    Lookup(crate::online::LookupResult),
+    Added(crate::online::Added),
+    Undone(crate::online::Undone),
+    Retractions(crate::online::RetractionResult),
+    Links(crate::online::LinkResult),
+    Archive(crate::online::ArchiveResult),
 }
 impl DispatchResult<health::Checked<CitationResult>> {
     pub fn citation(
@@ -401,6 +407,9 @@ pub struct Engine {
     external_sources: Arc<BTreeMap<String, std::path::PathBuf>>,
     source_directory: Option<std::path::PathBuf>,
     attachment_text_outside_library: bool,
+    online_settings: Option<std::path::PathBuf>,
+    #[cfg(test)]
+    pub(crate) online_test_http: Option<Arc<crate::online::http::Http>>,
 }
 impl Engine {
     /// Connections with different selections can reuse the same immutable file records.
@@ -414,6 +423,42 @@ impl Engine {
             Snapshot::new(vec![]).map_err(|_| error(ErrorCode::Internal))?,
         )))
     }
+    /// Choose the local settings profile that controls explicit online requests.
+    pub fn with_online_settings(mut self, path: std::path::PathBuf) -> Self {
+        self.online_settings = Some(path);
+        self
+    }
+
+    /// Check the current, usable setting at the point of a request.
+    pub fn online_actions_enabled(&self) -> bool {
+        self.online_settings.as_deref().is_some_and(|path| {
+            crate::settings::load(path)
+                .cites()
+                .is_ok_and(|settings| settings.portable.online_actions())
+        })
+    }
+
+    pub(crate) fn online_permission(&self, cancel: &Cancellation) -> Result<&std::path::Path, EngineError> {
+        cancel.check()?;
+        self.online_settings
+            .as_deref()
+            .filter(|_| self.online_actions_enabled())
+            .ok_or_else(crate::online::off)
+    }
+
+    pub fn check_online_actions(&self, cancel: &Cancellation) -> Result<(), EngineError> {
+        self.online_permission(cancel).map(|_| ())
+    }
+
+    pub(crate) fn online_http(&self, cancel: &Cancellation) -> Result<&crate::online::http::Http, EngineError> {
+        self.online_permission(cancel)?;
+        #[cfg(test)]
+        if let Some(http) = &self.online_test_http {
+            return Ok(http);
+        }
+        Ok(crate::online::http::Http::shared())
+    }
+
     /// One-shot callers read files without installing background watches.
     pub fn without_file_watches(mut self) -> Self {
         self.watch_files = false;
@@ -501,6 +546,9 @@ impl Engine {
             external_sources: Arc::default(),
             source_directory: None,
             attachment_text_outside_library: false,
+            online_settings: None,
+            #[cfg(test)]
+            online_test_http: None,
         }
     }
     /// An isolated IPv4-loopback transport for synthetic clients.

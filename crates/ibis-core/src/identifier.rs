@@ -192,6 +192,29 @@ fn with_equivalents(mut ids: Vec<Identifier>) -> Vec<Identifier> {
     ids
 }
 
+/// A DOI suitable for an explicit public request. In a DOI resolver URL,
+/// query and fragment parameters belong to the URL, not to the identifier.
+pub fn public_doi(text: &str) -> Option<String> {
+    let text = text.trim();
+    let mut link = url::Url::parse(text).ok();
+    let text = if let Some(link) = link.as_mut().filter(|link| {
+        matches!(link.scheme(), "http" | "https") && matches!(link.host_str(), Some("doi.org" | "dx.doi.org"))
+    }) {
+        if !link.username().is_empty() || link.password().is_some() {
+            return None;
+        }
+        link.set_query(None);
+        link.set_fragment(None);
+        link.as_str()
+    } else {
+        text
+    };
+    let Identifier::Doi(doi) = parse_query(text)? else {
+        return None;
+    };
+    crate::citable::DoiLink::new(&doi).map(|doi| doi.identifier().to_owned())
+}
+
 /// The work DOI declared in the record's DOI field. A DOI the privacy
 /// projection refuses is no DOI: it never leaves.
 pub fn record_doi(record: &crate::contract::Record) -> Option<String> {

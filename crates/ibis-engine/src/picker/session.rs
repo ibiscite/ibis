@@ -13,6 +13,7 @@ use super::actions::ScreenInput;
 use super::{PickerChoices, PickerOpening};
 
 mod notice;
+mod online;
 pub use notice::NoticeMemory;
 use notice::{NoticeCandidates, NoticeOpening};
 
@@ -66,6 +67,7 @@ pub struct PickerSession {
     notice_prompt: Option<NoticePrompt>,
     removal_notice: Option<(Instant, String)>,
     choices: PickerChoices,
+    online: online::Online,
 }
 
 impl PickerSession {
@@ -306,10 +308,13 @@ impl PickerSession {
                 }
                 self.notice_memory.record(prompt, feedback);
             }
+            Online { command } => self.run_online(engine, command)?,
+            DismissOnlineResult => self.online.dismiss(),
             Type { query } => {
                 if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
                 }
+                self.online.dismiss();
                 self.query = query;
                 self.search(engine)?;
             }
@@ -780,7 +785,7 @@ impl PickerSession {
                 ))
             })
             .flatten();
-        let mut notice = self
+        let notice = self
             .notice_opening
             .choose(
                 NoticeCandidates {
@@ -797,11 +802,12 @@ impl PickerSession {
                 &self.notice_memory,
             )
             .or(reload);
+        let mut notice = self.online.notice().or(notice);
         if let Some(notice) = notice.as_mut() {
             notice.opening = self.notice_generation;
             notice::resolve_action_label(notice, language);
         }
-        let screen = ScreenInput {
+        let mut screen = ScreenInput {
             language,
             library: self.opening.library.as_ref(),
             library_problem: self.opening.problem.as_ref().or(self.problem.as_ref()),
@@ -834,6 +840,7 @@ impl PickerSession {
             text_size: self.choices.text_size,
         }
         .screen();
+        screen.actions.extend(self.online_actions(engine));
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         PickerState {
             revision: self.revision,

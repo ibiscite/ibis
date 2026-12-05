@@ -744,3 +744,42 @@ fn prompts_offer_cite_and_check_with_completed_arguments() {
         (&json!(["latex"]), &json!(false))
     );
 }
+
+#[test]
+fn online_tools_follow_the_engine_switch_and_archive_save_needs_write_permission() {
+    let (dir, engine) = engine();
+    let path = dir.path().join("settings.json");
+    let engine = engine.with_online_settings(path.clone());
+    let list = || {
+        handle(&engine, &modern(8, "tools/list", json!({}))).unwrap()["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    assert!(!list().iter().any(|tool| tool["name"] == "lookup"));
+    let refused = tool(&engine, "lookup", json!({"identifier":"10.5555/invented"}));
+    assert_eq!(refused["isError"], true);
+    assert!(
+        refused["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Online actions are off")
+    );
+
+    std::fs::write(path, r#"{"online_actions":true}"#).unwrap();
+    let tools = list();
+    assert!(
+        tools
+            .iter()
+            .any(|tool| tool["name"] == "lookup" && tool["annotations"]["openWorldHint"] == true)
+    );
+    assert!(!tools.iter().any(|tool| tool["name"] == "add_lookup"));
+    let refused = tool(&engine, "archive_link", json!({"url":"http://127.0.0.1:9","save":true}));
+    assert_eq!(refused["isError"], true);
+    assert!(
+        refused["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("--allow-writes")
+    );
+}

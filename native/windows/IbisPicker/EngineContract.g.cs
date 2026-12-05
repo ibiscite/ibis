@@ -538,12 +538,18 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlineZotero, OnlineBib, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
     internal static ErrorReason? Parse(string? wire) => wire switch
     {
+        "online-actions-off" => ErrorReason.OnlineActionsOff,
+        "online-service" => ErrorReason.OnlineService,
+        "online-not-found" => ErrorReason.OnlineNotFound,
+        "online-input" => ErrorReason.OnlineInput,
+        "online-zotero" => ErrorReason.OnlineZotero,
+        "online-bib" => ErrorReason.OnlineBib,
         "strict-citation" => ErrorReason.StrictCitation,
         "unknown-style" => ErrorReason.UnknownStyle,
         "unknown-output" => ErrorReason.UnknownOutput,
@@ -597,6 +603,12 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 
     internal static string Wire(ErrorReason value) => value switch
     {
+        ErrorReason.OnlineActionsOff => "online-actions-off",
+        ErrorReason.OnlineService => "online-service",
+        ErrorReason.OnlineNotFound => "online-not-found",
+        ErrorReason.OnlineInput => "online-input",
+        ErrorReason.OnlineZotero => "online-zotero",
+        ErrorReason.OnlineBib => "online-bib",
         ErrorReason.StrictCitation => "strict-citation",
         ErrorReason.UnknownStyle => "unknown-style",
         ErrorReason.UnknownOutput => "unknown-output",
@@ -939,7 +951,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, Practice, FocusFooter, AllowPaste }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, Practice, FocusFooter, AllowPaste, LookupOnline, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -970,6 +982,15 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "practice" => PickerActionId.Practice,
         "focus-footer" => PickerActionId.FocusFooter,
         "allow-paste" => PickerActionId.AllowPaste,
+        "lookup-online" => PickerActionId.LookupOnline,
+        "retraction-check" => PickerActionId.RetractionCheck,
+        "dead-link-check" => PickerActionId.DeadLinkCheck,
+        "archive-link" => PickerActionId.ArchiveLink,
+        "save-archive-link" => PickerActionId.SaveArchiveLink,
+        "add-lookup-bibtex" => PickerActionId.AddLookupBibtex,
+        "add-lookup-zotero" => PickerActionId.AddLookupZotero,
+        "undo-lookup" => PickerActionId.UndoLookup,
+        "copy-online-result" => PickerActionId.CopyOnlineResult,
         _ => null,
     };
 
@@ -1000,6 +1021,15 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.Practice => "practice",
         PickerActionId.FocusFooter => "focus-footer",
         PickerActionId.AllowPaste => "allow-paste",
+        PickerActionId.LookupOnline => "lookup-online",
+        PickerActionId.RetractionCheck => "retraction-check",
+        PickerActionId.DeadLinkCheck => "dead-link-check",
+        PickerActionId.ArchiveLink => "archive-link",
+        PickerActionId.SaveArchiveLink => "save-archive-link",
+        PickerActionId.AddLookupBibtex => "add-lookup-bibtex",
+        PickerActionId.AddLookupZotero => "add-lookup-zotero",
+        PickerActionId.UndoLookup => "undo-lookup",
+        PickerActionId.CopyOnlineResult => "copy-online-result",
         _ => throw new JsonException($"Unknown PickerActionId {value}"),
     };
 
@@ -1171,6 +1201,8 @@ public sealed partial record PickerFormsRequest(
 [JsonDerivedType(typeof(PickerIntentKeepOrder), "keep-order")]
 [JsonDerivedType(typeof(PickerIntentUseFormat), "use-format")]
 [JsonDerivedType(typeof(PickerIntentUndo), "undo")]
+[JsonDerivedType(typeof(PickerIntentOnline), "online")]
+[JsonDerivedType(typeof(PickerIntentDismissOnlineResult), "dismiss-online-result")]
 [JsonDerivedType(typeof(PickerIntentClearSearch), "clear-search")]
 [JsonDerivedType(typeof(PickerIntentNoticeContext), "notice-context")]
 [JsonDerivedType(typeof(PickerIntentPresentation), "presentation")]
@@ -1200,6 +1232,9 @@ public sealed partial record PickerIntentKeepOrder(
 public sealed partial record PickerIntentUseFormat(
     [property: JsonPropertyName("id")] string? Id = null) : PickerIntent;
 public sealed partial record PickerIntentUndo : PickerIntent;
+public sealed partial record PickerIntentOnline(
+    [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command) : PickerIntent;
+public sealed partial record PickerIntentDismissOnlineResult : PickerIntent;
 public sealed partial record PickerIntentClearSearch : PickerIntent;
 public sealed partial record PickerIntentNoticeContext(
     [property: JsonPropertyName("offers"), JsonRequired] NoticePrompt[] Offers,
@@ -1335,12 +1370,13 @@ internal sealed class PickerNoticeCopyReasonConverter : JsonConverter<PickerNoti
 }
 
 [JsonConverter(typeof(PickerNoticeKindConverter))]
-public enum PickerNoticeKind { Problem, Removal, Copy, ResumedDraft, Offer, Tip }
+public enum PickerNoticeKind { OnlineResult, Problem, Removal, Copy, ResumedDraft, Offer, Tip }
 
 internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind>
 {
     internal static PickerNoticeKind? Parse(string? wire) => wire switch
     {
+        "online-result" => PickerNoticeKind.OnlineResult,
         "problem" => PickerNoticeKind.Problem,
         "removal" => PickerNoticeKind.Removal,
         "copy" => PickerNoticeKind.Copy,
@@ -1352,6 +1388,7 @@ internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind
 
     internal static string Wire(PickerNoticeKind value) => value switch
     {
+        PickerNoticeKind.OnlineResult => "online-result",
         PickerNoticeKind.Problem => "problem",
         PickerNoticeKind.Removal => "removal",
         PickerNoticeKind.Copy => "copy",
@@ -1860,7 +1897,7 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 }
 
 [JsonConverter(typeof(SettingsPreferenceConverter))]
-public enum SettingsPreference { Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, Paste, GiveBackClipboard }
+public enum SettingsPreference { Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, Paste, OnlineActions, GiveBackClipboard }
 
 internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
 {
@@ -1873,6 +1910,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         "row_year" => SettingsPreference.RowYear,
         "row_venue" => SettingsPreference.RowVenue,
         "paste" => SettingsPreference.Paste,
+        "online_actions" => SettingsPreference.OnlineActions,
         "give_back_clipboard" => SettingsPreference.GiveBackClipboard,
         _ => null,
     };
@@ -1886,6 +1924,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         SettingsPreference.RowYear => "row_year",
         SettingsPreference.RowVenue => "row_venue",
         SettingsPreference.Paste => "paste",
+        SettingsPreference.OnlineActions => "online_actions",
         SettingsPreference.GiveBackClipboard => "give_back_clipboard",
         _ => throw new JsonException($"Unknown SettingsPreference {value}"),
     };
@@ -1901,6 +1940,7 @@ public sealed partial record SettingsPreferences(
     [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
     [property: JsonPropertyName("give_back_clipboard"), JsonRequired] bool GiveBackClipboard,
+    [property: JsonPropertyName("online_actions"), JsonRequired] bool OnlineActions,
     [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
     [property: JsonPropertyName("row_authors"), JsonRequired] bool RowAuthors,
     [property: JsonPropertyName("row_venue"), JsonRequired] bool RowVenue,
@@ -1927,7 +1967,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SettingsFile, ResetSettings, OpenPicker, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, OnlineActions, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SettingsFile, ResetSettings, OpenPicker, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -1935,6 +1975,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
     {
         "shortcut" => SettingsRowId.Shortcut,
         "paste" => SettingsRowId.Paste,
+        "online-actions" => SettingsRowId.OnlineActions,
         "give-back-clipboard" => SettingsRowId.GiveBackClipboard,
         "paste-access" => SettingsRowId.PasteAccess,
         "login-item" => SettingsRowId.LoginItem,
@@ -1978,6 +2019,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
     {
         SettingsRowId.Shortcut => "shortcut",
         SettingsRowId.Paste => "paste",
+        SettingsRowId.OnlineActions => "online-actions",
         SettingsRowId.GiveBackClipboard => "give-back-clipboard",
         SettingsRowId.PasteAccess => "paste-access",
         SettingsRowId.LoginItem => "login-item",

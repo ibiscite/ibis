@@ -341,6 +341,29 @@ pub enum PickerActionId {
     Practice,
     FocusFooter,
     AllowPaste,
+    LookupOnline,
+    RetractionCheck,
+    DeadLinkCheck,
+    ArchiveLink,
+    SaveArchiveLink,
+    AddLookupBibtex,
+    AddLookupZotero,
+    UndoLookup,
+    CopyOnlineResult,
+}
+
+impl PickerActionId {
+    pub const ONLINE: [Self; 9] = [
+        Self::LookupOnline,
+        Self::RetractionCheck,
+        Self::DeadLinkCheck,
+        Self::ArchiveLink,
+        Self::SaveArchiveLink,
+        Self::AddLookupBibtex,
+        Self::AddLookupZotero,
+        Self::UndoLookup,
+        Self::CopyOnlineResult,
+    ];
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -437,6 +460,11 @@ pub enum PickerIntent {
         id: Option<String>,
     },
     Undo,
+    /// Run an explicitly selected online action on the current query or reference.
+    Online {
+        command: PickerActionId,
+    },
+    DismissOnlineResult,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
     /// Notice offers and delivery history supplied by the shell.
@@ -510,6 +538,7 @@ pub struct PickerNotice {
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerNoticeKind {
+    OnlineResult,
     Problem,
     Removal,
     Copy,

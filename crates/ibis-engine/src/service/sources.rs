@@ -284,6 +284,9 @@ impl Engine {
             external_sources: self.external_sources.clone(),
             source_directory: self.source_directory.clone(),
             attachment_text_outside_library: self.attachment_text_outside_library,
+            online_settings: self.online_settings.clone(),
+            #[cfg(test)]
+            online_test_http: self.online_test_http.clone(),
         };
         let mut expected = base;
         let mut retirement_error = None;

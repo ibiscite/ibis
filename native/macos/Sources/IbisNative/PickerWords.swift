@@ -246,6 +246,9 @@ enum PickerWord {
     case settingsKeyNoticeAction
     case settingsKeyWords
     case settingsLook
+    case settingsOnlineActions
+    case settingsOnlineActionsHelp
+    case settingsOnlineActionsWords
     case settingsPasteAccessLine
     case settingsPasteWords
     case settingsPermissionWords
@@ -551,6 +554,9 @@ enum PickerWords {
             .settingsKeyNoticeAction: "Notice Action",
             .settingsKeyWords: "shortcut key keyboard hotkey accelerator binding",
             .settingsLook: "Appearance",
+            .settingsOnlineActions: "Online actions",
+            .settingsOnlineActionsHelp: "Send only the DOI, PMID, or link needed when you ask.",
+            .settingsOnlineActionsWords: "privacy internet network PubMed Crossref Wayback retraction lookup check links archive",
             .settingsPasteAccessLine: "Lets Ibis press ⌘V in the app you came from.",
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsPermissionWords: "permission accessibility privacy security allow access",

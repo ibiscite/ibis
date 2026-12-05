@@ -76,6 +76,7 @@ pub enum Turn {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
+    Online(PickerActionId),
     Copy(Preview, String),
 }
 
@@ -134,6 +135,7 @@ impl Stream {
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
             Turn::Move(step) => self.act(&PickerIntent::Move { step }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
+            Turn::Online(command) => self.act(&PickerIntent::Online { command }),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::Copy(preview, delivery) => {
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {

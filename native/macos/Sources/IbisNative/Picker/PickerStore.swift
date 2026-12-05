@@ -260,6 +260,11 @@ final class PickerStore: ObservableObject {
     }
 
     func dismissNotice(_ notice: PickerNotice) {
+        if notice.kind == .onlineResult {
+            send(.dismissOnlineResult)
+            restoreSearchFocus()
+            return
+        }
         guard let prompt = notice.prompt else { return }
         send(.noticeFeedback(feedback: .dismissed, opening: notice.opening, prompt: prompt))
         restoreSearchFocus()
