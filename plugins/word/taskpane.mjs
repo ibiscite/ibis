@@ -144,6 +144,14 @@ export function mountPane(page, office, word, host, platform) {
   }
   const officeTheme = office.context?.officeTheme;
   applyTheme(officeTheme);
+  // Word for Windows updates officeTheme without raising OfficeThemeChanged,
+  // so look again when the pane gains focus and every few seconds.
+  if (officeTheme) {
+    const again = () => applyTheme(office.context.officeTheme);
+    page.defaultView?.addEventListener("focus", again);
+    page.addEventListener?.("visibilitychange", again);
+    page.defaultView?.setInterval(again, 2000);
+  }
   const themeChanged = office.EventType?.OfficeThemeChanged;
   if (officeTheme && themeChanged) {
     try {
