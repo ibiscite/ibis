@@ -1,5 +1,6 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
 using Windows.Graphics;
@@ -21,7 +22,10 @@ public sealed partial class PickerWindow
     private bool shortcutRegistered;
     private NotificationArea? notificationArea;
     private CancellationTokenSource? screenSearch;
-    private string? pendingScreenQuery;
+    private string[]? pendingScreenLines;
+    private bool offerCopiedScreenshot;
+    private readonly Button copiedScreenshotAction = new();
+    private CancellationTokenSource? screenReading;
     private nint targetWindow;
 
     private nint Handle => WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -74,9 +78,9 @@ public sealed partial class PickerWindow
             Search.Focus(FocusState.Programmatic);
     }
 
-    private void PresentPopup(nint foreground, string? screenQuery = null)
+    private void PresentPopup(nint foreground, string[]? screenLines = null)
     {
-        pendingScreenQuery = screenQuery;
+        pendingScreenLines = screenLines;
         targetWindow = foreground;
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
@@ -108,19 +112,19 @@ public sealed partial class PickerWindow
         screenSearch = request;
         try
         {
-            string? query = await ScreenSnip.ReadAsync(Handle, request.Token);
+            string[]? lines = await ScreenSnip.ReadAsync(Handle, request.Token);
             if (request.IsCancellationRequested)
                 return;
 
             screenSearch = null;
-            if (query is null)
+            if (lines is null)
             {
                 NativePaste.Hidden();
                 return;
             }
 
             capture = captured;
-            PresentPopup(sourceWindow, query);
+            PresentPopup(sourceWindow, lines);
             ActivateScreenResult(sourceWindow);
             if (!opening)
                 FocusPicker();
@@ -128,6 +132,62 @@ public sealed partial class PickerWindow
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
         }
+        catch (ScreenSnip.UnavailableException)
+        {
+            // Without the overlay, offer the screenshot the person copies themselves.
+            screenSearch = null;
+            capture = captured;
+            offerCopiedScreenshot = true;
+            PresentPopup(sourceWindow);
+            ActivateScreenResult(sourceWindow);
+            if (!opening)
+                FocusPicker();
+        }
+    }
+
+    private void OfferCopiedScreenshot()
+    {
+        copiedScreenshotAction.Content = SettingsDeclaration.Text("useCopiedScreenshot");
+        SetNoticeBar(SettingsDeclaration.Text("snipUnavailable"), InfoBarSeverity.Informational, copiedScreenshotAction);
+    }
+
+    /// <summary>Reads the clipboard's screenshot only now that the person picked it. Escape cancels.</summary>
+    private async void UseCopiedScreenshot()
+    {
+        if (screenReading is not null || !Search.IsEnabled || closing.IsCancellationRequested)
+            return;
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        screenReading = reading;
+        SetNoticeBar(null);
+        SetStatus(SettingsDeclaration.Text("readingScreenText"));
+        try
+        {
+            string[]? lines = await ScreenSnip.ReadCopiedAsync(reading.Token);
+            if (reading.IsCancellationRequested)
+                return;
+            screenReading = null;
+            // No screenshot reads as no text, which the engine reports.
+            pendingScreenLines = lines ?? [];
+            ApplyScreenText();
+        }
+        catch (OperationCanceledException) when (reading.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (screenReading == reading)
+                screenReading = null;
+        }
+    }
+
+    private bool CancelScreenReading()
+    {
+        if (screenReading is not { } reading)
+            return false;
+        screenReading = null;
+        reading.Cancel();
+        SetStatus(shownState?.CountLabel ?? "");
+        return true;
     }
 
     private void ActivateScreenResult(nint sourceWindow)

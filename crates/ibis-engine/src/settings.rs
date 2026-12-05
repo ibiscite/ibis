@@ -965,28 +965,42 @@ fn settings_json(settings: &Settings) -> Result<Vec<u8>, SettingsError> {
 
 fn write_editor_schema(path: &Path) -> Result<(), SettingsError> {
     static SCHEMA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    let schema = SCHEMA.get_or_init(|| {
+    let schema = if let Some(cached) = SCHEMA.get() {
+        cached
+    } else {
         let mut schema = schemars::schema_for!(Settings);
-        let fields = schema.as_object_mut().unwrap()["properties"].as_object_mut().unwrap();
+        let fields = schema
+            .as_object_mut()
+            .and_then(|root| root.get_mut("properties"))
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| SettingsError::Invalid("settings schema has no properties".into()))?;
         fields.insert("$schema".into(), serde_json::json!({ "type": "string" }));
+        let mut describe = |field: &str, id: &str| {
+            let property = fields
+                .get_mut(field)
+                .and_then(Value::as_object_mut)
+                .ok_or_else(|| SettingsError::Invalid(format!("settings schema has no {field} property")))?;
+            let description = crate::catalogue::text(id, None, &[]).unwrap_or_default();
+            property.insert("description".into(), Value::from(description));
+            Ok::<_, SettingsError>(())
+        };
         macro_rules! describe_preferences {
             ($($variant:ident $field:ident: $type:ty,)*) => {
                 $(
-                    fields.get_mut(stringify!($field)).unwrap()["description"] = Value::from(
-                        crate::catalogue::text(declaration::help_line_id(
-                            ibis_core::contract::settings::Preference::$variant
-                        ), None, &[]).unwrap_or_default()
-                    );
+                    describe(stringify!($field), declaration::help_line_id(
+                        ibis_core::contract::settings::Preference::$variant
+                    ))?;
                 )*
             };
         }
         ibis_core::preference_table!(describe_preferences);
-        fields.get_mut("shortcut").unwrap()["description"] =
-            Value::from(crate::catalogue::text(declaration::shortcut_help_line_id(), None, &[]).unwrap_or_default());
-        fields.get_mut("library").unwrap()["description"] =
-            Value::from(crate::catalogue::text(declaration::library_help_line_id(), None, &[]).unwrap_or_default());
-        let keys = fields.get_mut("keys").unwrap();
-        let binding_schema = keys["additionalProperties"].clone();
+        describe("shortcut", declaration::shortcut_help_line_id())?;
+        describe("library", declaration::library_help_line_id())?;
+        let keys = fields
+            .get_mut("keys")
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| SettingsError::Invalid("settings schema has no keys property".into()))?;
+        let binding_schema = keys.get("additionalProperties").cloned().unwrap_or(Value::Null);
         let descriptions = declaration::picker_key_help_lines()
             .filter_map(|(command, id)| {
                 let Value::String(command) = serde_json::to_value(command).ok()? else {
@@ -999,9 +1013,10 @@ fn write_editor_schema(path: &Path) -> Result<(), SettingsError> {
                 ))
             })
             .collect::<serde_json::Map<_, _>>();
-        keys["properties"] = Value::Object(descriptions);
-        json_bytes(&schema).expect("settings schema is serializable")
-    });
+        keys.insert("properties".into(), Value::Object(descriptions));
+        let bytes = json_bytes(&schema)?;
+        SCHEMA.get_or_init(|| bytes)
+    };
     let schema_path = path.with_file_name(EDITOR_SCHEMA.trim_start_matches("./"));
     if !read_regular_bytes(&schema_path).is_ok_and(|bytes| bytes == *schema) {
         AtomicFile::new(&schema_path, schema)?.replace()?;

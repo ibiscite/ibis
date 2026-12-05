@@ -1,23 +1,35 @@
-use super::session::{QUERY_LIMIT, accepts_query};
-use unicode_normalization::UnicodeNormalization;
+use super::session::QUERY_LIMIT;
+use ibis_core::identifier::public_doi;
+use unicode_normalization::char::is_combining_mark;
 
 pub(super) fn query(lines: &[String]) -> Option<String> {
-    if let Some(doi) = lines.iter().flat_map(|line| line.split_whitespace()).find_map(doi) {
-        return Some(doi.to_owned());
+    // Keep resolver and `doi:` prefixes intact so the same parser as search
+    // decides what belongs to the identifier, including balanced parentheses.
+    if let Some(doi) = lines
+        .iter()
+        .flat_map(|line| line.split_whitespace())
+        .find_map(|word| public_doi(word.trim_start_matches(['(', '[', '<', '{', '"', '“', '\'', '‘'])))
+    {
+        return Some(doi);
     }
 
     let mut title = String::new();
     for line in lines {
         let cleaned: String = line
-            .nfc()
-            .filter(|&c| c.is_alphanumeric() || c.is_whitespace() || "-‐‑–—.,:;!?…'‘’\"“”()[]/&".contains(c))
+            .chars()
+            .filter(|&c| {
+                c.is_alphanumeric()
+                    || is_combining_mark(c)
+                    || c.is_whitespace()
+                    || "-‐‑–—.,:;!?…'‘’\"“”()[]/&".contains(c)
+            })
             .collect();
         let line = cleaned.trim();
         if line.is_empty() {
             continue;
         }
         if let Some(stem) = title.strip_suffix(['-', '‐', '‑'])
-            && stem.ends_with(char::is_alphabetic)
+            && stem.trim_end_matches(is_combining_mark).ends_with(char::is_alphabetic)
             && line.starts_with(char::is_lowercase)
         {
             title.truncate(stem.len());
@@ -40,20 +52,6 @@ pub(super) fn query(lines: &[String]) -> Option<String> {
     title.contains(char::is_alphanumeric).then(|| title.to_owned())
 }
 
-fn doi(word: &str) -> Option<&str> {
-    let word = word.trim_end_matches(['.', ',', ';', ')', ']']);
-    word.match_indices("10.").find_map(|(at, _)| {
-        if word[..at].ends_with(|c: char| c.is_alphanumeric() || c == '.') {
-            return None;
-        }
-        let candidate = &word[at..];
-        let body = &candidate[3..];
-        let digits = body.bytes().take(10).take_while(u8::is_ascii_digit).count();
-        let suffix = body[digits..].strip_prefix('/')?;
-        ((4..=9).contains(&digits) && !suffix.is_empty() && accepts_query(candidate)).then_some(candidate)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,13 +64,38 @@ mod tests {
     fn takes_the_first_doi_from_noisy_lines() {
         assert_eq!(
             recognized(&[
-                "Invented Tides 10. 210.5555/no 10.1234567890/no",
+                "Invented Tides 10. 210.5555/no 10.55/no",
                 "[DOI:10.5555/Tides.2031)],;",
                 "10.5555/next"
             ])
             .as_deref(),
-            Some("10.5555/Tides.2031")
+            Some("10.5555/tides.2031")
         );
+    }
+
+    #[test]
+    fn parses_resolver_urls_and_balanced_parentheses() {
+        assert_eq!(
+            recognized(&["Read https://doi.org/10.5555/example(1)?source=abstract."]).as_deref(),
+            Some("10.5555/example(1)")
+        );
+        assert_eq!(
+            recognized(&["(10.5555/example(1))."]).as_deref(),
+            Some("10.5555/example(1)")
+        );
+    }
+
+    #[test]
+    fn an_invalid_doi_does_not_replace_the_title() {
+        assert_eq!(
+            recognized(&["Lantern Gardens", r"10.5555/foo\bar"]).as_deref(),
+            Some("Lantern Gardens 10.5555/foobar")
+        );
+    }
+
+    #[test]
+    fn keeps_combining_marks_in_the_title() {
+        assert_eq!(recognized(&["प्रकाश की दुनिया"]).as_deref(), Some("प्रकाश की दुनिया"));
     }
 
     #[test]

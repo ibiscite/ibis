@@ -5,14 +5,9 @@ import ScreenCaptureKit
 /// Owns the selection panels until a region is chosen or the person cancels.
 @MainActor
 final class ScreenSnip {
-    private struct Region {
-        let displayID: CGDirectDisplayID
-        /// Display-local points, with the origin at the top left.
-        let rect: CGRect
-    }
-
     private var panels: [SnipPanel] = []
-    private var selection: CheckedContinuation<Region?, Never>?
+    private var selection: CheckedContinuation<CGRect?, Never>?
+    private var hiddenWindows: [NSWindow] = []
     private static var requestedAccess = false
 
     static var canCapture: Bool { CGPreflightScreenCaptureAccess() }
@@ -30,37 +25,42 @@ final class ScreenSnip {
     }
 
     func capture() async throws -> CGImage? {
-        guard let region = await choose() else { return nil }
         try Task.checkCancellation()
-
-        let content = try await SCShareableContent.current
-        guard let display = content.displays.first(where: { $0.displayID == region.displayID }) else {
-            throw CaptureError.displayUnavailable
-        }
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        let excluded = content.applications.filter { $0.processID == ownPID }
-        let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: [])
-        let configuration = SCStreamConfiguration()
-        configuration.sourceRect = region.rect
-        let scale = CGFloat(filter.pointPixelScale)
-        configuration.width = Int((region.rect.width * scale).rounded(.up))
-        configuration.height = Int((region.rect.height * scale).rounded(.up))
-        configuration.showsCursor = false
+        // Include panels, popovers and other non-document windows in the snapshot.
+        hiddenWindows = NSApp.windows.filter(\.isVisible).sorted { $0.orderedIndex < $1.orderedIndex }
+        for window in hiddenWindows { window.orderOut(nil) }
+        defer { restoreWindows() }
+        guard let rect = await choose() else { return nil }
         try Task.checkCancellation()
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+        // Read the composited desktop. Filtering a window that appeared during
+        // selection would expose pixels the person could not see in the box.
+        return try await SCScreenshotManager.captureImage(in: rect)
     }
 
-    func cancel() { finish(nil) }
+    func cancel(dismissing picker: NSWindow?) {
+        finish(nil)
+        restoreWindows(except: picker)
+    }
 
-    private func choose() async -> Region? {
-        await withCheckedContinuation { continuation in
+    private func restoreWindows(except picker: NSWindow? = nil) {
+        let windows = hiddenWindows
+        hiddenWindows.removeAll()
+        for window in windows.reversed() where window !== picker {
+            window.orderFrontRegardless()
+        }
+    }
+
+    private func choose() async -> CGRect? {
+        let screens = NSScreen.screens
+        guard let primary = screens.first else { return nil }
+        let primaryTop = primary.frame.maxY
+        return await withCheckedContinuation { continuation in
             selection = continuation
-            for screen in NSScreen.screens {
-                let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-                guard let displayID = number?.uint32Value else { continue }
-                let panel = SnipPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+            for screen in screens {
+                let frame = screen.frame
+                let panel = SnipPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                      backing: .buffered, defer: false)
-                panel.setFrame(screen.frame, display: false)
+                panel.setFrame(frame, display: false)
                 panel.isFloatingPanel = true
                 panel.level = .screenSaver
                 panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -69,9 +69,11 @@ final class ScreenSnip {
                 panel.hasShadow = false
                 panel.hidesOnDeactivate = false
                 panel.isExcludedFromWindowsMenu = true
-                panel.onCancel = { [weak self] in self?.cancel() }
-                panel.contentView = SnipView(frame: CGRect(origin: .zero, size: screen.frame.size)) { [weak self] rect in
-                    self?.finish(Region(displayID: displayID, rect: rect))
+                panel.onCancel = { [weak self] in self?.finish(nil) }
+                panel.contentView = SnipView(frame: CGRect(origin: .zero, size: frame.size)) { [weak self] rect in
+                    // The overlay is flipped and local to this display. The capture
+                    // rectangle is in points relative to the primary display's top left.
+                    self?.finish(rect.offsetBy(dx: frame.minX, dy: primaryTop - frame.maxY))
                 }
                 panels.append(panel)
             }
@@ -82,15 +84,13 @@ final class ScreenSnip {
         }
     }
 
-    private func finish(_ region: Region?) {
+    private func finish(_ rect: CGRect?) {
         let continuation = selection
         selection = nil
         for panel in panels { panel.orderOut(nil) }
         panels.removeAll()
-        continuation?.resume(returning: region)
+        continuation?.resume(returning: rect)
     }
-
-    private enum CaptureError: Error { case displayUnavailable }
 }
 
 private final class SnipPanel: NSPanel {

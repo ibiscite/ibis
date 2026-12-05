@@ -49,11 +49,12 @@ extension PickerStore {
         let commands = engineNotice == nil ? [] : shownNoticeCommands
         // The close button is a symbol, except on the login offer, where it reads Not Now.
         let dismiss = commands.contains(.dismissNotice) && engineNotice?.prompt != .openAtLogin
-        let recordingFix = screenRecordingFix
-        let titled = commands.filter { $0 != .dismissNotice || !dismiss }.map { title($0) } + [recordingFix].compactMap { $0 }
+        let recordingChoices = !screenRecordingFixes.isEmpty
+        let titled = commands.filter { $0 != .dismissNotice || !dismiss }.map { title($0) }
         return PickerNoticeLine.height(text: text, actions: titled, dismiss: dismiss, grid: grid,
                                        width: panel.map { $0.frame.width > 0 ? $0.frame.width : grid.width } ?? grid.width,
-                                       lineLimit: recordingFix == nil ? PickerNoticeLine.maximumLines : nil)
+                                       lineLimit: recordingChoices ? nil : PickerNoticeLine.maximumLines)
+            + (recordingChoices ? grid.status : 0)
     }
 
     @discardableResult
@@ -132,6 +133,7 @@ extension PickerStore {
         case .openZotero: panel?.openSource()
         case .allowPaste: PermissionHelper.shared.show()
         case .allowScreenRecording: ScreenSnip.openSettings()
+        case .useCopiedScreenshot: useCopiedScreenshot()
         case nil: break
         }
     }

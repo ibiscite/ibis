@@ -10,6 +10,32 @@ import { editText, joinPrefs, PLACEHOLDER, PREF, prefPieces } from "./client.mjs
 
 const HANGING = 36;
 
+// Word for Windows gives a new Addin field no result, so text written into it
+// lands after the field. A field from Open XML keeps an empty result to fill.
+const PART = "http://schemas.openxmlformats.org";
+const FIELD = [
+  '<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage">',
+  `<pkg:part pkg:name="/_rels/.rels" pkg:contentType="application/vnd.openxmlformats-package.relationships+xml">`,
+  `<pkg:xmlData><Relationships xmlns="${PART}/package/2006/relationships">`,
+  `<Relationship Id="rId1" Type="${PART}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>`,
+  "</Relationships></pkg:xmlData></pkg:part>",
+  '<pkg:part pkg:name="/word/document.xml"',
+  ' pkg:contentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml">',
+  `<pkg:xmlData><w:document xmlns:w="${PART}/wordprocessingml/2006/main"><w:body><w:p>`,
+  '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ADDIN </w:instrText></w:r>',
+  '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>',
+  "</w:p></w:body></w:document></pkg:xmlData></pkg:part></pkg:package>",
+].join("");
+
+/** A new, empty Addin field at `where` in `range`, with this code. */
+function newField(range, where, code) {
+  const field = range.insertOoxml(FIELD, where).fields.getFirst();
+  field.code = code;
+  // Word for Windows shows a new field's code until told otherwise.
+  field.showCodes = false;
+  return field;
+}
+
 function isZotero(field) {
   return /^\s*ADDIN ZOTERO_(?:ITEM CSL_CITATION |BIBL )/.test(field.code);
 }
@@ -142,15 +168,17 @@ function style(range, run) {
 
 /** Replace a field's visible text with the edit's styled runs. */
 function write(field, edit) {
-  let last = null;
+  let first = true;
   edit.paragraphs.forEach((runs, paragraph) => {
     runs.forEach((run, index) => {
       const text = (paragraph && !index ? "\n" : "") + run.text;
-      last = last ? last.insertText(text, "After") : field.result.insertText(text, "Replace");
-      style(last, run);
+      // Word for Windows puts text inserted after a run outside the field, so
+      // every run goes at the end of the field's own result.
+      style(field.result.insertText(text, first ? "Replace" : "End"), run);
+      first = false;
     });
   });
-  if (!last) field.result.insertText(editText(edit), "Replace");
+  if (first) field.result.insertText(editText(edit), "Replace");
   if (edit.hanging_indent) {
     const paragraphs = field.result.paragraphs;
     paragraphs.load("items");
@@ -180,9 +208,8 @@ async function writeAll(context, found, snapshot, answer, replacements) {
     if (replacement) {
       const { range, newNote } = replacement;
       const field = newNote
-        ? range.getRange("Start").insertFootnote("").body.getRange("Start").insertField("Start", "Addin")
-        : range.insertField("Replace", "Addin");
-      field.code = edit.code;
+        ? newField(range.getRange("Start").insertFootnote("").body.getRange("Start"), "Start", edit.code)
+        : newField(range, "Replace", edit.code);
       write(field, edit);
       if (newNote) range.delete();
       continue;
@@ -193,6 +220,7 @@ async function writeAll(context, found, snapshot, answer, replacements) {
       continue;
     }
     entry.field.code = edit.code;
+    entry.field.showCodes = false;
     if (edit.code_only) continue;
     const paragraphs = write(entry.field, edit);
     if (paragraphs) indents.push(paragraphs);
@@ -240,8 +268,7 @@ function plan(found, clues, selected, notes) {
 export async function placeholder(context, code, footnote) {
   const selection = context.document.getSelection();
   const note = footnote ? selection.insertFootnote("") : null;
-  const field = note ? note.body.getRange("Start").insertField("Start", "Addin") : selection.insertField("End", "Addin");
-  field.code = code;
+  const field = note ? newField(note.body.getRange("Start"), "Start", code) : newField(selection, "End", code);
   await context.sync();
   const found = (await locate(context)).fields.filter((entry) => entry.field.code === code && entry.id.startsWith(note ? "n" : "b"));
   const places = found.map((entry) => entry.result.compareLocationWith(field.result));
@@ -258,7 +285,8 @@ export async function remove(context, made) {
   made.note?.body.load("text");
   await context.sync();
   if (made.field.code !== made.code) return;
-  const alone = made.note && made.note.body.text.trim() === made.field.result.text.trim();
+  // A note's text starts with its reference mark.
+  const alone = made.note && made.note.body.text.replace(/^[\s\u0002]+/, "").trim() === made.field.result.text.trim();
   (alone ? made.note : made.field).delete();
   await context.sync();
 }

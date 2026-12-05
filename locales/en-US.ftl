@@ -2438,9 +2438,13 @@ picker-native-paste-no-permission = Ibis needs your OK to paste.
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = Search from Screen
 picker-native-snip-no-text = No text found in that area.
-picker-native-screen-recording-required = To draw a box, allow Screen Recording for Ibis in System Settings. Until then, copy a screenshot with Control-Shift-Command-4 and choose Search from Screen again.
+# Windows: the snipping overlay would not open.
+picker-native-snip-unavailable = Windows could not open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.
+picker-native-screen-recording-required = To draw a box, allow Screen Recording for Ibis in System Settings. You can also copy a screenshot with Control-Shift-Command-4, then choose Search from Screen again and select Use Copied Screenshot.
 picker-allow-screen-recording = Open Screen Recording Settings
+picker-use-copied-screenshot = Use Copied Screenshot
 picker-native-copied-screenshot = From your copied screenshot.
+picker-native-reading-screen-text = Reading…
 picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
 picker-allow-paste = Turn On Pasting…
 picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.

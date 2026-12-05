@@ -718,6 +718,8 @@ def main(root=HERE.parent):
     png("video/youtube-banner.svg", "video-youtube-banner.png", 2560, 1440)
     png("video/thumbnail-template.svg", "video-thumbnail-template.png", 1280, 720)
     ico("favicon-png.svg", (16, 32, 48))
+    for size in (64, 80):
+        png("favicon-png.svg", f"favicon-{size}.png", size)
     (OUT / "favicon-png.svg").unlink()
     (OUT / "site.webmanifest").write_text(json.dumps(MANIFEST, indent=2) + "\n", encoding="utf-8")
     write_palette()

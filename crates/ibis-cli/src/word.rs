@@ -329,11 +329,11 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/css; charset=utf-8",
             include_bytes!("../../../plugins/word/taskpane.css"),
         ),
-        "/tokens.css" => (
-            "text/css; charset=utf-8",
-            include_bytes!("../../../website/shared/tokens.css"),
+        "/ibis-mark.svg" => ("image/svg+xml", include_bytes!("../../../brand/exports/ibis-mark.svg")),
+        "/ibis-mark-on-dark.svg" => (
+            "image/svg+xml",
+            include_bytes!("../../../brand/exports/ibis-mark-on-dark.svg"),
         ),
-        "/favicon.svg" => ("image/svg+xml", include_bytes!("../../../brand/exports/favicon.svg")),
         "/taskpane.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/taskpane.mjs"),
@@ -346,11 +346,10 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/client.mjs"),
         ),
-        "/icon.png" => ("image/png", include_bytes!("../../../brand/exports/png/favicon-32.png")),
-        "/icon-64.png" => (
-            "image/png",
-            include_bytes!("../../../brand/exports/png/ibis-picker-mark-64.png"),
-        ),
+        "/favicon-16.png" => ("image/png", include_bytes!("../../../brand/exports/png/favicon-16.png")),
+        "/favicon-32.png" => ("image/png", include_bytes!("../../../brand/exports/png/favicon-32.png")),
+        "/favicon-64.png" => ("image/png", include_bytes!("../../../brand/exports/png/favicon-64.png")),
+        "/favicon-80.png" => ("image/png", include_bytes!("../../../brand/exports/png/favicon-80.png")),
         _ => return None,
     })
 }

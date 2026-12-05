@@ -46,6 +46,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "sett
   "recordShortcut", "shortcutNotAssigned", "paste", "copied", "copiedWithReason", "copiedElevatedApp",
   "copiedClipboardChanged", "pasteOff", "pasteNoTarget", "pasteCopyOnly", "pasteTargetChanged", "pasteSecureField",
   "pasteUnavailable", "pasteCtrlHeld", "pasteVHeld", "pasteCtrlAndVHeld", "searchFromScreen", "snipNoText",
+  "snipUnavailable", "useCopiedScreenshot", "readingScreenText", "copiedScreenshot",
   "best", "closest", "citedHere", "recentlyAdded", "pasted", "cited", "removedToken", "referenceCount", "token",
   "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
   "showAs", "formatDefault", "formatForOne", "formatForget", "formatLibraryUsual", "formatRememberFor"];
