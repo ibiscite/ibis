@@ -693,7 +693,7 @@ copied-notice-reason =
         [virtual-machine] Copied. Not pasted into a virtual machine. Press ⌘V to paste.
         [secure-field] Copied. This field hides what you type. Press ⌘V to paste.
         [secure-input] Copied. Secure typing is on, possibly in another app. Press ⌘V to paste.
-        [elevated-app] Copied. Not pasted into an administrator app. Press ⌘V to paste.
+        [elevated-app] Copied. This app runs as administrator; press Ctrl+V there.
         [key-release-failed] Copied. Ibis couldn’t release the keys it pressed. Press and release Ctrl and V to paste.
         [selection-not-shown] Copied. Ibis replaces only text it showed you. Press ⌘V to replace it.
         [citation-not-selected] Copied. Ibis replaces a citation only when it is selected. Select it, then press ⌘V.

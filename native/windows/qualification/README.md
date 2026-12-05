@@ -18,7 +18,7 @@ The check creates a temporary profile, verifies that the library matches
 the repository fixture, and prints the Windows build and candidate hashes.
 It opens the actual app, checks the HWND and its owning PID, then checks
 search focus, `vale`, the two selections and APA previews. Tab must then
-move from search to the Settings button, the highlighted result, Format and
+move from search to the Search from screen button, Settings, the highlighted result, Format and
 Copy Citation, and back to search; Shift+Tab walks the same order back. The
 check finds each control by its UI Automation id, so a control added to the
 order fails with its name rather than a timeout. It also opens Settings with
@@ -51,7 +51,7 @@ when interpreting what the desktop shows and what NVDA reads.
 
 1. Launch the staged picker directly in a signed-in test session. The picker
    should come forward with search ready to type. Tab should move from search
-   to the Settings button, the highlighted result, Format and Copy Citation,
+   to the Search from screen button, Settings, the highlighted result, Format and Copy Citation,
    then back to search, and Shift+Tab should walk back. Type `vale`. Down and Up should change the
    selected row and preview between `(Reed & Vale, 2025)` for *Maps of islands
    that drift* and `(Vale, 2024)` for *Lantern gardens and the rhythm of
@@ -71,3 +71,25 @@ when interpreting what the desktop shows and what NVDA reads.
    to record only the invented fixture's spoken output.
 
 Installed MSIX and automated paste into other apps have their own acceptance.
+
+## Search from screen
+
+Use a temporary `IBIS_CONFIG_DIR` and the bundled invented library. In Notepad,
+type *Lanterns at the Edge of Maps* and its DOI,
+`10.0000/invented.lantern`, from `fixtures/matrix/bibtex.bib`. Choose that
+library in Settings. Use an invented clipboard sentinel before each
+capture. Close the test windows and delete the temporary profile afterward.
+
+| Given | When | The writer sees |
+| --- | --- | --- |
+| Notepad is in front | Choose **Search from screen** from the tray and snip the title and DOI | Windows opens its snipping overlay. The picker searches the DOI alone and highlights *Lanterns at the Edge of Maps*. |
+| The picker was summoned from Notepad | Tab to **Search from screen** and snip the title wrapped over two lines | The button has that accessible name and tooltip. The picker disappears during the snip and reopens with the joined title and the matching paper highlighted. |
+| A capture has opened the picker | Check the clipboard, then press Return | Before Return, the clipboard has the sentinel text again. The picker offers **Paste into Notepad** and Return inserts `(Vale & Øster, 2024)` in the original Notepad window. |
+| The overlay is open | Press Esc, or leave it without making a selection for 30 seconds | No picker or notice opens for that capture. |
+| The overlay is open | Snip blank space | The picker opens with an empty search. Its InfoBar shows and announces **No text found in the snip.** |
+| The clipboard changes again after the snip | Let the picker finish reading | Ibis preserves the newer clipboard content. |
+
+Ibis can restore earlier plain text when Windows gives it access to the
+clipboard. Other formats, an unavailable clipboard, and a later copy can
+prevent restoration. Windows controls its snipping and clipboard history
+settings.

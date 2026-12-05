@@ -129,6 +129,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("pasteVHeld", "picker-native-paste-v-held"),
         ("pasteCtrlAndVHeld", "picker-native-paste-ctrl-and-v-held"),
         ("pasteNoPermission", "picker-native-paste-no-permission"),
+        ("searchFromScreen", "picker-native-search-from-screen"),
+        ("snipNoText", "picker-native-snip-no-text"),
         (
             "pasteAccessibilityRequired",
             "picker-native-paste-accessibility-required",
@@ -153,6 +155,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
             "reason",
             "clipboard-changed",
         ),
+        ("copiedElevatedApp", "picker-native-copied-elevated-app", "app", VALUE),
         ("citedHere", "picker-recent-heading", "state", "cited"),
         ("recentlyAdded", "picker-recent-heading", "state", "added"),
         ("paste", "picker-bar-paste", "app", VALUE),
