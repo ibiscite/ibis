@@ -218,6 +218,9 @@ public sealed partial class PickerWindow : Window
         {
             catalog = opened;
             SetAppearance(opened.Appearance);
+            previewPanel = opened.PreviewPanel;
+            if (summoned || shownState is null)
+                peekOverride = null;
             openedLibrary = opened.Libraries.FirstOrDefault();
             Search.IsEnabled = ready;
             ApplyReply(state, libraryRevision, inputRevision, libraryRecovery: opened.Status.FirstOrDefault(

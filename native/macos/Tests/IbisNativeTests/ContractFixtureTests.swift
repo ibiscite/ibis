@@ -71,6 +71,8 @@ final class ContractFixtureTests: XCTestCase {
         case PickerActMethod.name: return try reply(PickerActMethod.self)
         case PickerFormatMethod.name: return try reply(PickerFormatMethod.self)
         case PickerFormatPreviewMethod.name: return try reply(PickerFormatPreviewMethod.self)
+        case PickerWhyFormatMethod.name: return try reply(PickerWhyFormatMethod.self)
+        case PickerPeekMethod.name: return try reply(PickerPeekMethod.self)
         case PickerChangeFormatMethod.name: return try reply(PickerChangeFormatMethod.self)
         case PickerFormsMethod.name: return try reply(PickerFormsMethod.self)
         case PickerDeliverMethod.name: return try reply(PickerDeliverMethod.self)

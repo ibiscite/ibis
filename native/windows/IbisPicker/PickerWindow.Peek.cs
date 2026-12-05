@@ -17,6 +17,9 @@ public sealed partial class PickerWindow
     // never takes the keyboard, so typing goes on.
     private readonly Popup peekPopup = new() { ShouldConstrainToRootBounds = false };
     private ItemRef? peekItem;
+    private PickerPeekRequest? peekRequest;
+    private bool previewPanel;
+    private bool? peekOverride;
 
     private void TogglePeek()
     {
@@ -25,13 +28,20 @@ public sealed partial class PickerWindow
         ItemRef? reference = palette is null ? state.Highlight : state.Citation.LastOrDefault()?.Row.Id;
         if (reference is null)
             return;
-        peekItem = peekItem == reference ? null : reference;
+        peekOverride = !(peekOverride ?? previewPanel);
         UpdatePeek();
     }
 
     private void ClosePeek()
     {
+        peekOverride = false;
+        HidePeek();
+    }
+
+    private void HidePeek()
+    {
         peekItem = null;
+        peekRequest = null;
         peekPopup.IsOpen = false;
         peekPopup.Child = null;
     }
@@ -39,23 +49,41 @@ public sealed partial class PickerWindow
     /// <summary>Peek follows the highlight, as Quick Look follows the selection.</summary>
     private void UpdatePeek()
     {
-        if (peekItem is null || shownState is not { } state || !AppWindow.IsVisible)
+        if (!(peekOverride ?? previewPanel) || Practicing || shownState is not { } state || !AppWindow.IsVisible)
         {
-            ClosePeek();
+            HidePeek();
             return;
         }
-        if (palette is null && state.Highlight is { } highlight && highlight != peekItem &&
-            resultGroups.SelectMany(group => group).Any(result => result.Row.Id == highlight))
-            peekItem = highlight;
+        peekItem = palette is null ? state.Highlight : state.Citation.LastOrDefault()?.Row.Id;
         var row = resultGroups.SelectMany(group => group).Select(result => result.Row).FirstOrDefault(row => row.Id == peekItem)
             ?? state.Citation.Select(entry => entry.Row).FirstOrDefault(row => row.Id == peekItem);
         if (row is null)
         {
-            ClosePeek();
+            HidePeek();
             return;
         }
 
-        var panel = PeekPanel(row);
+        var request = new PickerPeekRequest(row.Id, state.Revision);
+        if (request == peekRequest)
+            return;
+        peekRequest = request;
+        ShowPeek(row, null);
+        long source = libraryRevision;
+        long input = inputRevision;
+        bool Current() => ReferenceEquals(peekRequest, request) && IsCurrent(source, input) && AppWindow.IsVisible;
+        Enqueue(async engine =>
+        {
+            if (!Current())
+                return;
+            var rendered = await engine.PeekAsync(request, closing.Token);
+            if (Current())
+                ShowPeek(row, rendered);
+        });
+    }
+
+    private void ShowPeek(PickerRow row, PickerPeek? rendered)
+    {
+        var panel = PeekPanel(row, rendered);
         panel.RequestedTheme = Layout.ActualTheme;
         peekPopup.XamlRoot = Layout.XamlRoot;
         peekPopup.Child = panel;
@@ -80,9 +108,55 @@ public sealed partial class PickerWindow
         peekPopup.VerticalOffset = Math.Min(0, below - height);
     }
 
-    private static Border PeekPanel(PickerRow row)
+    private static Border PeekPanel(PickerRow row, PickerPeek? rendered)
     {
         var stack = new StackPanel { Spacing = 6 };
+        if (rendered?.Entry is null)
+            AddPeekMetadata(stack, row);
+        if (rendered is not null)
+        {
+            AddText(rendered.Heading, "CaptionTextBlockStyle");
+            foreach (var part in new[] { rendered.Citation, rendered.Entry })
+            {
+                if (part is not null)
+                {
+                    AddText(part.Label, "CaptionTextBlockStyle");
+                    AddText(part.Text, "BodyTextBlockStyle").IsTextSelectionEnabled = true;
+                }
+            }
+            if (rendered.Note is { } note)
+                AddText(note, "CaptionTextBlockStyle");
+        }
+
+        var panel = new Border
+        {
+            Width = PeekWidth,
+            Padding = new Thickness(16),
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
+            BorderBrush = (Brush)Application.Current.Resources["SurfaceStrokeColorFlyoutBrush"],
+            Background = (Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
+            Child = new ScrollViewer { Content = stack, MaxHeight = 360 },
+        };
+        AutomationProperties.SetName(panel, row.Title);
+        AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        return panel;
+
+        TextBlock AddText(string text, string style)
+        {
+            var label = new TextBlock
+            {
+                Text = text,
+                Style = (Style)Application.Current.Resources[style],
+                TextWrapping = TextWrapping.WrapWholeWords,
+            };
+            stack.Children.Add(label);
+            return label;
+        }
+    }
+
+    private static void AddPeekMetadata(StackPanel stack, PickerRow row)
+    {
         stack.Children.Add(new TextBlock
         {
             Text = row.KindLabel,
@@ -120,18 +194,5 @@ public sealed partial class PickerWindow
                 Margin = new Thickness(0, 2, 0, 0),
             });
 
-        var panel = new Border
-        {
-            Width = PeekWidth,
-            Padding = new Thickness(16),
-            CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(1),
-            BorderBrush = (Brush)Application.Current.Resources["SurfaceStrokeColorFlyoutBrush"],
-            Background = (Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
-            Child = stack,
-        };
-        AutomationProperties.SetName(panel, row.Title);
-        AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        return panel;
     }
 }

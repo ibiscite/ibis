@@ -174,6 +174,30 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// These read the revision on screen, so reconnecting to a new session cannot answer them.
+    func whyFormat(_ request: PickerWhyFormatRequest) async throws -> PickerWhyFormat {
+        try await readShown(PickerWhyFormatMethod.self, request)
+    }
+
+    func peek(_ request: PickerPeekRequest) async throws -> PickerPeek {
+        try await readShown(PickerPeekMethod.self, request)
+    }
+
+    private func readShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
+        try await onQueue {
+            guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
+            do {
+                return try self.exchange(method, request, on: socket)
+            } catch let error as Rejected {
+                throw error
+            } catch {
+                self.socket = nil
+                self.lastConnectionError = Diagnostics.connectionCode(error)
+                throw error
+            }
+        }
+    }
+
     func forms(_ request: PickerFormsRequest) async throws -> FormDetails {
         try await onQueue { try self.read(PickerFormsMethod.self, request) }
     }

@@ -740,6 +740,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         SettingsPreference.RowAuthors => state.RowAuthors,
         SettingsPreference.RowYear => state.RowYear,
         SettingsPreference.RowVenue => state.RowVenue,
+        SettingsPreference.PreviewPanel => state.PreviewPanel,
         SettingsPreference.SmallSurprises => state.SmallSurprises,
         _ => false,
     };

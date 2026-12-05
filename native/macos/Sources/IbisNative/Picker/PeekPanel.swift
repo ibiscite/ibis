@@ -30,7 +30,8 @@ final class PeekPanel: NSPanel {
     }
 
     /// Shows `row` on the picker's display, or hides Peek when `row` is nil.
-    func show(_ row: PickerRow?, beside picker: NSRect, grid: PickerGrid, visibleFrame: (NSScreen) -> NSRect) {
+    func show(_ row: PickerRow?, rendered: PickerPeek? = nil, beside picker: NSRect, grid: PickerGrid,
+              visibleFrame: (NSScreen) -> NSRect) {
         guard let row else {
             if host.rootView != nil { hide() }
             return
@@ -40,8 +41,10 @@ final class PeekPanel: NSPanel {
         let area = display.map(visibleFrame) ?? picker
         let width = min(300 * grid.s + 2 * grid.edge, area.width)
         let current = host.rootView
-        if row != current?.row || grid.s != current?.grid.s || width != current?.width {
-            host.rootView = PeekView(row: row, grid: grid, width: width)
+        let height = area.height
+        if row != current?.row || rendered != current?.rendered || grid.s != current?.grid.s
+            || width != current?.width || height != current?.height {
+            host.rootView = PeekView(row: row, rendered: rendered, grid: grid, width: width, height: height)
         }
         let frame = PanelPlacement.beside(size: host.fittingSize, anchor: picker, within: area,
                                          direction: NSApp.userInterfaceLayoutDirection)
@@ -52,38 +55,68 @@ final class PeekPanel: NSPanel {
 
 private struct PeekView: View {
     let row: PickerRow
+    let rendered: PickerPeek?
     let grid: PickerGrid
     let width: CGFloat
+    let height: CGFloat
 
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            content.fixedSize(horizontal: false, vertical: true)
+            ScrollView { content }
+        }
+        .frame(width: width, alignment: .leading)
+        .frame(maxHeight: height)
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: grid.rowInset) {
-            Label(row.kindLabel, systemImage: row.kind.symbol)
-                .pickerText(.heading, grid)
-            Text(row.title)
-                .pickerText(.panelTitle, grid)
-                .fixedSize(horizontal: false, vertical: true)
-            if !row.authors.isEmpty {
-                Text(row.authors.joined(separator: ", "))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if row.journal != nil || row.year != nil {
-                HStack(spacing: 6 * grid.s) {
-                    if let journal = row.journal { Text(journal).italic() }
-                    if let year = row.year { Text(year) }
-                }
-                .pickerText(.quiet, grid)
-            }
-            if let key = row.citationKey {
-                Text(key)
-                    .pickerText(.quiet, grid)
-                    .monospaced()
-                    .textSelection(.enabled)
-                    .padding(.top, 2 * grid.s)
+            if rendered?.entry == nil { metadata }
+            if let rendered {
+                Text(rendered.heading).pickerText(.heading, grid)
+                if let citation = rendered.citation { formatted(citation) }
+                if let entry = rendered.entry { formatted(entry) }
+                if let note = rendered.note { Text(note).pickerText(.quiet, grid) }
             }
         }
         .pickerText(.body, grid)
         .padding(grid.edge)
-        .frame(width: width, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var metadata: some View {
+        Label(row.kindLabel, systemImage: row.kind.symbol)
+            .pickerText(.heading, grid)
+        Text(row.title)
+            .pickerText(.panelTitle, grid)
+            .fixedSize(horizontal: false, vertical: true)
+        if !row.authors.isEmpty {
+            Text(row.authors.joined(separator: ", "))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if row.journal != nil || row.year != nil {
+            HStack(spacing: 6 * grid.s) {
+                if let journal = row.journal { Text(journal).italic() }
+                if let year = row.year { Text(year) }
+            }
+            .pickerText(.quiet, grid)
+        }
+        if let key = row.citationKey {
+            Text(key)
+                .pickerText(.quiet, grid)
+                .monospaced()
+                .textSelection(.enabled)
+                .padding(.top, 2 * grid.s)
+        }
+    }
+
+    private func formatted(_ value: PickerPeekText) -> some View {
+        VStack(alignment: .leading, spacing: 4 * grid.s) {
+            Text(value.label).pickerText(.quiet, grid)
+            Text(CitationText.styled(value.display, fallback: value.text, grid: grid, singleLine: false))
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
     }
 }

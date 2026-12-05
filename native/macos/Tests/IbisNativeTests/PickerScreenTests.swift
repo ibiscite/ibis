@@ -5,6 +5,33 @@ import XCTest
 
 final class PickerScreenTests: XCTestCase {
     @MainActor
+    func testRenderedPeekFollowsTheSavedSwitchAndQuickRowToggles() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.setPreference(.previewPanel, .boolean(true))
+        let store = PickerStore(engine: engine, file: fixture.library,
+                                nativePasteDecision: { _, _, _ in IbisNoTarget })
+        store.present(app: nil)
+        defer { store.dismiss() }
+        try await eventually { store.settled && store.libraryReady }
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count == 2 && store.renderedPeek?.entry != nil }
+        let other = try XCTUnwrap(store.rows.first { $0.id != store.peek }?.id)
+
+        store.togglePeek(other)
+        store.togglePeek(other)
+        try await eventually { store.settled && store.highlight == other }
+        XCTAssertNil(store.peek)
+        XCTAssertNil(store.renderedPeek)
+
+        store.togglePeek()
+        try await eventually { store.peek == other && store.renderedPeek?.entry != nil }
+        let saved = try await engine.readSettings()
+        XCTAssertTrue(saved.preferences.previewPanel)
+    }
+
+    @MainActor
     func testNoMatchesDoesNotAdvertisePaste() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

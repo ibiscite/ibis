@@ -3,10 +3,11 @@
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
     DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
-    PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerEditorWaitRequest, PickerEditorWaitResult,
-    PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerNoticeSurface,
-    PickerOpenRequest, PickerOpenResult, PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult,
-    PickerPresentation, PickerRow, PickerScreen, PickerState, ShellError,
+    PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerEditorWaitRequest,
+    PickerEditorWaitResult, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
+    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPracticeOpenRequest, PickerPracticeRequest,
+    PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, PickerWhyFormat,
+    PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest,
@@ -109,6 +110,8 @@ pub enum Turn {
     Highlight(ItemRef),
     UseFormat(String),
     FormatPreview(PickerFormatPreviewRequest),
+    WhyFormat(PickerWhyFormatRequest),
+    ChangeFormat(PickerChangeFormatRequest),
     RunPalette,
     Online(PickerActionId),
     Copy(Preview, String, DeliveryIntent),
@@ -123,6 +126,7 @@ pub enum Reply {
     Copy(ibis_core::contract::picker::PickerDeliverResult),
     Forms(ibis_core::contract::FormDetails),
     FormatPreview(PickerFormatPreviewRequest, PickerFormatPreviewResult),
+    WhyFormat(PickerWhyFormatRequest, PickerWhyFormat),
     Practice(Box<PickerPracticeResult>),
 }
 
@@ -231,6 +235,13 @@ impl Stream {
             Turn::FormatPreview(request) => self
                 .call::<shell_methods::FormatPreview>(&request)
                 .map(|result| Reply::FormatPreview(request, result)),
+            Turn::WhyFormat(request) => self
+                .call::<shell_methods::WhyFormat>(&request)
+                .map(|result| Reply::WhyFormat(request, result)),
+            Turn::ChangeFormat(request) => self
+                .call::<shell_methods::ChangeFormat>(&request)
+                .map(Box::new)
+                .map(Reply::State),
             Turn::Copy(preview, delivery, intent) => {
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
                     ticket: preview.ticket,
@@ -344,10 +355,10 @@ mod tests {
 
     #[test]
     fn library_warning_stays_visible_with_a_copyable_match() {
-        use ibis_core::contract::Language;
-        use ibis_core::contract::picker::{PickerIntent, PickerPresentation};
-        use ibis_core::destination::CopyReason;
-        use ibis_engine::picker::{PickerSession, open_result};
+        use ibis_core::contract::picker::PickerLibrary;
+        use ibis_core::contract::{Language, LibraryKind};
+        use ibis_engine::picker::{PickerOpening, PickerSession, read_format};
+        use ibis_engine::settings::Owner;
         use ibis_engine::{Cancellation, Engine};
 
         let path =
@@ -355,16 +366,15 @@ mod tests {
         let engine = Engine::new().unwrap().without_file_watches();
         engine.open_file_observed(&path, &Cancellation::default()).unwrap();
         let mut picker = PickerSession::default();
-        let source = ibis_engine::settings::LibrarySetting::Bibtex(path.clone());
-        open_result(
-            &path.with_extension("json"),
-            None,
-            None,
-            Some(&source),
-            None,
-            Language::English,
-            |scope, opening| picker.open(&engine, opening, scope.clone(), Vec::new(), Language::English, None),
-        );
+        let scope = read_format(&Owner::open(path.with_extension("json")), None, None).unwrap();
+        let mut opening = PickerOpening::default();
+        opening.library = Some(PickerLibrary {
+            name: path.file_name().unwrap().to_string_lossy().into_owned(),
+            kind: LibraryKind::File,
+            condition: PickerLibraryCondition::Ready,
+            file: Some(absolute_filename(path.as_os_str()).unwrap()),
+        });
+        picker.open(&engine, opening, scope, Vec::new(), Language::English, None);
         picker
             .act(
                 &engine,
@@ -445,6 +455,8 @@ mod tests {
                 "picker/editor-wait" => decode::<PickerEditorWaitResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
+                "picker/why-format" => decode::<PickerWhyFormat>(reply.clone(), *id).map(drop),
+                "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 _ => continue,
             };

@@ -579,6 +579,9 @@ settings-row-year-line = Each result shows its date at the end of its row.
 settings-row-venue = Show journal or site
 settings-row-venue-line = Each result names where it appeared, such as its journal or website.
 settings-row-details-words = row details byline authors year date journal venue website site show hide
+settings-preview-panel = Open Peek alongside the picker
+settings-preview-panel-line = Shows the highlighted reference’s citation and bibliography entry as you search.
+settings-preview-panel-words = preview panel citation bibliography peek quick look
 settings-file = Settings file
 settings-file-line = Every setting lives in one text file you can edit.
 settings-file-open = Open Settings File
@@ -588,6 +591,9 @@ settings-file-words = settings file json text edit editor config configuration a
 settings-reset-all = Reset all settings
 settings-reset-all-line = Puts every setting back as Ibis came, apart from your library.
 settings-reset-all-button = Reset All Settings
+settings-reset-all-confirm = Reset all settings?
+settings-reset-all-confirm-line = Your preferences will return to their defaults. You can undo the reset for eight seconds.
+settings-reset-all-confirm-button = Reset
 settings-reset-all-done = All settings reset.
 settings-reset-all-words = reset defaults restore clear start over
 settings-density-words = rows spacing compact comfortable list size
@@ -1160,15 +1166,27 @@ onboarding-shortcut-line =
         [linux] Press the shortcut wherever you write. Your system’s settings can change it.
        *[other] Press the shortcut wherever you write. Choose another if an app already uses it.
     }
-onboarding-try-title = Try it
+onboarding-try-title =
+    { $platform ->
+        [macos] Try where you write
+       *[other] Try it
+    }
 onboarding-try-shortcut = Press { $value } in any app.
 onboarding-try-line =
     { $platform ->
-        [macos] Type a few words of a title or an author, then press Return.
+        [macos] Switch to the app you write in. A floating card shows you which keys open Ibis there.
        *[other] Type a few words of a title or an author, then press Enter.
     }
 onboarding-try-label = Search your library
 onboarding-try-help = Opens the picker so you can try a search.
+onboarding-show-keys = Show the Keys
+onboarding-show-keys-label = Try the shortcut
+onboarding-show-keys-line = The card stays in view as you switch apps.
+onboarding-card-title = Press { $value } to open Ibis
+onboarding-card-line = This card closes when Ibis opens.
+onboarding-card-taken = Another app is using { $value }.
+onboarding-card-change = Change Shortcut
+onboarding-card-close = Close
 setup-own-library = Use Your Own Library
 setup-own-library-help = Choose Zotero or a library file instead of samples
 setup-empty-line = Add references to it, or choose another library.
@@ -2529,6 +2547,30 @@ picker-native-copy-citation = Copy Citation
 picker-native-copy-references = Copy References
 picker-native-format-preview = Preview
 picker-native-format-preview-unavailable = No preview available
+picker-why-format = Why this format?
+picker-why-documents = documents
+picker-why-keys = citation keys
+picker-why-this-app = this app
+picker-why-in-use = In use
+picker-why-alternative = Another format
+picker-why-yours-label = Your usual format for { $kind }
+picker-why-suggested-label = Suggested format
+picker-why-project = { $project } uses { $format } as its format.
+picker-why-remembered = Ibis remembers { $format } for { $app }.
+picker-why-yours = { $format } is your usual format for { $kind }.
+picker-why-suggestion = Ibis suggests { $format } for { $kind }.
+picker-why-held = You chose { $format } for this citation. { $reason }
+picker-why-use-once = Use Once
+picker-why-make-default = Make Default
+picker-why-make-default-for = Make Default for { $app }
+picker-peek-heading = Rendered in { $format }
+picker-peek-citation = Citation
+picker-peek-entry = Bibliography entry
+picker-peek-choose-format = Choose a citation format to see a preview.
+picker-peek-project = Check the project’s bibliography before previewing this reference.
+picker-peek-no-entry = This format leaves the bibliography to your writing app.
+picker-peek-numbered = The document supplies the in-text citation number.
+picker-peek-unavailable = The preview could not be prepared.
 picker-native-paste-short = Paste
 picker-native-linux-paste-destination = the previous app
 picker-native-no-matches-in = No matches in { $name }

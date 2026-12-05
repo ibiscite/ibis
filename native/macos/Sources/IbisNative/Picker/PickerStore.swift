@@ -58,7 +58,14 @@ final class PickerStore: ObservableObject {
     var performNoticeOffer: ((NoticePrompt) -> Void)?
     /// The reference whose page and details are open in the popover.
     @Published private(set) var editing: ItemRef?
+    @Published private(set) var explainingFormat: FormatExplanation?
+    private var explanationTask: Task<Void, Never>?
     @Published private(set) var peek: ItemRef?
+    @Published private(set) var renderedPeek: PickerPeek?
+    private var previewPanel = false
+    private var peekOverride: Bool?
+    private var peekRequest: PickerPeekRequest?
+    private var peekTask: Task<Void, Never>?
     @Published private(set) var numbers = false
     @Published private var resultsOffset: CGFloat = 0
     @Published private(set) var isKey = false
@@ -116,6 +123,7 @@ final class PickerStore: ObservableObject {
     private var hiddenDraft = HiddenDraft.empty
     private var outbox: [PickerIntent] = []
     private var pump: Task<Void, Never>?
+    private var highlighting: ItemRef?
     /// Return pressed before the engine caught up, bound to the query it was
     /// pressed on and the highlight on screen for that query, if any. It runs
     /// once, when that query settles; any new input drops it.
@@ -169,6 +177,10 @@ final class PickerStore: ObservableObject {
     var sections: [PickerSection] { state?.sections ?? [] }
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
+    private var requestedHighlight: ItemRef? {
+        for case let .highlight(item) in outbox.reversed() { return item }
+        return highlighting ?? highlight
+    }
     var peekRow: PickerRow? {
         guard let peek else { return nil }
         return rows.first { $0.id == peek } ?? (state?.palette != nil ? entry(peek)?.row : nil)
@@ -419,6 +431,8 @@ final class PickerStore: ObservableObject {
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
 
     private func open(_ request: PickerOpenRequest) {
+        closeWhyFormat(refocus: false)
+        setPeek(nil)
         opening = request
         openingTask?.cancel()
         let dismissal = dismissal
@@ -435,6 +449,7 @@ final class PickerStore: ObservableObject {
                 pump?.cancel()
                 pump = nil
                 outbox.removeAll()
+                highlighting = nil
                 sentDetails = [:]
                 chosenKind = [:]
                 let opened = try await openPicker(request)
@@ -462,6 +477,7 @@ final class PickerStore: ObservableObject {
                 density = opened.density
                 textSize = opened.textSize
                 savedSize = opened.textSize
+                previewPanel = opened.previewPanel
                 isOpening = false
                 query = presented.query
                 apply(presented)
@@ -541,7 +557,9 @@ final class PickerStore: ObservableObject {
         chosenKind = [:]
         isChangingFormat = false
         closeEditing(refocus: false)
-        peek = nil
+        closeWhyFormat(refocus: false)
+        peekOverride = nil
+        setPeek(nil)
         showNumbers(false)
         resetResultsScroll()
         setOptionHeld(false)
@@ -558,6 +576,11 @@ final class PickerStore: ObservableObject {
         density = settings.preferences.density
         textSize = settings.preferences.textSize
         savedSize = settings.preferences.textSize
+        if previewPanel != settings.preferences.previewPanel {
+            previewPanel = settings.preferences.previewPanel
+            peekOverride = nil
+            refreshPeek()
+        }
     }
 
     private func presentation() -> PickerPresentation {
@@ -840,6 +863,8 @@ final class PickerStore: ObservableObject {
     private func drain() async {
         while !outbox.isEmpty, !Task.isCancelled {
             let intent = outbox.removeFirst()
+            if case let .highlight(item) = intent { highlighting = item }
+            defer { if !Task.isCancelled { highlighting = nil } }
             do {
                 let next: PickerState
                 if practicing, let request = intent.practiceRequest {
@@ -899,6 +924,7 @@ final class PickerStore: ObservableObject {
             }
         }
         pump = nil
+        refreshPeek()
         consumePendingReturn()
     }
 
@@ -927,11 +953,13 @@ final class PickerStore: ObservableObject {
         state = next
         if !showsList { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }
-        // Peek follows the highlight, as Quick Look follows the selection.
-        if peek != nil {
-            peek = next.palette == nil ? highlight.flatMap { item in rows.contains { $0.id == item } ? item : nil }
-                : citation.last?.row.id
+        if previous?.format != next.format || previous?.formatScope != next.formatScope {
+            renderedPeek = nil
         }
+        if previous?.citation != next.citation || previous?.formatScope != next.formatScope || previous?.format != next.format {
+            closeWhyFormat(refocus: false)
+        }
+        refreshPeek()
         if let editing { examples(for: editing) }
         announcer.update(from: previous, to: next, after: intent) { [weak self] in $0.post(in: self) }
         panel?.fitHeight()
@@ -942,7 +970,7 @@ final class PickerStore: ObservableObject {
     }
 
     func highlight(_ item: ItemRef) {
-        guard item != highlight else { return }
+        guard item != requestedHighlight else { return }
         send(.highlight(item: item))
     }
 
@@ -1055,7 +1083,8 @@ final class PickerStore: ObservableObject {
     func escape(returningToSearch: Bool = false) -> Bool {
         if readingScreen { cancelScreenSearch(); return true }
         if editing != nil { closeEditing(); return true }
-        if peek != nil { peek = nil; return true }
+        if explainingFormat != nil { closeWhyFormat(); return true }
+        if peek != nil { peekOverride = false; setPeek(nil); return true }
         if returningToSearch, searchField != nil { focusSearch(); return true }
         guard !practicing, !query.isEmpty else { return false }
         query = ""
@@ -1075,7 +1104,8 @@ final class PickerStore: ObservableObject {
         query = ""
         failure = nil
         closeEditing(refocus: false)
-        peek = nil
+        closeWhyFormat(refocus: false)
+        setPeek(nil)
         send(.startOver)
         focusSearch()
     }
@@ -1215,25 +1245,58 @@ final class PickerStore: ObservableObject {
         send(.useFormat(id: id))
     }
 
-    func rememberFormat(_ id: String) { changeFormat { .remember(expected: $0, format: id) } }
-    func forgetFormat() { changeFormat { .forget(expected: $0) } }
+    func rememberFormat(_ id: String) {
+        guard let scope = formatScope, scope.remembersFor != nil else { return }
+        changeFormat(.remember(expected: scope, format: id))
+    }
 
-    private func changeFormat(_ change: (PickerFormatScope) -> PickerChangeFormatRequest) {
-        guard canRun(.format), let opening, let scope = formatScope, scope.project == nil,
-              scope.remembersFor != nil else { return }
+    func forgetFormat() {
+        guard let scope = formatScope, scope.remembersFor != nil else { return }
+        changeFormat(.forget(expected: scope))
+    }
+
+    func changeFormat(_ request: PickerChangeFormatRequest) {
+        guard canRun(.format), let opening, formatScope?.project == nil else { return }
         isChangingFormat = true
-        let request = change(scope)
+        let generation = openingGeneration
         Task {
             do {
                 let next = try await engine.changeFormat(request, for: opening)
+                guard openingGeneration == generation else { return }
                 isChangingFormat = false
                 apply(next)
             } catch {
+                guard openingGeneration == generation else { return }
                 isChangingFormat = false
                 failure = .operation(error)
-                if let saved = try? await engine.readFormat(for: opening) { apply(saved) }
+                if let saved = try? await engine.readFormat(for: opening), openingGeneration == generation { apply(saved) }
             }
         }
+    }
+
+    func openWhyFormat() {
+        guard canRun(.whyFormat), let state else { return }
+        closeEditing(refocus: false)
+        closeWhyFormat(refocus: false)
+        explainingFormat = .loading
+        let request = PickerWhyFormatRequest(revision: state.revision)
+        explanationTask = Task { [weak self, engine] in
+            do {
+                let reply = try await engine.whyFormat(request)
+                guard !Task.isCancelled else { return }
+                self?.explainingFormat = .ready(reply)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.explainingFormat = .unavailable(pickerError(error))
+            }
+        }
+    }
+
+    func closeWhyFormat(refocus: Bool = true) {
+        guard explainingFormat != nil else { return }
+        explanationTask?.cancel()
+        explainingFormat = nil
+        if refocus { returnFromPopover() }
     }
 
     // MARK: Popover, Peek and focus
@@ -1295,7 +1358,8 @@ final class PickerStore: ObservableObject {
     func edit(_ item: ItemRef? = nil) {
         guard let item = item ?? citation.last?.row.id else { return }
         if editing == item { closeEditing(); return }
-        peek = nil
+        closeWhyFormat(refocus: false)
+        setPeek(nil)
         editing = item
         formExamples = []
         examples(for: item)
@@ -1307,14 +1371,49 @@ final class PickerStore: ObservableObject {
         editing = nil
         formsTask?.cancel()
         formExamples = []
+        refreshPeek()
         if refocus { focusSearch() }
     }
 
     func togglePeek(_ item: ItemRef? = nil) {
-        let reference = state?.palette == nil ? highlight : citation.last?.row.id
+        let reference = state?.palette == nil ? requestedHighlight : citation.last?.row.id
         guard !practicing, let item = item ?? reference else { return }
-        if state?.palette == nil, item != highlight { highlight(item) }
-        peek = peek == item ? nil : item
+        if state?.palette == nil, item != reference {
+            peekOverride = true
+            highlight(item)
+        } else {
+            peekOverride = !(peekOverride ?? previewPanel)
+        }
+        refreshPeek()
+    }
+
+    private func setPeek(_ item: ItemRef?) {
+        if peek != item {
+            peek = item
+            renderedPeek = nil
+            peekTask?.cancel()
+            peekRequest = nil
+        }
+    }
+
+    private func refreshPeek() {
+        guard opening != nil, !practicing, !isOpening, editing == nil, peekOverride ?? previewPanel else {
+            setPeek(nil)
+            return
+        }
+        let selected = state?.palette == nil ? requestedHighlight : citation.last?.row.id
+        setPeek(selected)
+        guard settled, let item = peekRow?.id, let revision = state?.revision else { return }
+        let request = PickerPeekRequest(item: item, revision: revision)
+        guard request != peekRequest else { return }
+        peekTask?.cancel()
+        peekRequest = request
+        peekTask = Task { [weak self, engine] in
+            let preview = try? await engine.peek(request)
+            guard !Task.isCancelled, let self, settled, peekRequest == request,
+                  state?.revision == request.revision else { return }
+            renderedPeek = preview
+        }
     }
 
     private func examples(for item: ItemRef) {

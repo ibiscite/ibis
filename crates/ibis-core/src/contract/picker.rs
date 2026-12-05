@@ -3,7 +3,7 @@
 //! them. Each type reads back what it writes.
 use super::settings::{Appearance, Density, TextSize, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
-use crate::destination::{AppPaste, CopyReason, FormatFrom};
+use crate::destination::{AppPaste, CopyReason, FormatFrom, FormatKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -65,6 +65,7 @@ pub struct PickerOpenResult {
     pub appearance: Appearance,
     pub density: Density,
     pub text_size: TextSize,
+    pub preview_panel: bool,
     /// The session as it opens, drawn before the first key.
     pub state: PickerState,
 }
@@ -110,6 +111,59 @@ pub struct PickerFormatPreviewResult {
     /// or the choice cannot render it. This read issues no delivery ticket.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerWhyFormatRequest {
+    pub revision: u64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerWhyFormat {
+    pub title: String,
+    pub reason: String,
+    pub use_once_label: String,
+    pub make_default_label: String,
+    pub options: Vec<PickerWhyOption>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerWhyOption {
+    pub name: String,
+    pub label: String,
+    pub text: Option<String>,
+    pub use_once: Option<PickerUseOnce>,
+    /// Replay this request to save the choice if its destination is still current.
+    pub make_default: Option<PickerChangeFormatRequest>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerUseOnce {
+    /// None returns to the chosen format for the destination.
+    pub id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerPeekRequest {
+    pub revision: u64,
+    pub item: ItemRef,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerPeek {
+    pub heading: String,
+    pub citation: Option<PickerPeekText>,
+    pub entry: Option<PickerPeekText>,
+    pub note: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerPeekText {
+    pub label: String,
+    pub text: String,
+    pub display: DisplayTree,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -443,6 +497,7 @@ pub enum PickerActionId {
     Page,
     Peek,
     Format,
+    WhyFormat,
     KeepOrder,
     Undo,
     Redo,
@@ -775,7 +830,9 @@ pub struct PickerPracticePreview {
 pub struct PickerFormatScope {
     pub format: Option<String>,
     pub from: FormatFrom,
+    pub kind: FormatKind,
     pub usual_format: Option<String>,
+    pub usual_suggested: bool,
     pub remembers_for: Option<String>,
     pub remembered_for: Option<String>,
     pub project: Option<String>,
@@ -799,6 +856,10 @@ pub enum PickerChangeFormatRequest {
     },
     Forget {
         expected: PickerFormatScope,
+    },
+    MakeUsual {
+        expected: PickerFormatScope,
+        format: String,
     },
 }
 

@@ -5,6 +5,7 @@ mod http;
 
 use crate::app_context::output;
 use crate::cayw::{self, CaywOutput, CaywPick, Refusal};
+use crate::outputs::{self, OutputInfo};
 use crate::settings::{self, EditorEndpoint, Owner};
 use ibis_core::contract::CitationForm;
 use ibis_core::contract::picker::PickerEditorWaitResult;
@@ -18,7 +19,7 @@ use std::time::Duration;
 #[derive(Clone, Copy)]
 pub(super) struct Request {
     pub id: u64,
-    pub format: &'static str,
+    pub format: &'static OutputInfo,
     pub form: CitationForm,
     pub copy: bool,
 }
@@ -262,7 +263,7 @@ impl Editors {
     }
 }
 
-fn pick_format(pick: &CaywPick, saved: &settings::Settings) -> Result<&'static str, Refusal> {
+fn pick_format(pick: &CaywPick, saved: &settings::Settings) -> Result<&'static OutputInfo, Refusal> {
     // An HTTP request does not authorize Ibis to read a document or a
     // bibliography. The native picker searches the library chosen in Ibis.
     if pick.document.is_some() || pick.bibliography.is_some() {
@@ -277,9 +278,8 @@ fn pick_format(pick: &CaywPick, saved: &settings::Settings) -> Result<&'static s
         .map(|style| style.strip_suffix(".csl").unwrap_or(style))
         .unwrap_or_else(|| output::default_style(output::stored(saved.portable.output.as_deref())));
     let spec = pick.spec(style);
-    crate::outputs::named(&spec)
+    outputs::named(&spec)
         .filter(|output| output.forms.contains(&pick.form))
-        .map(|output| output.id.as_str())
         .ok_or(Refusal::Format)
 }
 

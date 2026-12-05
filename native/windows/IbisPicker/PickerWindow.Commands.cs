@@ -102,6 +102,7 @@ public sealed partial class PickerWindow
             PickerActionId.LocateLibrary => !opening && openedLibrary?.File is not null,
             PickerActionId.Deliver or PickerActionId.Copy => Search.IsEnabled && preview is not null,
             PickerActionId.Format => FormatChooser.IsEnabled,
+            PickerActionId.WhyFormat => FormatChooser.IsEnabled && !InputPending,
             PickerActionId.Toggle => Search.IsEnabled && shownState?.Highlight is not null,
             PickerActionId.Page => Search.IsEnabled && !InputPending && shownState?.Citation.Length > 0,
             PickerActionId.Peek => Search.IsEnabled && (palette is null ? shownState?.Highlight is not null : shownState?.Citation.Length > 0),
@@ -159,6 +160,9 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Format:
                 FormatChooser.Flyout.ShowAt(FormatChooser);
+                break;
+            case PickerActionId.WhyFormat:
+                ExplainFormat();
                 break;
             case PickerActionId.Toggle when shownState?.Highlight is { } item:
                 SubmitAct(new PickerIntentToggle(item));
@@ -365,7 +369,7 @@ public sealed partial class PickerWindow
             case PickerActionId.Deliver:
                 await Copy(engine, source, input, action == PickerActionId.Copy, waiting: false, shownState?.Highlight);
                 return;
-            case PickerActionId.Settings or PickerActionId.ChooseLibrary or PickerActionId.Format or PickerActionId.Reload:
+            case PickerActionId.Settings or PickerActionId.ChooseLibrary or PickerActionId.Format or PickerActionId.WhyFormat or PickerActionId.Reload:
             case PickerActionId.CopyOnlineResult or PickerActionId.SearchFromScreen:
                 if (CanRun(action))
                     Run(action, origin);

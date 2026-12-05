@@ -280,7 +280,7 @@ impl<'s> Connection<'s> {
     /// citations the copy saved, the references it cited.
     fn deliver(&mut self, ticket: &str, content_hash: &str) -> Option<(String, Vec<ItemRef>)> {
         self.deliveries += 1;
-        let request = json!({"ticket": ticket, "content_hash": content_hash, "paste": false,
+        let request = json!({"ticket": ticket, "content_hash": content_hash, "intent": {"action": "copy"},
             "delivery": format!("{:032x}", self.deliveries)});
         let mut written = None;
         let turned = self.inner.answer(ShellMethod::Deliver, &request, |grant| {

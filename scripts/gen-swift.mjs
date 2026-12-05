@@ -132,9 +132,10 @@ function taggedUnion(name, { tag, variants }, decodable) {
 
 export function swiftBindings(schemas) {
   const { methods, types } = contractShapes(schemas);
-  // Replies and values embedded in Codable records need a decoder.
-  const decodable = new Set(schemas.flatMap(({ params, result }) => [
-    result.title, ...Object.keys(params.$defs ?? {}), ...Object.keys(result.$defs ?? {}),
+  // Replies, errors and values embedded in Codable records need a decoder.
+  const decodable = new Set(schemas.flatMap(({ params, result, error }) => [
+    ...Object.keys(params.$defs ?? {}),
+    ...[result, error].flatMap(({ title, $defs }) => [title, ...Object.keys($defs ?? {})]),
   ]));
   const calls = methods.map(({ method, turn, docs, params, result }) => {
     // Named for the method, so a request type can be named for what it holds.

@@ -521,6 +521,10 @@ rows! {
         Format "picker/format": PickerFormatRequest => PickerState { turn: Read }
         /// Display the current citation in a format being considered.
         FormatPreview "picker/format-preview": PickerFormatPreviewRequest => PickerFormatPreviewResult { turn: Read }
+        /// Explain and compare the current format and a useful alternative.
+        WhyFormat "picker/why-format": PickerWhyFormatRequest => PickerWhyFormat { turn: Read }
+        /// Render one visible reference independently of the citation to deliver.
+        Peek "picker/peek": PickerPeekRequest => PickerPeek { turn: Read }
         /// Remember or forget the format for the captured destination.
         ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState { turn: Change }
         /// The citation forms of one reference in a preview.

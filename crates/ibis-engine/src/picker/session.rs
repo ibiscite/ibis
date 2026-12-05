@@ -17,6 +17,8 @@ mod highlight;
 mod notice;
 mod online;
 mod palette;
+mod peek;
+mod why_format;
 use highlight::{HighlightCard, HighlightRead};
 use ibis_core::search::query::palette_input;
 pub use notice::NoticeMemory;
@@ -394,7 +396,7 @@ impl PickerSession {
     pub(super) fn answers_editor(&self, request: &super::editors::Request) -> bool {
         self.opening.editor_form == Some(request.form)
             && self.held.is_none()
-            && self.scope.as_ref().and_then(|scope| scope.format.as_deref()) == Some(request.format)
+            && self.scope.as_ref().and_then(|scope| scope.format.as_deref()) == Some(request.format.id.as_str())
     }
 
     /// A remembered format changed: the one used once gives way to it. The

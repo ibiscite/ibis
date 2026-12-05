@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
@@ -34,6 +35,8 @@ public sealed partial class PickerWindow
             return;
 
         previewedFormat = null;
+        if (CanRun(PickerActionId.WhyFormat))
+            items.Add(MenuItem(state.Screen.Action(PickerActionId.WhyFormat).Label, ExplainFormat));
         formatPreview = new MenuFlyoutItem { Text = SettingsDeclaration.Text("formatPreview"), IsEnabled = false };
         AutomationProperties.SetLiveSetting(formatPreview, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         items.Add(formatPreview);
@@ -127,6 +130,66 @@ public sealed partial class PickerWindow
             {
                 row.Text = (text ?? SettingsDeclaration.Text("formatPreviewUnavailable")).Replace('\n', ' ');
                 ToolTipService.SetToolTip(row, row.Text);
+            }
+        });
+    }
+
+    private void ExplainFormat()
+    {
+        if (shownState is not { } state || !CanRun(PickerActionId.WhyFormat))
+            return;
+        long source = libraryRevision;
+        long input = inputRevision;
+        bool Current() => IsCurrent(source, input) && shownState?.Revision == state.Revision && AppWindow.IsVisible;
+        Enqueue(async engine =>
+        {
+            if (!Current())
+                return;
+            var reply = await engine.WhyFormatAsync(state.Revision, closing.Token);
+            if (!Current() || !active || menuOpen)
+                return;
+
+            var content = new StackPanel { Spacing = 8, Width = 320 };
+            var flyout = new Flyout { Content = new ScrollViewer { Content = content, MaxHeight = 420 } };
+            AddText(reply.Title, "SubtitleTextBlockStyle");
+            AddText(reply.Reason);
+            foreach (var option in reply.Options)
+            {
+                var name = AddText(option.Name, "BodyStrongTextBlockStyle");
+                name.Margin = new Thickness(0, 8, 0, 0);
+                AddText(option.Label, "CaptionTextBlockStyle");
+                AddText(option.Text ?? SettingsDeclaration.Text("formatPreviewUnavailable")).IsTextSelectionEnabled = true;
+                if (option.UseOnce is { } once)
+                    AddAction(reply.UseOnceLabel, option.Name, () => SubmitAct(new PickerIntentUseFormat(once.Id)));
+                if (option.MakeDefault is { } save)
+                    AddAction(reply.MakeDefaultLabel, option.Name, () => ChangeSavedFormat(save));
+            }
+            TrackFlyout(flyout);
+            flyout.ShowAt(FormatChooser);
+
+            TextBlock AddText(string text, string style = "BodyTextBlockStyle")
+            {
+                var label = new TextBlock
+                {
+                    Text = text,
+                    TextWrapping = TextWrapping.WrapWholeWords,
+                    Style = (Style)Application.Current.Resources[style],
+                };
+                content.Children.Add(label);
+                return label;
+            }
+
+            void AddAction(string label, string format, System.Action run)
+            {
+                var button = new Button { Content = label };
+                AutomationProperties.SetName(button, $"{label} · {format}");
+                button.Click += (_, _) =>
+                {
+                    flyout.Hide();
+                    if (Current())
+                        run();
+                };
+                content.Children.Add(button);
             }
         });
     }

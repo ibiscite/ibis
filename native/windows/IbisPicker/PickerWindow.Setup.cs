@@ -283,6 +283,12 @@ public sealed partial class PickerWindow
             return;
         savedSettings = state;
         SetAppearance(state.Preferences.Appearance);
+        if (previewPanel != state.Preferences.PreviewPanel)
+        {
+            previewPanel = state.Preferences.PreviewPanel;
+            peekOverride = null;
+            UpdatePeek();
+        }
         UseOpeningShortcut(state.Shortcut ?? OpeningShortcut.Default);
         if (settingsReadProblem is not null)
         {

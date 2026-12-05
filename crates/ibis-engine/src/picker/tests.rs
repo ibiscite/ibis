@@ -29,7 +29,9 @@ pub(super) fn scope(format: &str) -> PickerFormatScope {
     PickerFormatScope {
         format: Some(format.into()),
         from: FormatFrom::Yours,
+        kind: crate::format::kind_of(&crate::outputs::find(format).unwrap().output),
         usual_format: Some(format.into()),
+        usual_suggested: false,
         remembers_for: None,
         remembered_for: None,
         project: None,
@@ -719,6 +721,76 @@ fn format_preview_renders_the_highlight_and_draft_without_changing_the_delivery_
     assert_eq!(capped.chars().count(), 512);
     assert!(capped.ends_with('…'));
     assert!(state.preview.unwrap().text.len() > capped.len());
+}
+
+#[test]
+fn why_format_offers_a_one_time_choice_and_a_guarded_default_without_a_destination() {
+    let (dir, engine) = two_books();
+    let saved = crate::settings::Owner::open(dir.path().join("settings.json"));
+    let original = read_format(&saved, None, None).unwrap();
+    let mut picker = session(&engine, "apa");
+    picker.set_scope(&engine, original.clone());
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    let why = picker
+        .why_format(
+            &engine,
+            PickerWhyFormatRequest {
+                revision: state.revision,
+            },
+        )
+        .unwrap();
+    assert_eq!(why.options.len(), 2);
+    assert!(why.reason.contains("suggests APA"));
+    let alternative = &why.options[1];
+    let once = alternative.use_once.as_ref().unwrap().id.clone();
+    assert_ne!(why.options[0].text, alternative.text);
+    let active = picker
+        .act(&engine, PickerIntent::UseFormat { id: once.clone() })
+        .unwrap();
+    assert!(active.format_held);
+    assert_eq!(active.preview.unwrap().text, alternative.text.clone().unwrap());
+    assert_eq!(read_format(&saved, None, None).unwrap(), original);
+
+    let request = serde_json::to_value(alternative.make_default.as_ref().unwrap()).unwrap();
+    let scope = change_format(serde_json::from_value(request.clone()).unwrap(), &saved, None, None).unwrap();
+    assert_eq!(scope.format, once);
+    assert_eq!(scope.from, FormatFrom::Yours);
+    assert!(change_format(serde_json::from_value(request).unwrap(), &saved, None, None).is_err());
+}
+
+#[test]
+fn rendered_peek_uses_the_row_without_editing_the_citation() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    let item = state.highlight.unwrap();
+    let show = |picker: &PickerSession, revision| {
+        picker.peek(
+            &engine,
+            PickerPeekRequest {
+                item: item.clone(),
+                revision,
+            },
+        )
+    };
+    let peek = show(&picker, state.revision).unwrap();
+    assert_eq!(peek.citation.unwrap().text, "(Vale, 2024)");
+    assert!(peek.entry.unwrap().text.contains("Imaginary lanterns"));
+    let delivery = state.preview.unwrap();
+    assert_eq!(delivery.text, "(Vale, 2024, p. 12)");
+    assert!(
+        engine
+            .citations()
+            .prepared(SessionId::PICKER, &delivery.ticket, &delivery.content_hash)
+            .is_ok()
+    );
+
+    let numbered = act(&mut picker, &engine, json!({"intent":"use-format","id":"ieee"}));
+    assert!(show(&picker, state.revision).is_err());
+    let peek = show(&picker, numbered.revision).unwrap();
+    assert!(peek.citation.is_none());
+    assert!(peek.entry.is_some());
+    assert!(peek.note.unwrap().contains("document supplies"));
 }
 
 #[test]

@@ -107,6 +107,12 @@ internal sealed class PickerEngine : IDisposable
     public async Task<string?> PreviewFormatAsync(PickerFormatPreviewRequest request, CancellationToken cancellation) =>
         (await CallAsync(EngineMethods.PickerFormatPreview, request, cancellation)).Text;
 
+    public Task<PickerWhyFormat> WhyFormatAsync(ulong revision, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerWhyFormat, new PickerWhyFormatRequest(revision), cancellation);
+
+    public Task<PickerPeek> PeekAsync(PickerPeekRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerPeek, request, cancellation);
+
     public Task<FormDetails> FormsAsync(PickerFormsRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerForms, request, cancellation);
 
