@@ -8,11 +8,18 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
             <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Default">
+                <!-- The bird is Ibis scarlet wherever it appears, as on the Mac. -->
+                <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="SettingsBackgroundBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="PickerMarkBrush" Color="#C23A1C" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="SettingsBackgroundBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="PickerMarkBrush" Color="#F2552F" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="SettingsBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="PickerMarkBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>

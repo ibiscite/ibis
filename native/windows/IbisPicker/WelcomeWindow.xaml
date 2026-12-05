@@ -12,7 +12,7 @@
             <StackPanel Padding="32,30,32,16" Spacing="16" MaxWidth="640">
                 <StackPanel Spacing="8">
                     <BitmapIcon UriSource="ms-appx:///Assets/PickerMark.png" Height="50" Width="50" Margin="0,0,0,4"
-                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                ShowAsMonochrome="True" Foreground="{ThemeResource PickerMarkBrush}"
                                 AutomationProperties.AccessibilityView="Raw" />
                     <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
                                AutomationProperties.HeadingLevel="Level1"
