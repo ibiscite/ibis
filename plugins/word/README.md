@@ -100,8 +100,9 @@ The same steps without the app: `ibis word setup`, `ibis word status`,
 
 In **Cite**, search for a reference and use the arrow keys or click to
 highlight it. Add a page if needed, then press Enter or choose **Insert
-Citation**. Choose a citation style for a new document or type a CSL style ID.
-A document with Zotero preferences keeps its own style.
+Citation**. The style menu shows the document's style. Choose another style,
+or type a CSL style ID, to restyle the whole document; a new document takes
+the chosen style with its first citation.
 
 In **In This Document**, open a citation to edit its pages or choose **Swap**
 to find a replacement. **Save** applies the changes. **Fix** restores
