@@ -4,10 +4,10 @@
     python3 scripts/third-party-notices.py OUT_DIR
 
 OUT_DIR receives LICENSE, NOTICE.md and THIRD-PARTY-NOTICES.txt. Preview
-generates them from Cargo.lock and includes them in the app and CLI archives.
-The offline cargo-about report uses the licence list from deny.toml. The
-script includes each dependency's licence and attribution files alongside
-the standard text for its declared licence.
+generates them and includes them in the app and CLI archives. The offline
+cargo-about report uses the licence list from deny.toml. The script includes
+each dependency's licence and attribution files alongside the standard
+text for its declared licence, plus the Word pane's Fluent UI notices.
 """
 
 import hashlib
@@ -184,6 +184,9 @@ def render(crates):
     ]
     for group in sorted(groups.values(), key=lambda g: (g["id"], sorted(g["users"])[0])):
         out += ["", "=" * 78, f"{group['name']} ({group['id']})", "Used by: " + ", ".join(sorted(group["users"])), "-" * 78, group["text"]]
+    out += ["", "Fluent UI assets embedded in the Word task pane"]
+    for path in licence_files(ROOT / "plugins/word/vendor"):
+        out += ["", "=" * 78, path.name, "-" * 78, path.read_text(encoding="utf-8").strip()]
     return "\n".join(out) + "\n"
 
 

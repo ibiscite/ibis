@@ -4,10 +4,11 @@ A source adapter reads a reference manager Ibis has no reader of its own for,
 and hands Ibis its library ([0056](decisions/0056-open-layer-for-research-material.md),
 step 4). It is a separate program, so it can be written in any language and
 carry its own licence ([0039](decisions/0039-extending-ibis-from-outside.md)).
-EndNote is the first; Obsidian reference notes are planned next.
+Ibis includes adapters for EndNote and browser bookmarks HTML exports.
 
 ```sh
 ibis search tides --source endnote=Invented.enl
+ibis search aurora --source bookmarks=fixtures/bookmarks/invented.html
 ibis cite --style apa --source endnote=export.xml …
 ibis sources check --source endnote=Invented.enl --expect fixtures/endnote/expected.json
 ```
@@ -35,8 +36,7 @@ up to 31 lowercase letters, digits or hyphens. On Windows, supply an
 absolute `.exe` path, escaping backslashes in the JSON. Store the program in
 a location you control. `ibis doctor` lists configured names and flags
 invalid entries without starting them. Restart a running `ibis serve` or
-`ibis mcp` to pick up configuration changes. The `endnote` name is reserved
-for the built-in adapter.
+`ibis mcp` to pick up configuration changes. The names `endnote` and `bookmarks` are reserved for the built-in adapters.
 
 The command line, `ibis serve` and `ibis mcp` read adapters today. The desktop
 app does not yet: on macOS it first needs the Automation permission that lets

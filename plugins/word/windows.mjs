@@ -79,6 +79,17 @@ function Add-Placeholder($doc, $request) {
       $note = $doc.Footnotes.Add($range)
       $range = $note.Range
       $range.Collapse(0)
+    } elseif ($request.code.Contains('ZOTERO_BIBL')) {
+      # The bibliography's hanging indent formats its whole paragraph, so it
+      # gets a paragraph of its own.
+      if ($range.Start -gt $range.Paragraphs.Item(1).Range.Start) {
+        $range.InsertAfter([string][char]13)
+        $range.Collapse(0)
+      }
+      if ($range.Paragraphs.Item(1).Range.End - 1 -gt $range.Start) {
+        $range.InsertBefore([string][char]13)
+        $range.Collapse(1) # wdCollapseStart
+      }
     }
     # A new ADDIN lacks a writable result range on Windows. Start with a
     # QUOTE result, then set the ADDIN code, as Zotero does.
@@ -105,10 +116,29 @@ function Add-Placeholder($doc, $request) {
   }
 }
 
+function Find-Placeholder($doc, $request) {
+  # Edits since the insert can renumber fields and notes, so match the
+  # placeholder's unique text rather than its position.
+  $stories = @(@{ fields = $doc.Fields })
+  foreach ($notes in $doc.Footnotes, $doc.Endnotes) {
+    for ($j = 1; $j -le $notes.Count; $j++) {
+      $note = $notes.Item($j)
+      $stories += @{ fields = $note.Range.Fields; note = $note }
+    }
+  }
+  foreach ($story in $stories) {
+    for ($i = 1; $i -le $story.fields.Count; $i++) {
+      $field = $story.fields.Item($i)
+      if ($field.Code.Text -ceq $request.code -and $field.Result.Text -ceq $request.placeholderText) {
+        return @{ field = $field; note = $story.note }
+      }
+    }
+  }
+}
+
 function Remove-Placeholder($doc, $request) {
-  $entry = Find-Field $doc $request.id
-  if (!$entry -or $entry.field.Code.Text -cne $request.code -or
-      $entry.field.Result.Text -cne $request.placeholderText) { return }
+  $entry = Find-Placeholder $doc $request
+  if (!$entry) { return }
   $note = $entry.note
   if ($note -and $note.Range.Fields.Count -eq 1 -and
       ($note.Range.Text -replace '^[\s\x02]+|[\s\x02]+$') -ceq $request.placeholderText) {
@@ -236,6 +266,6 @@ await desktop({
     return desktopSnapshot(snapshot.name, snapshot.pieces.map(({ name, value }) => [name, value]), snapshot.fields);
   },
   placeholder: (_name, code, footnote) => word("placeholder", { code, footnote, placeholderText }),
-  remove: (_name, id, code) => word("remove", { id, code, placeholderText }),
+  remove: (_name, _id, code) => word("remove", { code, placeholderText }),
   write: (_name, pieces, edits) => word("write", { pieces, edits }),
 });

@@ -36,7 +36,7 @@ pub(super) fn read_fixture(dir: &Path) -> Result<ClosedSnapshot, ClosedError> {
 }
 
 #[test]
-fn newest_highlight_uses_the_closed_copy_and_skips_other_annotation_types() {
+fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
     let source = fixture(10);
     edit(
         source.path(),
@@ -44,16 +44,20 @@ fn newest_highlight_uses_the_closed_copy_and_skips_other_annotation_types() {
         CREATE TABLE itemAnnotations(itemID INTEGER PRIMARY KEY,parentItemID INT,type INT,text TEXT,pageLabel TEXT);
         INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf');
         INSERT INTO itemAttachments VALUES(21,11,0,'application/pdf','storage:group.pdf');
+        INSERT INTO itemAttachments VALUES(23,10,0,'application/pdf','storage:misfiled.pdf');
         INSERT INTO items VALUES
           (19,1,'ANNO0002',1,5,'2020-01-01 00:00:00','2020-02-01 00:00:00'),
           (20,1,'ANNO0003',1,5,'2020-01-01 00:00:00','2020-03-01 00:00:00'),
           (21,2,'FILE0002',1,4,'2020-01-01 00:00:00','2020-04-01 00:00:00'),
-          (22,2,'ANNO0004',1,5,'2020-01-01 00:00:00','2020-04-01 00:00:00');
+          (22,2,'ANNO0004',1,5,'2020-01-01 00:00:00','2020-04-01 00:00:00'),
+          (23,2,'FILE0003',1,4,'2020-01-01 00:00:00','2020-05-01 00:00:00'),
+          (24,1,'ANNO0005',1,5,'2020-01-01 00:00:00','2020-05-01 00:00:00');
         INSERT INTO itemAnnotations VALUES
           (15,14,1,'An invented older highlight.','41'),
           (19,14,5,'The invented underline.','42'),
           (20,14,2,NULL,'43'),
-          (22,21,1,'A newer invented group highlight.','44');
+          (22,21,1,'A newer invented group highlight.','44'),
+          (24,23,1,'An invented highlight with a cross-library attachment.','45');
     ",
     );
     let cache = tempfile::tempdir().unwrap();

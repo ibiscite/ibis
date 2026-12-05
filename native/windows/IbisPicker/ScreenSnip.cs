@@ -19,8 +19,11 @@ internal static class ScreenSnip
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan ClipboardHandoff = TimeSpan.FromSeconds(1);
 
-    // Null means the snip never arrived. An empty query means the image had no readable text.
-    internal static async Task<string?> ReadAsync(nint window, CancellationToken cancellation)
+    /// <summary>Windows could not open its snipping overlay.</summary>
+    internal sealed class UnavailableException : Exception;
+
+    // Null means the snip never arrived. No lines means the image had no readable text.
+    internal static async Task<string[]?> ReadAsync(nint window, CancellationToken cancellation)
     {
         uint before = GetClipboardSequenceNumber();
         string? earlierText = ReadText(window);
@@ -37,7 +40,7 @@ internal static class ScreenSnip
         }
         catch (Win32Exception)
         {
-            return null;
+            throw new UnavailableException();
         }
 
         var elapsed = Stopwatch.StartNew();
@@ -83,6 +86,13 @@ internal static class ScreenSnip
         }
         cancellation.ThrowIfCancellationRequested();
         return null;
+    }
+
+    /// <summary>The screenshot on the clipboard, read only when the person asks. Null when there is none.</summary>
+    internal static async Task<string[]?> ReadCopiedAsync(CancellationToken cancellation)
+    {
+        using var bitmap = await ReadBitmapAsync();
+        return bitmap is null ? null : await RecognizeAsync(bitmap, cancellation);
     }
 
     private static string? ReadText(nint window)
@@ -169,21 +179,22 @@ internal static class ScreenSnip
         }
     }
 
-    private static async Task<string> RecognizeAsync(SoftwareBitmap bitmap, CancellationToken cancellation)
+    // The engine picks the search from these lines.
+    private static async Task<string[]> RecognizeAsync(SoftwareBitmap bitmap, CancellationToken cancellation)
     {
         try
         {
             var recognizer = OcrEngine.TryCreateFromUserProfileLanguages();
             if (recognizer is null)
-                return "";
+                return [];
 
             var result = await recognizer.RecognizeAsync(bitmap);
             cancellation.ThrowIfCancellationRequested();
-            return ScreenQuery.FromText(string.Join('\n', result.Lines.Select(line => line.Text)));
+            return [.. result.Lines.Select(line => line.Text)];
         }
         catch (Exception error) when (IsClipboardError(error))
         {
-            return "";
+            return [];
         }
     }
 

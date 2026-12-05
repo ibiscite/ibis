@@ -6,13 +6,43 @@
 //
 // A field is `b<n>` (the nth field of the main text), `n<note>.<n>` (in a
 // footnote) or `e<note>.<n>` (in an endnote), counted from 1 as Word counts.
-import { editText, joinPrefs, PREF, prefPieces } from "./client.mjs";
+import { checkUnchanged, editText, joinPrefs, PLACEHOLDER, PREF, prefPieces } from "./client.mjs";
 
 const HANGING = 36;
 
-function isZotero(field) {
-  return field.code.includes("ZOTERO_");
+// Word for Windows gives a new Addin field no result, so text written into it
+// lands after the field. A field from Open XML keeps an empty result to fill.
+const PART = "http://schemas.openxmlformats.org";
+const FIELD = [
+  '<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage">',
+  `<pkg:part pkg:name="/_rels/.rels" pkg:contentType="application/vnd.openxmlformats-package.relationships+xml">`,
+  `<pkg:xmlData><Relationships xmlns="${PART}/package/2006/relationships">`,
+  `<Relationship Id="rId1" Type="${PART}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>`,
+  "</Relationships></pkg:xmlData></pkg:part>",
+  '<pkg:part pkg:name="/word/document.xml"',
+  ' pkg:contentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml">',
+  `<pkg:xmlData><w:document xmlns:w="${PART}/wordprocessingml/2006/main"><w:body><w:p>`,
+  '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ADDIN </w:instrText></w:r>',
+  '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>',
+  "</w:p></w:body></w:document></pkg:xmlData></pkg:part></pkg:package>",
+].join("");
+
+/** A new, empty Addin field at `where` in `range`, with this code. */
+function newField(range, where, code) {
+  const field = range.insertOoxml(FIELD, where).fields.getFirst();
+  field.code = code;
+  // Word for Windows shows a new field's code until told otherwise.
+  field.showCodes = false;
+  return field;
 }
+
+function isZotero(field) {
+  return /^\s*ADDIN ZOTERO_(?:ITEM CSL_CITATION |BIBL )/.test(field.code);
+}
+
+const precedes = (place) => place.value === "Before" || place.value === "AdjacentBefore";
+const follows = (place) => place.value === "After" || place.value === "AdjacentAfter";
+const order = (a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2] || a.key[3] - b.key[3];
 
 /** Every field with its Word object, in document order; a note's at its reference. */
 async function locate(context) {
@@ -25,9 +55,10 @@ async function locate(context) {
   for (const [, notes] of kinds) notes.load("items");
   await context.sync();
   const notes = kinds.flatMap(([kind, list]) => list.items.map((note, index) => {
-    const inNote = note.body.fields;
+    const body = note.body;
+    const inNote = body.fields;
     inNote.load("items/code");
-    return { kind, index, note, fields: inNote };
+    return { kind, index, note, body, fields: inNote };
   }));
   const texts = (field) => {
     const range = field.result;
@@ -40,32 +71,88 @@ async function locate(context) {
   const before = fields.items.map((field) => earlier(field.result));
   const noteBefore = notes.map(({ note }) => earlier(note.reference));
   await context.sync();
-  const count = (places) => places.filter((place) => place.value === "Before" || place.value === "AdjacentBefore").length;
+  const count = (places) => places.filter(precedes).length;
   const found = [];
   fields.items.forEach((field, index) => {
-    found.push({ id: `b${index + 1}`, key: [count(before[index]), 0, index], note: 0, field, result: texts(field) });
+    found.push({ id: `b${index + 1}`, story: body, key: [count(before[index]), 0, 2 * index + 1, 0], note: 0, field, result: texts(field) });
   });
-  notes.forEach(({ kind, index: note, fields: inNote }, at) => {
+  notes.forEach(({ kind, index: note, fields: inNote, body }, at) => {
     inNote.items.forEach((field, index) => {
-      found.push({ id: `${kind}${note + 1}.${index + 1}`, key: [count(noteBefore[at]), 1, index], note: note + 1, field, result: texts(field) });
+      found.push({ id: `${kind}${note + 1}.${index + 1}`, story: body, key: [count(noteBefore[at]), 1, 2 * index + 1, 0], note: note + 1, field, result: texts(field) });
     });
   });
   await context.sync();
-  found.sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2]);
+  found.sort(order);
   return {
     prefs: joinPrefs(props.items.map((item) => [item.key, item.value])),
     properties: props,
     fields: found.filter(({ field }) => isZotero(field)),
+    all: found,
+    body,
+    notes: notes.map(({ kind, index, note, body }, at) => ({
+      kind, number: index + 1, location: count(noteBefore[at]), body, reference: note.reference,
+    })),
   };
 }
 
 /** The document's Zotero fields and preferences, as `client.mjs` reads them. */
 export async function read(context) {
-  const found = await locate(context);
+  return snapshot(await locate(context));
+}
+
+function snapshot(found) {
   return {
     prefs: found.prefs,
     fields: found.fields.map(({ id, field, note, result }) => ({ id, code: field.code, text: result.text, note })),
   };
+}
+
+async function locateClues(context) {
+  const found = await locate(context);
+  const stories = [{ body: found.body, number: 0 }, ...found.notes];
+  const ranges = stories.map(({ body }) => {
+    body.load("text");
+    const options = { matchCase: false };
+    const filled = body.search(String.raw`\[cite:[!\[\]^13^11]@\]`, { ...options, matchWildcards: true });
+    const empty = body.search("[cite:]", options);
+    filled.load("items/text");
+    empty.load("items/text");
+    return [filled, empty];
+  });
+  await context.sync();
+  const probes = stories.flatMap((story, at) => {
+    const [filled, empty] = ranges[at];
+    const local = found.all.filter((entry) => entry.story === story.body);
+    return [filled, empty].flatMap((group, groupIndex) => group.items.flatMap((range, index) => {
+      const match = /^\[cite:([^\[\]\r\n\v]*)\]$/i.exec(range.text);
+      if (!match) return [];
+      return [{
+        range, story, index, query: match[1].trim(),
+        fields: local.map(({ result }) => result.compareLocationWith(range)),
+        notes: story.number ? [] : found.notes.map(({ reference }) => reference.compareLocationWith(range)),
+        // Merge the two searches at their position in the story.
+        otherBefore: (groupIndex ? filled : empty).items.map((other) => other.compareLocationWith(range)),
+      }];
+    }));
+  });
+  await context.sync();
+  const clues = probes.filter(({ fields }) => fields.every((place) => precedes(place) || follows(place)))
+    .map(({ range, story, index, query, fields, notes, otherBefore }) => ({
+      range, query, text: range.text, story,
+      key: [
+        story.number ? story.location : notes.filter(precedes).length,
+        Number(Boolean(story.number)),
+        2 * fields.filter(precedes).length,
+        index + otherBefore.filter(precedes).length,
+      ],
+      footnotes: notes.filter((place, at) => precedes(place) && found.notes[at].kind === "n").length,
+    })).sort(order);
+  // Word objects and document text stay in this adapter.
+  const content = JSON.stringify([stories.map(({ body }) => body.text), snapshot(found),
+    clues.map(({ key, text }) => [key, text])]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+  const revision = Array.from(new Uint8Array(digest)).join(".");
+  return { found, clues, revision };
 }
 
 // Each run sets only what it needs: small capitals need WordApiDesktop 1.3,
@@ -81,15 +168,17 @@ function style(range, run) {
 
 /** Replace a field's visible text with the edit's styled runs. */
 function write(field, edit) {
-  let last = null;
+  let first = true;
   edit.paragraphs.forEach((runs, paragraph) => {
     runs.forEach((run, index) => {
       const text = (paragraph && !index ? "\n" : "") + run.text;
-      last = last ? last.insertText(text, "After") : field.result.insertText(text, "Replace");
-      style(last, run);
+      // Word for Windows puts text inserted after a run outside the field, so
+      // every run goes at the end of the field's own result.
+      style(field.result.insertText(text, first ? "Replace" : "End"), run);
+      first = false;
     });
   });
-  if (!last) field.result.insertText(editText(edit), "Replace");
+  if (first) field.result.insertText(editText(edit), "Replace");
   if (edit.hanging_indent) {
     const paragraphs = field.result.paragraphs;
     paragraphs.load("items");
@@ -99,23 +188,40 @@ function write(field, edit) {
 }
 
 /** Store the answer, writing each edit only into a field that still has the code it was read with. */
-export async function apply(context, snapshot, answer) {
+export async function apply(context, original, answer) {
   const found = await locate(context);
+  checkUnchanged(snapshot(found), original);
+  return writeAll(context, found, original, answer, []);
+}
+
+async function writeAll(context, found, snapshot, answer, replacements) {
   if (answer.prefs !== snapshot.prefs) {
     for (const item of found.properties.items) if (item.key.startsWith(PREF)) item.delete();
     for (const [key, value] of prefPieces(answer.prefs)) found.properties.add(key, value);
   }
   const byId = new Map(found.fields.map((entry) => [entry.id, entry]));
+  const newById = new Map(replacements.map((entry) => [entry.id, entry]));
   const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
   const changed = [];
   const indents = [];
   for (const edit of answer.edits) {
+    const replacement = newById.get(edit.id);
+    if (replacement) {
+      const { range, newNote } = replacement;
+      const field = newNote
+        ? newField(range.getRange("Start").insertFootnote("").body.getRange("Start"), "Start", edit.code)
+        : newField(range, "Replace", edit.code);
+      write(field, edit);
+      if (newNote) range.delete();
+      continue;
+    }
     const entry = byId.get(edit.id);
     if (!entry || entry.field.code !== edit.expect || entry.result.text !== texts.get(edit.id)) {
       changed.push(edit.id);
       continue;
     }
     entry.field.code = edit.code;
+    entry.field.showCodes = false;
     if (edit.code_only) continue;
     const paragraphs = write(entry.field, edit);
     if (paragraphs) indents.push(paragraphs);
@@ -127,8 +233,32 @@ export async function apply(context, snapshot, answer) {
       paragraph.firstLineIndent = -HANGING;
     }
   }
-  await context.sync();
+  if (indents.length) await context.sync();
   return { written: answer.edits.length - changed.length, changed, kept: answer.kept };
+}
+
+function plan(found, clues, selected, notes) {
+  const replacements = selected.map(({ index }) => {
+    const clue = clues[index];
+    if (!clue) throw new Error("The document changed. Find Clues again.");
+    const newNote = notes && !clue.story.number;
+    return {
+      ...clue, id: `clue-${index}`, newNote, footnote: newNote || clue.story.kind === "n",
+      number: newNote ? clue.footnotes + 1 : clue.story.number,
+    };
+  });
+  const original = snapshot(found);
+  const entries = [
+    ...found.fields.map((entry, at) => ({ ...entry, footnote: entry.id.startsWith("n"), value: original.fields[at] })),
+    ...replacements.map((entry) => ({ ...entry, value: { id: entry.id, code: PLACEHOLDER, text: "", note: entry.number } })),
+  ].sort(order);
+  let addedNotes = 0;
+  const fields = entries.map(({ value, newNote, footnote }) => {
+    const offset = footnote ? addedNotes : 0;
+    if (newNote) addedNotes += 1;
+    return { ...value, note: value.note + offset };
+  });
+  return { fields, prefs: original.prefs, original: original.fields, replacements };
 }
 
 /**
@@ -139,8 +269,7 @@ export async function apply(context, snapshot, answer) {
 export async function placeholder(context, code, footnote) {
   const selection = context.document.getSelection();
   const note = footnote ? selection.insertFootnote("") : null;
-  const field = note ? note.body.getRange("Start").insertField("Start", "Addin") : selection.insertField("End", "Addin");
-  field.code = code;
+  const field = note ? newField(note.body.getRange("Start"), "Start", code) : newField(selection, "End", code);
   await context.sync();
   const found = (await locate(context)).fields.filter((entry) => entry.field.code === code && entry.id.startsWith(note ? "n" : "b"));
   const places = found.map((entry) => entry.result.compareLocationWith(field.result));
@@ -156,8 +285,9 @@ export async function remove(context, made) {
   made.field.result.load("text");
   made.note?.body.load("text");
   await context.sync();
-  if (made.field.code !== made.code) return;
-  const alone = made.note && made.note.body.text.trim() === made.field.result.text.trim();
+  if (made.field.code !== made.code || made.field.result.text !== "") return;
+  // A note's text starts with its reference mark.
+  const alone = made.note && made.note.body.text.replace(/^[\s\u0002]+/, "").trim() === made.field.result.text.trim();
   (alone ? made.note : made.field).delete();
   await context.sync();
 }
@@ -166,8 +296,29 @@ export async function remove(context, made) {
 export function document(context) {
   const placed = new Map();
   return {
+    app: "word",
     read: () => read(context),
     apply: (snapshot, answer) => apply(context, snapshot, answer),
+    async clues() {
+      const { clues, revision } = await locateClues(context);
+      return { clues: clues.map(({ query, text }) => ({ query, text })), revision };
+    },
+    async replaceClues(scan, selected, notes, format) {
+      const current = await locateClues(context);
+      const check = ({ revision }) => {
+        if (revision !== scan.revision) throw new Error("The document changed. Find Clues again.");
+      };
+      check(current);
+      const ordered = plan(current.found, current.clues, selected, notes);
+      const answer = await format(ordered);
+      const now = await locateClues(context);
+      check(now);
+      const ready = plan(now.found, now.clues, selected, notes);
+      if (!ready.replacements.every(({ id }) => answer.edits.some((edit) => edit.id === id && edit.expect === PLACEHOLDER))) {
+        throw new Error("Ibis did not format every selected clue.");
+      }
+      return writeAll(context, now.found, snapshot(now.found), answer, ready.replacements);
+    },
     async placeholder(code, footnote) {
       const { id, made } = await placeholder(context, code, footnote);
       placed.set(id, made);

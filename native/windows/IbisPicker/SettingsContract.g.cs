@@ -403,6 +403,31 @@ internal static partial class SettingsDeclaration {
             [
                 new SettingsGroup(
                     null,
+                    "online",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.OnlineActions),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-online-actions-help",
+                            "settings-online-actions-help",
+                            SettingsRowId.OnlineActions,
+                            "settings-online-actions",
+                            ["settings-online-actions-words"]
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.Permissions,
+            "Permissions",
+            "settings-permissions"
+        ),
+        new SettingsPage(
+            [
+                new SettingsGroup(
+                    null,
                     "picker",
                     [
                         new SettingsRow(
@@ -455,6 +480,17 @@ internal static partial class SettingsDeclaration {
                             SettingsRowId.RowVenue,
                             "settings-row-venue",
                             ["settings-row-details-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.SmallSurprises),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "general-small-surprises-description",
+                            "general-small-surprises-description",
+                            SettingsRowId.SmallSurprises,
+                            "general-small-surprises-label",
+                            ["settings-surprises-words"]
                         )
                     ],
                     "picker-native-settings-picker"
@@ -463,6 +499,42 @@ internal static partial class SettingsDeclaration {
             SettingsPageId.Appearance,
             "Font",
             "settings-look"
+        ),
+        new SettingsPage(
+            [
+                new SettingsGroup(
+                    null,
+                    "file",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenSettingsFile),
+                            SettingsCapability.SettingsFile,
+                            new SettingsControl.Action("settings-file-open"),
+                            null,
+                            "settings-file-line",
+                            "settings-file-line",
+                            SettingsRowId.SettingsFile,
+                            "settings-file",
+                            ["settings-file-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ResetSettings),
+                            SettingsCapability.SettingsFile,
+                            new SettingsControl.Action("settings-reset-all-button"),
+                            null,
+                            "settings-reset-all-line",
+                            "settings-reset-all-line",
+                            SettingsRowId.ResetSettings,
+                            "settings-reset-all",
+                            ["settings-reset-all-words"]
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.Advanced,
+            "Repair",
+            "settings-advanced-title"
         ),
     ];
 
@@ -563,6 +635,8 @@ internal static partial class SettingsDeclaration {
             ["general-paste-label"] = "Paste into the app you came from",
             ["general-paste-title"] = "Pasting",
             ["general-rows-description"] = "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
+            ["general-small-surprises-description"] = "Show a short note when you reach a milestone.",
+            ["general-small-surprises-label"] = "Small surprises",
             ["onboarding-back"] = "Back",
             ["onboarding-done"] = "Done",
             ["onboarding-next"] = "Continue",
@@ -572,9 +646,10 @@ internal static partial class SettingsDeclaration {
             ["onboarding-shortcut-line"] = "Press the shortcut wherever you write. Choose another if an app already uses it.",
             ["onboarding-shortcut-title"] = "Open Ibis from any app",
             ["onboarding-title"] = "Welcome to Ibis",
-            ["onboarding-try-help"] = "Opens Ibis, as the shortcut does.",
+            ["onboarding-try-help"] = "Opens the picker so you can try a search.",
             ["onboarding-try-label"] = "Search your library",
             ["onboarding-try-line"] = "Type a few words of a title or an author, then press Enter.",
+            ["onboarding-try-shortcut"] = "Press {IBIS_VALUE} in any app.",
             ["onboarding-try-title"] = "Try it",
             ["palette-actions-title"] = "Actions",
             ["palette-peek"] = "Peek at Reference",
@@ -602,15 +677,29 @@ internal static partial class SettingsDeclaration {
             ["picker-native-text-smaller"] = "Smaller Text",
             ["picker-reload-library"] = "Reload Library",
             ["picker-undo"] = "Undo",
+            ["settings-advanced-title"] = "Advanced",
             ["settings-density-words"] = "rows spacing compact comfortable list size",
+            ["settings-file"] = "Settings file",
+            ["settings-file-line"] = "Every setting lives in one text file you can edit.",
+            ["settings-file-open"] = "Open Settings File",
+            ["settings-file-words"] = "settings file json text edit editor config configuration advanced",
             ["settings-general"] = "General",
             ["settings-key-help"] = "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             ["settings-key-line"] = "Works while the picker is open.",
             ["settings-key-notice-action"] = "Notice Action",
             ["settings-key-words"] = "shortcut key keyboard hotkey accelerator binding",
             ["settings-look"] = "Appearance",
+            ["settings-online-actions"] = "Online actions",
+            ["settings-online-actions-help"] = "Send only the DOI, PMID, or link needed when you ask.",
+            ["settings-online-actions-words"] = "privacy internet network PubMed Crossref Wayback retraction lookup check links archive",
+            ["settings-open-failed"] = "Ibis could not open the settings file.",
             ["settings-paste-words"] = "paste copy clipboard Enter",
+            ["settings-permissions"] = "Permissions",
             ["settings-picker-keys"] = "In the picker",
+            ["settings-reset-all"] = "Reset all settings",
+            ["settings-reset-all-button"] = "Reset All Settings",
+            ["settings-reset-all-line"] = "Puts every setting back as Ibis came, apart from your library.",
+            ["settings-reset-all-words"] = "reset defaults restore clear start over",
             ["settings-row-authors"] = "Show authors",
             ["settings-row-authors-line"] = "Each result names who wrote it under its title.",
             ["settings-row-details-words"] = "row details byline authors year date journal venue website site show hide",
@@ -624,6 +713,7 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcuts"] = "Shortcuts",
             ["settings-startup"] = "Startup",
             ["settings-startup-words"] = "startup launch restart login",
+            ["settings-surprises-words"] = "delight easter egg fun",
             ["setup-samples"] = "Try Sample References",
             ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             ["setup-sources-title"] = "Where do your references live?",
@@ -654,9 +744,25 @@ internal static partial class SettingsDeclaration {
             ["startupChangeFailed"] = "Windows did not change whether Ibis starts when you sign in.",
             ["recordShortcut"] = "Type a shortcut…",
             ["shortcutNotAssigned"] = "Not assigned",
+            ["shortcutInvalid"] = "Ibis cannot use that key combination. Try another shortcut.",
+            ["shortcutNeedsCtrlOrAlt"] = "Include Ctrl or Alt. Shift alone is not enough.",
+            ["shortcutAltGr"] = "Ctrl+Alt with a typing key is used for AltGr on Windows. Try another shortcut.",
+            ["shortcutReserved"] = "That shortcut is used for app commands. Add another modifier.",
+            ["shortcutInUse"] = "Another app or the system may be using that shortcut. Try another.",
+            ["shortcutNotSaved"] = "Ibis could not confirm that the shortcut was saved.",
             ["paste"] = "Paste into {IBIS_VALUE}",
-            ["copied"] = "Copied. Press ⌘V to paste.",
-            ["copiedWithReason"] = "Copied. {IBIS_VALUE} Press ⌘V to paste.",
+            ["copiedCtrlV"] = "Copied. Press Ctrl+V to paste.",
+            ["copiedWithReasonCtrlV"] = "Copied. {IBIS_VALUE} Press Ctrl+V to paste.",
+            ["copiedElevatedApp"] = "Copied. {IBIS_VALUE} runs as administrator; press Ctrl+V there.",
+            ["sampleReferences"] = "Sample references",
+            ["practiceConfirm"] = "Practice Citation",
+            ["practiceResult"] = "Your practice citation",
+            ["ownLibrary"] = "Use Your Own Library",
+            ["formatPreview"] = "Preview",
+            ["formatPreviewUnavailable"] = "No preview available",
+            ["copyVersion"] = "Copy Version",
+            ["versionCopied"] = "Version copied.",
+            ["versionCopyFailed"] = "The version could not be copied. Try again.",
             ["copiedClipboardChanged"] = "Copied. The clipboard changed since. Copy the citation again.",
             ["pasteOff"] = "Pasting is off in Settings.",
             ["pasteNoTarget"] = "There’s no app to paste into.",
@@ -667,8 +773,36 @@ internal static partial class SettingsDeclaration {
             ["pasteCtrlHeld"] = "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
             ["pasteVHeld"] = "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
             ["pasteCtrlAndVHeld"] = "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
-            ["searchFromScreen"] = "Search from Screen…",
-            ["snipNoText"] = "No text found in the snip.",
+            ["searchFromScreen"] = "Search from Screen",
+            ["snipNoText"] = "No text found in that area.",
+            ["snipUnavailable"] = "Windows could not open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.",
+            ["useCopiedScreenshot"] = "Use Copied Screenshot",
+            ["readingScreenText"] = "Reading…",
+            ["copiedScreenshot"] = "From your copied screenshot.",
+            ["best"] = "Best matches",
+            ["closest"] = "Closest matches",
+            ["citedHere"] = "Cited here recently",
+            ["recentlyAdded"] = "Recently added",
+            ["pasted"] = "Pasted list",
+            ["cited"] = "In citation",
+            ["removedToken"] = "Removed {IBIS_VALUE}",
+            ["referenceCount"] = "{IBIS_VALUE} References",
+            ["token"] = "Citation: {IBIS_VALUE}",
+            ["editPage"] = "Edit Page or Locator",
+            ["moveEarlier"] = "Move Earlier",
+            ["moveLater"] = "Move Later",
+            ["remove"] = "Remove from Citation",
+            ["locatorType"] = "Locator type",
+            ["before"] = "Text before",
+            ["beforeExample"] = "see",
+            ["after"] = "Text after",
+            ["afterExample"] = "emphasis added",
+            ["showAs"] = "Show as",
+            ["formatDefault"] = "Default format",
+            ["formatForOne"] = "This paste only",
+            ["formatForget"] = "Forget format for {IBIS_VALUE}",
+            ["formatLibraryUsual"] = "Use {IBIS_VALUE} again",
+            ["formatRememberFor"] = "Remember for {IBIS_VALUE}",
         },
     };
 }

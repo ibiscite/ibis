@@ -524,12 +524,15 @@ impl Snapshot {
     fn from_sorted(objects: Vec<Arc<SnapshotObject>>) -> Result<Self, ModelError> {
         let cite: Vec<_> = objects
             .iter()
+            .filter(|item| !matches!(item.object, LibraryObject::Collection(_) | LibraryObject::Tag(_)))
             .map(|item| (item.object.id(), &item.fingerprints.cite))
             .collect();
+        let only_citable = cite.len() == objects.len();
         let cite = digest_json(&cite)?;
-        let full = if objects
-            .iter()
-            .all(|item| item.fingerprints.cite == item.fingerprints.full)
+        let full = if only_citable
+            && objects
+                .iter()
+                .all(|item| item.fingerprints.cite == item.fingerprints.full)
         {
             cite.clone()
         } else {

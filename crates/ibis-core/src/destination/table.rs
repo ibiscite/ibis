@@ -4,7 +4,6 @@
 //! `CFBundleIdentifier`, or its executable), and a site only by its site name.
 
 use super::{OutputClass, PasteSafety, System};
-use crate::contract::citation::KeySyntax;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct App {
@@ -49,9 +48,9 @@ const fn browser(system: System, id: &'static str, name: &'static str) -> App {
     }
 }
 
-const PANDOC: Option<OutputClass> = Some(Key(KeySyntax::Pandoc));
-const BIBLATEX: Option<OutputClass> = Some(Key(KeySyntax::Biblatex));
-const TYPST: Option<OutputClass> = Some(Key(KeySyntax::Typst));
+const PANDOC: Option<OutputClass> = Some(Key("pandoc"));
+const BIBLATEX: Option<OutputClass> = Some(Key("autocite"));
+const TYPST: Option<OutputClass> = Some(Key("typst"));
 const FORMATTED: Option<OutputClass> = Some(Formatted);
 
 pub const APPS: &[App] = &[

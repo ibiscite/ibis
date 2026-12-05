@@ -1,12 +1,12 @@
+use ibis_core::contract::OutputSpec;
 use ibis_core::contract::settings::TextSize;
-use ibis_core::contract::{KeySyntax, OutputSpec};
 use ibis_engine::settings::{self, Settings, writings};
 
 #[path = "support/settings.rs"]
 mod fixture;
 fn output() -> OutputSpec {
     OutputSpec::Key {
-        syntax: KeySyntax::Pandoc,
+        syntax: "pandoc".into(),
         command: None,
     }
 }

@@ -106,6 +106,33 @@ impl Binding {
             .and_then(|number| number.parse::<u8>().ok())
             .is_some_and(|number| (1..=24).contains(&number))
     }
+
+    /// The key as written in a tip on this desktop.
+    pub(crate) fn label(&self, system: System) -> String {
+        let mut label = String::new();
+        for modifier in &self.modifiers {
+            label.push_str(match (system, modifier) {
+                (System::Macos, Modifier::Control) => "⌃",
+                (System::Macos, Modifier::Alt) => "⌥",
+                (System::Macos, Modifier::Shift) => "⇧",
+                (System::Macos, Modifier::Command) => "⌘",
+                (_, Modifier::Control) => "Ctrl+",
+                (_, Modifier::Alt) => "Alt+",
+                (_, Modifier::Shift) => "Shift+",
+                (System::Windows, Modifier::Command) => "Win+",
+                (_, Modifier::Command) => "Super+",
+            });
+        }
+        let key = match (system, self.key.as_str()) {
+            (System::Macos, "Return") => "↩",
+            (System::Macos, "Tab") => "⇥",
+            (_, "Return") => "Enter",
+            (_, "Escape") => "Esc",
+            _ => return label + &self.key.to_uppercase(),
+        };
+        label.push_str(key);
+        label
+    }
 }
 
 impl fmt::Display for Binding {
@@ -161,6 +188,7 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Toggle => &["Shift+Return"],
         Deliver => &["Return"],
         Copy if mac => &["Alt+Return"],
+        Copy if system == System::Windows || linux => &["Control+Shift+c", "Alt+Return"],
         Copy => &["Control+Shift+c"],
         Page if mac => &["Command+l"],
         Page => &["Control+l"],
@@ -171,8 +199,14 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Format => &["Control+Shift+f"],
         Undo if mac => &["Command+z"],
         Undo => &["Control+z"],
+        Redo if mac => &["Shift+Command+z"],
+        Redo if linux => &["Control+Shift+z"],
+        Redo => &["Control+y"],
         ClearSearch if mac => &["Control+Backspace"],
         ClearSearch => &["Escape"],
+        SearchFromScreen if mac => &["Shift+Command+s"],
+        SearchFromScreen if system == System::Windows => &["Control+Shift+s"],
+        SearchFromScreen => &[],
         RespondToNotice if mac => &["Alt+Command+Return"],
         DismissNotice if mac => &["Alt+Command+Backspace"],
         LocateLibrary if mac => &["Alt+Command+o"],
@@ -192,9 +226,9 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Settings => &["Control+,"],
         Actions if mac => &["Command+k"],
         Actions => &["Control+k"],
-        RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library | Practice => {
-            &[]
-        }
+        RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library | Practice
+        | OpenReference | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck
+        | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => &[],
     }
 }
 
@@ -219,13 +253,18 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         Format => PickerFix::ChooseFormat.label_id(),
         KeepOrder => "picker-keep-my-order",
         Undo => "picker-undo",
+        Redo => "picker-native-redo",
         StartOver => "picker-native-start-over",
         ClearSearch => PickerFix::ClearSearch.label_id(),
+        SearchFromScreen => "picker-native-search-from-screen",
         RespondToNotice => "settings-key-notice-action",
         DismissNotice => "picker-native-notice-dismiss",
         AllowPaste => PickerFix::AllowPaste.label_id(),
         Library => "picker-library-region",
         OpenSource => "picker-native-open-source",
+        OpenReference => "palette-open-reference",
+        OpenAtPage => "palette-open-at-page",
+        RevealInZotero => "palette-reveal-in-zotero",
         LocateLibrary => PickerFix::LocateLibrary.label_id(),
         ChooseLibrary => PickerFix::ChooseLibrary.label_id(),
         Reload => PickerFix::ReloadLibrary.label_id(),
@@ -237,13 +276,22 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         Copy => "picker-native-copy-citation",
         Deliver => "settings-key-deliver",
         Practice => "setup-samples",
+        LookupOnline => "picker-online-lookup",
+        RetractionCheck => "picker-online-retraction",
+        DeadLinkCheck => "picker-online-dead-link",
+        ArchiveLink => "picker-online-archive",
+        SaveArchiveLink => "picker-online-save",
+        AddLookupBibtex => "picker-online-bibtex",
+        AddLookupZotero => "picker-online-zotero",
+        UndoLookup => "picker-online-undo",
+        CopyOnlineResult => "picker-online-copy",
     }
 }
 
 /// Keys that move the picker or deliver; people change the rest.
 pub const fn rebindable(command: PickerActionId) -> bool {
     use PickerActionId::*;
-    !matches!(command, FocusFooter | Toggle | Deliver)
+    !matches!(command, FocusFooter | Toggle | Deliver | SearchFromScreen | Redo)
 }
 
 /// Why the engine refuses a custom key.
@@ -275,7 +323,6 @@ fn reserved(binding: &Binding, system: System) -> bool {
             "Command+v",
             "Command+x",
             "Command+a",
-            "Shift+Command+z",
             "Command+Backspace",
             "Alt+Backspace",
             "Command+Left",
@@ -285,6 +332,7 @@ fn reserved(binding: &Binding, system: System) -> bool {
         _ => {
             binding.has(Modifier::Command)
                 || (binding.has(Modifier::Control) && binding.has(Modifier::Alt))
+                || (system != System::Windows && text == "Control+y")
                 || [
                     "Alt+Space",
                     "Alt+Tab",
@@ -293,7 +341,6 @@ fn reserved(binding: &Binding, system: System) -> bool {
                     "Control+v",
                     "Control+x",
                     "Control+a",
-                    "Control+y",
                     "Control+Backspace",
                     "Control+Delete",
                     "Control+Left",
@@ -358,7 +405,7 @@ pub fn check(
 }
 
 /// Every picker command, in the Actions menu's order.
-pub const COMMANDS: [PickerActionId; 24] = {
+pub const COMMANDS: [PickerActionId; 26] = {
     use PickerActionId::*;
     [
         FocusFooter,
@@ -368,8 +415,10 @@ pub const COMMANDS: [PickerActionId; 24] = {
         Format,
         KeepOrder,
         Undo,
+        Redo,
         StartOver,
         ClearSearch,
+        SearchFromScreen,
         RespondToNotice,
         DismissNotice,
         Library,

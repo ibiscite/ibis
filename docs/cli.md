@@ -3,6 +3,43 @@
 `ibis` searches libraries and prepares citations without the desktop app.
 `ibis --help` and `ibis COMMAND --help` describe the installed version.
 
+## Templates, identifiers and saved links
+
+```sh
+ibis cite atlas-study --file fixtures/bookmarks/invented-references.json --format markdown-link
+ibis cite atlas-study --file fixtures/bookmarks/invented-references.json --format wikipedia
+ibis search 'RFC 999999' --file fixtures/bookmarks/invented-references.json
+ibis search aurora --source bookmarks=fixtures/bookmarks/invented.html
+```
+
+`ibis outputs` also lists `url` and `developer`. In search, paste a DOI, PMID,
+PMCID, arXiv ID, ISBN, RFC number, US/EP/WO patent number or public URL. Ibis
+finds matching records in the library and prints public links for unmatched
+identifiers without contacting the resolver. JSON includes these in
+`data.list.public_links`. For public HTTP(S) bookmarks, Ibis keeps the date added and the folder
+path as a tag, such as `--tag 'Fieldwork / Observatories'`.
+
+To add a format, place a UTF-8 file such as `short-reference.txt` in the
+`templates/` subfolder of the [Ibis config folder](source-adapters.md#finding-an-adapter)
+and restart Ibis. The filename stem is the format id. Use a lowercase letter
+followed by lowercase letters, digits or hyphens, up to 32 characters.
+Built-in format ids are reserved.
+
+```text
+name: Short reference
+escape: plain
+require: title
+
+${title}${?year} (${year})${/}${?link} <${link}>${/}
+```
+
+After the blank line, `${field}` inserts a CSL field, `${?field}…${/}`
+includes text when the field has a value, and `${?type=book}…${:}…${/}`
+chooses between two branches. `year` comes from `issued`, and `link` picks
+the DOI resolver or public URL. Optional `require` lists fields that every
+rendered record must have. Choose `plain`, `markdown`, `html`, `wikitext`
+or `latex` escaping for inserted fields. Malformed files are skipped.
+
 ## Install
 
 The Mac app includes the matching `ibis` command. Install a standalone copy
@@ -85,6 +122,50 @@ If the selected format cannot include the timestamp, the citation is refused.
 ibis search "Coastal Field Film 12:34" --shorthand --file media.csl.json
 ibis cite coastal-video --locator 12:34 --style apa --file media.csl.json
 ```
+
+The picker, CLI and MCP use the same query. Combine words and quoted phrases
+with `a:` (author), `t:` (title), `j:` (journal or container), `k:` (key), or
+`#tag`. Use `y:2021`, `y:2019..2021` (inclusive), or `y:>2018` for years.
+`type:book|article` accepts either type. `in:"Field Work"` matches the name
+or key of a collection. `lib:` searches library names or IDs. `has:pdf`,
+`has:doi`, and `has:notes` check for those holdings. Put `-` before a filter
+to exclude what it matches.
+
+`sort:year` puts oldest first, `sort:-year` puts newest first, and
+`sort:author` and `sort:title` sort alphabetically. `sort:added` puts most
+recently added first. The default is relevance. Paste a DOI, URL, ISBN or
+citation key to jump to its record. `--explain` prints the parsed query.
+Unknown prefixes are reported and searched as words.
+
+```sh
+ibis search 'a:garcia t:"Amber Lantern" y:2019..2021 sort:-year' --file refs.bib --explain
+ibis search '-a:smith type:article has:doi' --file refs.bib
+```
+
+Search Zotero by tag with `--tag` or by collection name or key with
+`--collection`. Use either filter on its own or combine them with search
+words. A repeated collection name searches every match and shows each
+library, parent and key. Use the key to pick a collection. A collection filter
+matches references filed directly in that collection. The MCP `search` tool
+takes the same filters as `tag` and `collection`.
+
+If two libraries share a collection key, use `LIBRARY/KEY` with the library
+ID from the JSON result.
+
+```sh
+ibis search --zotero --tag maps --collection Reading
+ibis zotero-link --zotero atlas2026
+ibis zotero-link --zotero atlas2026 --pdf --page 3
+```
+
+`zotero-link` prints a link you can open in Zotero. To choose among several
+PDFs, pass `--attachment` with the Zotero attachment key. Count pages from the
+start of the PDF when using `--page`.
+
+For a reference without a citation key, pass `--id` with its
+`item.object.data.id` from `ibis search --json`. Turn on **Allow other
+applications** in Zotero's Advanced settings to search a running Zotero.
+Better BibTeX is optional.
 
 At a terminal, search aligns the **key**, dim author/year and title. Titles
 end with `…` at the terminal width (80 columns if unavailable). Keys wider
@@ -185,8 +266,11 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
+| `--explain` | Print how the query was parsed to stderr |
 | `--keys` | Print only citation keys, one per line in rank order |
-| `WORDS` | Words from the author, title, year or citation key; quote several words |
+| `QUERY` | Words, quoted phrases, or filters such as a:, #tag, in:, y: and sort: |
+| `--tag NAME` | Search references with this Zotero tag |
+| `--collection NAME_OR_KEY` | Search references in this Zotero collection |
 | `--limit N` | Return at most N results, from 1 to 1000 |
 | `--shorthand` | Read a signal before the words ("see") and a page after them ("417"), as the picker does |
 
@@ -197,6 +281,16 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `KEY` | The citation key of the reference |
 | `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
 
+**`ibis zotero-link`**: Print a link to a reference or PDF in Zotero
+
+| Option | Does |
+| --- | --- |
+| `KEY` | The citation key of the reference |
+| `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
+| `--pdf` | Link to the reference's PDF |
+| `--attachment KEY` | Choose the PDF by its Zotero attachment key |
+| `--page N` | Open at the file's own page, counting from 1 |
+
 **`ibis cite`**: Write a citation
 
 | Option | Does |
@@ -205,7 +299,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
 | `--request` | Read the whole request from stdin as JSON; see: ibis schema cite |
 | `--records` | Cite every CSL-JSON record in the array on stdin, with no library; see: ibis schema records |
-| `--format FORMAT` | Output to write: a key syntax or a common style [default: pandoc]; list them with: ibis outputs |
+| `--format FORMAT` | Output to write: a key syntax, a template or a common style [default: pandoc]; list them with: ibis outputs |
 | `--style STYLE_ID` | Format with any CSL style instead; list them with: ibis styles |
 | `--project NAME` | Use this project's output and bibliography; list names with: ibis projects list |
 | `--nightly` | Read the project or the app's formats from Ibis Nightly's settings |
@@ -220,6 +314,49 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--prefix TEXT` | Text before the key before it, such as "see" |
 | `--suffix TEXT` | Text after the key before it |
 | `--omit-author` | Leave out the author of the key before it |
+
+**`ibis lookup`**:  Look up a DOI, PubMed ID or arXiv ID and format its reference. Sends only the identifier.
+
+| Option | Does |
+| --- | --- |
+| `DOI_OR_PMID` | A DOI, PMID or arXiv ID to look up |
+| `--style STYLE` | CSL style ID, default APA |
+
+**`ibis add-lookup`**:  Append a reference to an existing BibTeX file or send it to Zotero on this computer.
+
+| Option | Does |
+| --- | --- |
+| `--bib FILE` | Add the record to this BibTeX file |
+| `--to-zotero` | Add the record to Zotero through its connector |
+
+**`ibis undo-lookup`**:  Remove the unchanged BibTeX entry that a previous add appended.
+
+| Option | Does |
+| --- | --- |
+| `--bib FILE` | The BibTeX file the lookup was added to |
+
+**`ibis retraction-check`**:  Check a DOI, library or manuscript for updates listed by Crossref.
+
+| Option | Does |
+| --- | --- |
+| `DOI` | The DOI to check |
+| `--library` | Check every open library |
+| `--document FILE` | Check a manuscript and the references it cites |
+
+**`ibis dead-link-check`**:  Check links for availability and follow public web redirects.
+
+| Option | Does |
+| --- | --- |
+| `URL` | The link to check |
+| `--library` | Check every open library |
+| `--document FILE` | Check a manuscript and the references it cites |
+
+**`ibis archive-link`**:  Find a Wayback snapshot, or explicitly ask Wayback to save the link.
+
+| Option | Does |
+| --- | --- |
+| `URL` | The link to find or save a snapshot of |
+| `--save` | Ask Wayback to make a public snapshot if none exists |
 
 **`ibis project`**: Check citation keys against a project's own .bib, read-only
 
@@ -264,12 +401,23 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `ATTACHMENT` | The attachment's id, as ibis outline prints it |
 | `WORDS` | The words to find, ignoring case; quote several words |
 
+**`ibis quote`**: Find and quote words from a PDF with their page citation
+
+| Option | Does |
+| --- | --- |
+| `ATTACHMENT` | The attachment's id, as ibis outline prints it |
+| `WORDS` | The exact words to quote |
+| `--pdf-page N` | Choose a physical PDF page when the words appear on several pages |
+| `--page LABEL` | The printed page to cite when the PDF does not give one |
+| `--style STYLE` | The CSL citation style (default: APA) |
+
 **`ibis share`**: Make a pack of references to send: a reading list, BibTeX, RIS and optional PDFs
 
 | Option | Does |
 | --- | --- |
 | `KEY…` | Citation keys of the references, in order |
 | `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
+| `--document MANUSCRIPT` | Share the references cited in this manuscript |
 | `--to PATH` | Write the pack here, a new zip file or with --folder a new folder; nothing there is replaced |
 | `--pdfs` | Add PDFs from the library folder or Zotero storage. Attached PDFs are copied as they are, including anything inside them. |
 | `--folder` | Write a plain folder instead of a zip file |
@@ -285,7 +433,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--offset N` | Skip the first N styles |
 | `--locales` | List citation languages instead of styles |
 
-**`ibis outputs`**: List the outputs cite writes: key syntaxes, then the common styles
+**`ibis outputs`**: List the outputs cite writes: key syntaxes, templates and common styles
 
 **`ibis schema`**: Print the JSON Schema of each method
 
@@ -430,6 +578,20 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `ACTION` | check: read the libraries named here again and check what every source promises; keep: read each new PDF in the folders named with --file and keep what it says in the folder's ibis-references.bib |
 | `--expect FILE` | CSL-JSON records the library should hold exactly, without their ids, in any order |
 | `--changed-from REVISION` | A revision an earlier check printed: check that the library changed since |
+
+**`ibis word`**: Serve the Ibis task pane for desktop Word
+
+**`ibis word setup`**: Create the localhost certificate and sideload manifest
+
+| Option | Does |
+| --- | --- |
+| `--trust` | Trust the certificate for this user |
+
+**`ibis word serve`**: Serve the task pane over HTTPS on 127.0.0.1:37477
+
+| Option | Does |
+| --- | --- |
+| `--file PATH` | Open a local library file; repeat for several |
 
 **`ibis completions`**: Print shell completions
 
@@ -579,11 +741,11 @@ answers `cancelled` without affecting the next request.
 
 ### Citations in Word and LibreOffice
 
-Word and LibreOffice documents keep citations in Zotero's own format: each
-citation a field (a reference mark in LibreOffice) holding the CSL citation JSON
-and its reference data, the bibliography a field of its own, and the style in
-the document's `ZOTERO_PREF_` properties. A document Zotero made refreshes in
-Ibis, and one Ibis made refreshes in Zotero.
+Word and LibreOffice documents keep citations in Zotero's own format. Each
+citation is a Word field or a LibreOffice reference mark holding the CSL citation
+JSON and its reference data. The bibliography is a Word field or LibreOffice
+text section, and the style is stored in the document's `ZOTERO_PREF_` properties.
+A document Zotero made refreshes in Ibis, and one Ibis made refreshes in Zotero.
 
 The `fields` method (`ibis call fields --stdin` or RPC) is what a client calls.
 It takes the document's preferences and its Zotero fields in document order,
@@ -596,8 +758,85 @@ not to update, is kept as it is and named. `notes` says that the style writes
 footnotes, where a client puts a new citation. `ibis schema fields` lists the
 fields.
 
-[`plugins/word`](../plugins/word/README.md) has two clients: one that drives
-Word for Mac through Apple Events, as Zotero does, and an Office add-in.
+The [Word runners and Office add-in](../plugins/word/README.md) drive Word through
+Apple Events, COM or Office.js. The [LibreOffice Writer runner](../plugins/libreoffice/README.md)
+opens and saves an `.odt` in headless Writer through UNO using a temporary profile.
+
+The add-in uses `ibis word setup` to make its local certificate and manifest
+and `ibis word serve` to run the pane on desktop Word for Mac and Windows.
+An existing field can send `set: "fix"` to restore formatted text from its
+embedded records or `set: {"revise":{"index":0,"item":null,"locator":{"term":"page","value":"42"}}}`
+to change one reference's locator. The zero-based index names the reference
+within the field. Give an item selector to swap the reference, or null to
+keep it. A null locator clears it.
+
+### Resolving typed citation clues
+
+Run `ibis call clues --stdin` or use RPC with these parameters.
+
+```json
+{"clues":["Rivera, marsh maps, p. 42","10.1234/abcd; Vale lanterns, pp. 7-9"]}
+```
+
+Send the text after `cite:` and inside the brackets. A request takes up to
+100 clue strings. The reply data is an object with a `clues` array in input
+order. Each entry is `{"outcome":"matched","references":[...]}`, with each
+semicolon-separated reference in order, or `{"outcome":"invalid","error":"empty-reference"}`.
+The other error codes are `too-long` (over 64 KiB for one clue) and
+`too-many-references`. An invalid clue leaves the other clues' results in place.
+
+Each reference has `query` (string), `locator` (a `{term,value}` pair or
+null), `prefix` (a typed citation signal or null), `candidates` (an array of
+up to five, best first), and `decided` (boolean). Each candidate has `item`
+(an item ref with `library` and `key`), `title` and `year` (strings or null),
+and `authors` (an array of strings). Matching uses the open local library,
+including exact DOI matches, and the picker's rules for locators such as
+`p. 42`, `p42` and `pp. 7-9`. A candidate is decided when the best match
+has every word, has no typo, and ranks above any other match. A reference
+with no match has empty candidates and `decided: false`.
+`ibis schema clues` lists both shapes.
+
+### Online actions
+
+Turn on **Online actions** in **Settings → Permissions**. The CLI and MCP read
+the same app setting. For a headless profile, set `"online_actions": true`
+in its `settings.json`. Ibis makes these requests when you run the action.
+
+```sh
+ibis lookup DOI --style apa --json
+ibis lookup pmid:1234567
+ibis retraction-check DOI
+ibis retraction-check --library --file references.bib
+ibis dead-link-check https://example.com/
+ibis dead-link-check --document manuscript.md --file references.bib
+ibis archive-link https://example.com/
+ibis archive-link https://example.com/ --save
+```
+
+Use `--library` with `--file`, `--zotero`, or `--app-libraries` to check every
+open library. A manuscript check includes identifiers and links written in
+the manuscript and in the references it cites from the open libraries.
+Crossref can list retractions, corrections, expressions of concern, and
+notices about other works. An empty Crossref update list means only that
+Crossref listed no updates. A link check reports whether a public link is
+alive, redirected, dead, or could not be checked. With `--json`, a Wayback
+result provides `data.snapshot_url` when it has a snapshot URL. Save asks
+Wayback to make a public snapshot only if the check finds none.
+
+Pipe a lookup's `data.record` to add it to an existing BibTeX file, or use
+`--to-zotero` to send it to a running Zotero. Save the addition's JSON output
+if you want to undo it. The undo receipt removes the bytes appended by that
+addition as long as they still match.
+
+```sh
+ibis lookup DOI --json | jq '.data.record' |
+  ibis add-lookup --bib references.bib --json > addition.json
+jq '.data.undo' addition.json | ibis undo-lookup --bib references.bib
+ibis lookup DOI --json | jq '.data.record' | ibis add-lookup --to-zotero
+```
+
+See [Privacy](../PRIVACY.md#network-and-diagnostics) for the destinations and
+data each action sends.
 
 ### Checking a manuscript
 
@@ -609,14 +848,14 @@ ibis check thesis.tex --set references.json --quotes
 `check` reads a Markdown, Quarto, R Markdown, LaTeX or Typst manuscript, or
 a Word or OpenDocument file with Pandoc markers such as `[@key, p. 4]` in its
 body, and never changes it. It prints one line per problem, at its line and
-column (a Word file's line is the body paragraph), and then how many
-citations, keys and problems it read. Problems are keys no open library holds
+column (a Word file's line is the body paragraph), followed by the counts
+and the kind of citation markers it read. Problems are keys no open library holds
 or holds twice, damaged citations, old keys a library has renamed, and
 quotations cited with no page or other locator. With `--set`, it also names keys the [reference set](reference-set.md)
 lacks or holds twice, and records that changed since the set was written. With
 `--quotes`, it looks for each quotation just before a citation in the cited
-reference's PDF text, on the cited page. Exit 0 means nothing to fix and 1
-means findings, so it can gate a build. A manuscript read only in part never
+reference's PDF text, on the cited page. Exit 0 means no problems in the markers
+read. Exit 1 means findings. A manuscript read only in part never
 passes. `--json` gives each finding's `problem`, `place` and `key`. The report
 holds keys and page numbers, never the manuscript's or the source's text.
 
@@ -663,6 +902,7 @@ The check covers only the file you name.
 ibis outline vale2024lanterns --zotero
 ibis read ATTACHMENT --pages 3-5 --zotero
 ibis find-in ATTACHMENT "brass lantern" --zotero
+ibis quote ATTACHMENT "brass lantern" --zotero
 ```
 
 `outline` lists a reference's attachments: an id for each, its title and
@@ -670,6 +910,19 @@ type, and whether Ibis can read its text. `read` prints at most five pages or
 32 KiB, each page marked; `next` in `--json` (or the last line) says how to
 go on. `find-in` prints at most ten passages of about 400 characters that
 hold the words, ignoring case and line breaks, with their pages.
+
+`quote` finds the exact words together on one PDF page and prints them in
+quotation marks followed by the citation. It keeps the PDF's wording and
+case, joins wrapped lines and words split by line-end hyphens, and expands
+ligatures. APA is the default. Use `--style` to choose another CSL style.
+If the words occur on several pages, pass `--pdf-page` to pick one. From a
+`find-in --json` match, use its `quote` and `pdf_page`.
+
+The page notice goes to stderr. If the printed page is unknown, stdout
+contains the quotation alone. Check the printed page and pass it with
+`--page LABEL` to add the citation. In `--json`, `text` holds the combined
+quote and citation when ready, and `cite_page` reports the PDF's own
+verified printed label, if it gave one.
 
 CLI and MCP attachment text tools refuse files whose resolved path is outside the `.bib` library’s folder or Zotero’s storage folder unless **Allow attachment text outside the library’s folder** is enabled in **Settings › AI Apps › Attachment text** (`attachment_text_outside_library`, device-only and off by default).
 
@@ -695,7 +948,8 @@ storage folder, or at a linked file's full path; while Zotero runs, only in
 the data directory Ibis finds on this computer. A linked file relative to
 Zotero's base folder is not read. `outline` says why a file's text is
 not read: `missing`, `not-local`, `not-pdf`, `damaged`, `too-large` or
-`timed-out`. Text without known pages is read by `--offset` and has no page
+`timed-out`. `no-text` means the PDF has no searchable text and may be a scan
+that needs OCR. Text without known pages is read by `--offset` and has no page
 numbers.
 
 `pdf_page` is the file's own page, from 1; use it only to find a passage.
@@ -721,7 +975,7 @@ text** for the library. The app and CLI share this device-only setting:
 ids from `ibis libraries --json`, including the Zotero profile's identity.
 Choosing one profile's personal library or group never opens another profile's.
 This choice stays on this computer and out of settings backups. The direct
-commands and `ibis call outline|read|find-in` use the app's libraries when none
+commands and `ibis call outline|read|find-in|quote` use the app's libraries when none
 is named and do not need this choice.
 
 ### A pack of references
@@ -730,15 +984,28 @@ is named and do not need this choice.
 ibis share vale2024lanterns fen2023clouds --pdfs
 ibis share vale2024lanterns fen2023clouds --pdfs --to "Reading pack.zip"
 ibis share --keys-from keys.txt --style ieee --folder --to pack
+ibis check paper.qmd --file library.bib
+ibis share --document paper.qmd --file library.bib --folder --to pack
 ```
 
 `share` makes one pack to send someone ([#1953](https://github.com/ibiscite/ibis/issues/1953)).
-It includes `Reading list.html` for a browser and `Reading list.md` for
-Markdown editors. Both use APA unless `--style` names another style and
-link each reference to its DOI or address when available. Import the
-references into a manager using `References.bib` or `References.ris`. RIS
-includes supported references without citation keys. Both reading lists flag
-entries omitted from RIS. Ibis omits an entry when RIS would change its
+Use `Reading list.txt` to paste plain text, `Reading list.md` for Markdown
+with links, or `Reading list.html` for a browser. The lists use APA unless you
+choose another `--style`. Entries in plain text and Markdown end with the
+DOI link or, when there is no DOI, the public URL if available.
+
+Give `share` keys, `--keys-from`, or `--document`. With `--document`, Ibis
+uses the same citation markers as `check` and packs each cited reference once.
+If Ibis cannot read or resolve the keys, run `check` and fix the findings before
+sharing. For LaTeX's `\nocite{*}`, give the keys you want to share.
+
+Give coauthors `References.bib` with the manuscript. Set
+`bibliography: pack/References.bib` in Quarto or run
+`pandoc --citeproc --bibliography=pack/References.bib paper.md -o paper.html`.
+Coauthors only need Quarto or Pandoc to build. To import into a reference
+manager, use `References.bib` or `References.ris`. RIS includes supported
+references without citation keys. HTML and Markdown flag entries omitted
+from RIS. Ibis omits an entry when RIS would change its
 reference type or split a contributor’s name. Add `--pdfs` to include a
 folder of PDFs with names like `Aster 2026 - Title.pdf`. Names suit macOS, Windows and Linux; two
 names one of them would take for the same get ` (2)`, ` (3)` in order. A
@@ -764,9 +1031,10 @@ reference the style cannot write, one without a usable citation key for
 BibTeX, one that could not be safely exported to RIS, or one whose PDFs cannot be added
 is named on stderr with exit status 1. The `--json` result gives their
 zero-based positions in the selection in `not_in_list`, `not_in_bibtex`,
-`not_in_ris` and `without_pdf`. The result lists files inside the pack.
+`not_in_ris` and `without_pdf`. When sharing a manuscript, these positions
+refer to `document_keys`. The result lists files inside the pack.
 `ibis call share` and JSON-RPC take the same request, with an absolute
-`destination`; MCP has no share tool.
+`destination` and, if used, `document`. MCP has no share tool.
 
 ### Projects
 
@@ -857,7 +1125,7 @@ Plain output remains the citation with a stderr note.
 ## Shared local engine
 
 `search`, `show`, `cite` (including `--records`), `libraries`, `project`,
-`entry`, `outline`, `read`, `find-in`, `share`, `styles`, `outputs`, `schema`
+`entry`, `outline`, `read`, `find-in`, `quote`, `share`, `styles`, `outputs`, `schema`
 and `call` use a shared background engine. `ibis mcp`, `sources keep`,
 project edits and settings imports use it too. Each invocation applies its
 own library flags. Ibis starts the engine when needed and stops it 60
@@ -936,21 +1204,24 @@ read-only tools over stdio:
 | --- | --- |
 | `search` | `query`, optional `limit` (1–25, default 10), `shorthand` for a signal and locator; short hits with checked `ref` values, `complete` and `source_health`; shorthand adds `cited_with` and `searched_for`. |
 | `show` | `ref`; bibliographic fields and `source_health`. |
-| `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key-syntax `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
+| `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key or template `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
 | `check` | A manuscript's `text` and its `kind` (`markdown`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
 | `styles` | Optional `query`, `limit` and `offset`; matching styles, total and locales. |
-| `outline` | `ref`; the reference's attachments, each with an `id` for `read` and `find_in` and whether its text can be read. |
+| `outline` | `ref`; the reference's attachments, each with an `id` for `read`, `find_in` and `quote` and whether its text can be read. |
 | `read` | `attachment`, optional `first_page`, `last_page` and `offset`; at most 5 pages or 32 KiB, each with `pdf_page` and `cite_page`, and `next`. |
-| `find_in` | `attachment` and `query`; at most 10 passages of about 400 characters, each with `pdf_page` and `cite_page`, and `complete`. |
+| `find_in` | `attachment` and `query`; up to 10 passages, each with `pdf_page`, `cite_page` and the matched words in `quote`. `complete` says whether there are more. |
+| `quote` | `attachment` and `quote`, with optional `pdf_page`, `page` and `style`. Returns the quote, its pages, a notice and paste-ready `text` when the printed page is known or the person supplied it in `page`. |
 
-`outline`, `read` and `find_in` are listed only when the person lets AI apps
+`outline`, `read`, `find_in` and `quote` are listed only when the person lets AI apps
 read attachment text from an open library, and they answer only for such a
 library. The choice is per library, off by default, and kept in the app's
 settings as `"attachment_text": ["lib_example_library"]`, using complete
 library ids from `ibis libraries --json`, including the Zotero profile;
-it stays on this computer and is not part of a settings backup. While they
-are listed, `tools/list` answers with `cacheScope: private`. The `ibis outline`,
-`ibis read` and `ibis find-in` commands do not need this choice.
+it stays on this computer and is not part of a settings backup. The modern
+`tools/list` result is private and expires immediately so a fresh listing
+reflects the current choice. A call to a disabled attachment tool points to
+the permission in Ibis settings. The `ibis outline`,
+`ibis read`, `ibis find-in` and `ibis quote` commands do not need this choice.
 
 Two prompts start the common jobs from a client's prompt list or slash menu:
 `cite` (a `reference`, by key or words, and an optional `style`) and
@@ -979,6 +1250,11 @@ The newest uses per-request metadata and `server/discover`; older clients use
 `initialize`. Unsupported explicit revisions are refused; initialize negotiates
 an available legacy revision. Claude Code 2.1 speaks the newest and Codex 0.172
 opens with `2025-06-18`; both were checked searching and citing.
+
+Run [`scripts/mcp-smoke.py`](../scripts/mcp-smoke.py) against a local build on
+macOS or Linux for a pass/fail table using an invented library and PDF.
+The optional `--clients` runs use temporary profiles and API keys from the
+environment for installed Claude Code and Codex CLIs.
 
 A `cite` item marked `quotation` with no locator is refused, telling the agent
 to ask the person for the page, and so is a quotation whose format or style
@@ -1022,6 +1298,15 @@ in-text citation and a reference entry, and copy the result. The card asks for
 no network and only for clipboard writing; it shows library text as text, never
 as markup. Every other client gets the same answers as text and
 `structuredContent`.
+
+### Online tools
+
+With **Online actions** enabled, MCP offers `lookup`, `retraction_check`,
+`dead_link_check`, and `archive_link`. Use them when the person requests
+the action. `archive_link` looks for an existing snapshot. To create one,
+run `ibis archive-link URL --save` in the terminal. With `--allow-writes`, use
+`propose_add` to send a looked-up record for confirmation in Ibis. See
+[Privacy](../PRIVACY.md#network-and-diagnostics) for what leaves the computer.
 
 ### MCP Bundle and Registry listing
 

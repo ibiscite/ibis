@@ -1,5 +1,5 @@
 //! A pack of references to hand to someone (#1953, decision 0051): a reading
-//! list in HTML and Markdown, BibTeX and RIS, and, only when asked, the
+//! list in HTML, Markdown and plain text, BibTeX and RIS, and, only when asked, the
 //! references' PDFs, zipped by default.
 //!
 //! Pack metadata is made from share-safe fields: the reading list by the CSL
@@ -24,6 +24,7 @@ use unicode_normalization::UnicodeNormalization;
 /// The HTML reading list's place in the pack.
 pub const READING_LIST: &str = "Reading list.html";
 const MARKDOWN_LIST: &str = "Reading list.md";
+const TEXT_LIST: &str = "Reading list.txt";
 /// The BibTeX file's place in the pack.
 pub const BIBTEX_FILE: &str = "References.bib";
 const RIS_FILE: &str = "References.ris";
@@ -47,6 +48,10 @@ pub struct ShareResult {
     pub files: Vec<PackFile>,
     /// The files' bytes together; a zip adds about a hundred bytes a file.
     pub total_bytes: u64,
+    /// With a manuscript, the citation keys in first-citation order. The
+    /// omission positions below refer to this list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub document_keys: Vec<String>,
     /// References the style could not write, so the reading list leaves them
     /// out: their zero-based places in `items`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -97,16 +102,26 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<health::Checked<ShareResult>, EngineError> {
         cancel.check()?;
-        if request.items.is_empty() {
+        if request.document.is_some() != request.items.is_empty() {
             return Err(error(ErrorCode::BadInput));
         }
-        ibis_core::citation::check_item_limit(request.items.len()).map_err(|_| error(ErrorCode::ResourceLimit))?;
         let destination = request.destination.as_deref().map(destination_path).transpose()?;
-        let state = self.state()?;
+        let (state, selectors, document_keys) = if let Some(document) = &request.document {
+            let scanned = self.share_manuscript(document, cancel)?;
+            let (keys, selectors): (_, Vec<_>) = scanned
+                .found()
+                .into_iter()
+                .map(|found| (found.current.clone(), ItemSelector::Id(found.item.clone())))
+                .unzip();
+            (scanned.state, Cow::Owned(selectors), keys)
+        } else {
+            (self.state()?, Cow::Borrowed(request.items.as_slice()), Vec::new())
+        };
+        ibis_core::citation::check_item_limit(selectors.len()).map_err(|_| error(ErrorCode::ResourceLimit))?;
         let snapshot = state.index.snapshot();
         // Each reference once, at the first place it was asked for.
         let mut picks: Vec<(usize, SnapshotObject)> = Vec::new();
-        for (index, selector) in request.items.iter().enumerate() {
+        for (index, selector) in selectors.iter().enumerate() {
             let selected = select(snapshot, &state.libraries, selector)?;
             if !matches!(selected.object, LibraryObject::Record(_)) {
                 return Err(error(ErrorCode::NotFound));
@@ -115,10 +130,10 @@ impl Engine {
                 picks.push((index, selected.clone()));
             }
         }
-        let every_library = request
-            .items
-            .iter()
-            .any(|selector| matches!(selector, ItemSelector::Key(_)));
+        let every_library = request.document.is_some()
+            || selectors
+                .iter()
+                .any(|selector| matches!(selector, ItemSelector::Key(_)));
         let items: Vec<CitationItem> = picks
             .iter()
             .map(|(_, pick)| CitationItem {
@@ -220,6 +235,7 @@ impl Engine {
         let mut files = vec![
             (READING_LIST.to_owned(), Content::Bytes(list.html.into_bytes())),
             (MARKDOWN_LIST.to_owned(), Content::Bytes(list.markdown.into_bytes())),
+            (TEXT_LIST.to_owned(), Content::Bytes(list.plain.into_bytes())),
         ];
         if let Some(text) = bibtex {
             files.push((BIBTEX_FILE.to_owned(), Content::Bytes(text.into_bytes())));
@@ -254,6 +270,7 @@ impl Engine {
             written: false,
             files: packed,
             total_bytes,
+            document_keys,
             not_in_list: place(&list.items),
             not_in_bibtex: place(&in_bibtex),
             not_in_ris: not_in_ris.into_iter().map(|at| picks[at].0).collect(),
@@ -374,10 +391,11 @@ fn rendered(result: &CitationResult) -> Vec<usize> {
 struct ReadingList {
     html: String,
     markdown: String,
+    plain: String,
     items: Vec<usize>,
 }
 
-/// Both versions of the reading list and the picks they list. They share
+/// Each version of the reading list and the picks they list. They share
 /// the formatter's display order and only link to checked DOIs and public URLs.
 fn reading_list(
     list: &CitationResult,
@@ -424,6 +442,7 @@ fn reading_list(
     let mut markdown = String::from("# ");
     markdown_text(&mut markdown, &title);
     markdown.push_str("\n\n");
+    let mut plain = String::new();
     for (item, runs) in order.iter().map(|item| (item, &entries[item])) {
         let mut entry = String::new();
         let mut text = String::new();
@@ -431,18 +450,40 @@ fn reading_list(
             run_html(&mut entry, run);
             text.push_str(&run.text);
         }
-        markdown.push_str("- ");
-        if let Some(link) = fields.get(*item).and_then(link) {
-            let address = if link.contains(':') {
+        let link = fields.get(*item).and_then(link);
+        let address = link.map(|link| {
+            if link.contains(':') {
                 Cow::Borrowed(link)
             } else {
                 Cow::Owned(format!("https://{link}"))
-            };
-            markdown_reference(&mut markdown, text.trim(), link, &address);
+            }
+        });
+        let text = text.trim();
+        let body = match (link, address.as_deref()) {
+            (Some(link), Some(address)) => [address, link]
+                .into_iter()
+                .find_map(|ending| {
+                    text.strip_suffix(ending)
+                        .or_else(|| text.strip_suffix('.')?.strip_suffix(ending))
+                })
+                .map_or(text, str::trim_end),
+            _ => text,
+        };
+        if !plain.is_empty() {
+            plain.push('\n');
+        }
+        plain.push_str(body);
+        markdown.push_str("- ");
+        markdown_text(&mut markdown, body);
+        if let (Some(link), Some(address)) = (link, address.as_deref()) {
+            if !body.is_empty() {
+                plain.push(' ');
+            }
+            plain.push_str(address);
             let mut shown = String::new();
             escape(&mut shown, link);
             let mut href = String::new();
-            escape(&mut href, &address);
+            escape(&mut href, address);
             let anchor = format!("<a href=\"{href}\">{shown}</a>");
             match entry.find(&shown) {
                 Some(at) => entry.replace_range(at..at + shown.len(), &anchor),
@@ -451,8 +492,6 @@ fn reading_list(
                     entry.push_str(&anchor);
                 }
             }
-        } else {
-            markdown_text(&mut markdown, text.trim());
         }
         page.push_str("<li>");
         page.push_str(entry.trim());
@@ -464,6 +503,17 @@ fn reading_list(
             markdown_text(&mut markdown, RIS_OMISSION);
             markdown.push(')');
         }
+        if let Some(address) = address.as_deref() {
+            if !body.is_empty() || not_in_ris.contains(item) {
+                markdown.push(' ');
+            }
+            markdown.push('[');
+            markdown_text(&mut markdown, address);
+            markdown.push_str("](<");
+            escape(&mut markdown, address);
+            markdown.push_str(">)");
+        }
+        plain.push('\n');
         markdown.push('\n');
         page.push_str("</li>\n");
     }
@@ -492,22 +542,9 @@ fn reading_list(
     Ok(ReadingList {
         html: page,
         markdown,
+        plain,
         items: order,
     })
-}
-
-fn markdown_reference(out: &mut String, text: &str, label: &str, address: &str) {
-    let (before, after) = text.split_once(label).unwrap_or((text, ""));
-    markdown_text(out, before);
-    if before == text && !text.is_empty() {
-        out.push(' ');
-    }
-    out.push('[');
-    markdown_text(out, label);
-    out.push_str("](<");
-    escape(out, address);
-    out.push_str(">)");
-    markdown_text(out, after);
 }
 
 /// Keep metadata on one line and prevent it from becoming Markdown syntax.

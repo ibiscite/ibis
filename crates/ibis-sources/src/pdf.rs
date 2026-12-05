@@ -111,6 +111,8 @@ pub enum Refusal {
     TooLarge,
     /// The PDF could not be parsed.
     Damaged,
+    /// The PDF has no searchable text.
+    NoText,
     /// Reading took longer than ten seconds.
     TimedOut,
     /// Ibis could not start its PDF reader.

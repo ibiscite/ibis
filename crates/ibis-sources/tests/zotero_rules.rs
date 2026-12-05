@@ -52,6 +52,9 @@ fn response(body: &Value, total: usize) -> Response {
 
 impl Transport for Api {
     fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+        if path.contains("/collections?") {
+            return Ok(response(&json!([]), 0));
+        }
         if path.ends_with("format=versions") {
             let versions: BTreeMap<_, _> = self
                 .rows

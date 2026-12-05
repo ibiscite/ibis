@@ -18,7 +18,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub(super) fn engine() -> Result<Engine, EngineError> {
-    let engine = Engine::new()?;
+    let mut engine = Engine::new()?;
+    if let Ok((_, path)) = settings_backup::settings_file(false) {
+        engine = engine.with_online_settings(path);
+    }
     Ok(match std::env::current_exe() {
         Ok(program) => engine
             .with_pdf_reader(program.clone())
@@ -465,8 +468,10 @@ impl<'a> Backend<'a> {
                     method,
                     Method::Search
                         | Method::Show
+                        | Method::ZoteroLink
                         | Method::Cite
                         | Method::Records
+                        | Method::Clues
                         | Method::Styles
                         | Method::Outputs
                         | Method::Schema
@@ -664,9 +669,20 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         Method::Libraries if params["action"] == "open-file" => &["path"],
         Method::Project => &["path"],
         Method::Check => &["document", "set"],
-        Method::Share => &["destination"],
+        Method::Share => &["destination", "document"],
+        Method::RetractionCheck | Method::DeadLinkCheck if params["target"]["scope"] == "manuscript" => {
+            return absolute_fields(&mut params["target"], &["document"]);
+        }
+        Method::AddLookup if params["destination"]["kind"] == "bibtex" => {
+            return absolute_fields(&mut params["destination"], &["path"]);
+        }
+        Method::UndoLookup => &["path"],
         _ => return Ok(()),
     };
+    absolute_fields(params, fields)
+}
+
+fn absolute_fields(params: &mut Value, fields: &[&str]) -> Result<(), EngineError> {
     for &field in fields {
         if let Some(path) = params[field].as_str().filter(|path| !path.is_empty()) {
             params[field] = encode(absolute(Path::new(path))?)?;

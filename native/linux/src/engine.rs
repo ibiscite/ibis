@@ -2,13 +2,14 @@
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    DeliveryId, PickerAction, PickerActionId, PickerDeliverRequest, PickerIntent, PickerNoticeCopyReason,
-    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
-    ShellError,
+    DeliveryId, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId, PickerDeliverRequest,
+    PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerNoticeCopyReason,
+    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPracticeOpenRequest, PickerPracticeRequest,
+    PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
-    SettingsResult,
+    SettingsResult, ZoteroPresence,
 };
 use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use serde::Serialize;
@@ -31,7 +32,16 @@ impl Process {
         let mut child = Process(command.spawn()?);
         let input = child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
         let output = BufReader::new(child.0.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?);
-        Ok((child, Stream { input, output, id: 0 }))
+        Ok((
+            child,
+            Stream {
+                input,
+                output,
+                id: 0,
+                zotero: None,
+                previous_zotero: false,
+            },
+        ))
     }
     pub fn close(mut self) {
         self.stop();
@@ -61,31 +71,53 @@ pub struct Stream {
     input: ChildStdin,
     output: BufReader<ChildStdout>,
     id: u64,
+    zotero: Option<ZoteroPresence>,
+    previous_zotero: bool,
 }
 
 pub enum Turn {
-    /// Open the picker; `resume` continues the session a summon left.
-    Open(Option<String>, bool),
+    /// Open the picker, continuing any unfinished citation.
+    Open {
+        file: Option<String>,
+        reload: bool,
+        summoned: bool,
+        paste_ready: bool,
+    },
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
     ResetSettings,
+    UndoReset(u64),
+    InputUsed(Option<PickerActionId>, bool),
+    NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
+    ChooseZotero,
+    Discover,
+    Edit(PickerIntent),
+    Forms(PickerFormsRequest),
+    PracticeOpen,
+    Practice(PickerPracticeRequest),
     Search(String),
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
-    Copy(Preview, String),
+    FormatPreview(PickerFormatPreviewRequest),
+    RunPalette,
+    Online(PickerActionId),
+    Copy(Preview, String, bool),
 }
 
 pub enum Reply {
     Opened(Box<PickerOpenResult>, Option<Box<SettingsResult>>),
-    Settings(SettingsResult),
+    Settings(Box<SettingsResult>),
     /// The settings file is there for its editor, even when it cannot be read.
     SettingsFile(SettingsFile),
     State(Box<PickerState>),
-    Copy(String),
+    Copy(ibis_core::contract::picker::PickerDeliverResult),
+    Forms(ibis_core::contract::FormDetails),
+    FormatPreview(PickerFormatPreviewRequest, PickerFormatPreviewResult),
+    Practice(Box<PickerPracticeResult>),
 }
 
 pub type Row = PickerRow;
@@ -108,67 +140,120 @@ fn date(date_text: Option<&str>) -> Option<&str> {
 impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
-            Turn::Open(file, resume) => self
-                .open(file, resume)
+            Turn::Open {
+                file,
+                reload,
+                summoned,
+                paste_ready,
+            } => self
+                .open(file, reload, summoned, paste_ready)
                 .map(|opened| Reply::Opened(Box::new(opened), None)),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
+                .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetPreference(key, value) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::Set { key, value })
+                .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetKey(command, binding) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetKey { command, binding })
+                .map(Box::new)
                 .map(Reply::Settings),
             Turn::OpenSettingsFile => self
                 .call::<shell_methods::SettingsFile>(&SettingsFileRequest {})
                 .map(Reply::SettingsFile),
             Turn::ResetSettings => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ResetAll {})
+                .map(Box::new)
                 .map(Reply::Settings),
-            Turn::ChooseLibrary(file) => {
-                let saved = self.call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseFile { file })?;
-                self.open(None, false)
+            Turn::UndoReset(token) => self
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::UndoReset { token })
+                .map(Box::new)
+                .map(Reply::Settings),
+            Turn::InputUsed(action, mouse) => self.act(&PickerIntent::InputUsed { action, mouse }),
+            Turn::NoticeShown(opening, prompt) => self.act(&PickerIntent::NoticeFeedback {
+                opening,
+                prompt,
+                feedback: NoticeFeedback::Shown,
+            }),
+            Turn::Discover => {
+                let result = self.call::<shell_methods::SettingsRead>(&SettingsReadRequest::Discover {})?;
+                self.zotero = result.zotero_presence;
+                self.previous_zotero = result.previous_nightly_zotero.is_some();
+                Ok(Reply::Settings(Box::new(result)))
+            }
+            Turn::ChooseLibrary(_) | Turn::ChooseZotero => {
+                let request = match turn {
+                    Turn::ChooseLibrary(file) => SettingsChangeRequest::ChooseFile { file },
+                    _ => SettingsChangeRequest::ChooseZotero {},
+                };
+                let saved = self.call::<shell_methods::SettingsChange>(&request)?;
+                self.open(None, false, false, false)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
+            Turn::Edit(intent) => self.act(&intent),
+            Turn::Forms(request) => self.call::<shell_methods::Forms>(&request).map(Reply::Forms),
+            Turn::PracticeOpen => self
+                .call::<shell_methods::PracticeOpen>(&PickerPracticeOpenRequest {
+                    language: catalogue::language(),
+                })
+                .map(Box::new)
+                .map(Reply::Practice),
+            Turn::Practice(request) => self
+                .call::<shell_methods::Practice>(&request)
+                .map(Box::new)
+                .map(Reply::Practice),
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
             Turn::Move(step) => self.act(&PickerIntent::Move { step }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
+            Turn::RunPalette => self.act(&PickerIntent::RunPalette),
+            Turn::Online(command) => self.act(&PickerIntent::Online { command }),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
-            Turn::Copy(preview, delivery) => {
+            Turn::FormatPreview(request) => self
+                .call::<shell_methods::FormatPreview>(&request)
+                .map(|result| Reply::FormatPreview(request, result)),
+            Turn::Copy(preview, delivery, paste) => {
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
                     ticket: preview.ticket,
                     content_hash: preview.content_hash,
-                    paste: false,
+                    paste,
                     delivery: DeliveryId::try_from(delivery).map_err(|_| io::ErrorKind::InvalidData)?,
                 })?;
-                Ok(Reply::Copy(grant.text))
+                Ok(Reply::Copy(grant))
             }
         }
     }
 
-    fn open(&mut self, file: Option<String>, resume: bool) -> io::Result<PickerOpenResult> {
+    fn open(
+        &mut self,
+        file: Option<String>,
+        reload: bool,
+        summoned: bool,
+        paste_ready: bool,
+    ) -> io::Result<PickerOpenResult> {
         let mut opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             file,
             app: None,
             identity: None,
             site: None,
             language: catalogue::language(),
-            reload: false,
-            resume,
+            reload,
+            resume: true,
+            summoned: Some(summoned),
         })?;
-        let copy = if opened.paste_enabled {
-            PickerNoticeCopyReason::CopyOnly
-        } else {
-            PickerNoticeCopyReason::PasteOff
-        };
+        let paste = opened.paste_enabled && paste_ready;
         opened.state = self.call::<shell_methods::Act>(&PickerIntent::Presentation {
             presentation: PickerPresentation {
-                copy: Some(copy),
-                notice_surface: PickerNoticeSurface::CopyOnlyStatus,
-                target_name: None,
-                zotero_presence: None,
-                has_previous_zotero: false,
+                copy: (!paste).then_some(PickerNoticeCopyReason::CopyOnly),
+                notice_surface: if paste {
+                    PickerNoticeSurface::Delivery
+                } else {
+                    PickerNoticeSurface::CopyOnlyStatus
+                },
+                target_name: paste.then(|| crate::word("picker-native-linux-paste-destination")),
+                zotero_presence: self.zotero,
+                has_previous_zotero: self.previous_zotero,
             },
         })?;
         Ok(opened)
@@ -315,8 +400,10 @@ mod tests {
         for ((name, index), (method, id, reply)) in &turns {
             let decoded = match method.as_str() {
                 "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
+                "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
                 "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
+                "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 _ => continue,
             };
@@ -340,6 +427,22 @@ mod tests {
         let opened: PickerOpenResult = decode(reply, id).unwrap();
         assert!(opened.libraries[0].condition == PickerLibraryCondition::Ready);
         assert!(!opened.formats.is_empty());
+        let (reply, id) = turn("picker-act.suggestions", 0);
+        let suggestions: PickerState = decode(reply, id).unwrap();
+        assert!(suggestions.reads_as.as_deref().unwrap().contains("Vale"));
+        let (reply, id) = turn("picker-act.palette", 0);
+        let palette: PickerState = decode(reply, id).unwrap();
+        assert_eq!(palette.palette.unwrap().action, Some(PickerActionId::ClearSearch));
+        assert!(
+            action(&palette.screen, PickerActionId::Deliver)
+                .unwrap()
+                .keys
+                .iter()
+                .any(|key| key == "Return")
+        );
+        let (reply, id) = turn("picker-act.palette", 1);
+        let cleared: PickerState = decode(reply, id).unwrap();
+        assert!(cleared.query.is_empty() && cleared.palette.is_none());
         let (reply, id) = turn("picker-act", 0);
         let lantern: PickerState = decode(reply, id).unwrap();
         let titles: Vec<_> = lantern

@@ -9,12 +9,13 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("app", "picker-native-app"),
         ("accessDrag", "picker-native-access-drag"),
         ("about", "settings-about"),
+        ("copyVersion", "about-copy-version"),
+        ("versionCopied", "about-version-copied"),
+        ("versionCopyFailed", "app-tray-version-copy-failed"),
         ("settings", "app-tray-settings"),
         ("checkForUpdates", "app-tray-update"),
         ("settingsSaveFailed", "settings-choice-failed"),
         ("settingsReadFailed", "picker-native-settings-read-failed"),
-        ("settingsResetConfirm", "settings-reset-all-confirm"),
-        ("settingsResetConfirmButton", "settings-reset-all-confirm-button"),
         ("settingsReplaceLibrary", "picker-native-settings-replace-library"),
         ("settingsPasteReady", "picker-native-settings-paste-ready"),
         (
@@ -47,6 +48,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("shortcutNotAssigned", "shortcuts-not-assigned"),
         ("shortcutInvalid", "shortcuts-refusal-invalid"),
         ("shortcutNeedsModifier", "picker-native-shortcut-needs-modifier"),
+        ("shortcutAltGr", "shortcuts-refusal-alt-gr"),
         ("shortcutReserved", "shortcuts-refusal-app-shortcut"),
         ("shortcutInUse", "shortcuts-refusal-in-use"),
         ("shortcutNotSaved", "picker-native-shortcut-not-saved"),
@@ -57,6 +59,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("search", "picker-search-label"),
         ("startOver", "picker-native-start-over"),
         ("format", "picker-native-format"),
+        ("formatPreview", "picker-native-format-preview"),
+        ("formatPreviewUnavailable", "picker-native-format-preview-unavailable"),
         ("best", "picker-best-matches"),
         ("closest", "picker-closest-matches"),
         ("pasted", "picker-pasted-list"),
@@ -136,6 +140,18 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("pasteNoPermission", "picker-native-paste-no-permission"),
         ("searchFromScreen", "picker-native-search-from-screen"),
         ("snipNoText", "picker-native-snip-no-text"),
+        ("snipUnavailable", "picker-native-snip-unavailable"),
+        ("screenRecordingRequired", "picker-native-screen-recording-required"),
+        (
+            "allowScreenRecording",
+            ibis_core::contract::picker::PickerFix::AllowScreenRecording.label_id(),
+        ),
+        ("copiedScreenshot", "picker-native-copied-screenshot"),
+        (
+            "useCopiedScreenshot",
+            ibis_core::contract::picker::PickerFix::UseCopiedScreenshot.label_id(),
+        ),
+        ("readingScreenText", "picker-native-reading-screen-text"),
         (
             "pasteAccessibilityRequired",
             "picker-native-paste-accessibility-required",
@@ -173,12 +189,28 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("libraryMissing", "picker-native-library-missing", "name", VALUE),
         ("token", "picker-native-token", "citation", VALUE),
         ("settingsNoResults", "settings-no-results", "query", VALUE),
+        (
+            "shortcutNeedsCtrlOrAlt",
+            "picker-native-shortcut-needs-modifier",
+            "platform",
+            "windows",
+        ),
         ("loginItem", "general-login-label", "platform", "macos"),
         ("pasteNeedsAccess", "general-paste-guide-why", "platform", "macos"),
         ("formatRememberFor", "picker-native-remember-format", "app", VALUE),
         ("formatHeld", "picker-format-held", "format", VALUE),
         ("formatLibraryUsual", "picker-native-use-usual", "format", VALUE),
         ("formatForget", "picker-native-forget-format", "app", VALUE),
+    ];
+    // Windows writes Ctrl+V where the Mac writes ⌘V.
+    type Row<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+    let windows: [Row; 2] = [
+        ("copiedCtrlV", COPIED, &[("platform", "windows")]),
+        (
+            "copiedWithReasonCtrlV",
+            "picker-native-copied-with-reason",
+            &[("reason", VALUE), ("platform", "windows")],
+        ),
     ];
     let login_item = [
         ("loginItemNeedsApproval", "general-login-needs-approval"),
@@ -192,6 +224,11 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
             with_args
                 .into_iter()
                 .map(|(key, id, name, value)| (key, super::word(language, id, &[(name, value)]))),
+        )
+        .chain(
+            windows
+                .into_iter()
+                .map(|(key, id, args)| (key, super::word(language, id, args))),
         )
         .chain(login_item.into_iter().map(|(key, id)| {
             (

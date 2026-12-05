@@ -193,7 +193,7 @@ fn accepted_circa_flags_export_and_reimport_as_one_approximation() {
             approximate
         );
         request.output = OutputSpec::Key {
-            syntax: KeySyntax::CslJson,
+            syntax: "csl-json".into(),
             command: None,
         };
         let exported: Value = serde_json::from_str(&ibis_core::syntax::cite(&source, &request).unwrap().text).unwrap();

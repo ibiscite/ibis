@@ -1,4 +1,5 @@
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System.Runtime.InteropServices;
@@ -19,16 +20,28 @@ public sealed partial class PickerWindow
     private SettingsLibrary? MissingLibrary => savedSettings?.Libraries.FirstOrDefault() is
         { Fix.Id: PickerFix.LocateLibrary, File: not null } library ? library : null;
 
-    internal void Summon(bool fromShortcut = false)
+    internal void Summon(bool fromShortcut = false, bool forceForeground = false)
     {
         if (closing.IsCancellationRequested || summonPending || choosingLibraryFile ||
             (screenSearch is not null && ScreenSnip.IsSnippingWindow(GetForegroundWindow())))
             return;
         CancelScreenSearch();
+        forceForeground |= fromShortcut;
+        if (welcomeWindow is { } welcome)
+        {
+            if (fromShortcut && welcome.WaitingForShortcut)
+            {
+                welcome.Close();
+                ShowPopup(forceForeground);
+            }
+            else
+                BringForward(welcome, forceForeground);
+            return;
+        }
 
         if (!EnsureEngine())
         {
-            ShowPopup(fromShortcut);
+            ShowPopup(forceForeground);
             return;
         }
 
@@ -43,18 +56,18 @@ public sealed partial class PickerWindow
 
                 ConfirmSettings(state);
                 if (state.Libraries.Length == 0)
-                    ShowWelcome(fromShortcut);
+                    ShowWelcome(forceForeground);
                 else
-                    ShowSavedLibrary(fromShortcut);
+                    ShowSavedLibrary(forceForeground);
             }
             catch (PickerRequestException refusal)
             {
                 ShowSettingsReadProblem(refusal.Error.Text);
-                ShowSavedLibrary(fromShortcut);
+                ShowSavedLibrary(forceForeground);
             }
             catch (Exception error) when (IsEngineError(error))
             {
-                ShowSavedLibrary(fromShortcut);
+                ShowSavedLibrary(forceForeground);
                 throw;
             }
             finally
@@ -90,12 +103,13 @@ public sealed partial class PickerWindow
             return;
         }
 
-        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, shortcutRegistered, () =>
+        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, () =>
         {
             welcomeWindow?.Close();
             ShowPopup(forceForeground: true);
         });
         welcomeWindow = window;
+        ApplyAppearance(window);
         window.Closed += (_, _) => welcomeWindow = null;
         UpdateSettingsRows();
         BringForward(window, fromShortcut);
@@ -114,8 +128,9 @@ public sealed partial class PickerWindow
         }
 
         Control? returnFocus = AppWindow.IsVisible ? origin : null;
-        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, shortcutRegistered, SearchSettings);
+        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, SearchSettings, OpenSettingsFile);
         settingsWindow = window;
+        ApplyAppearance(window);
         window.Activated += (_, args) =>
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
@@ -138,7 +153,7 @@ public sealed partial class PickerWindow
 
             ShowPopup();
             if (reopen && engine is not null)
-                OpenForTarget();
+                OpenForTarget(summoned: false);
             dispatcher.TryEnqueue(() =>
             {
                 if (!closing.IsCancellationRequested && settingsWindow is null && !returnFocus.Focus(FocusState.Programmatic))
@@ -181,7 +196,7 @@ public sealed partial class PickerWindow
                     saved.Missing != (opened.Condition == PickerLibraryCondition.Missing))
                 {
                     BeginLibraryOpen();
-                    await OpenLibrary(client, initial: false);
+                    await OpenLibrary(client, reload: true, summoned: false);
                 }
             });
     }
@@ -229,11 +244,46 @@ public sealed partial class PickerWindow
         }
     }
 
+    private Appearance appearanceChoice = Appearance.System;
+
+    /// <summary>Light, Dark or the system's choice, for the picker and its windows.</summary>
+    private void SetAppearance(Appearance choice)
+    {
+        if (appearanceChoice == choice)
+            return;
+        appearanceChoice = choice;
+        ApplyAppearance(this);
+        if (settingsWindow is { } settings)
+            ApplyAppearance(settings);
+        if (welcomeWindow is { } welcome)
+            ApplyAppearance(welcome);
+    }
+
+    private void ApplyAppearance(Window window)
+    {
+        if (window.Content is FrameworkElement root)
+            root.RequestedTheme = appearanceChoice switch
+            {
+                Appearance.Light => ElementTheme.Light,
+                Appearance.Dark => ElementTheme.Dark,
+                _ => ElementTheme.Default,
+            };
+        if (AppWindowTitleBar.IsCustomizationSupported())
+            window.AppWindow.TitleBar.PreferredTheme = appearanceChoice switch
+            {
+                Appearance.Light => TitleBarTheme.Light,
+                Appearance.Dark => TitleBarTheme.Dark,
+                _ => TitleBarTheme.UseDefaultAppMode,
+            };
+    }
+
     private void ConfirmSettings(SettingsResult state, bool discovered = false)
     {
         if (closing.IsCancellationRequested)
             return;
         savedSettings = state;
+        SetAppearance(state.Preferences.Appearance);
+        UseOpeningShortcut(state.Shortcut ?? OpeningShortcut.Default);
         if (settingsReadProblem is not null)
         {
             settingsReadProblem = null;
@@ -265,7 +315,8 @@ public sealed partial class PickerWindow
 
     private void SubmitSettingsChange(SettingsRows origin, SettingsChangeRequest request)
     {
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetKey) && ReferenceEquals(settingsWindow?.Rows, origin))
+        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetKey or SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset)
+            && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
         Enqueue(async client =>
         {
@@ -273,11 +324,81 @@ public sealed partial class PickerWindow
             try
             {
                 problem = await ApplySettingsChange(client, request);
+                if (problem is null && request is SettingsChangeRequestResetAll && savedSettings?.ResetUndo is { } undo)
+                    origin.ShowUndo(undo);
             }
             finally
             {
                 origin.Complete(request, problem);
             }
+        });
+    }
+
+    /// <summary>Registers the new opening shortcut beside the old one, then keeps whichever the engine saved.</summary>
+    private void ChangeOpeningShortcut(SettingsRows origin, string? binding)
+    {
+        string wanted = binding ?? OpeningShortcut.Default;
+        if (OpeningShortcut.Refusal(wanted, savedSettings?.Keys.SelectMany(key => key.Keys) ?? []) is { } refusal)
+        {
+            origin.CompleteOpening(SettingsDeclaration.Text(refusal));
+            return;
+        }
+        bool same = OpeningShortcut.Same(wanted, openingBinding);
+        if (changingOpening || (!same && !ReserveOpening(wanted)))
+        {
+            origin.CompleteOpening(SettingsDeclaration.Text("shortcutInUse"));
+            return;
+        }
+
+        changingOpening = true;
+        string? saveAs = OpeningShortcut.Same(wanted, OpeningShortcut.Default) ? null : wanted;
+        Enqueue(async client =>
+        {
+            string? problem = null;
+            bool saved = false;
+            try
+            {
+                problem = await ApplySettingsChange(client, new SettingsChangeRequestSetShortcut(saveAs));
+                saved = problem is null && savedSettings?.Shortcut == saveAs;
+            }
+            finally
+            {
+                changingOpening = false;
+                if (!same && saved)
+                    CommitOpening(wanted);
+                else if (!same)
+                    DiscardOpening();
+                openingTried = null;
+                if (!saved)
+                    problem ??= SettingsDeclaration.Text("shortcutNotSaved");
+                origin.CompleteOpening(problem);
+                UpdateSettingsRows();
+            }
+        });
+    }
+
+    private void OpenSettingsFile(SettingsRows origin)
+    {
+        Enqueue(async client =>
+        {
+            try
+            {
+                var file = await client.SettingsFileAsync(closing.Token);
+                if (origin.IsClosed)
+                    return;
+                var item = await Windows.Storage.StorageFile.GetFileFromPathAsync(file.Path);
+                if (await Windows.System.Launcher.LaunchFileAsync(item))
+                {
+                    origin.ShowProblem(file.Note);
+                    return;
+                }
+            }
+            catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException)
+            {
+                origin.ShowProblem(error is PickerRequestException refusal ? refusal.Error.Text : SettingsDeclaration.Text("settings-open-failed"));
+                return;
+            }
+            origin.ShowProblem(SettingsDeclaration.Text("settings-open-failed"));
         });
     }
 
@@ -340,7 +461,8 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetKey || closing.IsCancellationRequested)
+        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetKey or SettingsChangeRequestSetShortcut or
+            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset || closing.IsCancellationRequested)
             return null;
 
         if (showPicker && !AppWindow.IsVisible)
@@ -348,7 +470,7 @@ public sealed partial class PickerWindow
         else
         {
             BeginLibraryOpen();
-            await OpenLibrary(client, initial: false);
+            await OpenLibrary(client, reload: true, summoned: false);
         }
         return null;
     }

@@ -43,8 +43,8 @@ final class LibraryEvidenceTests: XCTestCase {
         let firstPreview = try await engine.preview(first)
         XCTAssertEqual(firstPreview.pdfPage, 2)
         XCTAssertEqual(firstPreview.text, "Invented chapter opening with a brass lantern.")
-        let firstCitation = try await engine.cite(first)
-        XCTAssertEqual(firstCitation, "(Lee, 2026, p. 1)")
+        let firstCitation = try await engine.quote(first)
+        XCTAssertEqual(firstCitation.text, "“brass lantern” (Lee, 2026, p. 1)")
 
         let search = LibraryPassageSearch(attachment: attachment, query: "holds a brass LANTERN")
         let found = try await engine.find(search)
@@ -58,15 +58,16 @@ final class LibraryEvidenceTests: XCTestCase {
         XCTAssertEqual(page.pdfPage, 3)
         XCTAssertEqual(page.citePage, "2")
         XCTAssertEqual(page.text, passage.text)
-        let citation = try await engine.cite(match)
-        XCTAssertEqual(citation, "(Lee, 2026, p. 2)")
+        let citation = try await engine.quote(match)
+        XCTAssertEqual(citation.text, "“holds a brass lantern” (Lee, 2026, p. 2)")
+        XCTAssertEqual(citation.notice, "Found on PDF page 3, printed page 2.")
 
         let oldSource = LibrarySource(item: source.item, title: source.title, citeFingerprint: String(repeating: "0", count: 64))
         let oldAttachments = try await engine.attachments(of: oldSource)
         let oldAttachment = try XCTUnwrap(oldAttachments.first { $0.text.canSearch })
         let oldMatch = try await engine.find(.init(attachment: oldAttachment, query: search.query))
         do {
-            _ = try await engine.cite(XCTUnwrap(oldMatch.matches.first))
+            _ = try await engine.quote(XCTUnwrap(oldMatch.matches.first))
             XCTFail("An obsolete picker fingerprint must require opening the reference again.")
         } catch LibraryEvidenceError.referenceChanged { }
 
@@ -76,7 +77,7 @@ final class LibraryEvidenceTests: XCTestCase {
             XCTFail("A replaced PDF must invalidate the earlier page preview.")
         } catch LibraryEvidenceError.changed { }
         do {
-            _ = try await engine.cite(match)
+            _ = try await engine.quote(match)
             XCTFail("A replaced PDF must invalidate the earlier passage.")
         } catch LibraryEvidenceError.changed { }
 
@@ -88,10 +89,11 @@ final class LibraryEvidenceTests: XCTestCase {
         XCTAssertNil(newMatch.passage.citePage)
         let unlabelledPage = try await engine.preview(newMatch)
         XCTAssertEqual(unlabelledPage.pdfPage, 3)
-        do {
-            _ = try await engine.cite(newMatch)
-            XCTFail("The file page must never substitute for an unknown printed page.")
-        } catch LibraryEvidenceError.noPrintedPage { }
+        let unknown = try await engine.quote(newMatch)
+        XCTAssertNil(unknown.text)
+        XCTAssertEqual(unknown.notice, "Found on PDF page 3. Check the printed page before citing.")
+        let confirmed = try await engine.quote(newMatch, page: "417")
+        XCTAssertEqual(confirmed.text, "“holds a brass lantern” (Lee, 2026, p. 417)")
 
         try FileManager.default.removeItem(at: pdf)
         do {

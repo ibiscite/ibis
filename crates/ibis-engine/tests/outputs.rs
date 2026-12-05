@@ -9,10 +9,14 @@ use std::sync::Arc;
 
 /// The invented article each example is written for, under the key `key`.
 fn engine() -> (Engine, ItemRef) {
-    engine_with_doi(false)
+    sample(false, false)
 }
 
 fn engine_with_doi(doi: bool) -> (Engine, ItemRef) {
+    sample(doi, true)
+}
+
+fn sample(doi: bool, url: bool) -> (Engine, ItemRef) {
     let id = ItemRef {
         library: LibraryId::digest(b"synthetic-outputs"),
         key: "key".into(),
@@ -22,8 +26,12 @@ fn engine_with_doi(doi: bool) -> (Engine, ItemRef) {
         "volume": "4", "author": [{"family": "García", "given": "Ana"}], "issued": {"date-parts": [[2021]]}
     }))
     .unwrap();
+    if url {
+        csl.insert("URL".into(), json!("https://example.org/study"));
+    }
     if doi {
         csl.insert("DOI".into(), json!("10.1000/invented"));
+        csl.insert("PMID".into(), json!("999001234"));
     }
     let snapshot = Snapshot::new(vec![LibraryObject::Record(Record {
         added_at: None,
@@ -109,8 +117,14 @@ fn every_output_has_one_id_and_one_name() {
 #[test]
 fn each_example_is_what_the_engine_writes() {
     let (engine, id) = engine();
+    let (template_engine, template_id) = sample(false, true);
     let mut wrong = vec![];
     for output in outputs::outputs() {
+        let (engine, id) = if matches!(output.output, OutputSpec::Template { .. }) {
+            (&template_engine, &template_id)
+        } else {
+            (&engine, &id)
+        };
         let result = engine
             .cite(
                 &request(&[(id.clone(), None)], CitationForm::Normal, preset(&output.id)),
@@ -227,5 +241,130 @@ fn partial_record_shares_keep_checked_text_but_never_bypass_representation_check
                 .text
                 .is_none()
         );
+    }
+}
+
+#[test]
+fn template_prefers_doi_and_uses_the_same_output_for_app_and_site_preferences() {
+    use ibis_core::destination::{AppId, System};
+    use ibis_engine::settings::Settings;
+
+    let (engine, id) = engine_with_doi(true);
+    let mut settings = Settings::default();
+    let browser = AppId {
+        system: System::Macos,
+        id: "com.apple.safari".into(),
+    };
+    let site = ibis_core::destination::site("https://overleaf.com/").unwrap();
+    settings.remember_app_output(&browser, "developer".into());
+    settings.remember_app_output(&site, "markdown-link".into());
+    assert_eq!(
+        ibis_engine::format::choose(&settings, Some(&browser)).id.as_deref(),
+        Some("developer")
+    );
+    let output = ibis_engine::format::choose_at(&settings, Some(&browser), Some(&site)).output;
+    let cite = engine
+        .cite(
+            &request(&[(id, None)], CitationForm::Normal, output),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    assert_eq!(cite.text, "[Synthetic sleep study](https://doi.org/10.1000/invented)");
+}
+
+#[test]
+fn pasted_identifiers_jump_to_held_records_or_offer_public_links() {
+    use ibis_engine::request::SearchRequest;
+
+    let (engine, id) = engine_with_doi(true);
+    let search = |query: &str| {
+        engine
+            .search(
+                &SearchRequest {
+                    query: query.into(),
+                    limit: 5,
+                    libraries: None,
+                    tag: None,
+                    collection: None,
+                    interpret_locator: false,
+                },
+                &Cancellation::default(),
+            )
+            .unwrap()
+    };
+    for identifier in [
+        "PMID:999001234",
+        "https://example.org/study",
+        "HTTPS://EXAMPLE.ORG/study",
+        "doi:10.1000/INVENTED",
+        "https://doi.org/10.1000/INVENTED",
+    ] {
+        let result = search(identifier);
+        assert_eq!(result.hits.len(), 1, "{identifier}");
+        assert_eq!(result.hits[0].item.object.id(), &id);
+        let list = result.list.unwrap();
+        assert!(list.missing.is_empty());
+        assert!(list.public_links.is_empty());
+    }
+    for (identifier, link) in [
+        ("RFC 999999", "https://www.rfc-editor.org/rfc/rfc999999.html"),
+        (
+            "US 9999000000 A1",
+            "https://worldwide.espacenet.com/patent/search?q=pn%3DUS9999000000A1",
+        ),
+        (
+            "EP9999000B1",
+            "https://worldwide.espacenet.com/patent/search?q=pn%3DEP9999000B1",
+        ),
+        (
+            "WO 2099/999999 A1",
+            "https://worldwide.espacenet.com/patent/search?q=pn%3DWO2099999999A1",
+        ),
+        ("PMC99990001", "https://pmc.ncbi.nlm.nih.gov/articles/PMC99990001/"),
+        ("arXiv:9912.99999v3", "https://arxiv.org/abs/9912.99999"),
+        ("ISBN 978-0-000-00000-2", "https://openlibrary.org/isbn/9780000000002"),
+        ("https://example.org/invented", "https://example.org/invented"),
+    ] {
+        let result = search(identifier);
+        assert!(result.hits.is_empty(), "{identifier}");
+        assert_eq!(result.list.unwrap().public_links, [link], "{identifier}");
+    }
+    assert!(search("http://localhost/private").list.is_none());
+    assert!(search("https://name@example.org/hidden").list.is_none());
+}
+
+#[test]
+fn wikipedia_selects_web_and_book_templates_and_escapes_record_text() {
+    let (engine, id) = engine();
+    let snapshot = engine.snapshot().unwrap();
+    let LibraryObject::Record(article) = &snapshot.get(&id).unwrap().object else {
+        panic!("invented article")
+    };
+    for (kind, expected) in [
+        (
+            "webpage",
+            "{{cite web |title=Atlas &#124; &#123;&#123;Test&#125;&#125; |url=https://example.org/atlas}}",
+        ),
+        (
+            "book",
+            "{{cite book |title=Atlas &#124; &#123;&#123;Test&#125;&#125; |publisher=Invented Press}}",
+        ),
+    ] {
+        let mut record = article.clone();
+        record.csl = serde_json::from_value(json!({
+            "type": kind,
+            "title": "Atlas | {{Test}}",
+            "URL": if kind == "webpage" { "https://example.org/atlas" } else { "file:///invented/private" },
+            "publisher": "Invented Press",
+        }))
+        .unwrap();
+        let snapshot = Snapshot::new(vec![LibraryObject::Record(record)]).unwrap();
+        let result = Engine::from_snapshot(Arc::new(snapshot))
+            .cite(
+                &request(&[(id.clone(), None)], CitationForm::Normal, preset("wikipedia")),
+                &Cancellation::default(),
+            )
+            .unwrap();
+        assert_eq!(result.text, expected);
     }
 }

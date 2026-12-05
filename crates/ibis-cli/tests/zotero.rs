@@ -46,8 +46,21 @@ impl Server {
                     continue;
                 }
                 let request = String::from_utf8(request).unwrap();
+                let group = request.contains("groups/7/");
+                let root = if group { "GROUP001" } else { "ROOT0001" };
+                let child = if group { "GROUP002" } else { "COLL0001" };
+                let collections = request.contains("/collections?");
                 // SYNTH001 has one file, which Zotero indexed in three pages.
-                let body = if request.contains("/items/SYNTH001/children?") {
+                let body = if collections {
+                    json!([
+                        {"key":root,"data":{"name":if group {"Fieldwork"} else {"Projects"},"parentCollection":false}},
+                        {"key":child,"data":{"name":"Reading","parentCollection":root}}
+                    ])
+                } else if request.contains("/items?itemType=attachment") {
+                    json!([{"data":{"itemType":"attachment","parentItem":"SYNTH001","contentType":"application/pdf"}}])
+                } else if request.contains("/items?itemType=note") {
+                    json!([{"data":{"itemType":"note","parentItem":"SYNTH001","note":"Invented note contents"}}])
+                } else if request.contains("/items/SYNTH001/children?") {
                     json!([{"key":"PDFA0001","data":{"key":"PDFA0001","itemType":"attachment","parentItem":"SYNTH001",
                         "title":"Invented atlas PDF","contentType":"application/pdf","linkMode":"imported_file"}}])
                 } else if request.contains("/items/PDFA0001/fulltext") {
@@ -58,12 +71,14 @@ impl Server {
                 } else {
                     json!([{"key":"SYNTH001","version":version,"data":{"key":"SYNTH001","version":version,"itemType":"book",
                 "title":title,"date":"2026","citationKey":"Synthetic2026","extra":"ordinary raw Extra marker",
+                "tags":[{"tag":if group {"field notes"} else {"maps"}}],"collections":[child],
                 "creators":[{"creatorType":"author","firstName":"Ada","lastName":"Example"}],"dateModified":"2026-10-26T12:00:00Z"}}])
                 };
+                let total = if collections { 2 } else { 1 };
                 let body = serde_json::to_vec(&body).unwrap();
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-http\r\nLast-Modified-Version: {version}\r\nTotal-Results: 1\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-http\r\nLast-Modified-Version: {version}\r\nTotal-Results: {total}\r\n\r\n",
                     body.len()
                 );
                 let _ = stream.write_all(&body);
@@ -99,6 +114,109 @@ fn run(engine: &Engine, args: &[&str]) -> (u8, String) {
         String::from_utf8_lossy(&errors)
     );
     (code, String::from_utf8(output).unwrap())
+}
+
+#[test]
+fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
+    let server = Server::new();
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    let (code, output) = run(
+        &engine,
+        &[
+            "ibis",
+            "--zotero",
+            "--zotero-group",
+            "7",
+            "search",
+            "atlas",
+            "--collection",
+            "Reading",
+            "--limit",
+            "1",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0);
+    let answer: Value = serde_json::from_str(&output).unwrap();
+    let data = &answer["data"];
+    let choices = data["collections"].as_array().unwrap();
+    assert_eq!(choices.len(), 2);
+    assert!(
+        choices
+            .iter()
+            .any(|c| c["library_name"] == "My Library" && c["parent"] == "Projects")
+    );
+    assert!(
+        choices
+            .iter()
+            .any(|c| c["library_name"] == "Zotero group 7" && c["parent"] == "Fieldwork")
+    );
+    assert_eq!(data["complete"], false);
+    let (code, human) = run(&engine, &["ibis", "search", "--collection", "Reading"]);
+    assert_eq!(code, 0);
+    assert!(human.contains("My Library / Projects / Reading (COLL0001)"));
+    assert!(human.contains("Zotero group 7 / Fieldwork / Reading (GROUP002)"));
+
+    let search = |arguments| {
+        ibis::mcp::handle(
+            &engine,
+            &mut ibis::mcp::Session::default(),
+            &json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+                "name":"search","arguments":arguments,"_meta":{
+                    "io.modelcontextprotocol/protocolVersion":ibis::mcp::PROTOCOL_VERSION,
+                    "io.modelcontextprotocol/clientCapabilities":{}
+                }
+            }}),
+        )
+        .unwrap()
+    };
+    let answer = search(json!({"collection":"reading"}));
+    let data = &answer["result"]["structuredContent"];
+    assert_eq!(data["collections"].as_array().map(Vec::len), Some(2), "{answer}");
+    let answer = search(json!({"tag":"maps","collection":"COLL0001","limit":1}));
+    let data = &answer["result"]["structuredContent"];
+    assert_eq!(data["hits"].as_array().map(Vec::len), Some(1), "{answer}");
+    assert_eq!(data["complete"], true);
+    let answer = search(json!({"query":"atlas","tag":"maps","collection":"GROUP002"}));
+    assert_eq!(answer["result"]["structuredContent"]["hits"], json!([]));
+
+    let power_query =
+        r#"a:example in:Reading #maps type:book y:>2020 has:pdf has:notes -lib:"Zotero group 7" sort:-year"#;
+    let (code, output) = run(&engine, &["ibis", "search", power_query, "--json"]);
+    assert_eq!(code, 0);
+    let answer: Value = serde_json::from_str(&output).unwrap();
+    let hits = answer["data"]["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 1, "{output}");
+    assert_eq!(hits[0]["item"]["object"]["data"]["csl"]["title"], "Invented atlas");
+    let answer = search(json!({"query":power_query}));
+    let hits = answer["result"]["structuredContent"]["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 1, "{answer}");
+    assert_eq!(hits[0]["title"], "Invented atlas");
+    let answer = search(json!({"query":"atlas:invented sort:sideways"}));
+    assert_eq!(
+        answer["result"]["structuredContent"]["ignored"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    let (code, output) = run(&engine, &["ibis", "search", "--collection", "GROUP002", "--json"]);
+    assert_eq!(code, 0);
+    let answer: Value = serde_json::from_str(&output).unwrap();
+    let id = answer["data"]["hits"][0]["item"]["object"]["data"]["id"].to_string();
+    assert_eq!(
+        run(&engine, &["ibis", "zotero-link", "--id", &id]),
+        (0, "zotero://select/groups/7/items/SYNTH001\n".into())
+    );
+    assert_eq!(
+        run(&engine, &["ibis", "zotero-link", "--id", &id, "--pdf", "--page", "2"]),
+        (0, "zotero://open-pdf/groups/7/items/PDFA0001?page=2\n".into())
+    );
+    assert_eq!(
+        run(&engine, &["ibis", "zotero-link", "--id", &id, "--pdf"]),
+        (0, "zotero://open-pdf/groups/7/items/PDFA0001\n".into())
+    );
 }
 
 #[test]

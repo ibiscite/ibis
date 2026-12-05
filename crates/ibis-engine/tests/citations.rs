@@ -285,7 +285,7 @@ fn citation_and_bibliography_delivery_allow_metadata_updates_and_refuse_changed_
         };
         record
             .identifiers
-            .push(ibis_core::identifier::Identifier::Arxiv("2601.00001".into()));
+            .push(ibis_core::identifier::Identifier::new("arxiv", "2601.00001".into()));
         let publish = |record: Record| {
             engine
                 .publish_library(&ibis_sources::LoadedLibrary::new(

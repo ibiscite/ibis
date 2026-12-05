@@ -140,6 +140,7 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
         [
             "Reading list.html",
             "Reading list.md",
+            "Reading list.txt",
             "References.bib",
             "References.ris",
             "PDFs/Aster 2026 - Brass lanterns at dusk.pdf",
@@ -148,7 +149,7 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
         ]
     );
     assert_eq!(written.not_in_ris, [2]);
-    assert_eq!(files[4].1, ORIGINAL_PDF);
+    assert_eq!(files[5].1, ORIGINAL_PDF);
     let private = [
         "SECRETNOTETEXT",
         "SECRETANNOTATIONTEXT",
@@ -185,15 +186,38 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
         "{markdown}"
     );
     assert!(
-        markdown.contains("](<https://doi.org/10.5555/lantern.1>)"),
+        markdown
+            .lines()
+            .any(|line| line.ends_with("](<https://doi.org/10.5555/lantern.1>)")),
         "{markdown}"
     );
-    assert!(markdown.contains("](<https://example.org/clouds>)"), "{markdown}");
+    assert!(
+        markdown
+            .lines()
+            .any(|line| line.ends_with("](<https://example.org/clouds>)")),
+        "{markdown}"
+    );
     assert!(
         markdown.find("Brass lanterns").unwrap() < markdown.find("Counting clouds").unwrap(),
         "{markdown}"
     );
-    let bib = String::from_utf8_lossy(&files[2].1);
+    let text = String::from_utf8_lossy(&files[2].1);
+    let entries: Vec<_> = text.trim_end().split("\n\n").collect();
+    assert_eq!(entries.len(), 3, "{text}");
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.ends_with("https://doi.org/10.5555/lantern.1")),
+        "{text}"
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.ends_with("https://example.org/clouds")),
+        "{text}"
+    );
+    assert_eq!(text.matches("https://doi.org/10.5555/lantern.1").count(), 1, "{text}");
+    let bib = String::from_utf8_lossy(&files[3].1);
     assert_eq!(bib.matches('@').count(), 3, "{bib}");
     assert!(bib.contains("@article{aster2026lanterns,"), "{bib}");
 }
@@ -240,6 +264,7 @@ fn pack_keeps_path_shaped_keys_and_filters_home_paths_in_metadata() {
         [
             "Reading list.html",
             "Reading list.md",
+            "Reading list.txt",
             "References.bib",
             "References.ris",
             "PDFs/Aster 2026.pdf",
@@ -263,6 +288,7 @@ fn pdfs_stay_out_until_asked_and_a_folder_holds_the_same_files() {
         [
             "Reading list.html",
             "Reading list.md",
+            "Reading list.txt",
             "References.bib",
             "References.ris"
         ]
@@ -426,7 +452,12 @@ fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
     assert_eq!(keyless.not_in_bibtex, [0]);
     assert_eq!(
         keyless.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
-        ["Reading list.html", "Reading list.md", "References.ris"]
+        [
+            "Reading list.html",
+            "Reading list.md",
+            "Reading list.txt",
+            "References.ris"
+        ]
     );
     let ris = std::fs::read_to_string(directory.path().join("keyless/References.ris")).unwrap();
     assert!(ris.contains("TI  - Keyless clouds"), "{ris}");

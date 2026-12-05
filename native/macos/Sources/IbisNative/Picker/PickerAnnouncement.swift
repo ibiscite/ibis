@@ -64,8 +64,10 @@ struct PickerAnnouncement: Equatable {
                 PickerWords.text(.removedToken, title(for: $0))
             }
         }
-        // Undo can restore the order without adding or removing any reference.
-        if messages.isEmpty, intent == .undo, previous.canUndo, !next.canUndo,
+        // A change in order can keep the same references.
+        let replayedEdit = (intent == .undo && previous.canUndo && !next.canUndo)
+            || (intent == .redo && previous.canRedo && !next.canRedo)
+        if messages.isEmpty, replayedEdit,
            let restored = next.preview?.text, !restored.isEmpty, restored != previous.preview?.text {
             messages.append(restored)
         }

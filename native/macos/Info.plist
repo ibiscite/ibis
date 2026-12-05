@@ -20,5 +20,7 @@
     <string>26.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Ibis reads text in the area you draw to search your library on this device.</string>
 </dict>
 </plist>

@@ -15,10 +15,10 @@ The citation's page, text before, text after and Show as open in one popover fro
 In the native picker, highlight a reference in a file-backed library and
 choose **Actions › Library**. Search a PDF attachment. Matches appear beneath
 their source. Select any passage and choose **Read Page Text** to see its PDF
-page's text or **Cite Passage** to render a selectable APA citation using its
-verified printed page. The sidebar keeps listed PDFs visible and gives the reason
-when their text is unavailable. Select a searchable PDF to find and cite a
-passage.
+page's text or **Copy Quote with Citation** to copy the matched words with an
+APA citation. If the PDF has no verified printed page, check the page and
+enter it before copying. The sidebar keeps listed PDFs visible and says why
+their text is unavailable.
 
 ## Native Library window (planned)
 

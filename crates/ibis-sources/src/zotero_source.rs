@@ -7,23 +7,25 @@ use crate::zotero_local::closed;
 pub use crate::zotero_local::closed::ClosedError;
 pub use crate::zotero_local::discovery;
 use crate::zotero_local::fulltext;
-use crate::zotero_local::libraries;
+pub use crate::zotero_local::fulltext::ChildKind;
 pub use crate::zotero_local::libraries::Group;
 pub use crate::zotero_local::live::{Library, LiveError};
 use crate::zotero_local::live::{Limits, LiveReader, LiveWarning};
 pub use crate::zotero_local::{DEFAULT_PORT, LocalZotero};
+use crate::zotero_local::{libraries, valid_key};
 use crate::{
     LoadedLibrary, SourceWarning, WarningCode,
     zotero::{self, MappingError, MappingWarning, ZoteroCreator, ZoteroItem},
 };
-use ibis_core::contract::ItemRef;
-use ibis_core::contract::LibraryKind;
-use ibis_core::contract::{CitationKeySource, ErrorReason, LibraryId, LibraryObject, Snapshot};
+use ibis_core::contract::{
+    CitationKeySource, Collection, ErrorReason, ItemRef, LibraryId, LibraryKind, LibraryObject, Snapshot, Tag,
+};
+use ibis_os::sync::MutexExt;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 use thiserror::Error;
 
@@ -143,6 +145,7 @@ pub struct ZoteroSource {
     /// What the last closed read found of attachments; nothing after a live
     /// read, which asks Zotero instead.
     closed_attachments: Option<Arc<ClosedAttachments>>,
+    holdings: Arc<Mutex<Holdings>>,
     /// The data directory whose storage folder holds attachment files and
     /// Zotero's text cache: the one a closed read copied, or while Zotero runs
     /// the lone or chosen directory found on this computer.
@@ -150,6 +153,8 @@ pub struct ZoteroSource {
 }
 
 /// Attachments by library and parent key, from one closed read.
+type Holdings = BTreeMap<(LibraryId, ChildKind), Arc<BTreeSet<String>>>;
+
 type ClosedAttachments = BTreeMap<LibraryId, BTreeMap<String, Vec<closed::ClosedAttachment>>>;
 impl Default for ZoteroSource {
     fn default() -> Self {
@@ -161,6 +166,7 @@ impl Default for ZoteroSource {
             profile_name: None,
             closed_groups: vec![],
             closed_attachments: None,
+            holdings: Arc::default(),
             data: None,
         }
     }
@@ -188,6 +194,7 @@ impl ZoteroSource {
             profile_name: None,
             closed_groups: vec![],
             closed_attachments: None,
+            holdings: Arc::default(),
             data: None,
         })
     }
@@ -461,6 +468,8 @@ impl ZoteroSource {
                     key: raw.key.clone(),
                     item_type: raw.item_type.clone(),
                     fields: raw.fields.clone(),
+                    tags: raw.tags.clone(),
+                    collections: raw.collections.clone(),
                     creators: raw
                         .creators
                         .iter()
@@ -474,6 +483,7 @@ impl ZoteroSource {
                         .collect(),
                     better_bibtex_keys: bbt_keys.get(&raw.key).cloned().into_iter().collect(),
                 }),
+                reader.collections(),
                 warnings,
                 ZoteroMode::Live,
                 cancelled,
@@ -484,6 +494,7 @@ impl ZoteroSource {
         self.current = loaded.clone();
         self.mode = Some(ZoteroMode::Live);
         self.closed_attachments = None;
+        self.holdings = Arc::default();
         Ok(loaded)
     }
     fn publish_closed(
@@ -502,6 +513,7 @@ impl ZoteroSource {
         cancelled: &impl Fn() -> bool,
     ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
         let mut attachments = BTreeMap::new();
+        let mut holdings = BTreeMap::new();
         let attachment_rows = snapshot.attachments.as_ref().filter(|_| mode == ZoteroMode::Closed);
         let chosen = self.libraries();
         let profile = match &self.profile {
@@ -551,6 +563,25 @@ impl ZoteroSource {
                     field: None,
                 })
                 .collect();
+            let id = library_id(&profile, library);
+            let pdfs = snapshot
+                .attachments
+                .iter()
+                .flatten()
+                .filter(|attachment| {
+                    attachment.library_id == found.library_id
+                        && attachment.content_type.eq_ignore_ascii_case("application/pdf")
+                })
+                .map(|attachment| attachment.parent.clone())
+                .collect();
+            let notes = snapshot
+                .note_parents
+                .iter()
+                .filter(|(id, _)| *id == found.library_id)
+                .map(|(_, parent)| parent.clone())
+                .collect();
+            holdings.insert((id.clone(), ChildKind::Pdf), Arc::new(pdfs));
+            holdings.insert((id, ChildKind::Note), Arc::new(notes));
             if let Some(found_attachments) = attachment_rows {
                 let mut by_parent = BTreeMap::<String, Vec<closed::ClosedAttachment>>::new();
                 for attachment in found_attachments
@@ -571,6 +602,8 @@ impl ZoteroSource {
                     ZoteroItem {
                         key: raw.key.clone(),
                         item_type: raw.item_type.clone(),
+                        tags: raw.tags.clone(),
+                        collections: raw.collections.clone(),
                         fields: raw
                             .fields
                             .iter()
@@ -591,6 +624,7 @@ impl ZoteroSource {
                         better_bibtex_keys: raw.better_bibtex_keys.clone(),
                     }
                 }),
+                &found.collections,
                 warnings,
                 mode,
                 cancelled,
@@ -599,15 +633,17 @@ impl ZoteroSource {
         self.current = loaded.clone();
         self.mode = Some(mode);
         self.closed_attachments = attachment_rows.map(|_| Arc::new(attachments));
+        self.holdings = Arc::new(Mutex::new(holdings));
         self.data = data.map(closed::trusted_folder);
         self.readers = Self::readers(&chosen);
         self.closed_groups = closed_groups(snapshot);
         Ok(loaded)
     }
-    fn map_items(
+    fn map_items<'a>(
         &self,
         library: LibraryId,
         items: impl IntoIterator<Item = ZoteroItem>,
+        collections: impl IntoIterator<Item = (&'a String, &'a crate::zotero_local::CollectionData)>,
         mut warnings: Vec<SourceWarning>,
         mode: ZoteroMode,
         cancelled: &impl Fn() -> bool,
@@ -619,6 +655,25 @@ impl ZoteroSource {
             .iter()
             .any(|warning| warning.code == WarningCode::CitationKeysUnavailable);
         let mut parsed = crate::ParsedLibrary::default();
+        let collection_id = |key: &str| ItemRef {
+            library: library.clone(),
+            key: format!("collection:{key}"),
+        };
+        let mut collections: BTreeMap<_, _> = collections
+            .into_iter()
+            .map(|(key, data)| {
+                (
+                    key.as_str(),
+                    Collection {
+                        id: collection_id(key),
+                        parent: data.parent.as_deref().map(collection_id),
+                        name: data.name.clone(),
+                        items: Vec::new(),
+                    },
+                )
+            })
+            .collect();
+        let mut tags = BTreeMap::<String, Vec<ItemRef>>::new();
         let candidates = crate::candidates::Candidates::collect(items, |item| (vec![(item.key.clone(), None)], item));
         for item in candidates.finish(&mut parsed.duplicate_keys, &mut parsed.warnings) {
             if cancelled() {
@@ -671,6 +726,14 @@ impl ZoteroSource {
                             .because(cause, field)
                             .for_entry(label.as_deref())
                     }));
+                    for name in item.tags {
+                        tags.entry(name).or_default().push(mapped.record.id.clone());
+                    }
+                    for key in item.collections {
+                        if let Some(collection) = collections.get_mut(key.as_str()) {
+                            collection.items.push(mapped.record.id.clone());
+                        }
+                    }
                     parsed.records.push(mapped.record);
                 }
                 Err(MappingError::UnsupportedType) => warnings.push(
@@ -695,8 +758,33 @@ impl ZoteroSource {
             }
         }
         warnings.extend(parsed.warnings);
-        let snapshot = Snapshot::new(parsed.records.into_iter().map(LibraryObject::Record).collect())
-            .map_err(|_| ZoteroError::InvalidData)?;
+        let ordered = |mut items: Vec<ItemRef>| {
+            items.sort_unstable();
+            items.dedup();
+            items
+        };
+        let objects = parsed
+            .records
+            .into_iter()
+            .map(LibraryObject::Record)
+            .chain(collections.into_values().map(|mut collection| {
+                collection.items = ordered(collection.items);
+                LibraryObject::Collection(collection)
+            }))
+            .chain(tags.into_iter().map(|(name, items)| {
+                LibraryObject::Tag(Tag {
+                    id: ItemRef {
+                        library: library.clone(),
+                        key: format!(
+                            "tag:{}",
+                            ibis_core::contract::Fingerprint::of_bytes(name.as_bytes()).as_str()
+                        ),
+                    },
+                    name,
+                    items: ordered(items),
+                })
+            }));
+        let snapshot = Snapshot::new(objects.collect()).map_err(|_| ZoteroError::InvalidData)?;
         if cancelled() {
             return Err(LiveError::Cancelled.into());
         }
@@ -727,6 +815,7 @@ impl ZoteroSource {
                 .collect(),
             mode: self.mode,
             closed: self.closed_attachments.clone(),
+            holdings: self.holdings.clone(),
             data: self.data.clone(),
         }
     }
@@ -741,9 +830,29 @@ pub struct ZoteroReading {
     libraries: Vec<(LibraryId, Library)>,
     mode: Option<ZoteroMode>,
     closed: Option<Arc<ClosedAttachments>>,
+    holdings: Arc<Mutex<Holdings>>,
     data: Option<PathBuf>,
 }
 impl ZoteroReading {
+    /// Parent keys for one holdings filter. Live metadata is read on demand
+    /// and reused until the next source refresh.
+    pub fn holding_parents(
+        &self,
+        transport: &mut impl Transport,
+        id: &LibraryId,
+        kind: ChildKind,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Arc<BTreeSet<String>>, ZoteroError> {
+        let key = (id.clone(), kind);
+        if let Some(found) = self.holdings.recover_lock().get(&key).cloned() {
+            return Ok(found);
+        }
+        let library = self.library(id)?;
+        let parents = Arc::new(fulltext::holding_parents(transport, library, kind, cancelled)?);
+        self.holdings.recover_lock().insert(key, parents.clone());
+        Ok(parents)
+    }
+
     /// Read one PDF highlight for a picker opening. A closed Zotero uses the
     /// already committed library copy, without making a copy for the offer.
     pub fn newest_highlight(
@@ -927,7 +1036,7 @@ impl ZoteroReading {
             let (Some(std::path::Component::Normal(name)), None) = (parts.next(), parts.next()) else {
                 return Ok(None);
             };
-            if !fulltext::valid_key(&attachment.key) {
+            if !valid_key(&attachment.key) {
                 return Ok(None);
             }
             let Some(data) = &self.data else { return Ok(None) };
@@ -1215,6 +1324,7 @@ mod tests {
                     .map_items(
                         LibraryId::digest(b"invented"),
                         [item],
+                        [],
                         vec![],
                         ZoteroMode::Live,
                         &|| false,
@@ -1322,7 +1432,10 @@ mod tests {
     struct ParityApi;
     impl Transport for ParityApi {
         fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-            let body = if path.ends_with("format=versions") {
+            let collections = path.contains("/collections?");
+            let body = if collections {
+                json!([])
+            } else if path.ends_with("format=versions") {
                 json!({"SYNTH001":1,"SYNTH002":1})
             } else {
                 json!([{"key":"SYNTH001","version":1,"data":{"key":"SYNTH001","version":1,"itemType":"book",
@@ -1339,7 +1452,7 @@ mod tests {
                     ("X-Zotero-Version".into(), "10.0.6".into()),
                     ("Zotero-Server-ID".into(), "invented-parity".into()),
                     ("Last-Modified-Version".into(), "1".into()),
-                    ("Total-Results".into(), "2".into()),
+                    ("Total-Results".into(), if collections { "0" } else { "2" }.into()),
                 ],
             })
         }
@@ -1414,6 +1527,8 @@ mod tests {
                     bbt.lock().unwrap().clone()
                 } else if head.contains("format=versions") {
                     (200, json!({"SYNTH001":1,"SYNTH002":1}))
+                } else if head.contains("/collections?") {
+                    (200, json!([]))
                 } else {
                     (
                         200,
@@ -1425,11 +1540,12 @@ mod tests {
                         ]),
                     )
                 };
+                let total = if head.contains("/collections?") { 0 } else { 2 };
                 let answer = serde_json::to_vec(&answer).unwrap();
                 let _ = write!(
                     stream.get_mut(),
                     "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\n\
-                     X-Zotero-Version: 7.0.11\r\nZotero-Server-ID: invented-bbt\r\nLast-Modified-Version: 1\r\nTotal-Results: 2\r\n\r\n",
+                     X-Zotero-Version: 7.0.11\r\nZotero-Server-ID: invented-bbt\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
                     answer.len()
                 );
                 let _ = stream.get_mut().write_all(&answer);
@@ -1516,12 +1632,14 @@ mod tests {
                     group_id: None,
                     name: String::new(),
                     items: vec![item],
+                    collections: Default::default(),
                 }],
                 warnings: vec![],
                 better_bibtex_unknown: unknown,
                 better_bibtex_unmoved: false,
                 owner: 0,
                 attachments: None,
+                note_parents: Vec::new(),
             };
             let loaded = ZoteroSource::default()
                 .publish_closed(&snapshot, None, &|| false)
@@ -1605,6 +1723,8 @@ mod tests {
                     )
                 } else if head.contains("format=versions") {
                     (200, json!({"SYNTH001":1}))
+                } else if head.contains("/collections?") {
+                    (200, json!([]))
                 } else {
                     (
                         200,
@@ -1612,11 +1732,12 @@ mod tests {
                         "title":title,"creators":[],"dateAdded":"2026-10-26T12:00:00Z","dateModified":"2026-10-26T12:00:00Z"}}]),
                     )
                 };
+                let total = if head.contains("/collections?") { 0 } else { 1 };
                 let answer = serde_json::to_vec(&answer).unwrap();
                 let _ = write!(
                     stream.get_mut(),
                     "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\n\
-                     X-Zotero-Version: 7.0.11\r\nZotero-Server-ID: invented-groups\r\nLast-Modified-Version: 1\r\nTotal-Results: 1\r\n\r\n",
+                     X-Zotero-Version: 7.0.11\r\nZotero-Server-ID: invented-groups\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
                     answer.len()
                 );
                 let _ = stream.get_mut().write_all(&answer);
@@ -1671,7 +1792,7 @@ mod tests {
         struct Switching(Vec<u64>);
         impl Transport for Switching {
             fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-                let (headers, body) = if path.contains("limit=1") {
+                let (headers, body) = if path.contains("/items/top?limit=1&") {
                     (vec![], json!([{"library":{"id":self.0.remove(0)}}]))
                 } else {
                     let headers = [
@@ -1683,7 +1804,11 @@ mod tests {
                     ];
                     (
                         headers.map(|(name, value)| (name.into(), value.into())).to_vec(),
-                        json!({}),
+                        if path.contains("/collections?") {
+                            json!([])
+                        } else {
+                            json!({})
+                        },
                     )
                 };
                 Ok(Response {
@@ -1765,6 +1890,7 @@ mod tests {
                 better_bibtex_unmoved: false,
                 owner,
                 attachments: None,
+                note_parents: Vec::new(),
             };
             let mut source = several();
             let loaded = source.publish_closed(&snapshot, None, &|| false).unwrap();
@@ -1886,6 +2012,7 @@ mod tests {
             better_bibtex_unmoved: false,
             owner: 0,
             attachments: None,
+            note_parents: Vec::new(),
         };
         let loaded = ZoteroSource::default()
             .publish_closed(&snapshot, None, &|| false)
@@ -1906,6 +2033,7 @@ mod tests {
             library_id,
             group_id,
             name: String::new(),
+            collections: Default::default(),
             items: vec![closed::ClosedItem {
                 data: closed::RawItem {
                     key: "SYNTH001".into(),
@@ -1953,6 +2081,7 @@ mod tests {
             better_bibtex_unknown: false,
             better_bibtex_unmoved: false,
             owner: 0,
+            note_parents: Vec::new(),
             attachments: Some(vec![
                 attachment("PDF00001", 1, Some(2)),
                 attachment("PDF00002", 1, Some(3)),
@@ -2092,6 +2221,7 @@ mod tests {
             better_bibtex_unmoved: false,
             owner: 0,
             attachments: None,
+            note_parents: Vec::new(),
         };
         let (port, _) = serve_groups(invented_libraries());
         for chosen in [
@@ -2130,7 +2260,10 @@ mod tests {
     struct ItemsApi(Vec<Value>);
     impl Transport for ItemsApi {
         fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-            let body = if path.ends_with("format=versions") {
+            let collections = path.contains("/collections?");
+            let body = if collections {
+                json!([])
+            } else if path.ends_with("format=versions") {
                 Value::Object(
                     self.0
                         .iter()
@@ -2159,7 +2292,10 @@ mod tests {
                     ("X-Zotero-Version".into(), "10.0.6".into()),
                     ("Zotero-Server-ID".into(), "invented-goldens".into()),
                     ("Last-Modified-Version".into(), "1".into()),
-                    ("Total-Results".into(), self.0.len().to_string()),
+                    (
+                        "Total-Results".into(),
+                        if collections { 0 } else { self.0.len() }.to_string(),
+                    ),
                 ],
             })
         }

@@ -287,7 +287,7 @@ impl ProjectRead {
 
 fn doi(record: &Record) -> Option<String> {
     match ibis_core::identifier::parse_query(&field(record, "DOI")?)? {
-        ibis_core::identifier::Identifier::Doi(doi) => Some(doi),
+        identifier if identifier.kind == "doi" => Some(identifier.value),
         _ => None,
     }
 }

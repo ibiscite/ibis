@@ -126,6 +126,23 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// The menu tracks on its own run loop. A hover reads the live session
+    /// once and never reconnects or restores a different citation.
+    func previewFormat(_ request: PickerFormatPreviewRequest, reply: @escaping @Sendable (String?) -> Void) {
+        queue.async {
+            guard let socket = self.socket, !self.restoredSession else { reply(nil); return }
+            do {
+                reply(try self.exchange(PickerFormatPreviewMethod.self, request, on: socket).text)
+            } catch is Rejected {
+                reply(nil)
+            } catch {
+                self.socket = nil
+                self.lastConnectionError = Diagnostics.connectionCode(error)
+                reply(nil)
+            }
+        }
+    }
+
     func changeFormat(_ request: PickerChangeFormatRequest, for opening: PickerOpenRequest) async throws -> PickerState {
         try await onQueue {
             guard self.lastOpening == opening else { throw DaemonError.changed }
@@ -195,6 +212,9 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func resetSettings() async throws -> SettingsResult { try await changeSettings(.resetAll) }
+    func undoSettingsReset(_ token: UInt64) async throws -> SettingsResult {
+        try await changeSettings(.undoReset(token: token))
+    }
 
     private func changeSettings(
         _ request: SettingsChangeRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
@@ -319,7 +339,7 @@ final class EngineClient: @unchecked Sendable {
             // The same opening continues, so the new engine takes back the saved citation.
             let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
                                               language: opening.language, reload: opening.reload, resume: true,
-                                              site: opening.site)
+                                              site: opening.site, summoned: false)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)
             restoredSession = true
         }

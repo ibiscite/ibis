@@ -1,13 +1,14 @@
 //! Target syntax generation after identity, intent and input validation.
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
+use std::sync::LazyLock;
 
 use serde::{Serialize, Serializer};
 
 use super::escape::*;
 use super::*;
 
-pub(super) fn render(
+fn render(
     caps: &SyntaxCapabilities,
     picks: &[Pick<'_>],
     requested_items: usize,
@@ -17,29 +18,20 @@ pub(super) fn render(
         return Ok(String::new());
     }
     let text = match caps.syntax {
-        KeySyntax::Pandoc => flatten(&pandoc(caps, picks)),
-        KeySyntax::Biblatex => flatten(&biblatex(caps.command.unwrap_or("autocite"), picks)),
-        KeySyntax::Natbib => natbib(picks, requested_items),
-        KeySyntax::Latex => flatten(&latex(picks)),
-        KeySyntax::Context => context(caps, picks),
-        KeySyntax::Typst => flatten(&typst(picks)),
-        KeySyntax::Keys => picks.iter().map(|pick| pick.key).collect::<Vec<_>>().join(", "),
-        KeySyntax::CslJson => return csl_json(picks, project_fields),
-        KeySyntax::Bibtex | KeySyntax::DoiLinks => return share(caps.syntax, picks, project_fields),
-        KeySyntax::OrgCite => org(picks),
-        KeySyntax::Myst => format!(
+        "natbib" => natbib(picks, requested_items),
+        "context" => context(caps, picks),
+        "csl-json" => return csl_json(picks, project_fields),
+        "bibtex" | "doi-links" => return share(caps.syntax, picks, project_fields),
+        "org-cite" => org(picks),
+        "myst" => format!(
             "{{cite:{}}}`{}`",
             if picks[0].form == Narrative { "t" } else { "p" },
             keys(picks, ",")
         ),
-        KeySyntax::MultiMarkdown => mmd(caps, picks),
-        KeySyntax::AsciiDoc => asciidoc(picks),
-        KeySyntax::Jupyter => picks
-            .iter()
-            .map(|pick| format!("<cite data-cite=\"{0}\">{0}</cite>", html_escape(pick.key)))
-            .collect(),
-        KeySyntax::JekyllScholar => jekyll(picks),
-        KeySyntax::CaywJson => return cayw_json(caps, picks),
+        "multi-markdown" => mmd(caps, picks),
+        "ascii-doc" => asciidoc(picks),
+        "jekyll-scholar" => jekyll(picks),
+        "cayw-json" => return cayw_json(caps, picks),
         _ => return Err(CitationError::UnsupportedOutput),
     };
     Ok(text)
@@ -56,24 +48,21 @@ pub(super) fn display(
     if picks.is_empty() {
         return Ok(DisplayTree::default());
     }
-    let tree = match caps.syntax {
-        KeySyntax::Pandoc => pandoc(caps, picks),
-        KeySyntax::Biblatex => biblatex(caps.command.unwrap_or("autocite"), picks),
-        KeySyntax::Latex => latex(picks),
-        KeySyntax::Typst => typst(picks),
-        KeySyntax::Keys => groups(
-            picks,
-            picks.iter().map(|pick| pick.key.to_owned()).collect(),
-            ", ",
-            "",
-            "",
-        ),
-        _ => DisplayTree {
-            nodes: vec![node(
-                (picks.len() == 1).then(|| picks[0].index),
-                render(caps, picks, requested, project_fields)?,
-            )],
-        },
+    let tree = if let Some(tree) = key_template(caps, picks) {
+        tree
+    } else {
+        match caps.syntax {
+            "pandoc" => pandoc(caps, picks),
+            "biblatex" => biblatex(caps.command.unwrap_or("autocite"), picks),
+            "latex" => latex(picks),
+            "typst" => typst(picks),
+            _ => DisplayTree {
+                nodes: vec![node(
+                    (picks.len() == 1).then(|| picks[0].index),
+                    render(caps, picks, requested, project_fields)?,
+                )],
+            },
+        }
     };
     Ok(if picks.len() == 1 {
         DisplayTree {
@@ -83,6 +72,62 @@ pub(super) fn display(
         tree
     })
 }
+/// Plain key frames use the same field notation as text templates. Keeping
+/// group punctuation separate preserves per-item ownership in the picker.
+struct KeyTemplate {
+    open: &'static str,
+    close: &'static str,
+    separator: &'static str,
+    item: &'static str,
+}
+
+static KEY_TEMPLATES: LazyLock<BTreeMap<&str, KeyTemplate>> = LazyLock::new(|| {
+    include_str!("key-templates.tsv")
+        .lines()
+        .filter_map(|line| {
+            let [id, frame, separator, item]: [&str; 4] = line.split('\t').collect::<Vec<_>>().try_into().ok()?;
+            let (open, close) = frame.split_once("${keys}")?;
+            Some((
+                id,
+                KeyTemplate {
+                    open,
+                    close,
+                    separator,
+                    item,
+                },
+            ))
+        })
+        .collect()
+});
+
+fn key_template(caps: &SyntaxCapabilities, picks: &[Pick<'_>]) -> Option<DisplayTree> {
+    let template = KEY_TEMPLATES.get(caps.id)?;
+    if !matches!(caps.id, "keys" | "jupyter")
+        && picks.iter().any(|pick| {
+            pick.form != Normal
+                || pick.suppress
+                || pick.item.locator.is_some()
+                || !pick.item.prefix.is_empty()
+                || !pick.item.suffix.is_empty()
+                || caps.id == "typst" && (!typst_simple_label(pick.key) || pick.key.contains([':', '.']))
+        })
+    {
+        return None;
+    }
+    let parts = picks
+        .iter()
+        .map(|pick| {
+            let key = match caps.syntax {
+                "pandoc" => pandoc_key(pick.key),
+                "jupyter" => html_escape(pick.key),
+                _ => pick.key.to_owned(),
+            };
+            template.item.replace("${key}", &key)
+        })
+        .collect();
+    Some(groups(picks, parts, template.separator, template.open, template.close))
+}
+
 pub(super) fn flatten(tree: &DisplayTree) -> String {
     tree.nodes
         .iter()
@@ -293,18 +338,6 @@ fn natbib(picks: &[Pick<'_>], requested_items: usize) -> String {
 }
 
 fn latex(picks: &[Pick<'_>]) -> DisplayTree {
-    if picks
-        .iter()
-        .all(|pick| pick.item.locator.is_none() && pick.item.prefix.is_empty() && pick.item.suffix.is_empty())
-    {
-        return groups(
-            picks,
-            picks.iter().map(|pick| pick.key.to_owned()).collect(),
-            ",",
-            "\\cite{",
-            "}",
-        );
-    }
     let parts = picks
         .iter()
         .map(|pick| {
@@ -625,16 +658,16 @@ impl Write for Bounded {
     }
 }
 
-fn share(syntax: KeySyntax, picks: &[Pick<'_>], project_fields: FieldProjection) -> Result<String, CitationError> {
+fn share(syntax: &str, picks: &[Pick<'_>], project_fields: FieldProjection) -> Result<String, CitationError> {
     let mut output = Bounded(Vec::new());
     let mut seen = HashSet::new();
     for pick in picks.iter().filter(|pick| seen.insert(&pick.record.id)) {
         if !output.0.is_empty() {
             output
-                .write_all(if syntax == KeySyntax::Bibtex { b"\n\n" } else { b"\n" })
+                .write_all(if syntax == "bibtex" { b"\n\n" } else { b"\n" })
                 .map_err(|_| CitationError::OutputTooLarge)?;
         }
-        if syntax == KeySyntax::Bibtex {
+        if syntax == "bibtex" {
             let fields = project_fields(pick.record.csl.to_map());
             super::bibtex::write(&mut output, pick.key, &fields).map_err(|_| CitationError::OutputTooLarge)?;
         } else {
@@ -667,7 +700,7 @@ fn plain(caps: &SyntaxCapabilities, runs: &RichText, suffix: bool) -> String {
 fn org(picks: &[Pick<'_>]) -> String {
     let caps = CAPABILITIES
         .iter()
-        .find(|caps| caps.syntax == KeySyntax::OrgCite)
+        .find(|caps| caps.syntax == "org-cite")
         .unwrap_or(&CAPABILITIES[0]);
     let style = match picks[0].form {
         Narrative => "/t",

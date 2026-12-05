@@ -13,7 +13,8 @@ fn library() -> Result<PathBuf> {
         let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("outputs.bib");
         std::fs::write(
             &path,
-            "@article{key,title={Synthetic sleep study},author={García, Ana},year={2021},journal={Journal of Tests},volume={4}}\n",
+            "@article{key,title={Synthetic sleep study},author={García, Ana},year={2021},journal={Journal of Tests},volume={4}}\n\
+             @article{linked,title={Synthetic sleep study},author={García, Ana},year={2021},journal={Journal of Tests},volume={4},url={https://example.org/study}}\n",
         )
         .map(|()| path)
     });
@@ -52,7 +53,12 @@ fn citation_without_read_times(text: &str) -> Result<Value> {
 #[test]
 fn format_takes_every_listed_id_and_writes_its_output() -> Result {
     for output in outputs::outputs() {
-        let (code, text, errors) = run(&["cite", "key", "--format", &output.id, "--json"])?;
+        let key = if matches!(output.output, ibis_core::contract::OutputSpec::Template { .. }) {
+            "linked"
+        } else {
+            "key"
+        };
+        let (code, text, errors) = run(&["cite", key, "--format", &output.id, "--json"])?;
         // Zotero's markers refuse a reference not read from Zotero, saying why.
         if output.zotero_items {
             assert_eq!(code, 1, "{}: {errors}", output.id);

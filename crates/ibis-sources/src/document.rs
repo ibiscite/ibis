@@ -141,6 +141,8 @@ pub struct OfficeProblem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OfficeScan {
+    #[serde(default, skip_serializing_if = "DirectLinks::is_empty")]
+    pub links: DirectLinks,
     pub kind: Kind,
     /// The body's citations, in document order.
     pub citations: Vec<OfficeCited>,
@@ -182,13 +184,19 @@ pub fn read_text(path: &Path, max: u64, cancelled: Arc<dyn Fn() -> bool + Send +
 }
 
 /// What the parent asks of the child.
+mod links;
+pub use links::DirectLinks;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Command {
     /// Read the citations of a manuscript of this kind.
-    Scan { kind: TextKind },
+    Scan {
+        kind: TextKind,
+    },
     /// Read an office document's citations.
     ScanOffice,
+    ScanOfficeLinks,
     /// Write the office document again with each body citation, in order,
     /// replaced and the reference list placed.
     WriteOffice {
@@ -253,6 +261,9 @@ fn checked(manuscript: Manuscript, text: &str) -> Result<Manuscript, Refusal> {
 /// An office answer within every bound.
 fn checked_office(scan: OfficeScan) -> Result<OfficeScan, Refusal> {
     let references: usize = scan.citations.iter().map(|cited| cited.cites.len()).sum();
+    if !scan.links.bounded() {
+        return Err(Refusal::TooLarge);
+    }
     if scan.citations.len() > MAX_CITATIONS
         || references > MAX_CITATIONS
         || scan.problems.len() + scan.left.len() > MAX_CITATIONS
@@ -323,7 +334,20 @@ impl DocumentReader {
 
     /// The citations of an office document's bytes.
     pub fn scan_office(&self, document: &[u8], cancelled: &dyn Fn() -> bool) -> Result<OfficeScan, Refusal> {
-        match self.ask(&Command::ScanOffice, document, cancelled)? {
+        self.scan_office_with(Command::ScanOffice, document, cancelled)
+    }
+
+    pub fn scan_office_links(&self, document: &[u8], cancelled: &dyn Fn() -> bool) -> Result<OfficeScan, Refusal> {
+        self.scan_office_with(Command::ScanOfficeLinks, document, cancelled)
+    }
+
+    fn scan_office_with(
+        &self,
+        command: Command,
+        document: &[u8],
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<OfficeScan, Refusal> {
+        match self.ask(&command, document, cancelled)? {
             (Answer::Office(scan), rest) if rest.is_empty() => checked_office(scan),
             _ => Err(Refusal::Damaged),
         }
@@ -475,10 +499,17 @@ pub mod child {
                 ),
                 Err(_) => refused(Refusal::Damaged),
             },
-            Command::ScanOffice => match office::scan(document) {
-                Ok(scan) => (Answer::Office(scan), Vec::new()),
-                Err(refusal) => refused(refusal),
-            },
+            Command::ScanOffice | Command::ScanOfficeLinks => {
+                let scan = if matches!(command, Command::ScanOfficeLinks) {
+                    office::scan_links(document)
+                } else {
+                    office::scan(document)
+                };
+                match scan {
+                    Ok(scan) => (Answer::Office(scan), Vec::new()),
+                    Err(refusal) => refused(refusal),
+                }
+            }
             Command::WriteOffice {
                 citations,
                 entries,

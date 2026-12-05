@@ -1,6 +1,7 @@
 //! The office reader and writer on their own, in the child. Every document and
 //! reference is invented here.
 use super::*;
+use crate::document::DocumentReader;
 use ibis_core::contract::DocumentEntry;
 use std::io::{Cursor, Read, Write};
 use zip::write::SimpleFileOptions;
@@ -68,8 +69,12 @@ fn italic(text: &str) -> DisplayRun {
     }
 }
 
+fn read_paragraphs(bytes: &[u8]) -> Result<(Kind, Vec<Paragraph>), Refusal> {
+    paragraphs(&mut archive::Archive::open(bytes)?)
+}
+
 fn body(bytes: &[u8]) -> Vec<String> {
-    paragraphs(bytes)
+    read_paragraphs(bytes)
         .unwrap()
         .1
         .into_iter()
@@ -415,11 +420,11 @@ fn hostile_archives_are_refused_before_their_xml_is_read() {
         ("content.xml", &vec![b' '; 64 * 1024 * 1024 + 1]),
     ]);
     assert!(bomb.len() < 1024 * 1024);
-    assert_eq!(paragraphs(&bomb), Err(Refusal::TooLarge));
+    assert_eq!(read_paragraphs(&bomb), Err(Refusal::TooLarge));
     for name in ["../escape.xml", "/absolute.xml", "word\\back.xml"] {
         let mut entries = vec![("word/document.xml", b"<w:document/>".as_slice())];
         entries.push((name, b"x"));
-        assert_eq!(paragraphs(&archive(&entries)), Err(Refusal::Unsafe), "{name}");
+        assert_eq!(read_paragraphs(&archive(&entries)), Err(Refusal::Unsafe), "{name}");
     }
     let entity = archive(&[
         ("mimetype", b"application/vnd.oasis.opendocument.text"),
@@ -428,11 +433,11 @@ fn hostile_archives_are_refused_before_their_xml_is_read() {
             br#"<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/hosts">]><office:document-content><office:body><office:text><text:p>&e;</text:p></office:text></office:body></office:document-content>"#,
         ),
     ]);
-    assert_eq!(paragraphs(&entity), Err(Refusal::Unsafe));
-    assert_eq!(paragraphs(b"not a zip"), Err(Refusal::Unsupported));
+    assert_eq!(read_paragraphs(&entity), Err(Refusal::Unsafe));
+    assert_eq!(read_paragraphs(b"not a zip"), Err(Refusal::Unsupported));
     let deep = format!("{}{}", "<text:span>".repeat(300), "</text:span>".repeat(300));
     assert_eq!(
-        paragraphs(&odt(&format!("<text:p>{deep}</text:p>"))),
+        read_paragraphs(&odt(&format!("<text:p>{deep}</text:p>"))),
         Err(Refusal::TooLarge)
     );
 }
@@ -518,4 +523,32 @@ fn hidden_word_runs_neither_add_citations_nor_change_visible_marker_offsets() {
         ));
         assert_eq!(scan(&original).unwrap().citations.len(), 1, "{value}");
     }
+}
+
+#[test]
+fn online_links_read_visible_dois_and_hyperlink_targets_locally() {
+    let body = r#"<text:p>10.5555/invented <text:a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="https://example.invalid/lamp?a=1&amp;b=2">a lamp</text:a></text:p>"#;
+    let reader = DocumentReader::in_process();
+    let odt = odt(body);
+    let offline = reader.scan_office(&odt, &|| false).unwrap();
+    assert!(offline.links.is_empty());
+    let online = reader.scan_office_links(&odt, &|| false).unwrap();
+    assert!(online.links.dois.contains("10.5555/invented"));
+    assert!(online.links.urls.contains("https://example.invalid/lamp?a=1&b=2"));
+
+    let word = docx(
+        r#"<w:p><w:hyperlink xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId2"><w:r><w:t>a lantern</w:t></w:r></w:hyperlink></w:p>"#,
+    );
+    let relationships = br#"<Relationships><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="https://example.invalid/linked"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="https://example.invalid/unused"/></Relationships>"#;
+    let mut archive = ZipWriter::new_append(Cursor::new(word)).unwrap();
+    archive
+        .start_file("word/_rels/document.xml.rels", SimpleFileOptions::default())
+        .unwrap();
+    archive.write_all(relationships).unwrap();
+    let word = archive.finish().unwrap().into_inner();
+    let online = reader.scan_office_links(&word, &|| false).unwrap();
+    assert_eq!(
+        online.links.urls.into_iter().collect::<Vec<_>>(),
+        ["https://example.invalid/linked"]
+    );
 }

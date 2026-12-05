@@ -1,7 +1,7 @@
 //! The Settings window every shell draws: panes, groups, rows, help lines and
 //! search words. Each shell has one renderer per control kind, so a setting
 //! declared here needs no shell code on any system.
-use super::DEFAULTS;
+use super::{DEFAULTS, paste_default};
 use crate::catalogue;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerActionId;
@@ -230,6 +230,7 @@ impl PageId {
 pub enum RowId {
     Shortcut,
     Paste,
+    OnlineActions,
     GiveBackClipboard,
     PasteAccess,
     LoginItem,
@@ -242,6 +243,7 @@ pub enum RowId {
     RowAuthors,
     RowYear,
     RowVenue,
+    SmallSurprises,
     SettingsFile,
     ResetSettings,
     OpenPicker,
@@ -296,7 +298,11 @@ impl RowId {
             Copy => Self::KeyCopy,
             Practice => Self::KeyPractice,
             // The notice button turns pasting on; it has no key of its own.
-            FocusFooter | Toggle | Deliver | AllowPaste => return None,
+            FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | AllowPaste | OpenReference | OpenAtPage
+            | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink
+            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => {
+                return None;
+            }
         })
     }
 }
@@ -316,7 +322,7 @@ pub enum Capability {
     LoginItem,
     PickerAppearance,
     Updates,
-    // A shell that opens the settings file and asks before resetting it.
+    // A shell that opens the settings file and offers Undo after resetting it.
     SettingsFile,
 }
 
@@ -344,7 +350,7 @@ pub enum Action {
     RestartToUpdate,
     // Open the settings file in its editor, named by `settings/file`.
     OpenSettingsFile,
-    // Ask, then `reset-all`.
+    // Call `reset-all` and show the returned Undo action.
     ResetSettings,
     // Opens the picker, as the shortcut does.
     OpenPicker,
@@ -427,6 +433,10 @@ pub const fn label_id(preference: Preference) -> &'static str {
     row(preference).label
 }
 
+pub(super) const fn help_line_id(preference: Preference) -> &'static str {
+    row(preference).help_line
+}
+
 /// Every preference in the declaration has exactly one row definition.
 const fn row(preference: Preference) -> Row {
     let (id, label, help_line, help, search_words, control, enabled_when, capability) = match preference {
@@ -504,6 +514,30 @@ const fn row(preference: Preference) -> Row {
             &["settings-row-details-words"] as &[_],
             Control::Toggle {
                 default: DEFAULTS.row_venue,
+            },
+            None,
+            Capability::Always,
+        ),
+        Preference::OnlineActions => (
+            RowId::OnlineActions,
+            "settings-online-actions",
+            "settings-online-actions-help",
+            "settings-online-actions-help",
+            &["settings-online-actions-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.online_actions,
+            },
+            None,
+            Capability::Always,
+        ),
+        Preference::SmallSurprises => (
+            RowId::SmallSurprises,
+            "general-small-surprises-label",
+            "general-small-surprises-description",
+            "general-small-surprises-description",
+            &["settings-surprises-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.small_surprises,
             },
             None,
             Capability::Always,
@@ -606,6 +640,24 @@ fn library_row() -> Row {
 }
 
 /// The opening shortcut. Linux's desktop portal owns it; the Mac and Windows record it.
+pub(super) fn shortcut_help_line_id() -> &'static str {
+    shortcut_row(Platform::HERE).help_line
+}
+
+pub(super) fn library_help_line_id() -> &'static str {
+    library_row().help_line
+}
+
+pub(super) fn picker_key_help_lines() -> impl Iterator<Item = (PickerActionId, &'static str)> {
+    groups(PageId::Shortcuts, Platform::HERE)
+        .into_iter()
+        .flat_map(|group| group.rows)
+        .filter_map(|row| match row.binding {
+            Binding::PickerKey { command } => Some((command, row.help_line)),
+            _ => None,
+        })
+}
+
 fn shortcut_row(platform: Platform) -> Row {
     let recordable = !matches!(platform, Platform::Linux);
     let (help_line, help) = match platform {
@@ -631,12 +683,16 @@ fn shortcut_row(platform: Platform) -> Row {
 }
 
 /// Whether the system lets Ibis paste, with the way to allow it.
-fn paste_access_row() -> Row {
+fn paste_access_row(platform: Platform) -> Row {
     Fact {
         id: RowId::PasteAccess,
         label: "picker-native-settings-paste-access",
         help_line: "settings-paste-access-line",
-        help: "general-paste-guide-why",
+        help: if matches!(platform, Platform::Linux) {
+            "settings-paste-access-line"
+        } else {
+            "general-paste-guide-why"
+        },
         search_words: &["settings-paste-words", "settings-permission-words"],
         control: Control::Status { states: PASTE_ACCESS },
         key: Native::PasteAccess,
@@ -652,7 +708,10 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             group(
                 "delivery",
                 Some("general-paste-title"),
-                vec![row(Preference::Paste), row(Preference::GiveBackClipboard)],
+                [paste_row(platform), row(Preference::GiveBackClipboard)]
+                    .into_iter()
+                    .chain(matches!(platform, Platform::Linux).then(|| paste_access_row(platform)))
+                    .collect(),
             ),
             group(
                 "startup",
@@ -696,7 +755,17 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 group("picker-keys", Some("settings-picker-keys"), commands.collect()),
             ]
         }
-        PageId::Permissions => vec![group("paste", None, vec![paste_access_row()])],
+        PageId::Permissions => vec![
+            group(
+                "paste",
+                None,
+                (!matches!(platform, Platform::Linux))
+                    .then(|| paste_access_row(platform))
+                    .into_iter()
+                    .collect(),
+            ),
+            group("online", None, vec![row(Preference::OnlineActions)]),
+        ],
         PageId::Updates => vec![group(
             "updates",
             None,
@@ -735,6 +804,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 row(Preference::RowAuthors),
                 row(Preference::RowYear),
                 row(Preference::RowVenue),
+                row(Preference::SmallSurprises),
             ],
         )],
         PageId::Advanced => vec![group(
@@ -760,7 +830,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     id: RowId::ResetSettings,
                     label: "settings-reset-all",
                     help_line: "settings-reset-all-line",
-                    help: "settings-reset-all-confirm-detail",
+                    help: "settings-reset-all-line",
                     search_words: &["settings-reset-all-words"],
                     control: Control::Action {
                         button: "settings-reset-all-button",
@@ -775,6 +845,14 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
         )],
         PageId::Citations | PageId::Ai => Vec::new(),
     }
+}
+
+fn paste_row(platform: Platform) -> Row {
+    let mut paste = row(Preference::Paste);
+    paste.control = Control::Toggle {
+        default: paste_default(matches!(platform, Platform::Linux)),
+    };
+    paste
 }
 
 /// The Welcome window every shell shows on first run, when no library is saved
@@ -833,7 +911,7 @@ fn onboarding(platform: Platform) -> Onboarding {
                 StepId::Paste,
                 "onboarding-paste-title",
                 "onboarding-paste-line",
-                vec![row(Preference::Paste), paste_access_row()],
+                vec![paste_row(platform), paste_access_row(platform)],
             ),
             step(
                 StepId::Shortcut,
@@ -900,12 +978,12 @@ impl Platform {
     fn supports(self, capability: Capability) -> bool {
         match capability {
             Capability::Always => true,
-            Capability::NativePaste | Capability::LoginItem => matches!(self, Self::MacOS | Self::Windows),
-            Capability::PastePermission
-            | Capability::ClipboardRestore
-            | Capability::PickerAppearance
-            | Capability::Updates => matches!(self, Self::MacOS),
-            Capability::SettingsFile => matches!(self, Self::MacOS | Self::Linux),
+            Capability::NativePaste | Capability::LoginItem => true,
+            Capability::PastePermission => matches!(self, Self::MacOS | Self::Linux),
+            Capability::ClipboardRestore | Capability::PickerAppearance | Capability::Updates => {
+                matches!(self, Self::MacOS)
+            }
+            Capability::SettingsFile => true,
         }
     }
 
@@ -1113,6 +1191,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     for id in [title, progress, back, next, done] {
         add(id)?;
     }
+    add("onboarding-try-shortcut")?;
+    add("settings-open-failed")?;
     for step in steps {
         add(step.title)?;
         add(step.line)?;
@@ -1164,9 +1244,8 @@ mod tests {
                     assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
                 }
                 Platform::Linux => {
-                    assert!(paste_rows.is_empty());
-                    assert!(!declaration.words.contains_key("general-paste-title"));
-                    assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
+                    assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess]);
+                    assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
                 }
             }
         }
@@ -1182,22 +1261,22 @@ mod tests {
                 let drawn = match &row.control {
                     Control::Shortcut { .. } | Control::Library => true,
                     Control::Toggle { .. } => {
-                        preference
-                            || (matches!(platform, Platform::Windows)
-                                && matches!(row.binding, Binding::Native { key: Native::LoginItem }))
+                        preference || matches!(row.binding, Binding::Native { key: Native::LoginItem })
                     }
                     Control::Choice { .. } => preference,
-                    // Linux opens and resets the settings file.
-                    Control::Action { .. } => {
-                        matches!(platform, Platform::Linux)
-                            && matches!(
-                                row.binding,
-                                Binding::Action {
-                                    key: Action::OpenSettingsFile | Action::ResetSettings
-                                }
-                            )
-                    }
-                    Control::Status { .. } | Control::Text { .. } => false,
+                    Control::Action { .. } => matches!(
+                        row.binding,
+                        Binding::Action {
+                            key: Action::OpenSettingsFile | Action::ResetSettings
+                        }
+                    ),
+                    Control::Status { .. } => matches!(
+                        row.binding,
+                        Binding::Native {
+                            key: Native::PasteAccess
+                        }
+                    ),
+                    Control::Text { .. } => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
                 // Neither window dims a row by another switch yet.
@@ -1304,9 +1383,8 @@ mod tests {
                     assert_eq!(rows(StepId::Paste), [RowId::Paste]);
                     assert!(paste.contains("Alt+Return") && paste.contains("pastes"));
                 }
-                // Where Ibis cannot paste, the step explains copying and has nothing to set.
                 Platform::Linux => {
-                    assert!(rows(StepId::Paste).is_empty());
+                    assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
                     assert!(paste.contains("Ctrl+V") && paste.contains("copies"));
                 }
             }

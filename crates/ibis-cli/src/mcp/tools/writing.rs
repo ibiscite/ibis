@@ -65,6 +65,7 @@ pub(super) fn full_list() -> Value {
             .iter()
             .chain(reading::READING_TOOLS.iter())
             .chain(WRITING_TOOLS.iter())
+            .chain(online::TOOLS.iter())
             .map(entry)
             .collect(),
     )

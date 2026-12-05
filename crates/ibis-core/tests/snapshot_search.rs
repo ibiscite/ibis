@@ -36,7 +36,7 @@ fn incremental_index_matches_a_rebuild_after_insert_edit_and_delete() {
     let before = SnapshotIndex::new(Arc::new(Snapshot::new(objects).unwrap()));
     let mut edited = make("f");
     edited.csl.insert("title".into(), json!("Edited synthetic signals"));
-    edited.identifiers.push(Identifier::Arxiv("2601.00001".into()));
+    edited.identifiers.push(Identifier::new("arxiv", "2601.00001".into()));
     edited.aliases.push("older-f".into());
     let snapshot = Arc::new(
         Snapshot::new(vec![
@@ -113,7 +113,7 @@ fn record_search_preserves_ranking_scripts_identifiers_scope_and_cancellation() 
     first
         .csl
         .insert("container-title".into(), json!("<i>Journal</i> &amp; Review"));
-    first.identifiers.push(Identifier::Arxiv("2101.00001".into()));
+    first.identifiers.push(Identifier::new("arxiv", "2101.00001".into()));
     first.aliases.push("older-key".into());
     let mut other = first.clone();
     other.id.library = LibraryId::digest(b"second synthetic library");

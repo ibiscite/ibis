@@ -8,8 +8,10 @@
 <p align="center"><strong>Your next citation, a shortcut away.</strong><br><a href="https://ibiscite.org">ibiscite.org</a></p>
 
 Ibis is a free app that searches your reference libraries and gives you a
-citation where you write. No account, no uploads, no telemetry; sources read without changes.
-[Privacy](PRIVACY.md) explains local data and optional updates.
+citation where you write. Library search and citation formatting work offline.
+Ibis has no account or telemetry. Optional online actions send the identifier
+or link you ask Ibis to look up, check, or archive.
+[Privacy](PRIVACY.md) explains each data flow.
 
 ## Install
 

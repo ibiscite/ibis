@@ -51,31 +51,18 @@ Sparkle system profile is off. Library and citation data stay on this computer.
 quitting or a reset. It leaves memory only through an explicit copy or saved file,
 with no network use.
 
-Planned online lookup follows [0051](0051-references-in-and-out.md). One engine
-module enforces these rules for every lookup:
+## Online actions, approved 2026-12-05
 
-- **One switch, off by default.** Setup asks once with nothing preselected;
-  Settings changes it at any time. MCP exposes no lookup or write tools.
-  Shell access can change settings or run the CLI; privacy docs must say so.
-- **Ask before the first use** of each lookup, saying exactly what is sent and
-  to which service.
-- **Send only what the person gave:** the DOI or the words they typed. Never
-  library contents, file paths, document text or record identities. A dropped
-  PDF's DOI is read locally; only the DOI leaves.
-- **Named services only**: `doi.org`, which hands a
-  DOI to `api.crossref.org` or `data.crosscite.org` (DataCite, for arXiv and
-  Zenodo); `api.openalex.org`, only to turn a PubMed ID into a DOI; and
-  `openlibrary.org` for ISBNs. HTTPS with certificate checks. Redirects are
-  never followed automatically: one `Location` from `doi.org` is accepted only
-  if it is HTTPS on exactly one of the listed hosts. A pasted URL is never
-  fetched. No cookies, no email address (Crossref's public pool), a generic
-  user agent, timeouts, a 1 MiB answer limit, one request at a time and at most
-  50 per action, respecting 429. Only CSL-JSON answers are used; Ibis writes any
-  BibTeX itself. Answers are untrusted input, checked before anything shows them.
-- **One owner.** A single engine module holds the only HTTP client for lookups
-  and refuses while the switch is off; a test proves nothing is sent then.
-- **Nothing changes the library** without the person's own action. Adding an
-  item to Zotero goes through its local write API, decided separately.
-- **Shipping:** PRIVACY.md, the README and the website change in the same pull
-  request, to "offline by default; online lookup only if you turn it on". As a
-  network change, it needs an independent review before it merges.
+One **Online actions** setting, off by default, gates lookup, retraction and
+correction checks, link checks, and Wayback archive requests in the engine.
+The CLI, MCP and picker can only run these on request. DOI lookup uses DOI
+content negotiation with supported Crossref and DataCite resolvers. PMID
+lookup uses NCBI's citation exporter or its E-utilities summary endpoint. Checks send individual DOIs to Crossref
+or individual URLs to their public hosts. Wayback sees the URL you check
+and can publish a snapshot only when you request one.
+
+A lookup result stays in memory until you explicitly append it to a chosen
+BibTeX file or send its bibliographic fields to the local Zotero connector.
+Ibis never writes Zotero's database. The HTTP client has no proxy, cookies,
+referrer, personal identifiers, telemetry or implicit redirects. See
+[Privacy](../../PRIVACY.md#network-and-diagnostics) for the data flows.

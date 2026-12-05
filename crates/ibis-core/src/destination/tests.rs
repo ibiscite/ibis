@@ -331,12 +331,12 @@ fn a_site_is_only_its_name_never_a_path_query_or_sign_in() {
 #[test]
 fn the_tex_and_r_writing_apps_get_keys() {
     for (app, syntax) in [
-        (mac("texstudio"), KeySyntax::Biblatex),
-        (mac("com.vallettaventures.Texpad"), KeySyntax::Biblatex),
-        (mac("com.rstudio.desktop"), KeySyntax::Pandoc),
-        (windows("rstudio.exe"), KeySyntax::Pandoc),
-        (mac("co.posit.positron"), KeySyntax::Pandoc),
-        (windows("Positron.exe"), KeySyntax::Pandoc),
+        (mac("texstudio"), "autocite"),
+        (mac("com.vallettaventures.Texpad"), "autocite"),
+        (mac("com.rstudio.desktop"), "pandoc"),
+        (windows("rstudio.exe"), "pandoc"),
+        (mac("co.posit.positron"), "pandoc"),
+        (windows("Positron.exe"), "pandoc"),
     ] {
         assert_eq!(
             lookup(&app).and_then(|entry| entry.output),

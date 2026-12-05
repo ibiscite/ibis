@@ -1,6 +1,7 @@
 //! A shared BibTeX file is an ordinary library, with the same records and keys.
 #![cfg(test)]
 use ibis_engine::Engine;
+use ibis_engine::test_support::TestHome;
 use serde_json::{Value, json};
 use std::{io::Cursor, path::Path};
 
@@ -113,4 +114,122 @@ fn doi_links_keep_successes_and_identify_records_without_a_doi() {
     assert_eq!(code, 1, "{errors}");
     assert_eq!(text, "https://doi.org/10.1000/Invented\n");
     assert!(errors.contains("atlas") && errors.contains("DOI"), "{errors}");
+}
+
+#[test]
+fn reading_list_is_a_plain_share_output_for_the_same_references() {
+    let home = TestHome::new().unwrap();
+    let source = home.path().join("reading-list.json");
+    std::fs::write(
+        &source,
+        json!([
+            {"id":"one","citation-key":"atlas","type":"book","title":"Invented atlas","author":[{"family":"Lee"}],
+             "issued":{"date-parts":[[2026]]},"DOI":"10.5555/invented-atlas"},
+            {"id":"two","citation-key":"rivers","type":"book","title":"Invented rivers","author":[{"family":"Fen"}],
+             "issued":{"date-parts":[[2025]]}}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let (code, text, errors) = run(&source, &["cite", "--format", "reading-list", "atlas", "rivers"]);
+    assert_eq!(code, 0, "{errors}");
+    assert!(
+        text.contains("Invented atlas") && text.contains("Invented rivers") && text.contains("10.5555/invented-atlas"),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), 2, "{text}");
+}
+
+#[test]
+fn a_checked_quarto_paper_builds_with_only_its_shared_bibliography() {
+    let home = TestHome::new().unwrap();
+    let paper = include_str!("../../../fixtures/manuscripts/lanterns.qmd");
+    let library = include_str!("../../../fixtures/manuscripts/lanterns.bib");
+    let root = home.path();
+    std::fs::write(root.join("lanterns.qmd"), paper).unwrap();
+    std::fs::write(root.join("library.bib"), library).unwrap();
+    let ibis = |args: &[&str]| {
+        home.command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(root)
+            .args(["--file", "library.bib"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let checked = ibis(&["check", "lanterns.qmd"]);
+    let report = String::from_utf8(checked.stdout).unwrap();
+    assert_eq!(checked.status.code(), Some(1), "{report}");
+    assert!(report.contains("clouds2052\tNo open library has this key"), "{report}");
+    assert!(report.contains("Citations read: 3. Keys: 3. Problems: 1."), "{report}");
+    assert!(
+        report.contains("Pandoc citation markers such as [@key, p. 12]"),
+        "{report}"
+    );
+
+    let share_args = ["share", "--document", "lanterns.qmd", "--folder", "--to", "pack"];
+    let refused = ibis(&share_args);
+    let reason = String::from_utf8(refused.stderr).unwrap();
+    assert!(
+        !refused.status.success() && reason.contains("Run ibis check"),
+        "{reason}"
+    );
+    let pack = root.join("pack");
+    assert!(!pack.exists());
+
+    let paper = paper.replace("@clouds2052", "@clouds2025");
+    std::fs::write(root.join("lanterns.qmd"), &paper).unwrap();
+    let shared = ibis(&share_args);
+    assert!(shared.status.success(), "{}", String::from_utf8_lossy(&shared.stderr));
+    let bib = std::fs::read_to_string(pack.join("References.bib")).unwrap();
+    let entries: Vec<_> = bib.lines().filter(|line| line.starts_with('@')).collect();
+    assert_eq!(entries, ["@book{atlas2026,", "@book{clouds2025,"], "{bib}");
+    let plain = std::fs::read_to_string(pack.join("Reading list.txt")).unwrap();
+    let addresses: Vec<_> = plain
+        .split_whitespace()
+        .filter(|word| word.starts_with("https://"))
+        .collect();
+    assert_eq!(
+        addresses,
+        ["https://example.org/clouds", "https://doi.org/10.5555/invented-atlas"],
+        "{plain}"
+    );
+
+    let build = root.join("build");
+    std::fs::create_dir(&build).unwrap();
+    std::fs::write(build.join("lanterns.qmd"), paper).unwrap();
+    std::fs::write(build.join("References.bib"), bib).unwrap();
+    let rendered = match home
+        .command("pandoc")
+        .current_dir(&build)
+        .args([
+            "--from=markdown",
+            "--to=plain",
+            "--wrap=none",
+            "--citeproc",
+            "--fail-if-warnings",
+            "lanterns.qmd",
+        ])
+        .output()
+    {
+        Ok(rendered) => rendered,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            eprintln!("pandoc not found; skipped rendering the shared bibliography");
+            return;
+        }
+        Err(error) => panic!("could not run pandoc: {error}"),
+    };
+    assert!(
+        rendered.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rendered.stderr)
+    );
+    let text = String::from_utf8(rendered.stdout).unwrap();
+    assert!(text.contains("(Lee 2026, 12)"), "{text}");
+    assert!(text.contains("(Fen 2025, 12)"), "{text}");
+    assert!(
+        text.contains("An Invented Atlas") && text.contains("An Invented Cloud Survey"),
+        "{text}"
+    );
+    assert!(!text.contains("Tide Table"), "{text}");
 }

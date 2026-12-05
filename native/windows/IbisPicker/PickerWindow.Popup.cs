@@ -1,6 +1,6 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
 using Windows.Graphics;
@@ -10,19 +10,28 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    internal const string OpeningShortcut = "Ctrl+Shift+Y";
     private const int OpenPickerHotKey = 1;
+    // A new shortcut is registered beside the old one until the engine saves it.
+    private const int NextOpenPickerHotKey = 2;
     private const uint HotKeyMessage = 0x0312;
-    private const uint ControlShiftNoRepeat = 0x4006;
     private const uint NearestMonitor = 2;
     private const uint WindowCornerPreference = 33;
     private const uint RoundedCorners = 2;
+    private const uint ImmersiveDarkMode = 20;
 
     private WindowSubclass? popupSubclass;
-    private bool shortcutRegistered;
+    private int openingId = OpenPickerHotKey;
+    // The registered opening shortcut in the engine's grammar, or null when Windows refused it.
+    private string? openingBinding;
+    private string? openingTried;
+    private bool changingOpening;
+    private int holdingOpening;
     private NotificationArea? notificationArea;
     private CancellationTokenSource? screenSearch;
-    private string? pendingScreenQuery;
+    private string[]? pendingScreenLines;
+    private bool offerCopiedScreenshot;
+    private readonly Button copiedScreenshotAction = new();
+    private CancellationTokenSource? screenReading;
     private nint targetWindow;
 
     private nint Handle => WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -42,16 +51,75 @@ public sealed partial class PickerWindow
             uint preference = RoundedCorners;
             DwmSetWindowAttribute(Handle, WindowCornerPreference, in preference, sizeof(uint));
         }
+        // Windows 10 draws a thin top frame in the system's theme unless told Ibis's.
+        PaintFrame();
+        Layout.ActualThemeChanged += (_, _) => PaintFrame();
 
-        // Match the existing Windows default opening shortcut, Ctrl+Shift+Y.
+        // The default until the saved shortcut arrives with the settings.
         WindowSubclass subclass = PopupWindowMessage;
         if (SetWindowSubclass(Handle, subclass, OpenPickerHotKey, 0))
         {
             popupSubclass = subclass;
-            shortcutRegistered = RegisterHotKey(Handle, OpenPickerHotKey, ControlShiftNoRepeat, (uint)VirtualKey.Y);
-            notificationArea = new NotificationArea(Handle, shortcutRegistered, (command, previous) =>
+            UseOpeningShortcut(OpeningShortcut.Default);
+            notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
                 dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous)));
         }
+    }
+
+    private bool ShortcutRegistered => openingBinding is not null;
+
+    /// <summary>The registered opening shortcut as Windows writes it, such as Ctrl+Shift+Y.</summary>
+    internal string? OpeningLabel => openingBinding is { } binding ? PickerKeys.Shown(binding) : null;
+
+    /// <summary>Registers the saved shortcut, keeping the one in use when Windows refuses it.</summary>
+    private void UseOpeningShortcut(string binding)
+    {
+        if (popupSubclass is null || changingOpening || OpeningShortcut.Same(binding, openingBinding) ||
+            OpeningShortcut.Same(binding, openingTried))
+            return;
+        openingTried = binding;
+        if (ReserveOpening(binding))
+            CommitOpening(binding);
+    }
+
+    /// <summary>Registers a shortcut beside the one in use.</summary>
+    private bool ReserveOpening(string binding) =>
+        OpeningShortcut.Hotkey(binding) is { } hotkey &&
+        RegisterHotKey(Handle, SpareOpeningId, hotkey.Modifiers, hotkey.Key);
+
+    private int SpareOpeningId => openingId == OpenPickerHotKey ? NextOpenPickerHotKey : OpenPickerHotKey;
+
+    private void CommitOpening(string binding)
+    {
+        if (openingBinding is not null)
+            UnregisterHotKey(Handle, openingId);
+        openingId = SpareOpeningId;
+        openingBinding = binding;
+    }
+
+    private void DiscardOpening() => UnregisterHotKey(Handle, SpareOpeningId);
+
+    private OpeningShortcutHost OpeningHost => new(() => OpeningLabel, ChangeOpeningShortcut, HoldOpeningShortcut);
+
+    /// <summary>Lets the opening shortcut through to a Settings recorder, then takes it back.</summary>
+    private void HoldOpeningShortcut(bool held)
+    {
+        if (held)
+            holdingOpening++;
+        else
+            holdingOpening = Math.Max(0, holdingOpening - 1);
+        if (openingBinding is not { } binding || OpeningShortcut.Hotkey(binding) is not { } hotkey)
+            return;
+        if (held && holdingOpening == 1)
+            UnregisterHotKey(Handle, openingId);
+        else if (!held && holdingOpening == 0 && !RegisterHotKey(Handle, openingId, hotkey.Modifiers, hotkey.Key))
+            openingBinding = null;
+    }
+
+    private void PaintFrame()
+    {
+        uint dark = Layout.ActualTheme == ElementTheme.Dark ? 1u : 0u;
+        DwmSetWindowAttribute(Handle, ImmersiveDarkMode, in dark, sizeof(uint));
     }
 
     private void ShowPopup(bool forceForeground = false)
@@ -75,9 +143,9 @@ public sealed partial class PickerWindow
             Search.Focus(FocusState.Programmatic);
     }
 
-    private void PresentPopup(nint foreground, string? screenQuery = null)
+    private void PresentPopup(nint foreground, string[]? screenLines = null)
     {
-        pendingScreenQuery = screenQuery;
+        pendingScreenLines = screenLines;
         targetWindow = foreground;
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
@@ -109,19 +177,19 @@ public sealed partial class PickerWindow
         screenSearch = request;
         try
         {
-            string? query = await ScreenSnip.ReadAsync(Handle, request.Token);
+            string[]? lines = await ScreenSnip.ReadAsync(Handle, request.Token);
             if (request.IsCancellationRequested)
                 return;
 
             screenSearch = null;
-            if (query is null)
+            if (lines is null)
             {
                 NativePaste.Hidden();
                 return;
             }
 
             capture = captured;
-            PresentPopup(sourceWindow, query);
+            PresentPopup(sourceWindow, lines);
             ActivateScreenResult(sourceWindow);
             if (!opening)
                 FocusPicker();
@@ -129,6 +197,62 @@ public sealed partial class PickerWindow
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
         }
+        catch (ScreenSnip.UnavailableException)
+        {
+            // Without the overlay, offer the screenshot the person copies themselves.
+            screenSearch = null;
+            capture = captured;
+            offerCopiedScreenshot = true;
+            PresentPopup(sourceWindow);
+            ActivateScreenResult(sourceWindow);
+            if (!opening)
+                FocusPicker();
+        }
+    }
+
+    private void OfferCopiedScreenshot()
+    {
+        copiedScreenshotAction.Content = SettingsDeclaration.Text("useCopiedScreenshot");
+        SetNoticeBar(SettingsDeclaration.Text("snipUnavailable"), InfoBarSeverity.Informational, copiedScreenshotAction);
+    }
+
+    /// <summary>Reads the clipboard's screenshot only now that the person picked it. Escape cancels.</summary>
+    private async void UseCopiedScreenshot()
+    {
+        if (screenReading is not null || !Search.IsEnabled || closing.IsCancellationRequested)
+            return;
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        screenReading = reading;
+        SetNoticeBar(null);
+        SetStatus(SettingsDeclaration.Text("readingScreenText"));
+        try
+        {
+            string[]? lines = await ScreenSnip.ReadCopiedAsync(reading.Token);
+            if (reading.IsCancellationRequested)
+                return;
+            screenReading = null;
+            // No screenshot reads as no text, which the engine reports.
+            pendingScreenLines = lines ?? [];
+            ApplyScreenText();
+        }
+        catch (OperationCanceledException) when (reading.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (screenReading == reading)
+                screenReading = null;
+        }
+    }
+
+    private bool CancelScreenReading()
+    {
+        if (screenReading is not { } reading)
+            return false;
+        screenReading = null;
+        reading.Cancel();
+        SetStatus(shownState?.CountLabel ?? "");
+        return true;
     }
 
     private void ActivateScreenResult(nint sourceWindow)
@@ -200,24 +324,9 @@ public sealed partial class PickerWindow
         DismissPopup();
     }
 
-    private void PopupKeyDown(object sender, KeyRoutedEventArgs args)
-    {
-        if (args.Key != VirtualKey.Escape || menuOpen)
-            return;
-
-        args.Handled = true;
-        if (Search.Text.Length != 0)
-        {
-            Search.Text = "";
-            Search.Focus(FocusState.Programmatic);
-        }
-        else
-            DismissPopup();
-    }
-
     private void DismissPopup()
     {
-        if (shortcutRegistered || notificationArea?.IsRegistered == true)
+        if (ShortcutRegistered || notificationArea?.IsRegistered == true)
             HidePopup();
         else if (notificationArea?.WasRegistered != true)
         {
@@ -226,10 +335,19 @@ public sealed partial class PickerWindow
         }
     }
 
-    private void HidePopup(bool returnFocus = false, bool keepCapture = false)
+    private void HidePopup(bool returnFocus = false, bool keepCapture = false, bool forDelivery = false)
     {
         ClearCopyConfirmation();
+        CancelResultAnnouncement();
         bool shown = AppWindow.IsVisible;
+        openFlyout?.Hide();
+        ClosePeek();
+        EndPractice();
+        if (shown && !forDelivery && !keepCapture)
+        {
+            pendingSearch = null;
+            Enqueue(async engine => await engine.ActAsync(new PickerIntentDismiss(), closing.Token));
+        }
         // Before hiding, while the picker still has the keyboard, so the paste
         // never has to take it back from the background.
         if (returnFocus && shown)
@@ -244,15 +362,15 @@ public sealed partial class PickerWindow
     private void ReleasePopupShortcut()
     {
         notificationArea?.Dispose();
-        if (shortcutRegistered)
-            UnregisterHotKey(Handle, OpenPickerHotKey);
+        if (ShortcutRegistered)
+            UnregisterHotKey(Handle, openingId);
         if (popupSubclass is { } subclass)
             RemoveWindowSubclass(Handle, subclass, OpenPickerHotKey);
     }
 
     private nint PopupWindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
     {
-        if (message == HotKeyMessage && key == OpenPickerHotKey)
+        if (message == HotKeyMessage && key == (nuint)openingId)
         {
             // Windows grants foreground activation to the registered hotkey handler.
             Summon(fromShortcut: true);
@@ -263,7 +381,7 @@ public sealed partial class PickerWindow
         {
             bool hadIcon = area.IsRegistered;
             bool handled = area.HandleMessage(message, key, data);
-            if (hadIcon && !area.IsRegistered && !shortcutRegistered)
+            if (hadIcon && !area.IsRegistered && !ShortcutRegistered)
                 Summon();
             if (handled)
                 return 0;
@@ -280,7 +398,7 @@ public sealed partial class PickerWindow
         switch (command)
         {
             case NotificationArea.Command.Open:
-                Summon(fromShortcut: true);
+                Summon(forceForeground: true);
                 break;
             case NotificationArea.Command.LocateLibrary:
                 if (MissingLibrary?.File is { } missing)

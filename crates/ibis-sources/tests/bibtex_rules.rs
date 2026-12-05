@@ -60,6 +60,24 @@ fn explicit_useprefix_preserves_non_dropping_particles_in_every_name_role() {
 }
 
 #[test]
+fn a_lowercase_von_part_stays_with_the_surname_unless_useprefix_is_false() {
+    let loaded = load(
+        "@book{plain, title={Synthetic Work}, author={van der Berg, Jan}}
+         @book{dropped, title={Synthetic Work}, author={family=Berg, given=Jan, prefix=van der, useprefix=false}}",
+    );
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    let plain = csl(&loaded, "plain");
+    assert_eq!(plain["author"][0]["non-dropping-particle"], "van der", "{plain:?}");
+    assert!(plain["author"][0].get("dropping-particle").is_none(), "{plain:?}");
+    let dropped = csl(&loaded, "dropped");
+    assert_eq!(dropped["author"][0]["dropping-particle"], "van der", "{dropped:?}");
+    assert!(
+        dropped["author"][0].get("non-dropping-particle").is_none(),
+        "{dropped:?}"
+    );
+}
+
+#[test]
 fn bibtex_decomposed_korean_names_preserve_their_reading_order() {
     let loaded = load(
         "@book{composed, title={Synthetic Work}, author={김, 민}}
@@ -90,7 +108,7 @@ fn organizations_are_literal_names_and_particles_are_kept() {
     let r = load("@book{n, author={{World Health Organization} and van der Berg, Jan and Plato}, title={T}}");
     let authors = &csl(&r, "n")["author"];
     assert_eq!(authors[0]["literal"], "World Health Organization");
-    assert_eq!(authors[1]["dropping-particle"], "van der");
+    assert_eq!(authors[1]["non-dropping-particle"], "van der");
     assert_eq!(authors[2]["family"], "Plato");
 }
 

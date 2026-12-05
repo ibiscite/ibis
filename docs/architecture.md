@@ -150,9 +150,12 @@ person's own: those are reported instead. The engine keeps the search and
 highlight in the picker's connection. A summon less than ten minutes after
 the window hides can resume the session. With Recent citations on, picker
 connections save added references and their details to `picker-draft.json`
-as they change. The Mac
-shell continues with `resume` after a reconnect, and the replacement engine
-reads each saved reference afresh.
+as they change. Shells ask for `resume: true, summoned: true` on a fresh
+opening. On a new connection, the engine restores a saved citation younger
+than ten minutes, resolves its references afresh and reports it through
+`state.resumed`. For a reconnect during the same opening, shells send
+`resume: true, summoned: false`. The saved citation carries its references,
+details, order and one-time format. The typed search lives in the warm session.
 Every Return carries a new
 `DeliveryId`. Before granting the paste, `ibis_engine::delivered` claims it in
 `deliveries.json` under a lock all processes share. A Return asked for again
@@ -162,9 +165,8 @@ second time.
 ## Data and identity
 
 `ibis_core::contract` defines records, attachments, notes, annotations,
-collections, tags and saved searches. A type existing in the contract does
-not mean a source supplies it: Zotero readers currently load references,
-not annotations or notes.
+collections, tags and saved searches. Both Zotero readers load references,
+tags and collections.
 
 Objects use `ItemRef { library, key }`. Library IDs are opaque tokens, not
 paths or citation keys. A private `library-ids.key` makes them repeatable on
@@ -284,7 +286,10 @@ TeX escaping. Names are normalized once with both particles retained. When
 both occupy one name, BibLaTeX's single prefix holds the dropping particle and
 the protected family includes the non-dropping particle, keeping particles
 out of given-name initialization. This keeps every name word; CSL-JSON is
-required to preserve both explicit particle roles on reimport.
+required to preserve both explicit particle roles on reimport. Reading BibTeX,
+a lowercase von-part is a non-dropping particle, as Zotero and Better BibTeX
+read it ("van der Berg" in APA); only an explicit `useprefix=false` makes it
+drop, which is where Ibis differs from Pandoc's BibLaTeX reading.
 
 `engine.citations()` owns a bounded registry: one picker session and up to 64
 connection sessions. Submission reserves order before workers run. A newer
@@ -414,6 +419,23 @@ controls. The shell owns selection, focus, scrolling and window lifetime.
 The daemon supplies result summaries, recent references, settings, formats
 and citation previews over JSON-RPC. `scripts/gen.mjs` generates the Swift
 request and reply types from the picker rows in `ibis-engine/src/method.rs`.
+
+The format chooser shows `picker/open`'s `formats` in catalogue order under
+each `group` heading. Choices marked `once_only` go through
+`picker/act` with `{"intent":"use-format","id":…}`. The **Share references**
+group contains the record outputs, including DOI links, Reading list and
+BibTeX. They copy the current references and clear on successful delivery.
+Reading list uses the same share-safe fields and default APA bibliography
+formatter as the CLI share pack. To show a live preview, send
+`picker/format-preview` with the choice's `id` and the shown state's
+`revision`. The engine returns bounded `text` for the current citation,
+including an unadded highlight when the draft is empty. Absent text clears
+the preview. The read is cached for the shown revision and leaves the delivery
+ticket alone. Shells discard replies when the highlight or revision changes.
+
+Citation Redo is a `picker/act` intent `{"intent":"redo"}`, with
+`state.can_redo` and the `redo` action's `enabled` and `keys` describing
+its availability and bindings. It repeats one edit restored by Undo.
 
 The bundled `ibis` finds or starts the daemon through its existing startup
 lock and build-skew policy. The app opens its own picker connection with the
