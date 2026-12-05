@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "$#" -ne 2 ]; then
-  echo 'Usage: bash native/linux/deb/check.sh PACKAGE.deb EVIDENCE_DIR' >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+  echo 'Usage: bash native/linux/deb/check.sh PACKAGE.deb EVIDENCE_DIR [VERSION]' >&2
   exit 2
 fi
 
@@ -35,10 +35,26 @@ test "${#entries[@]}" -eq 1
 desktop="${entries[0]}"
 desktop-file-validate "$installed$desktop"
 
+# Run the installed command with an invented library in a disposable profile.
+engine="$installed/usr/lib/$package/ibis"
+reported=$(timeout 30 "$engine" --version)
+if [ "$#" -eq 3 ] && [ "$reported" != "ibis $3" ]; then
+  echo "The bundled CLI reports '$reported', expected 'ibis $3'." >&2
+  exit 1
+fi
+version=${reported#ibis }
+if [ "$package" = ibis-nightly ]; then version=${version%%+*}; fi
+test "$version" = "$(dpkg-deb --field "$archive" Version)"
+mkdir -m 700 "$scratch/cli-home" "$scratch/cli-profile"
+citation=$(env HOME="$scratch/cli-home" IBIS_CONFIG_DIR="$scratch/cli-profile" \
+  timeout 30 "$engine" cite Example2026 --file "$root/fixtures/formatted/citation-review.bib" --style apa)
+test "$citation" = '(Taylor, 2026)'
+
+# Keep the chooser's GVfs helpers from outliving the disposable session.
 env -i PATH="$installed/usr/bin:/usr/bin:/bin" HOME="$scratch/home" \
   XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" XDG_STATE_HOME="$scratch/state" \
   XDG_RUNTIME_DIR="$scratch/runtime" XDG_DATA_HOME="$installed/usr/share" XDG_DATA_DIRS=/usr/share \
-  IBIS_CONFIG_DIR="$scratch/profile" LANG=C.UTF-8 GDK_BACKEND=x11 GSK_RENDERER=cairo \
+  IBIS_CONFIG_DIR="$scratch/profile" LANG=C.UTF-8 GDK_BACKEND=x11 GSK_RENDERER=cairo GIO_USE_VFS=local \
   PYTHONDONTWRITEBYTECODE=1 \
   xvfb-run -a dbus-run-session -- /usr/bin/python3 "$here/check-launch.py" \
     "$installed" "$package" "${desktop##*/}" "$root/fixtures/formatted/citation-review.bib" "$evidence"

@@ -187,7 +187,8 @@ class CiResultTest(unittest.TestCase):
                     holders[f"{path.name}:{name}"] = job
         self.assertEqual(
             set(holders),
-            {"preview.yml:attest-builds", "preview.yml:sbom", "preview.yml:attest-mcpb", "preview.yml:registry"},
+            {"preview.yml:attest-builds", "preview.yml:sbom", "preview.yml:attest-nightly-native",
+             "preview.yml:attest-mcpb", "preview.yml:registry"},
         )
         for name, job in holders.items():
             for step in job["steps"]:
@@ -197,6 +198,18 @@ class CiResultTest(unittest.TestCase):
         registry = holders["preview.yml:registry"]
         self.assertEqual(registry["environment"], "registry")
         self.assertIn("needs.publish.result == 'success'", registry["if"])
+
+    def test_native_attestations_gate_nightly_publication(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
+        jobs = workflow["jobs"]
+        attest = "attest-nightly-native"
+        for name in ("build-windows", "build-linux"):
+            self.assertIn("github.ref_type == 'branch'", jobs[name]["if"])
+            self.assertIn(name, jobs[attest]["needs"])
+            self.assertIn(f"needs.{name}.result == 'success'", jobs[attest]["if"])
+        self.assertIn(attest, jobs["nightly"]["needs"])
+        self.assertIn(f"needs.{attest}.result == 'success'", jobs["nightly"]["if"])
+        self.assertNotIn(attest, jobs["publish"]["needs"])
 
     def test_signed_appcasts_are_checked_before_upload(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
