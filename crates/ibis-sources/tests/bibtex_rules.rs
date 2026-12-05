@@ -77,7 +77,10 @@ fn a_lowercase_von_part_stays_with_the_surname_unless_useprefix_is_false() {
     assert!(plain["author"][0].get("dropping-particle").is_none(), "{plain:?}");
     let dropped = csl(&loaded, "dropped");
     assert_eq!(dropped["author"][0]["dropping-particle"], "van der", "{dropped:?}");
-    assert!(dropped["author"][0].get("non-dropping-particle").is_none(), "{dropped:?}");
+    assert!(
+        dropped["author"][0].get("non-dropping-particle").is_none(),
+        "{dropped:?}"
+    );
 }
 
 #[test]

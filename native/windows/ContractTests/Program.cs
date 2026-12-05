@@ -23,6 +23,7 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerPractice.Name] = turn => Decode(EngineMethods.PickerPractice, turn),
     [EngineMethods.PickerAct.Name] = turn => Decode(EngineMethods.PickerAct, turn),
     [EngineMethods.PickerFormat.Name] = turn => Decode(EngineMethods.PickerFormat, turn),
+    [EngineMethods.PickerFormatPreview.Name] = turn => Decode(EngineMethods.PickerFormatPreview, turn),
     [EngineMethods.PickerChangeFormat.Name] = turn => Decode(EngineMethods.PickerChangeFormat, turn),
     [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),

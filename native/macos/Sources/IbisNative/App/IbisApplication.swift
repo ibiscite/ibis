@@ -236,6 +236,19 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(redoFromEditMenu(_:)) {
+            if panel.isKeyWindow {
+                let binding = store.key(for: .redo)
+                menuItem.keyEquivalent = binding?.key ?? ""
+                menuItem.keyEquivalentModifierMask = binding?.modifiers ?? []
+                return store.canRun(.redo)
+            }
+            menuItem.keyEquivalent = "z"
+            menuItem.keyEquivalentModifierMask = [.command, .shift]
+            return NSApp.keyWindow?.firstResponder?.undoManager?.canRedo == true
+                || NSApp.keyWindow?.undoManager?.canRedo == true
+        }
+        if menuItem.action == #selector(copyVersion) { return AboutVersion.line() != nil }
         guard menuItem.action == #selector(checkForUpdates(_:)) else { return true }
         guard let entry = updates.status?.menuEntry else { return false }
         menuItem.title = entry.title
@@ -303,6 +316,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func installAppMenu() {
         let menu = NSMenu()
         menu.addItem(item(PickerWords.text(.about), action: #selector(showAbout)))
+        menu.addItem(item(PickerWords.text(.copyVersion), action: #selector(copyVersion)))
         if updates.status != nil { menu.addItem(item(PickerWords.text(.checkForUpdates), action: #selector(checkForUpdates(_:)))) }
         menu.addItem(.separator())
         menu.addItem(item(PickerWords.text(.settings), action: #selector(showSettings), key: ","))
@@ -316,7 +330,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         // them the keys do nothing. The picker routes its own keys, such as ⌘Z, first.
         let edit = NSMenu(title: PickerWords.text(.editMenu))
         edit.addItem(NSMenuItem(title: PickerWords.text(.undo), action: Selector(("undo:")), keyEquivalent: "z"))
-        let redo = NSMenuItem(title: PickerWords.text(.editRedo), action: Selector(("redo:")), keyEquivalent: "z")
+        let redo = item(PickerWords.text(.editRedo), action: #selector(redoFromEditMenu(_:)), key: "z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(redo)
         edit.addItem(.separator())
@@ -385,6 +399,20 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         window.showWindow(nil)
     }
 
+    @objc private func redoFromEditMenu(_ sender: NSMenuItem) {
+        if panel.isKeyWindow {
+            store.run(.redo)
+        } else {
+            NSApp.sendAction(Selector(("redo:")), to: nil, from: sender)
+        }
+    }
+
+    @objc private func copyVersion() {
+        guard let line = AboutVersion.line() else { return }
+        let copied = withUtf8(line) { ibis_native_copy_text($0) }
+        NoticeHUD.shared.show(PickerWords.text(copied ? .versionCopied : .versionCopyFailed))
+    }
+
     /// One plain-text report to paste into a bug report: codes and counts,
     /// never titles, keys, paths or citations.
     @objc private func copyDiagnostics() {
@@ -421,14 +449,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     @objc private func showAbout() {
-        Task {
-            let saved = try? await engine.readSettings()
-            var options: [NSApplication.AboutPanelOptionKey: Any] = [.applicationName: PickerWords.text(.app)]
-            if let saved { options[.applicationVersion] = saved.version }
-            if let notes = updates.releaseNotes { options[.credits] = notes }
-            activateAppWindow()
-            NSApp.orderFrontStandardAboutPanel(options: options)
-        }
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [.applicationName: PickerWords.text(.app)]
+        if let commit = Bundle.main.object(forInfoDictionaryKey: "IbisBuildCommit") as? String { options[.version] = commit }
+        if let notes = updates.releaseNotes { options[.credits] = notes }
+        activateAppWindow()
+        NSApp.orderFrontStandardAboutPanel(options: options)
     }
 
     private func item(_ title: String, action: Selector, key: String = "") -> NSMenuItem {

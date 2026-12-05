@@ -26,6 +26,7 @@ pub(super) struct ScreenInput<'a> {
     pub entries: &'a [PickerEntry],
     pub can_keep_order: bool,
     pub can_undo: bool,
+    pub can_redo: bool,
     pub resumed: bool,
     pub scope: Option<&'a PickerFormatScope>,
     pub format: Option<&'a str>,
@@ -65,12 +66,20 @@ impl ScreenInput<'_> {
             format_owner.as_deref(),
             remembered_format_owner.as_deref(),
         );
+        let shares_references = self
+            .format
+            .and_then(outputs::find)
+            .is_some_and(|format| format.exports_records);
         let paste_target = self
             .presentation
             .target_name
             .as_deref()
-            .filter(|_| self.can_deliver && self.paste_allowed);
-        let copy = w("picker-native-copy-citation");
+            .filter(|_| self.can_deliver && self.paste_allowed && !shares_references);
+        let copy = w(if shares_references {
+            "picker-native-copy-references"
+        } else {
+            "picker-native-copy-citation"
+        });
         let bar_title =
             paste_target.map_or_else(|| copy.clone(), |app| word(lang, "picker-bar-paste", &[("app", app)]));
         let bar_short_title = w(if paste_target.is_some() {
@@ -117,6 +126,7 @@ impl ScreenInput<'_> {
             (Format, w(PickerFix::ChooseFormat.label_id()), "palette-citation", can_format, LibraryRequired, false),
             (KeepOrder, w("picker-keep-my-order"), "palette-citation", can_order, Order, false),
             (Undo, w("picker-undo"), "palette-citation", self.can_undo, NothingToUndo, false),
+            (Redo, w(crate::keys::label_id(Redo)), "palette-citation", self.can_redo, NothingToRedo, false),
             (StartOver, w("picker-native-start-over"), "palette-citation", self.resumed, NoDraft, false),
             (ClearSearch, w(PickerFix::ClearSearch.label_id()), "palette-citation", can_clear, EmptySearch, false),
             (SearchFromScreen, w(crate::keys::label_id(SearchFromScreen)), "palette-citation", ready && !self.practice, LibraryRequired, false),
@@ -371,6 +381,7 @@ enum Refusal {
     LibraryRequired,
     Order,
     NothingToUndo,
+    NothingToRedo,
     NoDraft,
     NoMissingFile,
     TextSize,
@@ -392,6 +403,7 @@ impl Refusal {
             ),
             Self::Order => ("picker-native-order-unavailable", P::OrderUnavailable, None),
             Self::NothingToUndo => ("picker-native-nothing-to-undo", P::NothingToUndo, None),
+            Self::NothingToRedo => ("picker-native-nothing-to-redo", P::NothingToRedo, None),
             Self::NoDraft => ("picker-native-no-draft", P::NoDraft, None),
             Self::NoMissingFile => ("picker-native-no-missing-file", P::NoMissingFile, None),
             Self::TextSize => ("picker-native-text-limit", P::TextSizeLimit, None),

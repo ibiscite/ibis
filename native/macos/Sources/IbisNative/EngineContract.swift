@@ -51,6 +51,13 @@ enum PickerFormatMethod: ReconnectableRPC {
     typealias Reply = PickerState
 }
 
+/// Display the current citation in a format being considered.
+enum PickerFormatPreviewMethod: ReconnectableRPC {
+    static let name = "picker/format-preview"
+    typealias Parameters = PickerFormatPreviewRequest
+    typealias Reply = PickerFormatPreviewResult
+}
+
 /// Remember or forget the format for the captured destination.
 enum PickerChangeFormatMethod: PickerRPC {
     static let name = "picker/change-format"
@@ -480,6 +487,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case format = "format"
     case keepOrder = "keep-order"
     case undo = "undo"
+    case redo = "redo"
     case startOver = "start-over"
     case library = "library"
     case openSource = "open-source"
@@ -637,6 +645,24 @@ struct PickerFormat: Codable, Hashable, Sendable {
     let group: String
     let id: String
     let name: String
+    let onceOnly: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case forms = "forms"
+        case group = "group"
+        case id = "id"
+        case name = "name"
+        case onceOnly = "once_only"
+    }
+}
+
+struct PickerFormatPreviewRequest: Codable, Hashable, Sendable {
+    let id: String
+    let revision: UInt64
+}
+
+struct PickerFormatPreviewResult: Codable, Hashable, Sendable {
+    let text: String?
 }
 
 struct PickerFormatRequest: Codable, Hashable, Sendable {
@@ -687,6 +713,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case keepOrder(on: Bool)
     case useFormat(id: String?)
     case undo
+    case redo
     case online(command: PickerActionId)
     case dismissOnlineResult
     case clearSearch
@@ -757,6 +784,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encodeIfPresent(id, forKey: .id)
         case .undo:
             try container.encode("undo", forKey: .intent)
+        case .redo:
+            try container.encode("redo", forKey: .intent)
         case let .online(command):
             try container.encode("online", forKey: .intent)
             try container.encode(command, forKey: .command)
@@ -1016,6 +1045,7 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case noSelection = "no-selection"
     case orderUnavailable = "order-unavailable"
     case nothingToUndo = "nothing-to-undo"
+    case nothingToRedo = "nothing-to-redo"
     case noDraft = "no-draft"
     case noMissingFile = "no-missing-file"
     case textSizeLimit = "text-size-limit"
@@ -1118,6 +1148,7 @@ enum PickerSectionKind: String, Codable, Hashable, Sendable {
 
 struct PickerState: Codable, Hashable, Sendable {
     let canKeepOrder: Bool
+    let canRedo: Bool
     let canUndo: Bool
     let citation: [PickerEntry]
     let citationDecided: Bool
@@ -1141,6 +1172,7 @@ struct PickerState: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case canKeepOrder = "can_keep_order"
+        case canRedo = "can_redo"
         case canUndo = "can_undo"
         case citation = "citation"
         case citationDecided = "citation_decided"

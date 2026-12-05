@@ -433,7 +433,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": null,
+            "help": "Add the record to this BibTeX file",
             "hidden": false,
             "ignoreCase": false,
             "index": null,
@@ -561,7 +561,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": null,
+            "help": "Add the record to Zotero through its connector",
             "hidden": false,
             "ignoreCase": false,
             "index": null,
@@ -1508,7 +1508,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": null,
+            "help": "The link to find or save a snapshot of",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -2524,6 +2524,11 @@
               "parencite": {
                 "aliases": [],
                 "help": "BibLaTeX \\parencite",
+                "hidden": false
+              },
+              "reading-list": {
+                "aliases": [],
+                "help": "Reading list",
                 "hidden": false
               },
               "scannable-cite": {
@@ -3597,7 +3602,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": null,
+            "help": "The link to check",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -5013,7 +5018,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": null,
+            "help": "A DOI, PMID or arXiv ID to look up",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -6448,6 +6453,11 @@
                     "help": "BibLaTeX \\parencite",
                     "hidden": false
                   },
+                  "reading-list": {
+                    "aliases": [],
+                    "help": "Reading list",
+                    "hidden": false
+                  },
                   "scannable-cite": {
                     "aliases": [],
                     "help": "Zotero RTF/ODF Scan",
@@ -7090,6 +7100,11 @@
                   "parencite": {
                     "aliases": [],
                     "help": "BibLaTeX \\parencite",
+                    "hidden": false
+                  },
+                  "reading-list": {
+                    "aliases": [],
+                    "help": "Reading list",
                     "hidden": false
                   },
                   "scannable-cite": {
@@ -8455,7 +8470,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": null,
+            "help": "The DOI to check",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -11306,7 +11321,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": null,
+            "help": "The BibTeX file the lookup was added to",
             "hidden": false,
             "ignoreCase": false,
             "index": null,
@@ -11745,7 +11760,7 @@
                 "delimiter": null,
                 "exclusive": false,
                 "global": false,
-                "help": null,
+                "help": "Use a test certificate from this directory",
                 "hidden": true,
                 "ignoreCase": false,
                 "index": null,

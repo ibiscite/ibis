@@ -91,6 +91,8 @@ rust_build=()
 rust_bin="$CARGO_TARGET_DIR/debug"
 product=Ibis
 sparkle_dir=
+commit=$(git rev-parse HEAD)
+version=$(<version.txt)
 
 if [[ "$mode" == package || "$mode" == package-app ]]; then
   if [[ "$mode" == package-app ]]; then
@@ -108,7 +110,6 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
     *) echo "Unknown native macOS target: $target" >&2; exit 2 ;;
   esac
   product='Ibis Nightly'
-  commit=$(git rev-parse HEAD)
   identifier=com.ibiscite.ibis.native
   if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
     product=Ibis
@@ -198,6 +199,9 @@ touch "$(dirname "$app")/.metadata_never_index"
 rm -rf "$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$package/Info.plist" "$app/Contents/Info.plist"
+plist="$app/Contents/Info.plist"
+plutil -insert CFBundleShortVersionString -string "$version" "$plist"
+plutil -insert IbisBuildCommit -string "${commit:0:7}" "$plist"
 cp "$swift_bin/IbisNative" "$app/Contents/MacOS/IbisNative"
 # The daemon handshake uses the CLI binary's size and modification time.
 cp -p "$rust_bin/ibis" "$app/Contents/MacOS/ibis"
@@ -205,11 +209,9 @@ cp "$root/native/macos/icon.icns" "$app/Contents/Resources/"
 cp "$root/brand/exports/png/ibis-menu-bar.png" "$app/Contents/Resources/"
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
 if [[ "$mode" == package || "$mode" == package-app ]]; then
-  plist="$app/Contents/Info.plist"
   plutil -replace CFBundleIdentifier -string "$identifier" "$plist"
   plutil -replace CFBundleName -string "$product" "$plist"
   plutil -replace CFBundleDisplayName -string "$product" "$plist"
-  plutil -insert CFBundleShortVersionString -string "$version" "$plist"
   mkdir "$app/Contents/Resources/notices"
   for file in LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt; do
     cp "$notices/$file" "$app/Contents/Resources/notices/"

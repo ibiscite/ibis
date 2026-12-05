@@ -373,7 +373,7 @@ final class PickerStore: ObservableObject {
         pasteTargetChanged = false
         pasteDecision = nil
         open(PickerOpenRequest(app: app, file: file?.path, identity: identity, language: PickerWords.language,
-                               reload: nil, resume: nil, site: site, summoned: true))
+                               reload: nil, resume: true, site: site, summoned: true))
     }
 
     func reload() {
@@ -827,8 +827,12 @@ final class PickerStore: ObservableObject {
                 }
                 if opening != nil, !isOpening {
                     apply(next, after: intent)
-                    if case .remove = intent, next.notice?.kind == .removal { expireRemovalNotice() }
-                    if case .toggle = intent, next.notice?.kind == .removal { expireRemovalNotice() }
+                    if next.notice?.kind == .removal {
+                        switch intent {
+                        case .remove, .toggle, .redo: expireRemovalNotice()
+                        default: break
+                        }
+                    }
                     if case .move = intent { revealHighlight() }
                 }
             } catch {
@@ -956,6 +960,14 @@ final class PickerStore: ObservableObject {
         removalTask?.cancel()
         send(.undo)
     }
+    func redo() {
+        removalTask?.cancel()
+        send(.redo)
+    }
+
+    func previewFormat(_ request: PickerFormatPreviewRequest, reply: @escaping @Sendable (String?) -> Void) {
+        engine.previewFormat(request, reply: reply)
+    }
     func keepOrder(_ on: Bool) { send(.keepOrder(on: on)) }
 
     /// A reference's details as the popover shows them: what was last sent
@@ -1067,6 +1079,7 @@ final class PickerStore: ObservableObject {
         if runAction, runPalette() { return }
         if practicing { completePractice(); return }
         guard canRun(copyOnly ? .copy : .deliver), let preview = state?.preview else { return }
+        let copyOnly = copyOnly || catalog?.formats.contains { $0.onceOnly && $0.id == state?.format } == true
         let footer = pasteDecision
         refreshPasteDecision(updateNotice: false)
         let current = pasteDecision
@@ -1078,7 +1091,8 @@ final class PickerStore: ObservableObject {
         // The engine pastes only on the first claim of this id, in any process.
         let request = PickerDeliverRequest(contentHash: preview.contentHash,
                                            delivery: attempt.uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
-                                           paste: !copyOnly && decision == IbisPasted && targetName != nil, ticket: preview.ticket)
+                                           paste: !copyOnly && screen?.paste == true && decision == IbisPasted
+                                               && targetName != nil, ticket: preview.ticket)
         Task { [self] in
             do {
                 let result = try await engine.deliver(request) { [weak self] grant in

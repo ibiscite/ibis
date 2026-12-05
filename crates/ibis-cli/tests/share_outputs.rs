@@ -117,6 +117,30 @@ fn doi_links_keep_successes_and_identify_records_without_a_doi() {
 }
 
 #[test]
+fn reading_list_is_a_plain_share_output_for_the_same_references() {
+    let home = TestHome::new().unwrap();
+    let source = home.path().join("reading-list.json");
+    std::fs::write(
+        &source,
+        json!([
+            {"id":"one","citation-key":"atlas","type":"book","title":"Invented atlas","author":[{"family":"Lee"}],
+             "issued":{"date-parts":[[2026]]},"DOI":"10.5555/invented-atlas"},
+            {"id":"two","citation-key":"rivers","type":"book","title":"Invented rivers","author":[{"family":"Fen"}],
+             "issued":{"date-parts":[[2025]]}}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let (code, text, errors) = run(&source, &["cite", "--format", "reading-list", "atlas", "rivers"]);
+    assert_eq!(code, 0, "{errors}");
+    assert!(
+        text.contains("Invented atlas") && text.contains("Invented rivers") && text.contains("10.5555/invented-atlas"),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), 2, "{text}");
+}
+
+#[test]
 fn exported_csl_json_replaces_zotero_user_urls_with_the_citation_key() {
     let source = Path::new(env!("CARGO_TARGET_TMPDIR")).join("share-zotero-id.json");
     std::fs::write(&source, json!([{"id":"http://zotero.org/users/12345/items/ABCD1234", "citation-key":"good", "type":"book", "title":"Invented atlas"}]).to_string()).unwrap();

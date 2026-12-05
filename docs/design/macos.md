@@ -168,8 +168,10 @@ setup, or one recovery for an unavailable source. The menu bar button speaks
 the same source status. **Allow Paste…** appears when automatic paste is on and
 macOS still needs consent. Settings and About follow, and Quit is last.
 
-The app menu bar, shown while an Ibis window is open, has the Ibis, Window and
-Help menus. Help holds **Welcome to Ibis**, which opens the Welcome window at
+The app menu bar, shown while an Ibis window is open, has the Ibis, Edit,
+Window and Help menus. The Ibis menu offers **Copy Version**, which copies
+the app version and build commit on one line. **Edit › Redo** repeats the
+last undone citation edit in the picker (⇧⌘Z). Help holds **Welcome to Ibis**, which opens the Welcome window at
 its first step, and **Copy Diagnostics**, which copies the engine's offline
 report with the app's own facts and shows “Diagnostics copied”. When no engine
 answers it still copies the app's facts, updater facts included, in the

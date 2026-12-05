@@ -957,7 +957,20 @@ fn shell_replies_are_captured_for_the_shells() {
     let typed = shell_turn(engine, "picker/act", json!({"intent":"type","query":"lantern"}));
     let preview = reply(&typed)["result"]["preview"].clone();
     assert!(preview["ticket"].is_string(), "{typed:?}");
+    let revision = reply(&typed)["result"]["revision"].clone();
     transcripts.push(("picker-act", typed));
+    let alternate = shell_turn(
+        engine,
+        "picker/format-preview",
+        json!({"id":"bibtex","revision":revision}),
+    );
+    assert!(
+        reply(&alternate)["result"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("@book{lantern,")
+    );
+    transcripts.push(("picker-format-preview", alternate));
     let forms = json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"item":0});
     transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
     let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
@@ -1942,6 +1955,107 @@ fn a_citation_being_built_survives_its_engine() {
     let after = third.call("picker/open", open(true));
     assert_eq!(added(&after["state"]), 0, "a delivered citation is not kept: {after}");
     third.close();
+}
+
+#[test]
+fn picker_parity_over_the_daemon() {
+    let home = Home::new();
+    let library = home.0.path().join("invented.bib");
+    std::fs::write(
+        &library,
+        format!("{LANTERN}{BRIDGE}").replace("year={2026}", "year={2026},doi={10.5555/invented}"),
+    )
+    .unwrap();
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let _connection = home.connect(Path::new(IBIS));
+    let start = || PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let open = json!({"file":library,"language":"en-US","resume":true,"summoned":true});
+    let mut picker = start();
+    assert_eq!(picker.call("diagnostics/report", json!({}))["engine"], "daemon");
+    let opened = picker.call("picker/open", open.clone());
+    let formats = opened["formats"].as_array().unwrap();
+    let shares: Vec<_> = formats.iter().filter(|format| format["once_only"] == true).collect();
+    assert!(shares.iter().all(|format| format["group"] == "Share references"));
+    let ids: Vec<_> = shares.iter().map(|format| format["id"].as_str().unwrap()).collect();
+    for id in ["doi-links", "reading-list", "bibtex"] {
+        assert!(ids.contains(&id));
+    }
+    picker.call("picker/act", json!({"intent":"type","query":"lantern 12"}));
+    picker.call("picker/act", json!({"intent":"add"}));
+    let undone = picker.call("picker/act", json!({"intent":"undo"}));
+    assert_eq!(undone["can_redo"], true);
+    let redone = picker.call("picker/act", json!({"intent":"redo"}));
+    assert_eq!(redone["citation"][0]["note"], "p. 12");
+    assert_eq!(redone["can_redo"], false);
+    let warm = picker.call("picker/open", open.clone());
+    assert_eq!(warm["state"]["citation"][0]["note"], "p. 12");
+    picker.close();
+
+    let mut picker = start();
+    let cold = picker.call("picker/open", open);
+    let state = &cold["state"];
+    assert_eq!(state["resumed"], "Where you left off, just now");
+    assert_eq!(state["citation"][0]["note"], "p. 12");
+    assert_eq!(state["query"], "");
+    for (id, expected) in [
+        ("doi-links", "https://doi.org/10.5555/invented"),
+        ("reading-list", "Invented Lantern"),
+        ("bibtex", "@book{lantern,"),
+    ] {
+        let alternate = picker.call("picker/format-preview", json!({"id":id,"revision":state["revision"]}));
+        assert!(
+            alternate["text"].as_str().is_some_and(|text| text.contains(expected)),
+            "{alternate}"
+        );
+    }
+    let state = picker.call("picker/act", json!({"intent":"use-format","id":"doi-links"}));
+    assert_eq!(state["screen"]["bar_title"], "Copy References");
+    let preview = &state["preview"];
+    let grant = picker.call(
+        "picker/deliver",
+        json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],
+        "paste":true,"delivery":"abcdef0123456789abcdef0123456789"}),
+    );
+    assert_eq!(grant["text"], "https://doi.org/10.5555/invented");
+    assert_eq!(grant["paste"], false);
+    write_frame(&mut picker.input, &json!(true)).unwrap();
+    let next = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    assert_eq!(next["format"], cold["format_scope"]["format"]);
+    picker.close();
+}
+
+#[test]
+fn picker_fresh_resume_requires_recent_citations_and_an_unexpired_draft() {
+    for expired in [false, true] {
+        let home = Home::new();
+        let library = home.library();
+        let open = json!({"file":library,"language":"en-US","resume":true,"summoned":true});
+        let settings = home.config().join(PICKER_PROFILE).join("settings.json");
+        let path = settings.with_file_name("picker-draft.json");
+        let mut picker = PrivateEngine::start(&home);
+        picker.call("picker/open", open.clone());
+        picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+        picker.call("picker/act", json!({"intent":"add"}));
+        picker.close();
+        let mut saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        if expired {
+            saved["at_ms"] = json!(1);
+            std::fs::write(&path, saved.to_string()).unwrap();
+        } else {
+            std::fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
+        }
+        let mut picker = PrivateEngine::start(&home);
+        let fresh = picker.call("picker/open", open);
+        assert!(fresh["state"]["resumed"].is_null(), "{fresh}");
+        assert!(
+            fresh["state"]["citation"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|entry| entry["added"] == false)
+        );
+        picker.close();
+    }
 }
 
 /// A Return pastes at most once whichever engine answers it. A shell that lost

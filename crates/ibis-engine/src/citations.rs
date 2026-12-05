@@ -112,6 +112,89 @@ pub enum Operation {
     Forms,
     Bibliography,
 }
+pub(crate) fn draft_request(draft: Draft) -> Result<CitationRequest, SessionError> {
+    let Draft {
+        items,
+        output,
+        keep_order,
+        form,
+        input_language,
+        output_locale,
+        ..
+    } = draft;
+    ibis_core::citation::check_item_limit(items.len())?;
+    // Bound raw native field input before parsing or constructing rich text.
+    // The engine owns its own rich-text accounting and validation.
+    let bytes = items
+        .iter()
+        .flat_map(|item| {
+            [
+                item.locator_input.as_ref().map(|input| input.text.as_str()),
+                item.locator.as_ref().map(|locator| locator.value.as_str()),
+                item.prefix.as_deref(),
+                item.suffix.as_deref(),
+            ]
+        })
+        .flatten()
+        .fold(0_usize, |sum, text| sum.saturating_add(text.len()));
+    if bytes > ibis_core::syntax::MAX_CITATION_BYTES {
+        return Err(SessionError::CitationTooLarge);
+    }
+    let literal = |text: Option<String>| {
+        text.filter(|text| !text.is_empty())
+            .into_iter()
+            .map(|text| TextRun {
+                text,
+                ..TextRun::default()
+            })
+            .collect()
+    };
+    // The engine writes each form in the output's own way, a narrative
+    // BibLaTeX citation as \textcite included; the picker only asks.
+    let items: Vec<_> = items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let locator = match (item.locator, item.locator_input) {
+                (Some(_), Some(_)) => {
+                    let mut problem = CitationError::InvalidLocator.problem();
+                    problem.info.message.id = "app-command-locator-conflict".into();
+                    problem.info = problem
+                        .info
+                        .for_item(item.id)
+                        .argument("number", (index + 1).to_string());
+                    return Err(SessionError::Presented(problem));
+                }
+                (locator, None) => locator,
+                (None, Some(input)) => Some(
+                    ibis_core::locator::read_field(input.label, &input.text)
+                        .map_err(|error| field_failure(error, index, item.id.clone()))?,
+                ),
+            };
+            Ok(CitationItem {
+                item: item.id,
+                expected_cite: Some(item.cite),
+                form: item.form.filter(|form| *form != CitationForm::Normal),
+                suppress_author: false,
+                locator,
+                prefix: literal(item.prefix),
+                suffix: literal(item.suffix),
+                annotation: None,
+                expected_annotation_cite: None,
+            })
+        })
+        .collect::<Result<_, SessionError>>()?;
+    Ok(CitationRequest {
+        items,
+        keep_order: keep_order || matches!(&output, OutputSpec::Key { .. } | OutputSpec::Template { .. }),
+        output,
+        form,
+        input_language,
+        strict: false,
+        output_locale,
+    })
+}
+
 pub struct Citations<'a> {
     engine: &'a Engine,
 }
@@ -623,90 +706,9 @@ impl Worker {
     }
 
     fn preview_for(&self, reservation: u64, draft: Draft) -> Result<Preview, SessionError> {
-        let Draft {
-            items,
-            output,
-            keep_order,
-            form,
-            input_language,
-            output_locale,
-            ..
-        } = draft;
-        let output = &output;
-        // A late-starting worker stops before building a request. A running
-        // worker shares this token with the engine and QuickJS interrupt handler.
+        // The worker shares this token with the engine and QuickJS interrupt handler.
         let cancel = self.preview_cancellation(reservation)?;
-        ibis_core::citation::check_item_limit(items.len())?;
-        // Bound raw native field input before parsing or constructing rich text.
-        // The engine owns its own rich-text accounting and validation.
-        let bytes = items
-            .iter()
-            .flat_map(|item| {
-                [
-                    item.locator_input.as_ref().map(|input| input.text.as_str()),
-                    item.locator.as_ref().map(|locator| locator.value.as_str()),
-                    item.prefix.as_deref(),
-                    item.suffix.as_deref(),
-                ]
-            })
-            .flatten()
-            .fold(0_usize, |sum, text| sum.saturating_add(text.len()));
-        if bytes > ibis_core::syntax::MAX_CITATION_BYTES {
-            return Err(SessionError::CitationTooLarge);
-        }
-        let literal = |text: Option<String>| {
-            text.filter(|text| !text.is_empty())
-                .into_iter()
-                .map(|text| TextRun {
-                    text,
-                    ..TextRun::default()
-                })
-                .collect()
-        };
-        // The engine writes each form in the output's own way, a narrative
-        // BibLaTeX citation as \textcite included; the picker only asks.
-        let items: Vec<_> = items
-            .into_iter()
-            .enumerate()
-            .map(|(index, item)| {
-                let locator = match (item.locator, item.locator_input) {
-                    (Some(_), Some(_)) => {
-                        let mut problem = CitationError::InvalidLocator.problem();
-                        problem.info.message.id = "app-command-locator-conflict".into();
-                        problem.info = problem
-                            .info
-                            .for_item(item.id)
-                            .argument("number", (index + 1).to_string());
-                        return Err(SessionError::Presented(problem));
-                    }
-                    (locator, None) => locator,
-                    (None, Some(input)) => Some(
-                        ibis_core::locator::read_field(input.label, &input.text)
-                            .map_err(|error| field_failure(error, index, item.id.clone()))?,
-                    ),
-                };
-                Ok(CitationItem {
-                    item: item.id,
-                    expected_cite: Some(item.cite),
-                    form: item.form.filter(|form| *form != CitationForm::Normal),
-                    suppress_author: false,
-                    locator,
-                    prefix: literal(item.prefix),
-                    suffix: literal(item.suffix),
-                    annotation: None,
-                    expected_annotation_cite: None,
-                })
-            })
-            .collect::<Result<_, SessionError>>()?;
-        let request = CitationRequest {
-            items,
-            keep_order: keep_order || matches!(output, OutputSpec::Key { .. } | OutputSpec::Template { .. }),
-            output: output.clone(),
-            form,
-            input_language,
-            strict: false,
-            output_locale,
-        };
+        let request = draft_request(draft)?;
         let citation = self
             .engine
             .prepare_citation(&request, &cancel)

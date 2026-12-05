@@ -36,6 +36,9 @@ internal static class EngineMethods
     /// <summary>The session again, with the format scope its destination has now.</summary>
     internal static EngineMethod<PickerFormatRequest, PickerState> PickerFormat { get; } =
         new("picker/format", true, EngineContractJson.Default.PickerFormatRequest, EngineContractJson.Default.PickerState);
+    /// <summary>Display the current citation in a format being considered.</summary>
+    internal static EngineMethod<PickerFormatPreviewRequest, PickerFormatPreviewResult> PickerFormatPreview { get; } =
+        new("picker/format-preview", true, EngineContractJson.Default.PickerFormatPreviewRequest, EngineContractJson.Default.PickerFormatPreviewResult);
     /// <summary>Remember or forget the format for the captured destination.</summary>
     internal static EngineMethod<PickerChangeFormatRequest, PickerState> PickerChangeFormat { get; } =
         new("picker/change-format", false, EngineContractJson.Default.PickerChangeFormatRequest, EngineContractJson.Default.PickerState);
@@ -61,7 +64,7 @@ internal static class EngineMethods
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
         new("diagnostics/report", true, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "settings/file", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-preview", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "settings/file", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -74,6 +77,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerChangeFormatRequest))]
 [JsonSerializable(typeof(PickerDeliverRequest))]
 [JsonSerializable(typeof(PickerDeliverResult))]
+[JsonSerializable(typeof(PickerFormatPreviewRequest))]
+[JsonSerializable(typeof(PickerFormatPreviewResult))]
 [JsonSerializable(typeof(PickerFormatRequest))]
 [JsonSerializable(typeof(PickerFormsRequest))]
 [JsonSerializable(typeof(PickerIntent))]
@@ -963,7 +968,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, LookupOnline, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, Redo, StartOver, Library, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, LookupOnline, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -977,6 +982,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "format" => PickerActionId.Format,
         "keep-order" => PickerActionId.KeepOrder,
         "undo" => PickerActionId.Undo,
+        "redo" => PickerActionId.Redo,
         "start-over" => PickerActionId.StartOver,
         "library" => PickerActionId.Library,
         "open-source" => PickerActionId.OpenSource,
@@ -1020,6 +1026,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.Format => "format",
         PickerActionId.KeepOrder => "keep-order",
         PickerActionId.Undo => "undo",
+        PickerActionId.Redo => "redo",
         PickerActionId.StartOver => "start-over",
         PickerActionId.Library => "library",
         PickerActionId.OpenSource => "open-source",
@@ -1195,7 +1202,15 @@ public sealed partial record PickerFormat(
     [property: JsonPropertyName("forms"), JsonRequired] CitationForm[] Forms,
     [property: JsonPropertyName("group"), JsonRequired] string Group,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
-    [property: JsonPropertyName("name"), JsonRequired] string Name);
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("once_only"), JsonRequired] bool OnceOnly);
+
+public sealed partial record PickerFormatPreviewRequest(
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision);
+
+public sealed partial record PickerFormatPreviewResult(
+    [property: JsonPropertyName("text")] string? Text = null);
 
 public sealed partial record PickerFormatRequest;
 
@@ -1226,6 +1241,7 @@ public sealed partial record PickerFormsRequest(
 [JsonDerivedType(typeof(PickerIntentKeepOrder), "keep-order")]
 [JsonDerivedType(typeof(PickerIntentUseFormat), "use-format")]
 [JsonDerivedType(typeof(PickerIntentUndo), "undo")]
+[JsonDerivedType(typeof(PickerIntentRedo), "redo")]
 [JsonDerivedType(typeof(PickerIntentOnline), "online")]
 [JsonDerivedType(typeof(PickerIntentDismissOnlineResult), "dismiss-online-result")]
 [JsonDerivedType(typeof(PickerIntentClearSearch), "clear-search")]
@@ -1261,6 +1277,7 @@ public sealed partial record PickerIntentKeepOrder(
 public sealed partial record PickerIntentUseFormat(
     [property: JsonPropertyName("id")] string? Id = null) : PickerIntent;
 public sealed partial record PickerIntentUndo : PickerIntent;
+public sealed partial record PickerIntentRedo : PickerIntent;
 public sealed partial record PickerIntentOnline(
     [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command) : PickerIntent;
 public sealed partial record PickerIntentDismissOnlineResult : PickerIntent;
@@ -1536,7 +1553,7 @@ public sealed partial record PickerPreviewResult(
     [property: JsonPropertyName("problem")] PickerStatus? Problem = null);
 
 [JsonConverter(typeof(PickerProblemKindConverter))]
-public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed }
+public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NothingToRedo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoScreenText, NoNotice, PasteNotAllowed }
 
 internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKind>
 {
@@ -1555,6 +1572,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         "no-selection" => PickerProblemKind.NoSelection,
         "order-unavailable" => PickerProblemKind.OrderUnavailable,
         "nothing-to-undo" => PickerProblemKind.NothingToUndo,
+        "nothing-to-redo" => PickerProblemKind.NothingToRedo,
         "no-draft" => PickerProblemKind.NoDraft,
         "no-missing-file" => PickerProblemKind.NoMissingFile,
         "text-size-limit" => PickerProblemKind.TextSizeLimit,
@@ -1580,6 +1598,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         PickerProblemKind.NoSelection => "no-selection",
         PickerProblemKind.OrderUnavailable => "order-unavailable",
         PickerProblemKind.NothingToUndo => "nothing-to-undo",
+        PickerProblemKind.NothingToRedo => "nothing-to-redo",
         PickerProblemKind.NoDraft => "no-draft",
         PickerProblemKind.NoMissingFile => "no-missing-file",
         PickerProblemKind.TextSizeLimit => "text-size-limit",
@@ -1703,6 +1722,7 @@ internal sealed class PickerSectionKindConverter : JsonConverter<PickerSectionKi
 
 public sealed partial record PickerState(
     [property: JsonPropertyName("can_keep_order"), JsonRequired] bool CanKeepOrder,
+    [property: JsonPropertyName("can_redo"), JsonRequired] bool CanRedo,
     [property: JsonPropertyName("can_undo"), JsonRequired] bool CanUndo,
     [property: JsonPropertyName("citation"), JsonRequired] PickerEntry[] Citation,
     [property: JsonPropertyName("citation_decided"), JsonRequired] bool CitationDecided,

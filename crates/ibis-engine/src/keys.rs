@@ -199,6 +199,9 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Format => &["Control+Shift+f"],
         Undo if mac => &["Command+z"],
         Undo => &["Control+z"],
+        Redo if mac => &["Shift+Command+z"],
+        Redo if linux => &["Control+Shift+z"],
+        Redo => &["Control+y"],
         ClearSearch if mac => &["Control+Backspace"],
         ClearSearch => &["Escape"],
         SearchFromScreen if mac => &["Shift+Command+s"],
@@ -250,6 +253,7 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         Format => PickerFix::ChooseFormat.label_id(),
         KeepOrder => "picker-keep-my-order",
         Undo => "picker-undo",
+        Redo => "picker-native-redo",
         StartOver => "picker-native-start-over",
         ClearSearch => PickerFix::ClearSearch.label_id(),
         SearchFromScreen => "picker-native-search-from-screen",
@@ -287,7 +291,7 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
 /// Keys that move the picker or deliver; people change the rest.
 pub const fn rebindable(command: PickerActionId) -> bool {
     use PickerActionId::*;
-    !matches!(command, FocusFooter | Toggle | Deliver | SearchFromScreen)
+    !matches!(command, FocusFooter | Toggle | Deliver | SearchFromScreen | Redo)
 }
 
 /// Why the engine refuses a custom key.
@@ -319,7 +323,6 @@ fn reserved(binding: &Binding, system: System) -> bool {
             "Command+v",
             "Command+x",
             "Command+a",
-            "Shift+Command+z",
             "Command+Backspace",
             "Alt+Backspace",
             "Command+Left",
@@ -329,6 +332,7 @@ fn reserved(binding: &Binding, system: System) -> bool {
         _ => {
             binding.has(Modifier::Command)
                 || (binding.has(Modifier::Control) && binding.has(Modifier::Alt))
+                || (system != System::Windows && text == "Control+y")
                 || [
                     "Alt+Space",
                     "Alt+Tab",
@@ -337,7 +341,6 @@ fn reserved(binding: &Binding, system: System) -> bool {
                     "Control+v",
                     "Control+x",
                     "Control+a",
-                    "Control+y",
                     "Control+Backspace",
                     "Control+Delete",
                     "Control+Left",
@@ -402,7 +405,7 @@ pub fn check(
 }
 
 /// Every picker command, in the Actions menu's order.
-pub const COMMANDS: [PickerActionId; 25] = {
+pub const COMMANDS: [PickerActionId; 26] = {
     use PickerActionId::*;
     [
         FocusFooter,
@@ -412,6 +415,7 @@ pub const COMMANDS: [PickerActionId; 25] = {
         Format,
         KeepOrder,
         Undo,
+        Redo,
         StartOver,
         ClearSearch,
         SearchFromScreen,

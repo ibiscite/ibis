@@ -16,6 +16,7 @@ pub const DEFAULT: &str = "pandoc";
 /// The style for finished text when nothing names one: what an app that wants
 /// formatted citations gets, and what an agent's citation is written in.
 pub const DEFAULT_STYLE: &str = "apa";
+pub(crate) const READING_LIST: &str = "reading-list";
 
 /// One output, as the `outputs` method lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -208,7 +209,20 @@ static OUTPUTS: LazyLock<Vec<OutputInfo>> = LazyLock::new(|| {
         entries: false,
         zotero_items: false,
     });
-    keys.chain(templates).chain(styles).collect()
+    let reading_list = OutputInfo {
+        id: READING_LIST.into(),
+        name: crate::catalogue::text("app-share-page-title", None, &[]).unwrap_or_else(|| READING_LIST.into()),
+        description: None,
+        example: None,
+        output: OutputSpec::Preset {
+            name: READING_LIST.into(),
+        },
+        forms: vec![CitationForm::Normal],
+        exports_records: true,
+        entries: false,
+        zotero_items: false,
+    };
+    keys.chain(templates).chain(styles).chain([reading_list]).collect()
 });
 
 /// Every output, the key outputs first.
@@ -289,11 +303,10 @@ pub(crate) fn resolve_request(request: &ibis_core::contract::CitationRequest) ->
             return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownLocale));
         }
     }
-    let formatted = match &output {
-        OutputSpec::Csl { style } => Some(
-            ibis_csl::ResolvedOutput::new(style, request.output_locale.as_deref())
-                .map_err(crate::service::formatting::formatter_error)?,
-        ),
+    let reading_list = matches!(&output, OutputSpec::Preset { name } if name == READING_LIST);
+    let formatted_style = match &output {
+        OutputSpec::Csl { style } => Some(style.as_str()),
+        OutputSpec::Preset { .. } if reading_list => Some(DEFAULT_STYLE),
         OutputSpec::Key { .. } => {
             ibis_core::syntax::capabilities(&output)
                 .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownOutput))?;
@@ -302,9 +315,21 @@ pub(crate) fn resolve_request(request: &ibis_core::contract::CitationRequest) ->
         OutputSpec::Template { .. } => None,
         OutputSpec::Preset { .. } => return Err(ErrorCode::Internal.into()),
     };
+    let formatted = formatted_style
+        .map(|style| {
+            ibis_csl::ResolvedOutput::new(style, request.output_locale.as_deref())
+                .map_err(crate::service::formatting::formatter_error)
+        })
+        .transpose()?;
+    let form = if reading_list {
+        CitationForm::BibliographyOnly
+    } else {
+        request.form
+    };
     Ok(ResolvedRequest {
         request: ibis_core::contract::CitationRequest {
             output,
+            form,
             ..request.clone()
         },
         formatted,

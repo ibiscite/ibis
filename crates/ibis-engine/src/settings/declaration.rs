@@ -298,7 +298,7 @@ impl RowId {
             Copy => Self::KeyCopy,
             Practice => Self::KeyPractice,
             // The notice button turns pasting on; it has no key of its own.
-            FocusFooter | Toggle | Deliver | SearchFromScreen | AllowPaste | OpenReference | OpenAtPage
+            FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | AllowPaste | OpenReference | OpenAtPage
             | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink
             | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => {
                 return None;

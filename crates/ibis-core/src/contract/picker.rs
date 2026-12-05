@@ -25,8 +25,9 @@ pub struct PickerOpenRequest {
     pub language: Language,
     #[serde(default)]
     pub reload: bool,
-    /// Continue an existing opening, including recovery on a new connection.
-    /// A regular summon can resume a recently dismissed picker.
+    /// Ask to recover a recent saved citation on a new connection, or
+    /// continue the current citation on an existing connection.
+    /// A summon can always resume a recently dismissed warm session.
     #[serde(default)]
     pub resume: bool,
     /// Whether this opens the window. By default a request to continue the
@@ -77,6 +78,24 @@ pub struct PickerFormat {
     pub forms: Vec<CitationForm>,
     /// The heading for this format in the menu.
     pub group: String,
+    /// Offer this choice only for the current citation, outside remembered formats.
+    pub once_only: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerFormatPreviewRequest {
+    pub id: String,
+    /// The PickerState revision the shell is showing.
+    pub revision: u64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerFormatPreviewResult {
+    /// Bounded display text. Absent if the revision or citation is unavailable,
+    /// or the choice cannot render it. This read issues no delivery ticket.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -134,6 +153,7 @@ pub enum PickerProblemKind {
     NoSelection,
     OrderUnavailable,
     NothingToUndo,
+    NothingToRedo,
     NoDraft,
     NoMissingFile,
     TextSizeLimit,
@@ -333,6 +353,7 @@ pub enum PickerActionId {
     Format,
     KeepOrder,
     Undo,
+    Redo,
     StartOver,
     Library,
     OpenSource,
@@ -477,6 +498,7 @@ pub enum PickerIntent {
         id: Option<String>,
     },
     Undo,
+    Redo,
     /// Run an explicitly selected online action on the current query or reference.
     Online {
         command: PickerActionId,
@@ -535,6 +557,7 @@ pub struct PickerState {
     pub keep_order: bool,
     pub can_keep_order: bool,
     pub can_undo: bool,
+    pub can_redo: bool,
     pub format_scope: Option<PickerFormatScope>,
     /// The format the citation is rendered in, and whether it is used once.
     pub format: Option<String>,

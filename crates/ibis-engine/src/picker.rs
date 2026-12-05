@@ -201,24 +201,7 @@ pub fn open_result(
         status,
         format_scope,
         state,
-        formats: outputs::outputs()
-            .iter()
-            .filter(|entry| !entry.exports_records && !entry.zotero_items)
-            .map(|entry| PickerFormat {
-                id: entry.id.clone(),
-                name: output_name(entry, language),
-                forms: entry.forms.clone(),
-                group: word(
-                    language,
-                    if matches!(entry.output, OutputSpec::Csl { .. }) {
-                        "picker-formatted-styles"
-                    } else {
-                        "picker-key-formats"
-                    },
-                    &[],
-                ),
-            })
-            .collect(),
+        formats: picker_formats(language),
         forms: CitationForm::ALL
             .into_iter()
             .map(|form| PickerForm {
@@ -247,6 +230,30 @@ pub fn open_result(
         density: settings.portable.density(),
         text_size: settings.portable.text_size(),
     }
+}
+
+fn picker_formats(language: Language) -> Vec<PickerFormat> {
+    let mut formats: Vec<_> = outputs::outputs().iter().filter(|entry| !entry.zotero_items).collect();
+    let group = |entry: &outputs::OutputInfo| {
+        if entry.exports_records {
+            (2, "picker-share-formats")
+        } else if matches!(entry.output, OutputSpec::Csl { .. }) {
+            (1, "picker-formatted-styles")
+        } else {
+            (0, "picker-key-formats")
+        }
+    };
+    formats.sort_by_key(|entry| group(entry).0);
+    formats
+        .into_iter()
+        .map(|entry| PickerFormat {
+            id: entry.id.clone(),
+            name: output_name(entry, language),
+            forms: entry.forms.clone(),
+            group: word(language, group(entry).1, &[]),
+            once_only: entry.exports_records,
+        })
+        .collect()
 }
 
 fn word(language: Language, id: &str, args: &[(&str, &str)]) -> String {
@@ -810,6 +817,37 @@ pub(crate) fn search(
     })
 }
 
+fn citation_draft<'a>(
+    entries: impl IntoIterator<Item = (&'a PickerRow, &'a PickerDetails)>,
+    format: &str,
+    keep_order: bool,
+) -> Draft {
+    let share = outputs::find(format).is_some_and(|output| output.exports_records);
+    let items = entries
+        .into_iter()
+        .map(|(row, details)| DraftItem {
+            id: row.id.clone(),
+            cite: row.cite.clone(),
+            locator: (!share).then(|| details.locator.clone()).flatten(),
+            locator_input: None,
+            form: details.form.filter(|_| !share),
+            prefix: (!share).then(|| details.prefix.clone()).flatten(),
+            suffix: (!share).then(|| details.suffix.clone()).flatten(),
+        })
+        .collect();
+    Draft {
+        items,
+        output: OutputSpec::Preset {
+            name: format.to_owned(),
+        },
+        form: CitationForm::Normal,
+        keep_order,
+        input_language: None,
+        output_locale: None,
+        sample: false,
+    }
+}
+
 /// Render the citation the person would deliver, as one ticket.
 pub(crate) fn preview(
     engine: &Engine,
@@ -822,28 +860,11 @@ pub(crate) fn preview(
         .citations()
         .preview(
             SessionId::PICKER,
-            Draft {
-                items: entries
-                    .iter()
-                    .map(|entry| DraftItem {
-                        id: entry.row.id.clone(),
-                        cite: entry.row.cite.clone(),
-                        locator: entry.details.locator.clone(),
-                        locator_input: None,
-                        form: entry.details.form,
-                        prefix: entry.details.prefix.clone(),
-                        suffix: entry.details.suffix.clone(),
-                    })
-                    .collect(),
-                output: OutputSpec::Preset {
-                    name: format.to_owned(),
-                },
-                form: CitationForm::Normal,
+            citation_draft(
+                entries.iter().map(|entry| (&entry.row, &entry.details)),
+                format,
                 keep_order,
-                input_language: None,
-                output_locale: None,
-                sample: false,
-            },
+            ),
             Cancellation::default(),
         )
         .and_then(|work| work.run());

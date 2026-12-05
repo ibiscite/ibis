@@ -556,6 +556,15 @@ impl CitationResult {
         self
     }
 
+    /// Keep the plain representation and bind its own clipboard hash.
+    pub fn plain_only(mut self) -> Self {
+        self.html = None;
+        self.rtf = None;
+        self.content_hash = content_hash(&self.text, None, None);
+        self.receipt = None;
+        self
+    }
+
     pub fn content_matches_hash(&self) -> bool {
         self.content_hash == content_hash(&self.text, self.html.as_deref(), self.rtf.as_deref())
     }

@@ -43,6 +43,7 @@ enum PickerWord {
     case copyDiagnostics
     case copyFailed
     case copyMode
+    case copyVersion
     case dark
     case density
     case details
@@ -64,6 +65,8 @@ enum PickerWord {
     case formatForget
     case formatHeld
     case formatLibraryUsual
+    case formatPreview
+    case formatPreviewUnavailable
     case formatRememberFor
     case helpMenu
     case invalidFrame
@@ -164,6 +167,8 @@ enum PickerWord {
     case useCopiedScreenshot
     case usePreviousZotero
     case useZotero
+    case versionCopied
+    case versionCopyFailed
     case windowMenu
     case wrongPeer
     case zoteroLibraryHint
@@ -359,6 +364,7 @@ enum PickerWords {
             .copyDiagnostics: "Copy Diagnostics",
             .copyFailed: "The clipboard changed or could not be written.",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
+            .copyVersion: "Copy Version",
             .dark: "Dark",
             .density: "Row density",
             .details: "Citation details",
@@ -380,6 +386,8 @@ enum PickerWords {
             .formatForget: "Forget format for {IBIS_VALUE}",
             .formatHeld: "{IBIS_VALUE} applies to this paste only.",
             .formatLibraryUsual: "Use {IBIS_VALUE} again",
+            .formatPreview: "Preview",
+            .formatPreviewUnavailable: "No preview available",
             .formatRememberFor: "Remember for {IBIS_VALUE}",
             .helpMenu: "Help",
             .invalidFrame: "The Ibis engine sent an invalid response.",
@@ -480,6 +488,8 @@ enum PickerWords {
             .useCopiedScreenshot: "Use Copied Screenshot",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useZotero: "Use Zotero",
+            .versionCopied: "Version copied.",
+            .versionCopyFailed: "The version could not be copied. Try again.",
             .windowMenu: "Window",
             .wrongPeer: "Ibis could not verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",

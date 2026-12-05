@@ -1,7 +1,7 @@
 //! One native shell's picker connection: the engine answers each turn of the
 //! shell method table. The transport frames requests and replies, holds the
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
-use super::{Drafts, PickerDraft, PickerPractice, PickerSession};
+use super::{Drafts, PickerDraft, PickerPractice, PickerResume, PickerSession};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
@@ -458,6 +458,9 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| self.act(intent)),
             ShellMethod::Format => answer::<shell_methods::Format>(params, |_| self.read_format()),
+            ShellMethod::FormatPreview => answer::<shell_methods::FormatPreview>(params, |request| {
+                self.session.format_preview(&self.engine, request)
+            }),
             ShellMethod::ChangeFormat => {
                 answer::<shell_methods::ChangeFormat>(params, |request| self.change_format(request))
             }
@@ -560,10 +563,15 @@ impl<'a> Connection<'a> {
         self.target = super::open_destination(&request);
         self.target_identity = request.identity.clone();
         let source = super::open_library_setting(&request, &self.settings)?;
+        let fresh = request.summoned.unwrap_or(!request.resume);
         let resume = if self.session.scope().is_some() {
             self.session.take_resume(request.resume)
         } else if request.resume && self.history().enabled(&self.settings) {
-            self.drafts.load().map(Into::into)
+            self.drafts.load().map(|(draft, age)| PickerResume {
+                citation: draft,
+                dismissed_for: fresh.then_some(age),
+                ..PickerResume::default()
+            })
         } else {
             None
         };
@@ -613,7 +621,6 @@ impl<'a> Connection<'a> {
         if resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
         }
-        let fresh = request.summoned.unwrap_or(!request.resume);
         if fresh {
             if let Ok((_, prior)) = self.owner().change(|saved| {
                 let memory = &mut saved.device.picker_notices;
@@ -867,7 +874,7 @@ impl<'a> Connection<'a> {
             &self.settings,
             request,
             // A copy-only connection is never granted a paste, whatever it asks.
-            self.paste_at_opening && may_paste,
+            self.paste_at_opening && may_paste && !session.shares_references(),
             target.map(|app| (app, self.target_identity.as_deref())),
             |saved| {
                 session

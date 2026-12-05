@@ -80,6 +80,7 @@ extension PickerStore {
         case .format: openFormatMenu()
         case .keepOrder: keepOrder(!(state?.keepOrder ?? false))
         case .undo: undo()
+        case .redo: redo()
         case .startOver: startOver()
         case .library: panel?.openLibrary?()
         case .openSource: panel?.openSource()
@@ -233,7 +234,9 @@ extension PickerStore {
 
     func openFormatMenu() {
         guard canRun(.format), let scope = formatScope, let screen, let formats = catalog?.formats else { return }
-        let menu = NSMenu()
+        let preview = settled && !citation.isEmpty ? state?.revision : nil
+        let formatMenu = PickerFormatMenu(revision: preview, store: self)
+        let menu = formatMenu.menu
         if let context = screen.formatContext { menu.addItem(.sectionHeader(title: context)) }
         let held = state?.formatHeld == true
         let remember = scope.project == nil && screen.formatOwner != nil
@@ -250,11 +253,13 @@ extension PickerStore {
             }
             menu.addItem(forget)
         }
+        let citations = formats.filter { !$0.onceOnly }
+        let shares = formats.filter(\.onceOnly)
+        let once = PickerFormatMenu(revision: preview, store: self)
         if remember, let owner = screen.formatOwner {
-            let once = NSMenu()
-            addFormats(formats, to: once, remembering: false)
+            addFormats(citations, to: once, remembering: false)
             let item = NSMenuItem(title: PickerWords.text(.formatForOne), action: nil, keyEquivalent: "")
-            item.submenu = once
+            item.submenu = once.menu
             menu.addItem(item)
             menu.addItem(.separator())
             menu.addItem(.sectionHeader(title: PickerWords.text(.formatRememberFor, owner)))
@@ -262,25 +267,29 @@ extension PickerStore {
             menu.addItem(.separator())
             menu.addItem(.sectionHeader(title: PickerWords.text(.formatForOne)))
         }
-        addFormats(formats, to: menu, remembering: remember)
-        panel?.popUp(menu, at: anchors[.format])
+        addFormats(citations, to: formatMenu, remembering: remember)
+        if !shares.isEmpty {
+            menu.addItem(.separator())
+            addFormats(shares, to: formatMenu, remembering: false)
+        }
+        withExtendedLifetime((formatMenu, once)) { panel?.popUp(menu, at: anchors[.format]) }
         if panel?.pickerIsOpen == true { focusSearch() }
     }
 
-    private func addFormats(_ formats: [PickerFormat], to menu: NSMenu, remembering: Bool) {
+    private func addFormats(_ formats: [PickerFormat], to menu: PickerFormatMenu, remembering: Bool) {
         let held = state?.formatHeld == true
         var group: String?
         for option in formats {
             if option.group != group {
                 group = option.group
-                menu.addItem(.sectionHeader(title: option.group))
+                menu.menu.addItem(.sectionHeader(title: option.group))
             }
             let item = PickerMenuItem(option.name) { [weak self] in
                 if remembering { self?.rememberFormat(option.id) } else { self?.useFormatOnce(option.id) }
             }
             let current = remembering ? !held : held || screen?.formatOwner == nil
             item.state = state?.format == option.id && current ? .on : .off
-            menu.addItem(item)
+            menu.add(item, format: option.id)
         }
     }
 }

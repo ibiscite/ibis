@@ -141,7 +141,7 @@ pub(super) fn attach(
             ibis_version: ibis_core::VERSION.into(),
             meaning_version: 1,
             language: result.language.clone(),
-            formatting: matches!(request.output, OutputSpec::Csl { .. }).then(ibis_csl::provenance),
+            formatting: result.language.is_some().then(ibis_csl::provenance),
             project: None,
         });
     }

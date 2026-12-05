@@ -82,7 +82,7 @@ impl Drafts {
     }
 
     /// The saved draft, when there is a recent one Ibis wrote.
-    pub fn load(&self) -> Option<PickerDraft> {
+    pub fn load(&self) -> Option<(PickerDraft, Duration)> {
         if !fs::symlink_metadata(&self.path).ok()?.is_file() {
             return None;
         }
@@ -93,10 +93,8 @@ impl Drafts {
             .read_to_end(&mut bytes)
             .ok()?;
         let file: File = serde_json::from_slice(&bytes).ok()?;
-        let fresh = now_ms()
-            .checked_sub(file.at_ms)
-            .is_some_and(|age| age < KEPT_FOR.as_millis() as u64);
-        (file.version == VERSION && fresh).then_some(file.draft)
+        let age = Duration::from_millis(now_ms().checked_sub(file.at_ms)?);
+        (file.version == VERSION && age < KEPT_FOR && !file.draft.is_empty()).then_some((file.draft, age))
     }
 }
 

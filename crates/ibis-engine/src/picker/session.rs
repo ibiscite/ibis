@@ -7,6 +7,7 @@ use crate::citations::SessionId;
 use crate::{Cancellation, Engine, outputs};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
+use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::actions::ScreenInput;
@@ -36,6 +37,7 @@ enum PickerUndo {
         index: usize,
         entry: Box<(PickerRow, PickerDetails)>,
     },
+    RemoveAgain(ItemRef),
 }
 
 #[derive(Default)]
@@ -60,7 +62,9 @@ pub struct PickerSession {
     added: Vec<(PickerRow, PickerDetails)>,
     keep_order: bool,
     undo: Option<PickerUndo>,
+    redo: Option<PickerUndo>,
     rendered: Option<(Vec<PickerEntry>, String, bool, PickerPreviewResult)>,
+    format_previews: HashMap<String, Option<String>>,
     problem: Option<PickerStatus>,
     screen_problem: Option<PickerStatus>,
     revision: u64,
@@ -300,24 +304,22 @@ impl PickerSession {
 
     /// A saved citation comes back: only formats Ibis offers, and forms that format has.
     pub(super) fn restored(&mut self, added: Vec<(PickerRow, PickerDetails)>, keep_order: bool, held: Option<String>) {
-        self.held = held.filter(|id| outputs::outputs().iter().any(|output| &output.id == id));
-        let forms = self.forms();
-        self.added = added
-            .into_iter()
-            .map(|(row, mut details)| {
-                details.form = details.form.filter(|form| forms.contains(form));
-                (row, details)
-            })
-            .collect();
+        self.held = held.filter(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
+        self.added = added;
+        self.retain_supported_forms();
         self.keep_order = keep_order;
         self.undo = None;
+        self.redo = None;
         self.rendered = None;
     }
 
     /// After a delivery or Start Over, there is no citation left to resume.
     pub fn delivered(&mut self) {
+        self.revision += 1;
+        self.format_previews.clear();
         self.added.clear();
         self.undo = None;
+        self.redo = None;
         self.rendered = None;
         self.query.clear();
         self.clear_selection();
@@ -349,6 +351,8 @@ impl PickerSession {
         self.scope = Some(scope);
         self.held = None;
         self.rendered = None;
+        self.redo = None;
+        self.retain_supported_forms();
         self.refresh(engine)
     }
 
@@ -482,6 +486,7 @@ impl PickerSession {
                     }
                     Some(Action::KeepOrder) => return self.act(engine, KeepOrder { on: !self.keep_order }),
                     Some(Action::Undo) => return self.act(engine, Undo),
+                    Some(Action::Redo) => return self.act(engine, Redo),
                     Some(Action::StartOver) => return self.act(engine, StartOver),
                     Some(Action::ClearSearch) => return self.act(engine, ClearSearch),
                     Some(action) if Action::ONLINE.contains(&action) && action != Action::CopyOnlineResult => {
@@ -509,7 +514,7 @@ impl PickerSession {
             Reorder { item, step } => {
                 if let Some(index) = self.added.iter().position(|(row, _)| row.id == item) {
                     let next = index as i64 + i64::from(step);
-                    if (0..self.added.len() as i64).contains(&next) {
+                    if next != index as i64 && (0..self.added.len() as i64).contains(&next) {
                         self.save_undo();
                         self.added.swap(index, next as usize);
                         self.keep_order = true;
@@ -519,6 +524,9 @@ impl PickerSession {
             Details { item, details } => {
                 let details = tidy(details);
                 if let Some((_, current)) = self.added.iter_mut().find(|(row, _)| row.id == item) {
+                    if *current != details {
+                        self.redo = None;
+                    }
                     *current = details;
                 } else if self.pending().iter().any(|(row, _, _)| row.id == item) {
                     // Changing a typed or highlighted reference keeps it and
@@ -536,24 +544,25 @@ impl PickerSession {
             UseFormat { id } => {
                 let known = id
                     .as_ref()
-                    .is_none_or(|id| outputs::outputs().iter().any(|output| &output.id == id));
+                    .is_none_or(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
                 if !known {
                     return Err(ErrorCode::BadInput.into());
                 }
-                self.held = id;
-                self.retain_supported_forms();
+                if self.held != id {
+                    self.held = id;
+                    self.redo = None;
+                    self.retain_supported_forms();
+                }
             }
             Undo => {
                 self.removal_notice = None;
                 if let Some(undo) = self.undo.take() {
-                    match undo {
-                        PickerUndo::Selection { added, keep_order } => {
-                            self.added = added;
-                            self.keep_order = keep_order;
-                        }
-                        PickerUndo::Removal { index, entry } => self.added.insert(index, *entry),
-                    }
-                    self.retain_supported_forms();
+                    self.redo = self.apply_edit(undo);
+                }
+            }
+            Redo => {
+                if let Some(redo) = self.redo.take() {
+                    self.undo = self.apply_edit(redo);
                 }
             }
             ClearSearch => {
@@ -666,10 +675,28 @@ impl PickerSession {
 
     fn save_undo(&mut self) {
         self.removal_notice = None;
+        self.redo = None;
         self.undo = Some(PickerUndo::Selection {
             added: self.added.clone(),
             keep_order: self.keep_order,
         });
+    }
+
+    fn apply_edit(&mut self, edit: PickerUndo) -> Option<PickerUndo> {
+        let inverse = match edit {
+            PickerUndo::Selection { added, keep_order } => PickerUndo::Selection {
+                added: std::mem::replace(&mut self.added, added),
+                keep_order: std::mem::replace(&mut self.keep_order, keep_order),
+            },
+            PickerUndo::Removal { index, entry } => {
+                let id = entry.0.id.clone();
+                self.added.insert(index, *entry);
+                PickerUndo::RemoveAgain(id)
+            }
+            PickerUndo::RemoveAgain(id) => self.take_added(&id)?,
+        };
+        self.retain_supported_forms();
+        Some(inverse)
     }
 
     /// The typed signal and locator belong to the highlighted reference.
@@ -769,10 +796,20 @@ impl PickerSession {
     }
 
     fn retain_supported_forms(&mut self) {
+        if self.shares_references() {
+            return;
+        }
         let forms = self.forms();
         for (_, details) in &mut self.added {
             details.form = details.form.filter(|form| forms.contains(form));
         }
+    }
+
+    pub(super) fn shares_references(&self) -> bool {
+        self.format()
+            .as_deref()
+            .and_then(outputs::find)
+            .is_some_and(|output| output.exports_records)
     }
 
     fn forms(&self) -> Vec<CitationForm> {
@@ -816,22 +853,91 @@ impl PickerSession {
     }
 
     fn remove_added(&mut self, item: &ItemRef) -> bool {
-        let Some(index) = self.added.iter().position(|(row, _)| row.id == *item) else {
+        let Some(edit) = self.take_added(item) else {
             return false;
         };
+        self.redo = None;
+        self.undo = Some(edit);
+        true
+    }
+
+    fn take_added(&mut self, item: &ItemRef) -> Option<PickerUndo> {
+        let index = self.added.iter().position(|(row, _)| row.id == *item)?;
         let (row, details) = self.added.remove(index);
         let name = row.first_author.clone().unwrap_or_else(|| row.title.clone());
         let text = word(self.language, "undo-removed", &[("reference", &name)]);
-        self.undo = Some(PickerUndo::Removal {
+        self.removal_notice = Some((Instant::now(), text));
+        Some(PickerUndo::Removal {
             index,
             entry: Box::new((row, details)),
+        })
+    }
+
+    /// Alternate text for the currently shown state. One bounded cache per
+    /// revision covers pointer and keyboard visits without issuing tickets.
+    pub fn format_preview(
+        &mut self,
+        engine: &Engine,
+        request: PickerFormatPreviewRequest,
+    ) -> Result<PickerFormatPreviewResult, EngineError> {
+        const CACHE_SIZE: usize = 48;
+        const MAX_CHARS: usize = 512;
+        let PickerFormatPreviewRequest { id, revision } = request;
+        let output = outputs::find(&id)
+            .filter(|output| !output.zotero_items)
+            .ok_or(ErrorCode::BadInput)?;
+        if self.revision != revision
+            || !self.opening.ready()
+            || self.scope.as_ref().is_some_and(|scope| scope.requires_bibliography)
+            || self.blocked()
+        {
+            return Ok(PickerFormatPreviewResult { text: None });
+        }
+        if let Some(text) = self.format_previews.get(&id) {
+            return Ok(PickerFormatPreviewResult { text: text.clone() });
+        }
+        let entries = self.pending();
+        let text = if entries.is_empty() {
+            None
+        } else if let Some((_, _, _, preview)) = self.rendered.as_ref().filter(|(_, format, _, _)| format == &id) {
+            preview.problem.is_none().then(|| preview.text.clone())
+        } else {
+            let mut draft = super::citation_draft(
+                entries.iter().map(|(row, details, _)| (row, details)),
+                &id,
+                self.keep_order && entries.len() > 1,
+            );
+            for item in &mut draft.items {
+                item.form = item.form.filter(|form| output.forms.contains(form));
+            }
+            let result = crate::citations::draft_request(draft)
+                .ok()
+                .and_then(|request| engine.cite(&request, &Cancellation::default()).ok());
+            result
+                .filter(|result| result.copy_content(entries.len()).is_some())
+                .map(|result| result.text)
+        };
+        let text = text.map(|mut text| {
+            if let Some((end, _)) = text
+                .char_indices()
+                .nth(MAX_CHARS - 1)
+                .filter(|(end, c)| end + c.len_utf8() < text.len())
+            {
+                text.truncate(end);
+                text.push('…');
+            }
+            text
         });
-        self.removal_notice = Some((Instant::now(), text));
-        true
+        if self.format_previews.len() >= CACHE_SIZE {
+            self.format_previews.clear();
+        }
+        self.format_previews.insert(id, text.clone());
+        Ok(PickerFormatPreviewResult { text })
     }
 
     pub(super) fn state(&mut self, engine: &Engine) -> PickerState {
         self.revision += 1;
+        self.format_previews.clear();
         let language = self.language;
         let (pending, citation_decided) = self.pending_decided();
         let entries: Vec<PickerEntry> = pending
@@ -1017,6 +1123,7 @@ impl PickerSession {
             entries: &entries,
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),
+            can_redo: self.redo.is_some(),
             resumed: self.resumed.is_some(),
             scope: self.scope.as_ref(),
             format: format.as_deref(),
@@ -1090,6 +1197,7 @@ impl PickerSession {
             keep_order,
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),
+            can_redo: self.redo.is_some(),
             format_scope: self.scope.clone(),
             format,
             format_held: self.held.is_some(),

@@ -653,6 +653,113 @@ fn a_format_used_once_drops_forms_it_cannot_write() {
 }
 
 #[test]
+fn format_preview_renders_the_highlight_and_draft_without_changing_the_delivery_ticket() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let request = |revision, id: &str| PickerFormatPreviewRequest {
+        id: id.into(),
+        revision,
+    };
+    let highlighted = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    let apa = picker
+        .format_preview(&engine, request(highlighted.revision, "apa"))
+        .unwrap();
+    assert_eq!(apa.text.as_deref(), Some("(Vale, 2024, p. 12)"));
+    assert_eq!(
+        picker
+            .format_preview(&engine, request(highlighted.revision, "apa"))
+            .unwrap()
+            .text,
+        apa.text
+    );
+    let shown = highlighted.preview.unwrap();
+    assert!(
+        engine
+            .citations()
+            .prepared(SessionId::PICKER, &shown.ticket, &shown.content_hash)
+            .is_ok()
+    );
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(
+        picker
+            .format_preview(&engine, request(highlighted.revision, "apa"))
+            .unwrap()
+            .text
+            .is_none()
+    );
+    let refs = picker
+        .format_preview(&engine, request(added.revision, "reading-list"))
+        .unwrap()
+        .text
+        .unwrap();
+    assert!(refs.contains("Imaginary lanterns") && !refs.contains("p. 12"), "{refs}");
+    let selected = act(&mut picker, &engine, json!({"intent":"use-format","id":"reading-list"}));
+    assert_eq!(selected.preview.unwrap().text, refs);
+    assert_eq!(selected.screen.bar_title, "Copy References");
+    assert_eq!(selected.citation[0].note.as_deref(), Some("p. 12"));
+    assert!(
+        picker
+            .format_preview(&engine, request(selected.revision, "made-up"))
+            .is_err()
+    );
+
+    let long = "invented ".repeat(65);
+    let state = act(&mut picker, &engine, json!({"intent":"use-format","id":"apa"}));
+    let item = &state.citation[0].row.id;
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","item":item,"details":{"prefix":long}}),
+    );
+    let capped = picker
+        .format_preview(&engine, request(state.revision, "apa"))
+        .unwrap()
+        .text
+        .unwrap();
+    assert_eq!(capped.chars().count(), 512);
+    assert!(capped.ends_with('…'));
+    assert!(state.preview.unwrap().text.len() > capped.len());
+}
+
+#[test]
+fn redo_repeats_the_last_citation_edit_and_a_new_edit_replaces_it() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    let first = act(&mut picker, &engine, json!({"intent":"add"}));
+    let item = &first.citation[0].row.id;
+    let undone = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert!(undone.can_redo && !undone.can_undo);
+    assert!(undone.citation.iter().all(|entry| !entry.added));
+    let action = undone
+        .screen
+        .actions
+        .iter()
+        .find(|action| action.id == PickerActionId::Redo)
+        .unwrap();
+    assert!(action.enabled);
+    assert_eq!(action.keys, crate::keys::defaults(PickerActionId::Redo, crate::SYSTEM));
+    let redone = act(&mut picker, &engine, json!({"intent":"redo"}));
+    assert!(redone.can_undo && !redone.can_redo);
+    assert_eq!(redone.citation[0].note.as_deref(), Some("p. 12"));
+    act(&mut picker, &engine, json!({"intent":"remove","item":item}));
+    act(&mut picker, &engine, json!({"intent":"undo"}));
+    let removed_again = act(&mut picker, &engine, json!({"intent":"redo"}));
+    assert!(removed_again.can_undo && !removed_again.can_redo);
+    assert!(matches!(removed_again.notice.unwrap().kind, PickerNoticeKind::Removal));
+    act(&mut picker, &engine, json!({"intent":"undo"}));
+    let edited = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","item":item,
+        "details":{"locator":{"term":"page","value":"13"}}}),
+    );
+    assert!(!edited.can_redo);
+    let unchanged = act(&mut picker, &engine, json!({"intent":"redo"}));
+    assert_eq!(unchanged.citation[0].note.as_deref(), Some("p. 13"));
+}
+
+#[test]
 fn a_book_without_a_venue_offers_each_byline_once() {
     let (_dir, engine) = two_books();
     let found = find(&engine, "bridges", &[], Language::English);

@@ -514,6 +514,8 @@ rows! {
         Act "picker/act": PickerIntent => PickerState { turn: Change }
         /// The session again, with the format scope its destination has now.
         Format "picker/format": PickerFormatRequest => PickerState { turn: Read }
+        /// Display the current citation in a format being considered.
+        FormatPreview "picker/format-preview": PickerFormatPreviewRequest => PickerFormatPreviewResult { turn: Read }
         /// Remember or forget the format for the captured destination.
         ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState { turn: Change }
         /// The citation forms of one reference in a preview.

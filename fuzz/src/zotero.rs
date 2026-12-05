@@ -33,11 +33,15 @@ impl Transport for Invented {
         if self.requests > 16 {
             return Err(TransportError::Unreachable);
         }
+        let collections = path.contains("/collections?");
         let body = if path.ends_with("format=versions") {
             self.versions.clone()
+        } else if collections {
+            b"[]".to_vec()
         } else {
             self.items.clone()
         };
+        let count = if collections { 0 } else { self.count };
         Ok(Response {
             status: 200,
             headers: vec![
@@ -45,7 +49,7 @@ impl Transport for Invented {
                 ("X-Zotero-Version".into(), "10.0".into()),
                 ("Zotero-Server-ID".into(), "invented".into()),
                 ("Last-Modified-Version".into(), self.version.to_string()),
-                ("Total-Results".into(), self.count.to_string()),
+                ("Total-Results".into(), count.to_string()),
             ],
             body,
         })

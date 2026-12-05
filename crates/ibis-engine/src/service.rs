@@ -1136,6 +1136,16 @@ impl Engine {
                 project_fields,
                 representations,
             )?,
+            OutputSpec::Preset { name } if name == crate::outputs::READING_LIST => self
+                .formatted(
+                    snapshot,
+                    request,
+                    cancel,
+                    resolved.formatted.as_ref().ok_or_else(|| error(ErrorCode::Internal))?,
+                    CitableFields::for_shared_file,
+                    CitationRepresentations::ReadingList,
+                )?
+                .plain_only(),
             OutputSpec::Preset { .. } => return Err(error(ErrorCode::Internal)),
         };
         cancel.check()?;
