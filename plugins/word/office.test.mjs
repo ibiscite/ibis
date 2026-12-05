@@ -339,6 +339,15 @@ test("Save applies every edited page together and leaves them alone when a swap 
 
 const apa = (word, command, values) => run(command, { style: "apa", ...values }, document(word.context), ibis);
 
+test("the pane's selected style starts a new document and preserves its Zotero style", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await run("insert", { style: "chicago-notes-bibliography", defaultStyle: true, key: "fen2023" }, doc, ibis);
+  await run("insert", { style: "apa", defaultStyle: true, key: "vale2024" }, doc, ibis);
+  assert.match(word.texts()[0], /^\[1\] Rowan Fen/);
+  assert.match(word.texts()[1], /^\[2\] Avery Vale/);
+});
+
 test("citations, a locator edit and a bibliography in Zotero's fields", async () => {
   const word = new Word();
   await apa(word, "insert", { key: "vale2024", page: "7" });

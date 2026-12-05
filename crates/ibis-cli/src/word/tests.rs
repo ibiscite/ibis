@@ -24,6 +24,25 @@ fn word_pane_serves_the_manifest_icons_and_refusal_marks() {
 }
 
 #[test]
+fn word_serves_fluent_modules_and_licences_from_the_pane_origin() {
+    let engine = Engine::new().unwrap().without_file_watches();
+    let assets = [
+        ("web-components.min.js", "text/javascript; charset=utf-8"),
+        ("fluent-themes.mjs", "text/javascript; charset=utf-8"),
+        ("LICENSE-fluent-web-components.txt", "text/plain; charset=utf-8"),
+        ("NOTICE-fluent-web-components.txt", "text/plain; charset=utf-8"),
+        ("LICENSE-fluent-tokens.txt", "text/plain; charset=utf-8"),
+        ("LICENSE-fluent-system-icons.txt", "text/plain; charset=utf-8"),
+    ];
+    for (name, expected_type) in assets {
+        let request = format!("GET /vendor/{name} HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n");
+        let (content_type, body) = response(&mut request.as_bytes(), PORT, &engine).ok().flatten().unwrap();
+        assert_eq!(content_type, expected_type, "{name}");
+        assert!(!body.is_empty(), "{name}");
+    }
+}
+
+#[test]
 fn word_https_checks_requests_before_calling_the_engine() {
     let directory = tempfile::tempdir().unwrap();
     let (cert, key) = certificate::generate().unwrap();
