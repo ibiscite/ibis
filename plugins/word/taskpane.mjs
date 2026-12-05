@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { citations, citeClues, findClues, run } from "./client.mjs";
+import { citations, citeClues, documentStyle, findClues, run } from "./client.mjs";
 import { document as wordDocument } from "./office.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
@@ -20,7 +20,8 @@ const words = {
   page: "Page",
   pageFor: (title) => `Page for ${title}`,
   style: "Citation Style",
-  styleForNew: "Citation style for a new document",
+  styleForNew: "Citation style",
+  restyled: (title) => `The document now uses ${title}.`,
   insert: "Insert Citation",
   citations: "Citations",
   read: "Refresh",
@@ -245,7 +246,9 @@ export function mountPane(page, office, word, host, platform) {
     }
   }).catch(() => {
     // The field still accepts a style ID when the catalogue is unavailable.
-  });
+  }).finally(() => readStyle().catch(() => {
+    // Word may not be ready yet; the next list of citations reads it.
+  }));
 
   function tell(message, tone = "info") {
     if (message) {
@@ -430,6 +433,37 @@ export function mountPane(page, office, word, host, platform) {
     report(result);
   }
 
+  // The style menu shows the document's own style, and choosing another one
+  // restyles the document. A document with no citations yet takes the
+  // chosen style with its first one.
+  let shownStyle = null;
+  function showStyle(id) {
+    shownStyle = id;
+    if (!id) return;
+    const match = style.options.find(({ freeform, value }) => !freeform && value === id);
+    const option = match ?? style.querySelector("fluent-option[freeform]");
+    if (!match) {
+      option.value = id;
+      option.textContent = id;
+    }
+    option.selected = true;
+    style.control.value = option.text;
+  }
+  async function readStyle() {
+    showStyle(await withWord(documentStyle));
+  }
+  style.addEventListener("change", () => {
+    const chosen = newStyle();
+    if (!shownStyle || chosen === shownStyle) return;
+    void perform(style, async () => {
+      const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
+      await listCitations();
+      shownStyle = chosen;
+      report(result);
+      if (!result.changed.length) tell(words.restyled(style.control.value), "success");
+    });
+  });
+
   const insert = get("insert");
   const add = get("insert-form");
   const results = get("results");
@@ -567,6 +601,7 @@ export function mountPane(page, office, word, host, platform) {
 
   async function listCitations() {
     const listed = await withWord(citations);
+    await readStyle();
     closeEditor?.();
     const rows = listed.map((citation, index) => {
       const row = element("li", "citation");

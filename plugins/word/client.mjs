@@ -155,6 +155,13 @@ function page(value) {
 }
 
 /** The citation list and the identities the pane may edit. */
+/** The CSL style ID the document's Zotero preferences name, or null for a document without one. */
+export async function documentStyle(doc) {
+  const { prefs } = await doc.read();
+  const id = /<style\s[^>]*\bid="([^"]+)"/.exec(prefs ?? "")?.[1];
+  return id ? id.replace(/^https?:\/\/www\.zotero\.org\/styles\//, "") : null;
+}
+
 export async function citations(doc) {
   const { fields } = await doc.read();
   return fields.filter(({ code }) => code.trimStart().startsWith("ADDIN ZOTERO_ITEM CSL_CITATION "))
