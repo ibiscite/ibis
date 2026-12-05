@@ -584,6 +584,8 @@ internal static partial class SettingsDeclaration {
             ["pasteCtrlHeld"] = "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
             ["pasteVHeld"] = "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
             ["pasteCtrlAndVHeld"] = "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
+            ["searchFromScreen"] = "Search from Screen…",
+            ["snipNoText"] = "No text found in the snip.",
         },
     };
 }

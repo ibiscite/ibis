@@ -999,6 +999,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "toml",
+ "toml_edit",
  "unic-langid",
  "unicode-normalization",
  "winsafe",
@@ -2469,6 +2470,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

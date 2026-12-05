@@ -450,6 +450,8 @@ pub enum PickerIntent {
     },
     /// Tab: what is typed and highlighted joins the citation, and the field clears.
     Add,
+    /// Add the Zotero highlight's reference and page using the card's format.
+    CiteHighlight,
     /// Add a listed reference, or remove it if it is already in the citation.
     Toggle {
         item: ItemRef,
@@ -498,6 +500,16 @@ pub enum PickerIntent {
     StartOver,
 }
 
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerHighlight {
+    pub item: ItemRef,
+    pub title: String,
+    pub page: Option<String>,
+    pub excerpt: String,
+    pub citation: Option<String>,
+    pub action_label: String,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerState {
     /// Rises with every reply, so a shell can drop one that arrives late.
@@ -509,6 +521,9 @@ pub struct PickerState {
     pub sections: Vec<PickerSection>,
     pub count_label: Option<String>,
     pub highlight: Option<ItemRef>,
+    pub zotero_highlight: Option<PickerHighlight>,
+    /// The opening started a highlight read that can appear in a later state.
+    pub zotero_highlight_pending: bool,
     /// How the typed text was read, such as "Page 417 · “see” before".
     pub reads_as: Option<String>,
     /// The citation Return delivers, in order.

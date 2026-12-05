@@ -1,5 +1,6 @@
 //! An executable's stdout can fail while stdin remains open. The process can
 //! leave an OS stdin read behind after the framed server has shut down.
+use ibis_core::contract::ExitCode;
 use std::{
     ffi::OsString,
     io::{self, BufReader, Cursor, Read, Write},
@@ -10,7 +11,7 @@ use std::{
 const CHUNK_BYTES: usize = 8 * 1024;
 type Chunk = io::Result<Vec<u8>>;
 
-pub fn run(arguments: Vec<OsString>, stdout: io::Stdout, mode: ibis::OutputMode) -> u8 {
+pub fn run(arguments: Vec<OsString>, stdout: impl Write + Send, mode: ibis::OutputMode) -> u8 {
     let (request_read, read_requests) = mpsc::sync_channel(1);
     // Stdin sends one chunk per request. A second slot lets the writer
     // report an output failure even with a chunk already waiting.
@@ -21,7 +22,7 @@ pub fn run(arguments: Vec<OsString>, stdout: io::Stdout, mode: ibis::OutputMode)
         .spawn(move || copy_stdin(read_requests, input))
         .is_err()
     {
-        return 70;
+        return ExitCode::Internal.value();
     }
     let reader = BufReader::new(Input {
         request_read,
@@ -79,12 +80,12 @@ impl Read for Input {
     }
 }
 
-struct Output {
-    stdout: io::Stdout,
+struct Output<W> {
+    stdout: W,
     sender: SyncSender<Chunk>,
 }
 
-impl Output {
+impl<W> Output<W> {
     fn observe<T>(&self, result: io::Result<T>) -> io::Result<T> {
         if result
             .as_ref()
@@ -96,7 +97,7 @@ impl Output {
     }
 }
 
-impl Write for Output {
+impl<W: Write> Write for Output<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let result = self.stdout.write(bytes);
         self.observe(result)

@@ -171,7 +171,7 @@ fn change_during_staging(link: bool) {
             }
         }
     })));
-    let result = edit_json(&path, "mcpServers", Some(entry(false, COMMAND)));
+    let result = edit_json(&path, "mcpServers", Some(entry(false, false, COMMAND)));
     assert!(result.is_err(), "a concurrent change must abort: {result:?}");
     assert_eq!(fs::read_to_string(&path).unwrap(), changed);
     assert_eq!(fs::symlink_metadata(&path).unwrap().is_symlink(), link);
@@ -226,17 +226,14 @@ fn an_entry_with_settings_of_its_own_is_never_removed() {
 }
 
 #[test]
-fn every_supported_app_is_listed_found_first_with_manual_steps_and_a_replacement_diff() {
+fn every_supported_app_is_listed_found_first_with_a_replacement_diff() {
     let home = AgentHome::new().unwrap();
     fs::create_dir_all(home.root.join(".cursor")).unwrap();
     let apps = list(&home);
-    assert_eq!(apps.len(), 9);
+    assert_eq!(apps.len(), 8);
     assert_eq!(apps[0].id, "cursor");
     assert!(apps[0].found);
     assert!(apps[1..].iter().all(|app| !app.found));
-    let manual = apps.iter().find(|app| app.id == "chatgpt").unwrap();
-    assert_eq!(manual.state, AgentAppState::ByHand);
-    assert!(manual.detail.contains("Add server"));
     let path = home.root.join(".cursor/mcp.json");
     fs::write(path, r#"{"mcpServers":{"ibis":{"command":"other"}}}"#).unwrap();
     let app = list(&home).remove(0);
@@ -269,12 +266,23 @@ fn the_store_copy_names_its_own_alias_in_every_connection() {
     let alias_text = alias.to_string_lossy().into_owned();
     for id in ["vscode", "cursor", "claude-desktop"] {
         let client = CLIENTS.iter().find(|client| client.id == id).unwrap();
-        let Store::Json { file, key, typed, .. } = client.store else {
+        let Store::Json {
+            file,
+            key,
+            typed,
+            every_tool,
+            ..
+        } = client.store
+        else {
             panic!("JSON client")
         };
         let path = file(&home).unwrap();
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, format!("{{\"{key}\":{{\"ibis\":{}}}}}", entry(typed, COMMAND))).unwrap();
+        fs::write(
+            &path,
+            format!("{{\"{key}\":{{\"ibis\":{}}}}}", entry(typed, every_tool, COMMAND)),
+        )
+        .unwrap();
         let app = plan(&home, &[id]).remove(0);
         assert_eq!(app.state, AgentAppState::Stale, "{id}");
         assert_eq!(
@@ -286,24 +294,117 @@ fn the_store_copy_names_its_own_alias_in_every_connection() {
         assert_eq!(written[key]["ibis"]["command"], alias_text.as_str(), "{id}");
         assert_eq!(plan(&home, &[id]).remove(0).state, AgentAppState::Connected, "{id}");
     }
-    let Store::Program { add, .. } = CLIENTS.iter().find(|client| client.id == "codex").unwrap().store else {
-        panic!("program client")
-    };
+    let codex = plan(&home, &["codex"]).remove(0);
+    assert_eq!(codex.connect(&home, true, false, false).outcome, Outcome::Connected);
+    let written: toml::Table = fs::read_to_string(home.root.join(".codex").join("config.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
     assert_eq!(
-        add_args(add, &alias_text),
-        [
-            "mcp",
-            "add",
-            "ibis",
-            "--",
-            alias_text.as_str(),
-            "mcp",
-            "--app-libraries"
-        ]
+        written["mcp_servers"]["ibis"]["command"].as_str(),
+        Some(alias_text.as_str())
     );
     home.ibis = Some(IbisCommand::Installed(alias.clone()));
     assert_eq!(
         command(CLIENTS.iter().find(|client| client.id == "vscode").unwrap(), &home),
         COMMAND
     );
+}
+
+/// Codex, its IDE extension and the ChatGPT desktop app share one
+/// config.toml: setup adds one table, keeping comments and other servers, and
+/// shows it first.
+#[test]
+fn codex_and_chatgpt_share_one_config_edited_in_place() {
+    let home = AgentHome::new().unwrap();
+    let path = home.root.join(".codex").join("config.toml");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let original = "# invented settings\nmodel = \"invented\"\n\n[mcp_servers.other]\ncommand = \"invented\" # kept\n";
+    fs::write(&path, original).unwrap();
+    let app = plan(&home, &["codex"]).remove(0);
+    assert!(app.found);
+    let shown = app.connect(&home, false, true, false);
+    assert_eq!(shown.outcome, Outcome::WouldConnect);
+    assert!(
+        shown
+            .detail
+            .ends_with("config.toml:\n[mcp_servers.ibis]\ncommand = \"ibis\"\nargs = [\"mcp\", \"--app-libraries\"]"),
+        "{}",
+        shown.detail
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    assert_eq!(app.connect(&home, true, false, false).outcome, Outcome::Connected);
+    let written = fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        written,
+        format!("{original}\n[mcp_servers.ibis]\ncommand = \"ibis\"\nargs = [\"mcp\", \"--app-libraries\"]\n")
+    );
+    assert_eq!(plan(&home, &["codex"]).remove(0).state, AgentAppState::Connected);
+    assert_eq!(
+        plan(&home, &["codex"]).remove(0).disconnect(&home, true, false).outcome,
+        Outcome::Removed
+    );
+    let left = fs::read_to_string(&path).unwrap();
+    assert!(
+        left.starts_with("# invented settings") && left.contains("command = \"invented\" # kept"),
+        "{left}"
+    );
+    assert!(!left.contains("ibis"), "{left}");
+    // A ChatGPT desktop install alone is found, and an empty file is fine.
+    let home = AgentHome::new().unwrap();
+    fs::create_dir_all(home.config.clone().unwrap().join("ChatGPT")).unwrap();
+    let app = plan(&home, &[]).into_iter().find(|app| app.id == "codex").unwrap();
+    assert_eq!(app.connect(&home, true, false, false).outcome, Outcome::Connected);
+    assert_eq!(
+        fs::read_to_string(home.root.join(".codex").join("config.toml")).unwrap(),
+        "[mcp_servers.ibis]\ncommand = \"ibis\"\nargs = [\"mcp\", \"--app-libraries\"]\n"
+    );
+}
+
+/// An inline `mcp_servers` map stays inline, and Windows line endings stay
+/// Windows line endings.
+#[test]
+fn codex_inline_servers_and_crlf_files_keep_their_form() {
+    let home = AgentHome::new().unwrap();
+    let path = home.root.join(".codex").join("config.toml");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "mcp_servers = { other = { command = \"invented\" } }\n").unwrap();
+    let app = plan(&home, &["codex"]).remove(0);
+    assert_eq!(app.connect(&home, true, false, false).outcome, Outcome::Connected);
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(
+        written.starts_with("mcp_servers = { other = { command = \"invented\" }")
+            && written.contains("ibis = { command = \"ibis\", args = [\"mcp\", \"--app-libraries\"] } }\n"),
+        "{written}"
+    );
+    assert_eq!(plan(&home, &["codex"]).remove(0).state, AgentAppState::Connected);
+    assert_eq!(
+        plan(&home, &["codex"]).remove(0).disconnect(&home, true, false).outcome,
+        Outcome::Removed
+    );
+    assert!(!fs::read_to_string(&path).unwrap().contains("ibis"));
+
+    let original = "# invented\r\nmodel = \"\"\"\r\ntwo\r\nlines\"\"\"\r\n";
+    fs::write(&path, original).unwrap();
+    let app = plan(&home, &["codex"]).remove(0);
+    assert_eq!(app.connect(&home, true, false, false).outcome, Outcome::Connected);
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(written.starts_with(original), "{written:?}");
+    assert!(!written.replace("\r\n", "").contains('\n'), "{written:?}");
+}
+
+/// Copilot in VS Code reads the portable file, with every tool on.
+#[test]
+fn vs_code_gets_the_copilot_file_with_every_tool() {
+    let home = AgentHome::new().unwrap();
+    fs::create_dir_all(home.config.clone().unwrap().join("Code").join("User")).unwrap();
+    let app = plan(&home, &[]).into_iter().find(|app| app.id == "vscode").unwrap();
+    assert_eq!(app.connect(&home, true, false, false).outcome, Outcome::Connected);
+    let written: Value =
+        serde_json::from_str(&fs::read_to_string(home.root.join(".copilot").join("mcp-config.json")).unwrap()).unwrap();
+    assert_eq!(
+        written,
+        json!({"mcpServers":{"ibis":{"type":"stdio","command":"ibis","args":ARGS,"tools":["*"]}}})
+    );
+    assert_eq!(plan(&home, &["vscode"]).remove(0).state, AgentAppState::Connected);
 }

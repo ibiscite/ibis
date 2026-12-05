@@ -671,11 +671,30 @@ struct PickerFormsRequest: Codable, Hashable, Sendable {
     }
 }
 
+struct PickerHighlight: Codable, Hashable, Sendable {
+    let actionLabel: String
+    let citation: String?
+    let excerpt: String
+    let item: ItemRef
+    let page: String?
+    let title: String
+
+    enum CodingKeys: String, CodingKey {
+        case actionLabel = "action_label"
+        case citation = "citation"
+        case excerpt = "excerpt"
+        case item = "item"
+        case page = "page"
+        case title = "title"
+    }
+}
+
 enum PickerIntent: Encodable, Hashable, Sendable {
     case type(query: String)
     case highlight(item: ItemRef)
     case move(step: Int64)
     case add
+    case citeHighlight
     case toggle(item: ItemRef)
     case remove(item: ItemRef)
     case reorder(item: ItemRef, step: Int64)
@@ -721,6 +740,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode(step, forKey: .step)
         case .add:
             try container.encode("add", forKey: .intent)
+        case .citeHighlight:
+            try container.encode("cite-highlight", forKey: .intent)
         case let .toggle(item):
             try container.encode("toggle", forKey: .intent)
             try container.encode(item, forKey: .item)
@@ -1105,6 +1126,8 @@ struct PickerState: Codable, Hashable, Sendable {
     let screen: PickerScreen
     let sections: [PickerSection]
     let status: [PickerStatus]
+    let zoteroHighlight: PickerHighlight?
+    let zoteroHighlightPending: Bool
 
     enum CodingKeys: String, CodingKey {
         case canKeepOrder = "can_keep_order"
@@ -1127,6 +1150,8 @@ struct PickerState: Codable, Hashable, Sendable {
         case screen = "screen"
         case sections = "sections"
         case status = "status"
+        case zoteroHighlight = "zotero_highlight"
+        case zoteroHighlightPending = "zotero_highlight_pending"
     }
 }
 
