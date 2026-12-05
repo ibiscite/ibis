@@ -29,8 +29,8 @@ test("retains bot and GitHub Revert handling", () => {
   assert.ok(lint({ title: 'Revert "fix: x"', branch: "fix/11-notes" }).errors.length > 0);
 });
 
-test("body, files, forks and ordinary branch names have no rules", () => {
+test("body, forks and ordinary branch names have no rules", () => {
   for (const body of [null, "", "Requested by someone\n## Paused here\nTest changes: removed", "x".repeat(10000)]) {
-    assert.deepEqual(lint({ title: "fix: keep entries", body, branch: "anything", fork: true, files: [{ filename: "tests/example.rs", patch: "-assert!(false);" }] }), clean);
+    assert.deepEqual(lint({ title: "fix: keep entries", body, branch: "anything", fork: true }), clean);
   }
 });

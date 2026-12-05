@@ -5,8 +5,7 @@ import SwiftUI
 /// on the system's glass. It never takes the keyboard, so typing goes on.
 @MainActor
 final class PeekPanel: NSPanel {
-    private let host = NSHostingView(rootView: PeekView(row: nil))
-    private var row: PickerRow?
+    private let host = NSHostingView<PeekView?>(rootView: nil)
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 320, height: 200),
@@ -25,79 +24,66 @@ final class PeekPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
 
+    func hide() {
+        orderOut(nil)
+        host.rootView = nil
+    }
+
     /// Shows `row` on the picker's display, or hides Peek when `row` is nil.
-    func show(_ row: PickerRow?, beside picker: NSRect) {
+    func show(_ row: PickerRow?, beside picker: NSRect, grid: PickerGrid, visibleFrame: (NSScreen) -> NSRect) {
         guard let row else {
-            self.row = nil
-            orderOut(nil)
+            if host.rootView != nil { hide() }
             return
-        }
-        if row != self.row {
-            self.row = row
-            host.rootView = PeekView(row: row)
         }
         let center = CGPoint(x: picker.midX, y: picker.midY)
         let display = NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
-        let area = display?.visibleFrame ?? picker
-        setFrame(Self.placement(size: host.fittingSize, beside: picker, within: area), display: true)
+        let area = display.map(visibleFrame) ?? picker
+        let width = min(300 * grid.s + 2 * grid.edge, area.width)
+        let current = host.rootView
+        if row != current?.row || grid.s != current?.grid.s || width != current?.width {
+            host.rootView = PeekView(row: row, grid: grid, width: width)
+        }
+        let frame = PanelPlacement.beside(size: host.fittingSize, anchor: picker, within: area,
+                                         direction: NSApp.userInterfaceLayoutDirection)
+        setFrame(frame, display: true)
         orderFront(nil)
-    }
-
-    nonisolated static func placement(size: CGSize, beside picker: CGRect, within area: CGRect) -> CGRect {
-        let gap: CGFloat = 10
-        let width = min(size.width, area.width)
-        let height = min(size.height, area.height)
-        let besideY = min(max(picker.maxY - height, area.minY), area.maxY - height)
-        let centeredX = min(max(picker.midX - width / 2, area.minX), area.maxX - width)
-        let candidates = [
-            CGRect(x: picker.maxX + gap, y: besideY, width: width, height: height),
-            CGRect(x: picker.minX - gap - width, y: besideY, width: width, height: height),
-            CGRect(x: centeredX, y: picker.minY - gap - height, width: width, height: height),
-            CGRect(x: centeredX, y: picker.maxY + gap, width: width, height: height),
-        ]
-        if let frame = candidates.first(where: { area.contains($0) }) { return frame }
-
-        // If there is room nowhere around the picker, use the edge with more room beside it.
-        let right = area.maxX - picker.maxX
-        let left = picker.minX - area.minX
-        let edge = right >= left ? area.maxX - width : area.minX
-        return CGRect(x: edge, y: besideY, width: width, height: height)
     }
 }
 
 private struct PeekView: View {
-    let row: PickerRow?
+    let row: PickerRow
+    let grid: PickerGrid
+    let width: CGFloat
 
     var body: some View {
-        if let row {
-            VStack(alignment: .leading, spacing: 8) {
-                Label(row.kindLabel, systemImage: row.kind.symbol)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(row.title ?? PickerWords.text(.untitled))
-                    .font(.title3.weight(.semibold))
+        VStack(alignment: .leading, spacing: grid.rowInset) {
+            Label(row.kindLabel, systemImage: row.kind.symbol)
+                .pickerText(.heading, grid)
+            Text(row.title)
+                .pickerText(.panelTitle, grid)
+                .fixedSize(horizontal: false, vertical: true)
+            if !row.authors.isEmpty {
+                Text(row.authors.joined(separator: ", "))
                     .fixedSize(horizontal: false, vertical: true)
-                if !row.authors.isEmpty {
-                    Text(row.authors.joined(separator: ", "))
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(spacing: 6) {
-                    if let journal = row.journal { Text(journal).italic() }
-                    Text(row.year ?? PickerWords.text(.noDate))
-                }
-                .foregroundStyle(.secondary)
-                if let key = row.citationKey {
-                    Text(key)
-                        .font(.callout.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .padding(.top, 2)
-                }
             }
-            .frame(width: 300, alignment: .leading)
-            .padding(18)
-            .accessibilityElement(children: .combine)
+            if row.journal != nil || row.year != nil {
+                HStack(spacing: 6 * grid.s) {
+                    if let journal = row.journal { Text(journal).italic() }
+                    if let year = row.year { Text(year) }
+                }
+                .pickerText(.quiet, grid)
+            }
+            if let key = row.citationKey {
+                Text(key)
+                    .pickerText(.quiet, grid)
+                    .monospaced()
+                    .textSelection(.enabled)
+                    .padding(.top, 2 * grid.s)
+            }
         }
+        .pickerText(.body, grid)
+        .padding(grid.edge)
+        .frame(width: width, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }

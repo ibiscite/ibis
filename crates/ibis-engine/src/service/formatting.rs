@@ -3,7 +3,7 @@ use super::{Engine, StylesResult, error};
 use crate::request::StylesRequest;
 use ibis_core::citable::FieldProjection;
 use ibis_core::contract::*;
-use ibis_csl::{CancellationToken, FormatError};
+use ibis_csl::{CancellationToken, CitationRepresentations, FormatError};
 use ibis_os::sync::MutexExt;
 use std::{
     collections::BTreeMap,
@@ -126,11 +126,18 @@ impl Engine {
         cancel: &Cancellation,
         output: &ibis_csl::ResolvedOutput,
         project_fields: FieldProjection,
+        representations: CitationRepresentations,
     ) -> Result<CitationResult, EngineError> {
         cancel.check()?;
         let formatter = self.formatting.formatter()?;
         let task = formatter
-            .submit_resolved(snapshot.clone(), request.clone(), output, project_fields)
+            .submit_resolved(
+                snapshot.clone(),
+                request.clone(),
+                output,
+                project_fields,
+                representations,
+            )
             .map_err(formatter_error)?;
         let _registration = cancel.track(task.cancellation())?;
         let result = task.wait();

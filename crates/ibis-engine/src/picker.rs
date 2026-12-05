@@ -1,148 +1,95 @@
 //! Projections for the native picker. The shell measures and presents them.
-use crate::catalogue::{self, Audience, Language};
+use crate::catalogue::{self, Audience};
 use crate::citations::{SessionError, SessionId};
 use crate::{Cancellation, Engine, health, outputs, recents, settings};
+use ibis_core::contract::picker::*;
+use ibis_core::contract::settings as settings_contract;
 use ibis_core::contract::*;
 use ibis_core::destination::{AppId, Decision, PastePermission, System, Target, decide};
-use ibis_core::summary::Author;
-use ibis_sources::LibraryKind;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use ibis_core::model::strip_markup;
+use ibis_core::summary::{Author, full_date_text, website_host};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+mod actions;
+pub mod connection;
 mod draft;
 mod format_scope;
+mod practice;
 mod session;
 mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
-pub use format_scope::{PickerChangeFormatRequest, PickerFormatScope};
-pub use session::{PickerDetails, PickerEntry, PickerIntent, PickerSession, PickerState};
+pub use format_scope::{change_format, read_format, scope_is_current};
+pub use practice::PickerPractice;
+pub use session::{NoticeMemory, PickerSession};
 pub use words::shell_words;
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerCapturePolicyRequest {
-    pub app: String,
-    pub identity: Option<String>,
-}
-
-impl PickerCapturePolicyRequest {
-    /// Read policy before the shell takes focus. Only the bundle identifier
-    /// and a digest of the verified program location travel to the daemon.
-    pub fn answer(&self, settings: &Path) -> Result<crate::grants::PasteChoice, EngineError> {
-        if self.app.is_empty() || self.app.chars().any(char::is_control) {
-            return Err(ErrorCode::BadInput.into());
-        }
-        let app = AppId {
-            system: System::Macos,
-            id: self.app.clone(),
-        };
-        crate::grants::paste_choice(settings, &app, self.identity.as_deref())
-            .ok_or_else(|| ErrorCode::SourceUnavailable.into())
+fn native_destination(id: &str) -> AppId {
+    AppId {
+        system: crate::SYSTEM,
+        id: id.to_owned(),
     }
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerOpenRequest {
-    pub file: Option<String>,
-    pub app: Option<String>,
-    /// A digest of the program proved by the native capture.
-    pub identity: Option<String>,
-    pub site: Option<String>,
-    pub language: Language,
-    #[serde(default)]
-    pub reload: bool,
-    /// Continue an existing opening, including recovery on a new connection.
-    /// A regular summon can resume a recently dismissed picker.
-    #[serde(default)]
-    pub resume: bool,
-}
-
-impl PickerOpenRequest {
-    pub fn library(&self, path: &Path) -> Result<Option<settings::LibrarySetting>, EngineError> {
-        let library = self
-            .file
-            .as_ref()
-            .map(|file| settings::LibrarySetting::Bibtex(PathBuf::from(file)))
-            .or_else(|| settings::load(path).cites().ok()?.portable.library.clone());
-        if matches!(&library, Some(settings::LibrarySetting::Bibtex(file)) if !file.is_absolute()) {
-            return Err(ErrorCode::BadInput.into());
-        }
-        Ok(library)
+/// Read policy before the shell takes focus. Only the app identifier
+/// and a digest of the verified program location travel to the daemon.
+pub fn capture_policy(request: &PickerCapturePolicyRequest, settings: &Path) -> Result<PasteChoice, EngineError> {
+    if request.app.is_empty() || request.app.chars().any(char::is_control) {
+        return Err(ErrorCode::BadInput.into());
     }
+    let app = native_destination(&request.app);
+    crate::grants::paste_choice(settings, &app, request.identity.as_deref())
+        .ok_or_else(|| ErrorCode::SourceUnavailable.into())
+}
 
-    pub fn destination(&self) -> Option<AppId> {
-        self.app.as_ref().filter(|id| !id.is_empty()).map(|id| AppId {
-            system: System::Macos,
-            id: id.clone(),
-        })
+/// The library an opening reads: the file it names, else the saved one.
+pub fn open_library_setting(
+    request: &PickerOpenRequest,
+    path: &Path,
+) -> Result<Option<settings::LibrarySetting>, EngineError> {
+    let library = request
+        .file
+        .as_ref()
+        .map(|file| settings::LibrarySetting::Bibtex(PathBuf::from(file)))
+        .or_else(|| settings::load(path).cites().ok()?.portable.library.clone());
+    if matches!(&library, Some(settings::LibrarySetting::Bibtex(file)) if !file.is_absolute()) {
+        return Err(ErrorCode::BadInput.into());
     }
+    Ok(library)
+}
 
-    pub fn site(&self) -> Option<AppId> {
-        let shown = self.site.as_deref()?;
-        self.destination()
-            .as_ref()
-            .filter(|app| ibis_core::destination::is_browser(app))?;
-        ibis_core::destination::site(shown).filter(|site| site.id == shown)
+/// The app an opening delivers to.
+pub fn open_destination(request: &PickerOpenRequest) -> Option<AppId> {
+    request
+        .app
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .map(native_destination)
+}
+
+/// The website an opening delivers to, when its app is a browser.
+pub fn open_site(request: &PickerOpenRequest) -> Option<AppId> {
+    let shown = request.site.as_deref()?;
+    open_destination(request)
+        .as_ref()
+        .filter(|app| ibis_core::destination::is_browser(app))?;
+    ibis_core::destination::site(shown).filter(|site| site.id == shown)
+}
+
+/// Load the same source for a picker opening or a proposed settings choice.
+pub fn open_library(
+    engine: &Engine,
+    source: &settings::LibrarySetting,
+    reload: bool,
+    cancel: &Cancellation,
+) -> Result<(), EngineError> {
+    use settings::LibrarySetting;
+    match source {
+        LibrarySetting::Bibtex(path) => engine.open_file_id(path, cancel).map(|_| ()),
+        LibrarySetting::Zotero(libraries) => engine
+            .prepare_zotero_reload(reload, Some(libraries.libraries()), None, cancel)
+            .and_then(|prepared| engine.accept_zotero_reload(prepared)),
     }
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct PickerOpenResult {
-    pub library: Option<PickerLibrary>,
-    pub status: Vec<PickerStatus>,
-    pub format_scope: PickerFormatScope,
-    pub formats: Vec<PickerFormat>,
-    pub forms: Vec<PickerForm>,
-    pub locators: Vec<PickerLocator>,
-    pub library_extensions: Vec<String>,
-    pub paste_enabled: bool,
-    pub appearance: settings::Appearance,
-    pub density: settings::Density,
-    pub larger_text: bool,
-    pub search_glyph: settings::SearchGlyph,
-    /// The session as it opens, drawn before the first key.
-    pub state: PickerState,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct PickerLibrary {
-    pub name: String,
-    pub kind: LibraryKind,
-    pub condition: PickerLibraryCondition,
-    pub file: Option<String>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerLibraryCondition {
-    Ready,
-    Missing,
-    Unreadable,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct PickerFormat {
-    pub id: String,
-    pub name: String,
-    pub forms: Vec<CitationForm>,
-    /// A style can use the writer's order instead of its own.
-    pub can_keep_order: bool,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct PickerForm {
-    pub form: CitationForm,
-    pub name: String,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct PickerLocator {
-    pub term: LocatorTerm,
-    pub name: String,
-    pub short_name: String,
 }
 
 pub fn open_result(
@@ -152,7 +99,7 @@ pub fn open_result(
     source: Option<&settings::LibrarySetting>,
     error: Option<EngineError>,
     language: Language,
-    session: impl FnOnce(&PickerFormatScope, bool) -> PickerState,
+    session: impl FnOnce(&PickerFormatScope, PickerOpening) -> PickerState,
 ) -> PickerOpenResult {
     use settings::LibrarySetting;
     let loaded = settings::load(path);
@@ -182,33 +129,74 @@ pub fn open_result(
             file,
         }
     });
-    let status = error
-        .into_iter()
-        .zip(&library)
-        .map(|(error, library)| {
-            let (text, fix) = if library.condition == PickerLibraryCondition::Missing {
+    let problem = library.as_ref().and_then(|library| {
+        let (cause, message, fix) = match library.condition {
+            PickerLibraryCondition::Ready => return None,
+            PickerLibraryCondition::Missing => (
+                PickerProblemKind::LibraryMissing,
+                "picker-native-library-missing",
+                PickerFix::LocateLibrary,
+            ),
+            // Zotero runs without sharing: the fix is in Zotero itself.
+            PickerLibraryCondition::Unreadable
+                if error.is_some_and(|error| error.reason == Some(ErrorReason::ZoteroSharingOff)) =>
+            {
                 (
-                    word(language, "picker-native-library-missing", &[("name", &library.name)]),
-                    PickerFix::LocateLibrary,
+                    PickerProblemKind::LibraryUnreadable,
+                    "picker-native-library-unreadable",
+                    PickerFix::OpenZotero,
                 )
-            } else {
-                (problem_text(language, &error.into()), PickerFix::ChooseLibrary)
-            };
-            PickerStatus {
-                kind: PickerStatusKind::Library,
-                text,
-                fix: Some(fix),
-                item: None,
             }
-        })
-        .collect();
-    let format_scope = PickerFormatScope::for_destination(settings, app, site);
-    let ready = library
-        .as_ref()
-        .is_some_and(|library| library.condition == PickerLibraryCondition::Ready);
-    let state = session(&format_scope, ready);
+            PickerLibraryCondition::Unreadable => (
+                PickerProblemKind::LibraryUnreadable,
+                "picker-native-library-unreadable",
+                PickerFix::ChooseLibrary,
+            ),
+        };
+        Some(problem_status(
+            language,
+            cause,
+            message,
+            Some(("name", &library.name)),
+            Some(fix),
+            None,
+        ))
+    });
+    let problem_detail = error.zip(source).and_then(|(error, source)| {
+        if library.as_ref()?.condition != PickerLibraryCondition::Unreadable {
+            return None;
+        }
+        // Zotero runs without sharing: name the one setting that lets Ibis read it.
+        if matches!(source, LibrarySetting::Zotero(_)) && error.reason == Some(ErrorReason::ZoteroSharingOff) {
+            return Some(word(language, "picker-native-zotero-sharing-off", &[]));
+        }
+        let load = match source {
+            LibrarySetting::Bibtex(_) => crate::library::LoadError::File(error),
+            LibrarySetting::Zotero(_) => crate::library::LoadError::Zotero(error),
+        };
+        let reason = word(language, load.message_id(), &[]);
+        let mut chars = reason.chars();
+        let first = chars.next()?;
+        let sentence = format!("{}{}", first.to_uppercase(), chars.as_str());
+        Some(word(
+            language,
+            "picker-native-library-unreadable-detail",
+            &[("reason", sentence.trim_end_matches('.'))],
+        ))
+    });
+    let format_scope = format_scope::for_destination(settings, app, site);
+    let state = session(
+        &format_scope,
+        PickerOpening {
+            library: library.clone(),
+            problem: problem.clone(),
+            problem_detail,
+            target_app: app.map(|app| app.id.clone()),
+        },
+    );
+    let status = problem.into_iter().collect();
     PickerOpenResult {
-        library,
+        libraries: library.into_iter().collect(),
         status,
         format_scope,
         state,
@@ -219,7 +207,15 @@ pub fn open_result(
                 id: entry.id.clone(),
                 name: output_name(entry, language),
                 forms: entry.forms.clone(),
-                can_keep_order: matches!(entry.output, OutputSpec::Csl { .. }),
+                group: word(
+                    language,
+                    if matches!(entry.output, OutputSpec::Csl { .. }) {
+                        "picker-formatted-styles"
+                    } else {
+                        "picker-key-formats"
+                    },
+                    &[],
+                ),
             })
             .collect(),
         forms: CitationForm::ALL
@@ -241,15 +237,22 @@ pub fn open_result(
             })
             .collect(),
         paste_enabled: loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        copy_confirmation: word(language, words::COPIED, &[]).replace(
+            "⌘V",
+            &word(language, "general-paste-key", &[("platform", std::env::consts::OS)]),
+        ),
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         appearance: settings.portable.appearance(),
         density: settings.portable.density(),
-        larger_text: settings.portable.larger_text(),
-        search_glyph: settings.portable.search_glyph(),
+        text_size: settings.portable.text_size(),
     }
 }
 
 fn word(language: Language, id: &str, args: &[(&str, &str)]) -> String {
+    if id.starts_with("error-") {
+        debug_assert!(false, "native picker words must use a domain message: {id}");
+        return word(language, "picker-native-request-failed", &[]);
+    }
     catalogue::text_in(language, id, None, args).unwrap_or_else(|| id.to_owned())
 }
 
@@ -264,8 +267,10 @@ fn output_name(output: &outputs::OutputInfo, language: Language) -> String {
     catalogue::text_in(language, &id, None, &[]).unwrap_or_else(|| output.name.clone())
 }
 
-fn problem_text(language: Language, problem: &Problem) -> String {
-    catalogue::message_in(language, &problem.info.message, Audience::App)
+// Contract diagnostics can carry an ErrorCode fallback for automation. Native
+// display text is only taken from a domain message, with a picker-specific fallback.
+fn native_message(language: Language, message: &Message) -> Option<String> {
+    (!message.id.starts_with("error-")).then(|| catalogue::message_in(language, message, Audience::App))
 }
 
 #[derive(Clone)]
@@ -277,47 +282,69 @@ pub(crate) struct PickerSearchResult {
     pub segments: Vec<PickerSegment>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerSectionKind {
-    Best,
-    Closest,
-    CitedHere,
-    RecentlyAdded,
-    Pasted,
+/// Facts captured when opening a library. The session keeps them for later replies.
+#[derive(Default)]
+pub struct PickerOpening {
+    pub library: Option<PickerLibrary>,
+    pub problem: Option<PickerStatus>,
+    pub problem_detail: Option<String>,
+    pub target_app: Option<String>,
 }
 
-#[derive(Clone, Serialize, JsonSchema)]
-pub struct PickerSection {
-    pub kind: PickerSectionKind,
-    pub rows: Vec<PickerRow>,
+/// What settings choose for the picker, read at each opening and after each
+/// settings change.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PickerChoices {
+    /// Each command's keys; a command missing here has its default keys.
+    pub keys: std::collections::BTreeMap<PickerActionId, Vec<String>>,
+    pub text_size: settings_contract::TextSize,
+    pub details: RowDetails,
 }
 
-#[derive(Clone, Serialize, JsonSchema)]
-pub struct PickerStatus {
-    pub kind: PickerStatusKind,
-    pub text: String,
-    pub fix: Option<PickerFix>,
-    pub item: Option<ItemRef>,
+/// Which details a result row shows beside its title. Rows keep every
+/// fact for Peek, search and screen readers; only the shown lines change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowDetails {
+    pub authors: bool,
+    pub year: bool,
+    pub venue: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerStatusKind {
-    Library,
-    Citation,
+impl Default for RowDetails {
+    fn default() -> Self {
+        Self {
+            authors: settings::DEFAULTS.row_authors,
+            year: settings::DEFAULTS.row_year,
+            venue: settings::DEFAULTS.row_venue,
+        }
+    }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerFix {
-    ChooseLibrary,
-    LocateLibrary,
-    ReloadLibrary,
-    ClearSearch,
-    ChooseFormat,
-    EditLocator,
-    EditCitation,
+impl PickerOpening {
+    pub fn ready(&self) -> bool {
+        self.library
+            .as_ref()
+            .is_some_and(|library| library.condition == PickerLibraryCondition::Ready)
+    }
+}
+
+fn problem_status(
+    language: Language,
+    cause: PickerProblemKind,
+    message: &str,
+    subject: Option<(&str, &str)>,
+    fix: Option<PickerFix>,
+    item: Option<ItemRef>,
+) -> PickerStatus {
+    let args = subject.as_slice();
+    PickerStatus {
+        kind: cause.kind(),
+        cause,
+        subject: subject.map(|(_, value)| value.to_owned()),
+        text: word(language, message, args),
+        fix,
+        item,
+    }
 }
 
 /// One reference as typed: the search, and the prefix and locator read around it.
@@ -326,46 +353,13 @@ pub(crate) struct PickerSegment {
     pub complete: bool,
     pub locator: Option<Locator>,
     pub prefix: Option<String>,
-    /// A finished segment counts only with a clear first match.
+    /// The unambiguous best match: every word matched as typed, with no typo,
+    /// ranked strictly ahead of the next. A finished segment cites only this.
     pub row: Option<PickerRow>,
     /// A pasted list of keys cites every reference it names, in its order.
     pub list: Option<Vec<PickerRow>>,
     /// Something typed that names no reference: the citation waits for a choice.
     pub unresolved: bool,
-}
-
-#[derive(Clone, PartialEq, Serialize, JsonSchema)]
-pub struct PickerRow {
-    pub id: ItemRef,
-    #[schemars(with = "String")]
-    pub cite: Fingerprint,
-    pub title: Option<String>,
-    pub authors: Vec<String>,
-    pub first_author: Option<String>,
-    pub author_count: usize,
-    pub year: Option<String>,
-    pub journal: Option<String>,
-    pub item_type: Option<String>,
-    pub kind: PickerRowKind,
-    pub kind_label: String,
-    pub citation_key: Option<String>,
-    pub full_byline: String,
-    /// Author and venue alternatives, best first. The date has its own column.
-    pub bylines: Vec<String>,
-    /// Localized explanations of the current query match, most important first.
-    pub match_reasons: Vec<String>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerRowKind {
-    Article,
-    Book,
-    Chapter,
-    Thesis,
-    Web,
-    Report,
-    Other,
 }
 
 fn kind(item_type: &str) -> PickerRowKind {
@@ -385,7 +379,13 @@ fn kind(item_type: &str) -> PickerRowKind {
 const SHORT_NAME_CUTS: usize = 6;
 const SHORT_NAME_BYTES: usize = 160;
 
-fn bylines(authors: &[Author], year: &str, container: Option<&str>, language: Language) -> (String, Vec<String>) {
+fn bylines(
+    authors: &[Author],
+    date: Option<&str>,
+    venue: Option<&str>,
+    site: Option<&str>,
+    language: Language,
+) -> (String, Vec<String>) {
     let join = |authors: &str, date, venue| {
         [(!authors.is_empty()).then_some(authors), date, venue]
             .into_iter()
@@ -393,12 +393,22 @@ fn bylines(authors: &[Author], year: &str, container: Option<&str>, language: La
             .collect::<Vec<_>>()
             .join(" · ")
     };
+    if let Some(site) = site {
+        let full = join(site, date, venue);
+        let best = join(site, None, venue);
+        let choices = if best == site {
+            vec![best]
+        } else {
+            vec![best, site.to_owned()]
+        };
+        return (full, choices);
+    }
     let names = authors
         .iter()
         .map(|author| author.name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    let full = join(&names, Some(year), container);
+    let full = join(&names, date, venue);
     let first = authors.first();
     let and_others = first.map_or_else(String::new, |author| {
         word(language, "picker-native-author-others", &[("author", &author.short)])
@@ -414,8 +424,8 @@ fn bylines(authors: &[Author], year: &str, container: Option<&str>, language: La
             .join(", ")
     };
     let mut choices = vec![
-        join(main, None, container),
-        join(&short, None, container),
+        join(main, None, venue),
+        join(&short, None, venue),
         join(main, None, None),
         join(&short, None, None),
     ];
@@ -442,7 +452,32 @@ fn bylines(authors: &[Author], year: &str, container: Option<&str>, language: La
     (full, choices)
 }
 
-fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
+fn csl_text(csl: &Csl, field: &str) -> Option<String> {
+    csl.get(field)
+        .and_then(serde_json::Value::as_str)
+        .map(strip_markup)
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+}
+
+fn journal_details(csl: &Csl, journal: Option<&str>) -> Option<String> {
+    let number = |field| match csl.get(field) {
+        Some(serde_json::Value::Number(value)) => Some(value.to_string()),
+        _ => csl_text(csl, field),
+    };
+    let volume_issue = match (number("volume"), number("issue")) {
+        (Some(volume), Some(issue)) => Some(format!("{volume}({issue})")),
+        (None, Some(issue)) => Some(format!("({issue})")),
+        (volume, None) => volume,
+    };
+    match (journal, volume_issue) {
+        (Some(journal), Some(details)) => Some(format!("{journal} {details}")),
+        (Some(journal), None) => Some(journal.to_owned()),
+        (None, details) => details,
+    }
+}
+
+fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option<PickerRow> {
     let LibraryObject::Record(record) = &item.object else {
         return None;
     };
@@ -452,14 +487,45 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
         author.name = label.clone();
         author.short = label;
     }
-    let no_date = word(language, "picker-no-date", &[]);
-    let (full_byline, bylines) = bylines(
-        &summary.authors,
-        summary.year.as_deref().unwrap_or(&no_date),
-        summary.container.as_deref(),
-        language,
-    );
     let item_type = summary.item_type.as_deref().unwrap_or_default();
+    let csl = &record.csl;
+    let journal = match item_type {
+        "article-journal" | "webpage" => csl_text(csl, "container-title"),
+        _ => summary.container,
+    };
+    let detail = match item_type {
+        "article-journal" => journal_details(csl, journal.as_deref()),
+        "webpage" => csl
+            .get("URL")
+            .and_then(serde_json::Value::as_str)
+            .and_then(website_host),
+        _ => None,
+    };
+    let (venue, site) = if item_type == "webpage" {
+        let host = detail
+            .as_deref()
+            .filter(|host| !journal.as_deref().is_some_and(|site| site.eq_ignore_ascii_case(host)));
+        (host, journal.as_deref())
+    } else {
+        (detail.as_deref().or(journal.as_deref()), None)
+    };
+    let date_text = if item_type == "webpage" {
+        full_date_text(csl.get("issued")).or_else(|| {
+            full_date_text(csl.get("accessed"))
+                .map(|date| word(language, "picker-native-read-date", &[("date", &date)]))
+        })
+    } else {
+        summary.year.clone()
+    }
+    .filter(|_| details.year);
+    // A web page's site stands where a venue would, so the venue switch hides both.
+    let (venue, site) = if details.venue { (venue, site) } else { (None, None) };
+    let authors = if details.authors {
+        summary.authors.as_slice()
+    } else {
+        &[]
+    };
+    let (full_byline, bylines) = bylines(authors, date_text.as_deref(), venue, site, language);
     let kind_label = if item_type == "article-journal" {
         word(language, "picker-native-journal-article", &[])
     } else {
@@ -470,44 +536,51 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
             short
         }
     };
+    let citation_key = record
+        .citation_key()
+        .ok()
+        .flatten()
+        .map(str::to_owned)
+        // A CSL-JSON record's own id, without the snapshot's prefix.
+        .or_else(|| {
+            Some(
+                record
+                    .id
+                    .key
+                    .strip_prefix("record:")
+                    .unwrap_or(&record.id.key)
+                    .to_owned(),
+            )
+        });
+    let title = summary
+        .title
+        .filter(|title| !title.trim().is_empty())
+        .or_else(|| citation_key.clone().filter(|key| !key.is_empty()))
+        .unwrap_or_else(|| word(language, "picker-native-untitled", &[]));
     Some(PickerRow {
         id: record.id.clone(),
         cite: item.fingerprints.cite.clone(),
-        title: summary.title,
+        title,
         first_author: summary.authors.first().map(|author| author.short.clone()),
         author_count: summary.authors.len(),
         authors: summary.authors.into_iter().map(|author| author.name).collect(),
         year: summary.year,
-        journal: summary.container,
+        date_text,
+        journal,
         kind: kind(item_type),
         kind_label,
         item_type: summary.item_type,
-        citation_key: record
-            .citation_key()
-            .ok()
-            .flatten()
-            .map(str::to_owned)
-            // A CSL-JSON record's own id, without the snapshot's prefix.
-            .or_else(|| {
-                Some(
-                    record
-                        .id
-                        .key
-                        .strip_prefix("record:")
-                        .unwrap_or(&record.id.key)
-                        .to_owned(),
-                )
-            }),
+        citation_key,
         full_byline,
         bylines,
         match_reasons: Vec::new(),
     })
 }
 
-fn search_row(hit: &crate::service::SearchHit, language: Language) -> Option<PickerRow> {
+fn search_row(hit: &crate::service::SearchHit, language: Language, details: RowDetails) -> Option<PickerRow> {
     use ibis_core::search::MatchField::*;
 
-    let mut row = row(&hit.item, language)?;
+    let mut row = row(&hit.item, language, details)?;
     if hit.partial {
         row.match_reasons.push(word(language, "picker-closest-match", &[]));
     } else if hit.typo {
@@ -539,12 +612,14 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
         .findings
         .into_iter()
         .filter_map(|finding| {
-            let (text, fix) = match finding {
+            let (cause, text, fix) = match finding {
                 health::SourceFinding::RefreshFailed { .. } => (
+                    PickerProblemKind::LibraryRefreshFailed,
                     word(language, "app-library-not-refreshed", &[]),
                     Some(PickerFix::ReloadLibrary),
                 ),
                 health::SourceFinding::SourceWarnings { count, .. } => (
+                    PickerProblemKind::LibraryWarnings,
                     catalogue::count_in(language, "library-entries-to-check", count).unwrap_or_default(),
                     None,
                 ),
@@ -552,6 +627,8 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
             };
             Some(PickerStatus {
                 kind: PickerStatusKind::Library,
+                cause,
+                subject: None,
                 text,
                 fix,
                 item: None,
@@ -567,6 +644,7 @@ pub(crate) fn search(
     typed: &str,
     recent: &[ItemRef],
     language: Language,
+    details: RowDetails,
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
     if typed.len() > 64 * 1024 {
@@ -601,17 +679,18 @@ pub(crate) fn search(
     };
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
-        let best = result.hits.first().filter(|hit| {
-            complete && !hit.partial && !hit.typo && result.hits.get(1).is_none_or(|next| hit.score > next.score)
-        });
+        let best = result
+            .hits
+            .first()
+            .filter(|hit| !hit.partial && !hit.typo && result.hits.get(1).is_none_or(|next| hit.score > next.score));
         let list = result.list.as_ref().map(|_| {
             result
                 .hits
                 .iter()
-                .filter_map(|hit| row(&hit.item, language))
+                .filter_map(|hit| row(&hit.item, language, details))
                 .collect::<Vec<_>>()
         });
-        let row = best.and_then(|hit| row(&hit.item, language));
+        let row = best.and_then(|hit| row(&hit.item, language, details));
         let missing = result.list.as_ref().and_then(|list| list.missing.first().cloned());
         PickerSegment {
             complete,
@@ -632,11 +711,15 @@ pub(crate) fn search(
             .and_then(|list| list.missing.first().cloned())
             .unwrap_or_else(|| typed.to_owned())
     };
-    let blocking = |query: &str| PickerStatus {
-        kind: PickerStatusKind::Citation,
-        text: word(language, "picker-native-unmatched-segment", &[("query", query)]),
-        fix: Some(PickerFix::ClearSearch),
-        item: None,
+    let blocking = |query: &str| {
+        problem_status(
+            language,
+            PickerProblemKind::UnmatchedReference,
+            "picker-native-unmatched-segment",
+            Some(("query", query)),
+            Some(PickerFix::ClearSearch),
+            None,
+        )
     };
     for typed in pieces.into_iter().map(str::trim).filter(|part| !part.is_empty()) {
         let (found, _) = search_one(typed)?;
@@ -659,7 +742,10 @@ pub(crate) fn search(
         .filter(|(_, items)| !items.is_empty())
         .map(|(kind, items)| PickerSection {
             kind,
-            rows: items.into_iter().filter_map(|(item, _)| row(item, language)).collect(),
+            rows: items
+                .into_iter()
+                .filter_map(|(item, _)| row(item, language, details))
+                .collect(),
         })
         .collect();
         (sections, None, health::SourceHealth::of(&libraries))
@@ -677,7 +763,11 @@ pub(crate) fn search(
         } else {
             PickerSectionKind::Best
         };
-        let rows = result.hits.iter().filter_map(|hit| search_row(hit, language)).collect();
+        let rows = result
+            .hits
+            .iter()
+            .filter_map(|hit| search_row(hit, language, details))
+            .collect();
         (vec![PickerSection { kind, rows }], Some(total), result.source_health)
     };
     status.extend(source_status(health, language));
@@ -687,23 +777,6 @@ pub(crate) fn search(
         status,
         segments,
     })
-}
-
-#[derive(Clone, Serialize, JsonSchema)]
-pub struct PickerPreviewResult {
-    pub ticket: String,
-    pub content_hash: String,
-    pub text: String,
-    /// Ordered spans owned by request entries, including the rich text runs.
-    pub display: DisplayTree,
-    pub warnings: Vec<PickerWarning>,
-    pub problem: Option<PickerStatus>,
-}
-
-#[derive(Clone, Serialize, JsonSchema)]
-pub struct PickerWarning {
-    pub item: Option<usize>,
-    pub text: String,
 }
 
 /// Render the citation the person would deliver, as one ticket.
@@ -744,17 +817,25 @@ pub(crate) fn preview(
         )
         .and_then(|work| work.run());
     let status = |problem: Problem| {
-        let fix = match problem.info.recovery() {
-            Recovery::ChooseOutput | Recovery::ChooseStyle => Some(PickerFix::ChooseFormat),
-            Recovery::EditLocator => Some(PickerFix::EditLocator),
-            Recovery::ChooseForm | Recovery::EditCitation => Some(PickerFix::EditCitation),
-            _ => None,
+        use PickerProblemKind as P;
+        let (cause, fix) = match problem.info.recovery() {
+            Recovery::ChooseOutput | Recovery::ChooseStyle => (P::FormatUnavailable, Some(PickerFix::ChooseFormat)),
+            Recovery::EditLocator => (P::InvalidLocator, Some(PickerFix::EditLocator)),
+            Recovery::ChooseForm | Recovery::EditCitation => (P::InvalidCitation, Some(PickerFix::EditCitation)),
+            _ => (P::InvalidCitation, None),
         };
+        let item = problem.info.item.map(|item| *item);
         PickerStatus {
             kind: PickerStatusKind::Citation,
-            text: problem_text(language, &problem),
+            cause,
+            subject: item
+                .as_ref()
+                .and_then(|id| entries.iter().find(|entry| entry.row.id == *id))
+                .map(|entry| entry.row.title.clone()),
+            text: native_message(language, &problem.info.message)
+                .unwrap_or_else(|| word(language, "picker-native-citation-unavailable", &[])),
             fix,
-            item: problem.info.item.map(|item| *item),
+            item,
         }
     };
     match result {
@@ -766,9 +847,11 @@ pub(crate) fn preview(
             warnings: result
                 .warnings
                 .into_iter()
-                .map(|warning| PickerWarning {
-                    item: warning.item,
-                    text: catalogue::message_in(language, &warning.message, Audience::App),
+                .filter_map(|warning| {
+                    Some(PickerWarning {
+                        item: warning.item,
+                        text: native_message(language, &warning.message)?,
+                    })
                 })
                 .collect(),
             problem: result.failure.map(status),
@@ -784,14 +867,6 @@ pub(crate) fn preview(
     }
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerFormsRequest {
-    pub ticket: String,
-    pub content_hash: String,
-    pub item: usize,
-}
-
 pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation) -> Result<FormDetails, SessionError> {
     engine
         .citations()
@@ -803,25 +878,6 @@ pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation)
             cancel,
         )?
         .run()
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerDeliverRequest {
-    pub ticket: String,
-    pub content_hash: String,
-    pub paste: bool,
-    /// New for each Return and kept when the shell asks again after a lost
-    /// reply: only its first claim may paste ([`crate::delivered`]).
-    pub delivery: crate::delivered::DeliveryId,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct PickerDeliverResult {
-    pub text: String,
-    pub html: Option<String>,
-    pub rtf: Option<String>,
-    pub paste: bool,
 }
 
 /// The transport keeps this turn until the native writer finishes. The
@@ -840,16 +896,18 @@ pub fn deliver<T>(
     let checked = engine
         .citations()
         .commit(SessionId::PICKER, &request.ticket, &request.content_hash)?;
+    let items = checked.citation().items();
     settings::with_delivery_settings(settings_path, |saved| {
         if !format_is_current(saved) {
             return Err(SessionError::SnapshotChanged);
         }
         let enabled = saved.is_some_and(|settings| settings.portable.paste());
-        let _publication = engine.shared.publication.lock().map_err(|_| ErrorCode::Internal)?;
+        let give_back = saved.is_some_and(|settings| settings.portable.give_back_clipboard());
+        let _publication = engine.lock_picker_delivery(&items)?;
         let guard = checked.check(engine)?;
         let content = guard.content();
         let lease = target
-            .filter(|_| request.paste && paste_at_opening && enabled)
+            .filter(|(app, _)| app.system != System::Web && request.paste && paste_at_opening && enabled)
             .and_then(|(app, identity)| {
                 crate::grants::Grants::beside(settings_path)
                     .paste_lease(app, identity)
@@ -859,7 +917,7 @@ pub fn deliver<T>(
         let paste = lease.as_ref().is_some_and(|(app, lease)| {
             decide(
                 &Target {
-                    system: System::Macos,
+                    system: app.system,
                     app: Some((*app).clone()),
                     secure_field: false,
                     elevated: false,
@@ -878,13 +936,106 @@ pub fn deliver<T>(
             html: content.html.map(str::to_owned),
             rtf: content.rtf.map(str::to_owned),
             paste,
+            give_back: paste && give_back,
         });
         drop(guard);
         engine.citations().invalidate(SessionId::PICKER);
-        Ok((result, checked.citation().items()))
+        Ok((result, items))
     })
     .map_err(|_| SessionError::from(ErrorCode::SourceUnavailable))?
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn delivery_uses_the_destination_platform() {
+    use ibis_core::destination::AppPaste;
+    use serde_json::json;
+
+    for (system, id, explicit_approval, expected_paste) in [
+        (System::Macos, "com.apple.TextEdit", false, true),
+        (System::Windows, "winword.exe", false, true),
+        (System::Windows, "cmd.exe", false, false),
+        (System::Linux, "org.example.InventedEditor", true, false),
+        (System::Web, "docs.google.com", false, false),
+    ] {
+        let (dir, engine) = tests::two_books();
+        let settings_path = dir.path().join("settings.json");
+        let app = AppId { system, id: id.into() };
+        let identity = explicit_approval.then(|| "1".repeat(64));
+        if let Some(identity) = &identity {
+            crate::grants::Grants::beside(&settings_path)
+                .set_choice(&app, AppPaste::Paste, Some(identity.clone()))
+                .unwrap();
+        }
+        let mut session = tests::session(&engine, "apa");
+        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
+            .preview
+            .unwrap();
+        let request = PickerDeliverRequest {
+            ticket: preview.ticket,
+            content_hash: preview.content_hash,
+            paste: true,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        };
+        let (grant, _) = deliver(
+            &engine,
+            &settings_path,
+            request,
+            true,
+            Some((&app, identity.as_deref())),
+            |_| true,
+            |grant| grant,
+        )
+        .unwrap();
+        assert_eq!(grant.text, "(Vale, 2024)");
+        assert_eq!(grant.paste, expected_paste, "{system:?}: {id}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_granted_paste_with_the_setting_on_gives_the_clipboard_back() {
+    use serde_json::json;
+
+    for (setting, paste, expected) in [
+        (None, true, false),
+        (Some(true), true, true),
+        (Some(true), false, false),
+        (Some(false), true, false),
+    ] {
+        let (dir, engine) = tests::two_books();
+        let settings_path = dir.path().join("settings.json");
+        if let Some(on) = setting {
+            std::fs::write(&settings_path, json!({ "give_back_clipboard": on }).to_string()).unwrap();
+        }
+        let app = AppId {
+            system: System::Macos,
+            id: "com.apple.TextEdit".into(),
+        };
+        let mut session = tests::session(&engine, "apa");
+        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
+            .preview
+            .unwrap();
+        let request = PickerDeliverRequest {
+            ticket: preview.ticket,
+            content_hash: preview.content_hash,
+            paste,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        };
+        let (grant, _) = deliver(
+            &engine,
+            &settings_path,
+            request,
+            true,
+            Some((&app, None)),
+            |_| true,
+            |grant| grant,
+        )
+        .unwrap();
+        assert_eq!(grant.paste, paste, "{setting:?}");
+        assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
+    }
+}

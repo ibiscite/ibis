@@ -1,0 +1,302 @@
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
+using IbisPicker;
+
+// Every shell turn the daemon tests capture into target/shell-replies decodes
+// through the client's own reply decoder, every value it holds survives
+// decoding, and the client writes each request frame from generated records
+// alone. Capture them first: cargo test -p ibis --locked --test daemon shell_replies
+var failures = new List<string>();
+string corpus = Path.GetFullPath(Path.Combine(Here(), "../../../target/shell-replies"));
+var turns = Directory.Exists(corpus) ? Turns(corpus) : new List<Turn>();
+if (turns.Count == 0)
+    failures.Add($"no captured shell replies in {corpus}; run cargo test -p ibis --locked --test daemon shell_replies");
+
+var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Info)>>
+{
+    [EngineMethods.PickerCapturePolicy.Name] = turn => Decode(EngineMethods.PickerCapturePolicy, turn),
+    [EngineMethods.PickerOpen.Name] = turn => Decode(EngineMethods.PickerOpen, turn),
+    [EngineMethods.PickerPracticeOpen.Name] = turn => Decode(EngineMethods.PickerPracticeOpen, turn),
+    [EngineMethods.PickerPractice.Name] = turn => Decode(EngineMethods.PickerPractice, turn),
+    [EngineMethods.PickerAct.Name] = turn => Decode(EngineMethods.PickerAct, turn),
+    [EngineMethods.PickerFormat.Name] = turn => Decode(EngineMethods.PickerFormat, turn),
+    [EngineMethods.PickerChangeFormat.Name] = turn => Decode(EngineMethods.PickerChangeFormat, turn),
+    [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
+    [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
+    [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
+    [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
+    [EngineMethods.SettingsSearch.Name] = turn => Decode(EngineMethods.SettingsSearch, turn),
+    [EngineMethods.SettingsFile.Name] = turn => Decode(EngineMethods.SettingsFile, turn),
+    [EngineMethods.DiagnosticsReport.Name] = turn => Decode(EngineMethods.DiagnosticsReport, turn),
+};
+foreach (string method in EngineMethods.Names.Where(method => !decoders.ContainsKey(method)))
+    failures.Add($"{method}: the test decodes no generated method of this name");
+
+foreach (var turn in turns)
+{
+    if (!decoders.TryGetValue(turn.Method, out var decode))
+    {
+        failures.Add($"{turn.Name}: no generated reply type for {turn.Method}");
+        continue;
+    }
+    if (turn.Reply["error"] is JsonObject error)
+    {
+        int? code = Refusal(() => decode(turn));
+        if (code != (int?)error["code"])
+            failures.Add($"{turn.Name}: expected refusal {error["code"]}, received {code?.ToString() ?? "a reply"}");
+        continue;
+    }
+    try
+    {
+        var (value, info) = decode(turn);
+        string written = Canonical(JsonSerializer.SerializeToNode(value, info));
+        string expected = Canonical(turn.Reply["result"]);
+        if (written != expected)
+            failures.Add($"{turn.Name}: re-encoded reply differs\n  expected {expected}\n  written  {written}");
+    }
+    catch (Exception thrown) when (thrown is JsonException or IOException or InvalidOperationException)
+    {
+        failures.Add($"{turn.Name}: {thrown.GetType().Name}: {thrown.Message}");
+    }
+}
+foreach (string method in EngineMethods.Names.Where(method => turns.All(turn => turn.Method != method)))
+    failures.Add($"{method}: no captured turn replies to this method");
+
+var turnsByName = turns.ToDictionary(turn => turn.Name);
+
+// The capture splits one picker session across several files.
+(string Ticket, string ContentHash) RecordedPreview(string turnName)
+{
+    var preview = turnsByName[turnName].Reply["result"]?["preview"];
+    if (preview?["ticket"]?.GetValue<string>() is not string ticket ||
+        preview?["content_hash"]?.GetValue<string>() is not string contentHash)
+        throw new InvalidDataException($"{turnName}: expected a preview with a ticket and content hash");
+    return (ticket, contentHash);
+}
+
+var lanternPreview = RecordedPreview("picker-act.json turn 0");
+var bridgePreview = RecordedPreview("picker-act.type-more.json turn 0");
+var afterDeliveryPreview = RecordedPreview("picker-deliver.json turn 1");
+
+// Each request the shells send, built from the generated records, writes the captured frame.
+// Library paths are the run's own, taken from the frame.
+var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
+{
+    ["diagnostics-report.json turn 0"] = (id, _) => Request(EngineMethods.DiagnosticsReport, id, new DiagnosticsRequest(
+        new ShellFacts(AppBuild: "1.1-invented", AppVersion: "0.0.1-invented", OsVersion: "26.1", System: ShellSystem.Macos,
+            Deliveries: [new DeliveryFact("com.example.writer", DeliveryOutcome.Pasted, AppVersion: "14.2"),
+                new DeliveryFact("com.example.notes", DeliveryOutcome.SecureInput)],
+            LastConnectionError: "no-engine", PastePermission: true, SecureInput: false, ShortcutRegistered: true,
+            Updates: new UpdateFacts(Staged: false, LastGrantCheck: new UpdateGrantCheck(
+                After: true, AtMs: 1764000000000, FromBuild: "1.0-invented", ToBuild: "1.1-invented", Before: true))))),
+    ["picker-act.add.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentAdd()),
+    ["picker-act.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
+    ["picker-act.refused-in-practice.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentDismiss()),
+    ["picker-act.type-more.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("bridge")),
+    ["picker-capture-policy.json turn 0"] = (id, _) => Request(EngineMethods.PickerCapturePolicy, id,
+        new PickerCapturePolicyRequest(App: "com.example.writer")),
+    ["picker-deliver.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
+        ContentHash: bridgePreview.ContentHash,
+        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: bridgePreview.Ticket)),
+    ["picker-deliver.json turn 1"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
+    ["picker-deliver.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
+        ContentHash: afterDeliveryPreview.ContentHash,
+        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: afterDeliveryPreview.Ticket)),
+    ["picker-format.json turn 0"] = (id, _) => Request(EngineMethods.PickerFormat, id, new PickerFormatRequest()),
+    ["picker-change-format.json turn 0"] = (id, sent) => Request(EngineMethods.PickerChangeFormat, id,
+        new PickerChangeFormatRequestRemember(
+            Expected: sent["expected"].Deserialize(EngineContractJson.Default.PickerFormatScope)!,
+            Format: (string)sent["format"]!)),
+    ["picker-forms.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
+        ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: lanternPreview.Ticket)),
+    ["picker-forms.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
+        ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: "unknown")),
+    ["picker-open.json turn 0"] = (id, _) => Request(EngineMethods.PickerOpen, id,
+        new PickerOpenRequest(Language: Language.EnUS, App: "com.example.writer")),
+    ["picker-practice.complete.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
+    ["picker-practice-open.json turn 0"] = (id, _) => Request(EngineMethods.PickerPracticeOpen, id, new PickerPracticeOpenRequest(Language.EnUS)),
+    ["picker-practice.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
+    ["picker-practice.type.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestType("lantern")),
+    ["settings-change.choose-file.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestChooseFile((string)sent["file"]!)),
+    ["settings-change.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id, new SettingsChangeRequestSet(
+        SettingsPreference.Appearance, new PreferenceValueString("dark"))),
+    ["settings-change.refused.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestChooseFile((string)sent["file"]!)),
+    ["settings-change.not-a-library.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestChooseFile((string)sent["file"]!)),
+    ["settings-change.set-key.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestSetKey(PickerActionId.Peek, "F8")),
+    ["settings-change.reset-all.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestResetAll()),
+    ["settings-read.json turn 0"] = (id, _) => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
+    ["settings-file.json turn 0"] = (id, _) => Request(EngineMethods.SettingsFile, id, new SettingsFileRequest()),
+    ["settings-search.json turn 0"] = (id, _) => Request(EngineMethods.SettingsSearch, id, new SettingsSearchRequest("library")),
+};
+foreach (var turn in turns)
+{
+    if (!requests.TryGetValue(turn.Name, out var request))
+    {
+        failures.Add($"{turn.Name}: the test builds no request for this turn");
+        continue;
+    }
+    string written = Canonical(JsonNode.Parse(request(turn.Id, turn.Request["params"]!.AsObject())));
+    string expected = Canonical(turn.Request);
+    if (written != expected)
+        failures.Add($"{turn.Name}: request differs\n  expected {expected}\n  written  {written}");
+}
+
+try
+{
+    CheckInventedLibrary(turnsByName, failures);
+}
+catch (Exception thrown) when (thrown is JsonException or IOException or KeyNotFoundException or InvalidOperationException)
+{
+    failures.Add($"named values: {thrown.GetType().Name}: {thrown.Message}");
+}
+
+CheckBadReply("string error code", """{"id":1,"error":{"code":"-32602"}}"""u8.ToArray());
+CheckBadReply("fractional error code", """{"id":1,"error":{"code":-32602.5}}"""u8.ToArray());
+CheckBadReply("trailing reply bytes", """{"id":1,"error":{"code":-32602}}{}"""u8.ToArray());
+
+try
+{
+    PickerEngine.Reply(EngineMethods.PickerDeliver, 1,
+        """{"id":1,"error":{"code":-32004,"data":{"code":"not-found","citation_error":"changed-item","text":"Invented refusal."}}}"""u8.ToArray());
+    failures.Add("changed bibliography: delivery should be refused");
+}
+catch (PickerRequestException refusal)
+{
+    if (refusal.CitationError != CitationError.ChangedItem || refusal.Message != "Invented refusal.")
+        failures.Add("changed bibliography: lost the typed delivery refusal or its words");
+}
+
+foreach (string failure in failures)
+    Console.Error.WriteLine(failure);
+Console.WriteLine(failures.Count == 0
+    ? $"Decoded and re-encoded {turns.Count} shell turns with the generated contract."
+    : $"{failures.Count} shell reply checks failed.");
+return failures.Count == 0 ? 0 : 1;
+
+void CheckBadReply(string name, byte[] frame)
+{
+    try
+    {
+        PickerEngine.Reply(EngineMethods.PickerOpen, 1, frame);
+        failures.Add($"{name}: accepted a malformed reply");
+    }
+    catch (Exception thrown) when (thrown is JsonException || thrown.GetType() == typeof(IOException))
+    {
+        // The picker reconnects on either of these exceptions.
+    }
+    catch (Exception thrown)
+    {
+        failures.Add($"{name}: expected a connection failure, received {thrown.GetType().Name}");
+    }
+}
+
+static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> failures)
+{
+    TReply Reply<TParams, TReply>(EngineMethod<TParams, TReply> method, string file, int turn = 0)
+    {
+        var found = turns[$"{file} turn {turn}"];
+        return PickerEngine.Reply(method, found.Id, found.Frame);
+    }
+    void Expect(bool holds, string what)
+    {
+        if (!holds)
+            failures.Add($"named values: {what}");
+    }
+
+    var settings = Reply(EngineMethods.SettingsChange, "settings-change.choose-file.json");
+    Expect(settings.Libraries.FirstOrDefault()?.File?.EndsWith("invented.bib") == true, "the chosen library file");
+    Expect(!string.IsNullOrEmpty(settings.Version), "the engine version");
+    var opened = Reply(EngineMethods.PickerOpen, "picker-open.json");
+    Expect(opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready, "the opened library is ready");
+    var both = Reply(EngineMethods.PickerAct, "picker-act.type-more.json");
+    Expect(both.Citation.Length == 2, "two added references");
+    Expect(both.Citation.FirstOrDefault()?.Row.Title == "Invented Lantern", "the first added title");
+    Expect(both.Highlight is not null && both.Rows.Count(row => row.Id == both.Highlight) == 1,
+        "the highlight names exactly one row by value");
+    var delivered = Reply(EngineMethods.PickerDeliver, "picker-deliver.json");
+    Expect(delivered.Text == "[@lantern; @bridge]", "the delivered text");
+    Expect(!delivered.Paste, "the delivery copies");
+    var after = Reply(EngineMethods.PickerAct, "picker-deliver.json", turn: 1);
+    Expect(after.Citation.Length == 1, "one reference after delivery");
+    var practice = Reply(EngineMethods.PickerPractice, "picker-practice.complete.json");
+    Expect(practice.Completed == "(Vale, 2024) [Sample]", "the completed practice citation");
+    Expect(Refusal(() => Reply(EngineMethods.PickerPractice, "picker-practice.refused.json")) == -32602, "practice refusal");
+    Expect(Refusal(() => Reply(EngineMethods.PickerAct, "picker-act.refused-in-practice.json")) == -32601, "practice gate refusal");
+    Expect(Refusal(() => Reply(EngineMethods.SettingsChange, "settings-change.refused.json")) == -32005, "settings refusal");
+    Expect(Refusal(() => Reply(EngineMethods.PickerDeliver, "picker-deliver.refused.json")) == -32800, "delivery refusal");
+    Expect(Refusal(() => Reply(EngineMethods.PickerForms, "picker-forms.refused.json")) == -32800, "forms refusal");
+}
+
+static byte[] Request<TParams, TReply>(EngineMethod<TParams, TReply> method, long id, TParams parameters) =>
+    PickerEngine.Request(method, checked((int)id), parameters);
+
+static (object Value, JsonTypeInfo Info) Decode<TParams, TReply>(EngineMethod<TParams, TReply> method, Turn turn) =>
+    (PickerEngine.Reply(method, turn.Id, turn.Frame) ?? throw new InvalidOperationException("null reply"), method.Reply);
+
+static int? Refusal(Action call)
+{
+    try
+    {
+        call();
+        return null;
+    }
+    catch (PickerRequestException refused)
+    {
+        return refused.Code;
+    }
+}
+
+/// One request and the engine's reply, from a transcript of the frames in wire order.
+static List<Turn> Turns(string folder)
+{
+    var turns = new List<Turn>();
+    foreach (string path in Directory.GetFiles(folder, "*.json").Order(StringComparer.Ordinal))
+    {
+        string file = Path.GetFileName(path);
+        var frames = new Queue<JsonNode?>(JsonNode.Parse(File.ReadAllText(path))!["transcript"]!.AsArray());
+        int index = 0;
+        while (frames.TryDequeue(out var shell))
+        {
+            var request = shell!["shell"]!.AsObject();
+            var reply = frames.Dequeue()!["engine"]!.AsObject();
+            string method = (string)request["method"]!;
+            if (method == EngineMethods.PickerDeliver.Name && reply["result"] is not null)
+            {
+                // The shell acknowledges a grant once its write is done, as CopyAsync sends it.
+                if (frames.Dequeue()?["shell"]?.GetValueKind() != JsonValueKind.True)
+                    throw new InvalidDataException($"{file}: a grant without the shell's acknowledgement");
+            }
+            turns.Add(new Turn(file, index++, method, (long)request["id"]!, request, Encoding.UTF8.GetBytes(reply.ToJsonString()), reply));
+        }
+    }
+    return turns;
+}
+
+/// Sorted JSON without null members: the client leaves an absent optional out.
+static string Canonical(JsonNode? node)
+{
+    static JsonNode? Strip(JsonNode? node) => node switch
+    {
+        JsonObject value => new JsonObject(value.Where(member => member.Value is not null)
+            .OrderBy(member => member.Key, StringComparer.Ordinal)
+            .Select(member => KeyValuePair.Create(member.Key, Strip(member.Value)))),
+        JsonArray value => new JsonArray(value.Select(Strip).ToArray()),
+        _ => node?.DeepClone(),
+    };
+    return Strip(node)?.ToJsonString() ?? "null";
+}
+
+static string Here([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
+
+internal sealed record Turn(string File, int Index, string Method, long Id, JsonObject Request, byte[] Frame, JsonObject Reply)
+{
+    public string Name => $"{File} turn {Index}";
+}

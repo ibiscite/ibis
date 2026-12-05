@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import CIbisNative
 import Combine
 import SwiftUI
@@ -16,12 +15,14 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private let glass: SystemGlass
     private let chooser: (URL?) -> Void
     private let opener: (URL) -> Void
-    private var display: NSScreen?
+    private let visibleFrame: (NSScreen) -> NSRect
+    private var placement: PickerPlacement
     private var shown = false
     private var opening: Task<Void, Never>?
     private var commandHold: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var preferences: Set<AnyCancellable> = []
+    var keyboardFocus: FocusState<PickerControl?>.Binding?
     var openSettings: (() -> Void)?
     var openLibrary: (() -> Void)?
     /// Review shots open on one display for an invented app, never the one in front.
@@ -34,10 +35,14 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         set { store.choosingLibrary = newValue }
     }
 
-    init(store: PickerStore, chooseLibrary: @escaping (URL?) -> Void, useLibrary: @escaping (URL) -> Void) {
+    init(store: PickerStore, chooseLibrary: @escaping (URL?) -> Void, useLibrary: @escaping (URL) -> Void,
+         defaults: PreferenceStore,
+         visibleFrame: @escaping (NSScreen) -> NSRect = { $0.visibleFrame }) {
         self.store = store
         chooser = chooseLibrary
         opener = useLibrary
+        self.visibleFrame = visibleFrame
+        placement = PickerPlacement(defaults: defaults)
         host = NSHostingView(rootView: PickerView(store: store))
         peek = PeekPanel()
         host.safeAreaRegions = []
@@ -76,6 +81,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 if let pid { store?.pasteTargetActivated(pid) }
             }
         })
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in self?.screensChanged() }
+            .store(in: &preferences)
         store.$appearance.removeDuplicates().sink { [weak self] choice in
             self?.appearance = switch choice {
             case .system: nil
@@ -83,23 +91,20 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             case .light: NSAppearance(named: .aqua)
             }
         }.store(in: &preferences)
-        store.$textPercent.removeDuplicates().dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async {
-                guard let self, let display = self.screen ?? self.display else { return }
-                self.place(on: display)
-            }
-        }.store(in: &preferences)
         store.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.followStore() }
         }.store(in: &preferences)
     }
 
-    /// The window follows the content's height, and Peek follows its reference.
+    /// Size the picker before placing Peek against it.
     private func followStore() {
-        guard shown else { return }
+        let grid = PickerGrid(s: store.scale)
         fitHeight()
+        store.reconcileKeyboardFocus()
+        guard shown else { return }
         peek.appearance = appearance
-        peek.show(store.peek.flatMap { item in store.rows.first { $0.id == item } }, beside: frame)
+        peek.show(store.peek.flatMap { item in store.rows.first { $0.id == item } }, beside: frame,
+                  grid: grid, visibleFrame: visibleFrame)
     }
 
     deinit {
@@ -112,8 +117,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     func summon() {
         guard opening == nil else { return }
         if let pinned {
-            display = pinned.screen ?? NSScreen.main
-            if let display { place(on: display) }
+            place(on: pinned.screen ?? NSScreen.main, restore: false)
             store.present(app: pinned.app, name: pinned.name)
             show()
             return
@@ -145,10 +149,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?) {
-        display = focusedDisplay(for: app)
-            ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
-            ?? NSScreen.main
-        if let display { place(on: display) }
+        place(on: PickerPlacement.targetScreen(for: app))
         let appID = app?.bundleIdentifier
         let policy: IbisCaptureChoice = switch choice {
         case .none: IbisCaptureUnavailable
@@ -200,7 +201,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         commandHold?.cancel()
         commandHold = nil
         store.dismiss(forDelivery: forDelivery)
-        peek.show(nil, beside: frame)
+        peek.hide()
         if forDelivery || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             orderOut(nil)
         } else {
@@ -237,79 +238,62 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         menu.popUp(positioning: menu.items.last, at: NSPoint(x: rect.minX, y: top - 4), in: host)
     }
 
-    /// Spotlight's place: centred, a quarter down the screen, growing downward.
-    private func place(on screen: NSScreen) {
-        let area = screen.visibleFrame
+    private var proposedSize: CGSize {
         let grid = PickerGrid(s: store.scale)
-        let width = min(grid.width, area.width * 0.9)
-        let height = min(store.height(grid), area.height * 0.8)
-        let top = min(area.maxY - 8, area.maxY - area.height / 4 + grid.header)
-        setFrame(NSRect(x: area.midX - width / 2, y: top - height, width: width, height: height), display: true)
+        return CGSize(width: grid.width, height: store.height(grid))
     }
 
-    /// Keeps the top edge still while the content grows or shrinks.
+    private func placementDisplay(_ screen: NSScreen) -> PickerPlacement.Display {
+        .init(screen, visible: visibleFrame(screen))
+    }
+
+    private func place(on screen: NSScreen?, restore: Bool = true) {
+        guard let screen else { return }
+        let next = placement.open(on: placementDisplay(screen), size: proposedSize,
+                                  header: PickerGrid(s: store.scale).header, restore: restore)
+        setFrame(next, display: true)
+    }
+
     func fitHeight() {
-        guard shown, let area = (screen ?? display)?.visibleFrame else { return }
-        let height = min(store.height(PickerGrid(s: store.scale)), area.height * 0.8)
-        guard abs(height - frame.height) > 0.5 else { return }
-        setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height), display: true)
+        guard shown, let next = placement.fit(frame, size: proposedSize), frame.size != next.size else { return }
+        setFrame(next, display: true)
     }
 
-    private func focusedDisplay(for app: NSRunningApplication?) -> NSScreen? {
-        guard let app, let primary = NSScreen.screens.first else { return nil }
-        let topWindow = focusedWindow(of: app) ?? visibleWindow(of: app)
-        guard let topWindow else { return nil }
-        let rect = NSRect(x: topWindow.minX, y: primary.frame.maxY - topWindow.maxY,
-                          width: topWindow.width, height: topWindow.height)
-        return NSScreen.screens.filter { $0.frame.intersects(rect) }.max {
-            let a = $0.frame.intersection(rect)
-            let b = $1.frame.intersection(rect)
-            return a.width * a.height < b.width * b.height
+    func rememberPosition() {
+        guard shown, let screen else { return }
+        let next = placement.remember(frame, on: placementDisplay(screen), size: proposedSize)
+        if frame != next { setFrame(next, display: true) }
+        followStore()
+    }
+
+    func resetPosition() {
+        let target = shown ? screen : PickerPlacement.targetScreen(for: NSWorkspace.shared.frontmostApplication)
+        guard let target else { return }
+        placement.reset(on: placementDisplay(target))
+        if shown {
+            place(on: target, restore: false)
+            followStore()
         }
     }
 
-    private func focusedWindow(of app: NSRunningApplication) -> CGRect? {
-        guard AXIsProcessTrusted() else { return nil }
-        let element = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(element, 0.06)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        let window = value as! AXUIElement
-        var position: CFTypeRef?
-        var size: CFTypeRef?
-        var point = CGPoint.zero
-        var extent = CGSize.zero
-        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position) == .success,
-              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &size) == .success,
-              let position, let size, CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
-              AXValueGetValue(position as! AXValue, .cgPoint, &point),
-              AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
-        return CGRect(origin: point, size: extent)
-    }
-
-    private func visibleWindow(of app: NSRunningApplication) -> CGRect? {
-        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-            as? [[String: Any]]
-        guard let window = windows?.first(where: {
-            $0[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier
-                && $0[kCGWindowLayer as String] as? Int == 0
-        }), let bounds = window[kCGWindowBounds as String] as? [String: CGFloat],
-            let x = bounds["X"], let y = bounds["Y"], let width = bounds["Width"], let height = bounds["Height"] else {
-            return nil
+    private func screensChanged() {
+        guard shown else { return }
+        let displays = NSScreen.screens.map(placementDisplay)
+        if let next = placement.screensChanged(displays, size: proposedSize, header: PickerGrid(s: store.scale).header) {
+            setFrame(next, display: true)
+            followStore()
         }
-        return CGRect(x: x, y: y, width: width, height: height)
     }
 
     func useLibrary(_ file: URL) { opener(file) }
 
     func chooseLibrary(locate: Bool = false) {
-        let missing = locate ? store.catalog?.library?.file.map { URL(fileURLWithPath: $0) } : nil
+        let missing = locate ? store.catalog?.libraries.first?.file.map { URL(fileURLWithPath: $0) } : nil
         chooser(missing)
     }
 
     func openSource() {
-        if let file = store.catalog?.library?.file {
+        if let file = store.catalog?.libraries.first?.file {
             NSWorkspace.shared.open(URL(fileURLWithPath: file))
         } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero") {
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
@@ -357,12 +341,26 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let key = event.specialKey
         let character = event.charactersIgnoringModifiers?.lowercased()
         let isReturn = key == .carriageReturn || key == .enter
-        if character == "\t" || character == "\u{19}", modifiers.isEmpty || modifiers == [.shift] {
-            if modifiers.isEmpty, !event.isARepeat { store.add() }
+        let searchFocused = store.searchField?.hasFocus == true
+        if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
+            // Tab moves to the next control, as everywhere on the Mac; ⇧↩ adds. Shift-Tab moves to
+            // the footer's last control, and stays in search when nothing can take the keyboard.
+            if modifiers.isEmpty {
+                // Practice and setup have their own controls; AppKit moves among them.
+                return event.isARepeat || store.focusAfterSearch()
+            } else if let command = store.matchingAction(character, modifiers: modifiers) {
+                store.run(command, repeating: event.isARepeat)
+            }
             return true
         }
         if isReturn {
-            if modifiers.isEmpty {
+            if modifiers == [.shift], searchFocused {
+                // The engine adds what it highlights once earlier keys are answered, so a quick
+                // ↓ ⇧↩ ↩ adds the row the person moved to.
+                if !event.isARepeat { store.add() }
+                return true
+            }
+            if modifiers.isEmpty, searchFocused {
                 if !event.isARepeat { submit() }
                 return true
             }
@@ -373,25 +371,21 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             }
         }
         if modifiers.isEmpty, character == "\u{1b}" {
-            if !event.isARepeat, !store.escape() { dismiss() }
+            if !event.isARepeat, !store.escape(returningToSearch: !searchFocused) { dismiss() }
             return true
         }
-        if store.searchField?.hasFocus == true, modifiers.isEmpty {
+        if searchFocused, modifiers.isEmpty {
             if key == .upArrow || key == .downArrow {
                 store.move(key == .upArrow ? -1 : 1)
                 return true
             }
             if key == .delete, store.deleteInEmptyField() { return true }
         }
-        if modifiers == [.command], character == "k" {
-            if !event.isARepeat { store.openActionsMenu() }
-            return true
-        }
         if modifiers == [.command], let character, let number = Int(character), (1...9).contains(number) {
             if !event.isARepeat, store.selectNumber(number) { submit() }
             return true
         }
-        guard let command = PickerCommand.matching(character, modifiers: modifiers) else { return false }
+        guard let command = store.matchingAction(character, modifiers: modifiers) else { return false }
         return store.run(command, repeating: event.isARepeat)
     }
 }

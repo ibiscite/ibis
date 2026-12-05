@@ -1,4 +1,8 @@
 #![cfg(test)]
+
+mod readiness;
+
+use readiness::{READINESS_TIMEOUT, wait_for};
 use serde_json::{Value, json};
 use std::process::Command;
 fn ibis(args: &[&str]) -> std::process::Output {
@@ -39,10 +43,11 @@ fn file_flags_accumulate_across_positions_and_ignore_duplicates() -> Result<(), 
 
 #[test]
 fn every_method_is_listed_and_json_usage_errors_are_envelopes() {
-    // `records` is `cite --records` on the command line.
+    // `records` is `cite --records` on the command line, and `fields` is for
+    // document clients, through `ibis call`.
     for method in ibis_engine::Method::ALL
         .into_iter()
-        .filter(|method| *method != ibis_engine::Method::Records)
+        .filter(|method| !matches!(method, ibis_engine::Method::Records | ibis_engine::Method::Fields))
     {
         let help = ibis(&[method.as_str(), "--help"]);
         assert!(help.status.success(), "{}", method.as_str());
@@ -228,15 +233,12 @@ fn native_stdio_framing_cancellation_and_transport_errors_use_the_engine() -> Re
 
 #[test]
 fn stdio_server_exits_when_its_output_closes_while_input_is_open() -> Result<(), Box<dyn std::error::Error>> {
-    use std::{
-        process::Stdio,
-        time::{Duration, Instant},
-    };
+    use std::process::Stdio;
 
-    let config = tempfile::tempdir()?;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
+    let home = ibis_engine::test_support::TestHome::new()?;
+    let mut child = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
         .args(["--file", "../../fixtures/bibtex/empty.bib", "serve", "--stdio"])
-        .env("IBIS_CONFIG_DIR", config.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
@@ -248,19 +250,17 @@ fn stdio_server_exits_when_its_output_closes_while_input_is_open() -> Result<(),
     )?;
 
     // Keep stdin open. Only the failed reply should make the server exit.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status.code();
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            break child.wait()?.code();
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    let status = wait_for(
+        "the stdio server to exit after its output closes",
+        READINESS_TIMEOUT,
+        || child.try_wait().transpose().ok_or("server is still running"),
+    )
+    .inspect_err(|_| {
+        let _ = child.kill();
+        let _ = child.wait();
+    })??;
     drop(input);
-    assert_eq!(status, Some(70), "the server should exit on a failed reply");
+    assert_eq!(status.code(), Some(70), "the server should exit on a failed reply");
     Ok(())
 }
 

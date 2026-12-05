@@ -27,10 +27,16 @@ mod input_fence;
 pub mod keys;
 #[cfg(target_os = "macos")]
 pub mod macos;
+#[cfg(test)]
+#[allow(clippy::panic, clippy::unwrap_used)]
+mod notepad_test;
 pub mod queries;
 pub mod tickets;
 #[cfg(target_os = "windows")]
 pub mod windows;
+#[cfg(any(target_os = "windows", test))]
+#[path = "windows/clipboard.rs"]
+mod windows_clipboard;
 
 pub use capture::Captured;
 #[cfg(any(target_os = "linux", test))]
@@ -38,7 +44,7 @@ use capture::Front;
 #[cfg(any(target_os = "macos", test))]
 use capture::Selection;
 #[cfg(target_os = "windows")]
-pub use delivery::key_release_failed;
+use delivery::key_release_failed;
 use delivery::{DeliveryRequest, Desk, deliver};
 pub use destination::{delivery_decision, intended_paste, policy_decision};
 use input_fence::PostResult;
@@ -208,6 +214,12 @@ impl LastTarget {
         #[cfg(target_os = "windows")]
         let captured = last.target.as_ref().and_then(|target| target.captured.as_ref());
         Some(read(captured))
+    }
+
+    /// The window the latest capture returns to.
+    #[cfg(target_os = "windows")]
+    pub fn target_window(&self) -> Option<windows::Window> {
+        self.0.lock().ok()?.target.as_ref()?.window.clone()
     }
 
     /// The exact window retained for paste after capture publication. A

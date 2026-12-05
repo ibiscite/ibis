@@ -163,7 +163,10 @@ fn relative(location: &str) -> Option<String> {
 /// The folder library's id for its library file at `path`, which the
 /// reader and the keeper both use.
 pub fn library_id(path: &Path) -> ibis_core::contract::LibraryId {
-    crate::identity::library_id(crate::LibraryKind::Folder, &[path.as_os_str().as_encoded_bytes()])
+    crate::identity::library_id(
+        ibis_core::contract::LibraryKind::Folder,
+        &[path.as_os_str().as_encoded_bytes()],
+    )
 }
 
 /// The folder-relative paths the `file` fields of the library text name.

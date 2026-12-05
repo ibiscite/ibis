@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import subprocess
 import time
@@ -294,10 +295,28 @@ def _version(value):
     return value if re.fullmatch(r"[0-9]+(?:[.:-][0-9]+)*(?:-0ubuntu[0-9.]+)?", value, re.ASCII) else None
 
 
-def collect_metadata(app, fixtures):
+def _bundle_version(app):
+    """An installed bundle's own version, such as 0.3.14-nightly.20261130103610."""
+    try:
+        with (app.parent.parent / "Info.plist").open("rb") as info:
+            value = plistlib.load(info).get("CFBundleShortVersionString")
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return None
+    if isinstance(value, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?", value, re.ASCII):
+        return value
+    return None
+
+
+def collect_metadata(app, fixtures, artifact_revision=None):
+    """An installed package names the commit it was built from (artifact_revision,
+    verified by its attestation) and its own version; a build from this checkout
+    names this checkout's commit, any uncommitted patch and the workspace version."""
     root = Path(__file__).resolve().parent.parent
-    revision = _probe("git", "rev-parse", "HEAD", cwd=root).decode("ascii", errors="replace").strip()
-    patch = _probe("git", "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD", cwd=root)
+    if artifact_revision is not None:
+        revision, patch = artifact_revision, b""
+    else:
+        revision = _probe("git", "rev-parse", "HEAD", cwd=root).decode("ascii", errors="replace").strip()
+        patch = _probe("git", "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD", cwd=root)
     architecture = None
     try:
         digest = hashlib.sha256()
@@ -313,10 +332,14 @@ def collect_metadata(app, fixtures):
         artifact = digest.hexdigest()
     except OSError:
         artifact = None
-    version = re.search(r'^version = "([0-9.]+)"$', (root / "Cargo.toml").read_text(), re.MULTILINE)
+    if artifact_revision is not None:
+        version = _bundle_version(app)
+    else:
+        found = re.search(r'^version = "([0-9.]+)"$', (root / "Cargo.toml").read_text(), re.MULTILINE)
+        version = found[1] if found else None
     harness = b"".join((root / "scripts" / name).read_bytes() for name in
                        ("smoke-native.py", "native_evidence.py", "native_evidence.schema.json", "native_test_settings.py",
-                        "macos-journey.swift", "windows-journey.ps1"))
+                        "macos-journey.swift"))
     language = locale.setlocale(locale.LC_CTYPE)
     if not re.fullmatch(r"(?:C|POSIX|[a-z]{2,3}(?:_[A-Z]{2})?)(?:\.(?:UTF-8|utf8|ISO8859-1))?", language, re.ASCII):
         language = None
@@ -341,7 +364,7 @@ def collect_metadata(app, fixtures):
         observe_environment(environment)
     return {"build": {"revision": revision if re.fullmatch("[0-9a-f]{40}", revision) else None,
                       "dirty_patch_sha256": sha256(patch) if patch else None,
-                      "artifact_sha256": artifact, "app_version": version[1] if version else None,
+                      "artifact_sha256": artifact, "app_version": version,
                       "architecture": architecture,
                       "profile": app.parent.name if app.parent.name in ("debug", "release") else None},
             "build_unavailable_reason": "not-observed",

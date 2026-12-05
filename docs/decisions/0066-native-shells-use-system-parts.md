@@ -1,10 +1,8 @@
 # 0066 Native shells use the system's own parts
 
-**Decided** 2026-11-28 by the maintainer, after testing the native Mac draft
-(#2063): the interface felt "basic, badly emulated". His answers: rebuild
-every screen at once, use real macOS controls with system materials
-(Spotlight-like) rather than a custom-drawn look, review once at the end, and
-plan for a native feel on every system later. It refines the shell part of
+**Decided** 2026-11-28 after testing the native Mac draft (#2063). Use
+platform controls and materials throughout the app, and review the result
+as a whole. This refines the shell part of
 [0065](0065-one-warm-engine-thin-shells.md).
 
 ## Why
@@ -14,7 +12,7 @@ plan for a native feel on every system later. It refines the shell part of
   copies of the web icons, a scarlet accent and a 70% tint over the glass.
   It rebuilt the web view's imitation one level down, so it inherited the
   same drift.
-- Spotlight, Raycast and Alfred feel native because their parts are the
+- Spotlight and System Settings feel native because their parts are the
   system's: the window material, text, symbols, menus, popovers, focus and
   accent all come from the OS, and the app only decides layout and content.
 - Every system has one first-party toolkit that owns those parts: SwiftUI and
@@ -54,24 +52,17 @@ plan for a native feel on every system later. It refines the shell part of
    maintainer, 2026-11-28). Windows follows Mac parity in WinUI 3 (C#, Mica
    and Fluent controls, a Store MSIX); Linux follows Windows in GTK 4 with
    libadwaita (gtk4-rs). Each is a thin client of `ibisd` with the contract
-   generated for its language, and each follows this decision. The Tauri
-   app gets fixes only, no new UI logic. It is not rebuilt as a daemon
-   client: it keeps its in-process engine and shares the engine's files
-   (settings, recents, paste approvals) rather than its memory. Each system
-   drops it once its native app reaches parity on the same user journeys,
-   never on a version number. Measurements of the Tauri app (0032's hidden
-   memory, wake-ups and summon to typeable) are the baseline each native app
-   must beat.
-5. **macOS 15 and later** (the maintainer, 2026-11-28, revising the same
-   day's choice of 26): one app for every supported Mac. It uses Liquid Glass
-   on macOS 26 and the standard materials before it, through availability
-   checks in the shared parts (`SystemGlass`); no API that exists only on 26
-   is used without a fallback. No Tauri build is kept for older Macs; the Mac
-   drops Tauri once the native app reaches parity.
-6. **The app is always called Ibis** (the maintainer, 2026-11-28, replacing
-   the working name "Ibis Native"). Until it replaces the Mac nightly, the
-   repo build keeps its own bundle ID (`com.ibiscite.ibis.native`) and
-   settings profile so it runs beside the Tauri app.
+   generated for its language. [0065](0065-one-warm-engine-thin-shells.md)
+   defines the performance baseline and the
+   [Tauri maintenance and native cutover policy](0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover).
+5. **macOS 26 and later** (the maintainer, 2026-12-02, narrowing the
+   support window before the beta in [0074](0074-latest-os-first.md); it was
+   macOS 15 from 2026-11-28): one app for every supported Mac, on Liquid
+   Glass. An API newer than 26 goes through a shared part with an
+   availability check (`SystemGlass`). No Tauri build is kept for older Macs.
+6. **The app is called Ibis.** The native Mac Nightly uses the
+   `com.ibiscite.ibis.native` bundle ID and a separate settings profile, so it
+   can run alongside the numbered preview.
 
 7. **The same Ibis, built with each system's parts** (the maintainer,
    2026-11-29). Keep the visual hierarchy, labels and workflow familiar across
@@ -84,7 +75,15 @@ plan for a native feel on every system later. It refines the shell part of
    states side by side with the same sample library. Check that the hierarchy
    and actions hold in light and dark, with larger text, high contrast and the
    native screen reader. Use the system integrations that help people cite,
-   and measure each shell against the performance baseline in point 4.
+   and measure each shell against the performance baseline linked in point 4.
+8. **The platform's own guidelines are the authority** (the maintainer,
+   2026-12-03). Apple's Human Interface Guidelines decide the Mac app and
+   Microsoft's Windows app design guidance (Fluent, WinUI) decide the Windows
+   app. When a guideline recommends a pattern, control or behaviour, use it.
+   Never tune hard-coded sizes, colours or timings to imitate a look: fix the
+   structure so the system part does the work. Features stay at full parity
+   and the design stays the same concept on each system; elegance comes from
+   doing it each platform's way.
 
 ## Consequences
 
@@ -93,3 +92,29 @@ plan for a native feel on every system later. It refines the shell part of
 - Design review on the Mac is the running app, not the web playground; the
   playground stays for the Tauri shell.
 - [macOS design guide](../design/macos.md) records the native recipe.
+
+## The Mac app's parts
+
+The maintainer, 2026-12-03, after a review of every native Mac screen against
+Apple's guidelines. Each is built as its own change; until then the app may
+still show the old part.
+
+- **Shortcuts live in menus.** The footer and notices draw no key caps. The
+  delivery action is the window's default button, so Return is implied; every
+  other command's key appears in its menu and in the control's help tag.
+- **Settings is Apple's standard `Settings` scene**: a toolbar of tabs, each a
+  grouped `Form`. It moves to a sidebar once Settings has a page per library.
+- **Text uses the system text styles and semantic colours.** No custom type
+  scale, no 12 pt floor and no hand-mixed inks.
+- **Materials:** glass for the search field and the footer, a standard
+  material under the results. The exact material is chosen from a capture over
+  a real wallpaper and a document window, not the review harness's gradient.
+- **Search icon:** the bird (the default), the magnifier or none. The icon is
+  placed by layout against the search text, never by offsets tuned to one size.
+- **Keys follow Mac conventions on every system.** The engine's command table
+  binds them, so the Windows and Linux pickers change with the Mac: Start
+  Over has no key and lives in Actions; nothing binds ⌘⌫ or ⌃⌫; ⌘I opens
+  details and ⌘O chooses a library; Tab moves focus and ⇧↩ or the command's
+  menu key adds a reference; Redo joins Undo; engine words never spell a key.
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

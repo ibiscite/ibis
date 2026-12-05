@@ -1,31 +1,36 @@
 // SPDX-License-Identifier: MIT
-import { insertCitation, MAX_TRANSFER_BYTES, readTransfer } from "./word.mjs";
+// The add-in's pane. Ibis answers `fields` requests at the origin that serves
+// this page, so a page from anywhere else cannot reach the library.
+import { run } from "./client.mjs";
+import { document as wordDocument } from "./office.mjs";
 
-export function mountPane(document, office, word, host) {
-  const form = document.querySelector("form");
-  const file = form.elements.namedItem("citation");
-  const button = form.querySelector("button");
-  const status = document.querySelector("output");
-  if (host !== office.HostType.Word || !office.context.requirements.isSetSupported("WordApi", "1.4")) {
-    status.textContent = "This prototype requires WordApi 1.4.";
+async function ibis(params) {
+  const response = await fetch(new URL("fields", location.href), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  const answer = await response.json();
+  if (!answer.ok) throw new Error(answer.error?.message?.id ?? "Ibis could not answer.");
+  return answer.data;
+}
+
+export function mountPane(page, office, word, host) {
+  const form = page.querySelector("form");
+  const status = page.querySelector("output");
+  if (host !== office.HostType.Word || !office.context.requirements.isSetSupported("WordApi", "1.5")) {
+    status.textContent = "Ibis needs Word with WordApi 1.5.";
     return;
   }
-  button.disabled = false;
+  for (const button of form.querySelectorAll("button")) button.disabled = false;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (button.disabled) return;
-    button.disabled = true;
+    const values = Object.fromEntries(new FormData(form));
     try {
-      const selected = file.files[0];
-      if (!selected || selected.size > MAX_TRANSFER_BYTES) {
-        throw new Error("Choose an Ibis citation file under 512 KiB.");
-      }
-      await insertCitation(word, readTransfer(await selected.text(), document.defaultView));
-      status.textContent = "Citation and bibliography inserted.";
+      const written = await word.run((context) => run(event.submitter.value, values, wordDocument(context), ibis));
+      status.textContent = `${written.written} written, ${written.kept.length} kept as edited.`;
     } catch (error) {
       status.textContent = error.message;
-    } finally {
-      button.disabled = false;
     }
   });
 }

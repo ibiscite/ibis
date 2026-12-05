@@ -1,28 +1,13 @@
 #!/usr/bin/env python3
 """Write the CycloneDX SBOMs for one target's packages (#50).
 
-    python3 scripts/sbom.py npm OUT.json
-    python3 scripts/sbom.py OUT TARGET CLI_TARGET VERSION NPM.json|--native-macos
+    python3 scripts/sbom.py OUT TARGET VERSION
     python3 scripts/sbom.py --check VERSION FILE...
 
-The notices job lists the interface's npm packages once (`npm`, from pnpm's
-production list). Each build job then writes its target's two CycloneDX 1.6
-files, on the system that built them, since build dependencies follow the
-building system:
-
-- `Ibis-SYSTEM.cdx.json`, for every app package (disk image, app archive,
-  setup executable, deb, rpm, AppImage): the Rust crates of the app for
-  TARGET and of the command line it bundles for CLI_TARGET, plus the npm list for Tauri;
-- `ibis-SYSTEM-cli.cdx.json`, for the command-line archive: its crates alone.
-  (Names differing only in case would collide on macOS and Windows.)
-
-Crates are what `cargo tree` shows the package linking for its target with a
-release build's features, through normal and build dependencies (never
-dev-only or inactive optional ones), proc-macros included, each with its
-registry checksum. Both files add the citeproc-js, CSL and Zotero files Ibis
-embeds, from their vendor manifests with upstream revisions and hashes. The
-sbom job attests each package with its file, and publishing attaches the
-files to the release.
+The Mac app and its standalone command line each have a CycloneDX SBOM.
+The build uses Cargo's normal and build dependency graph for TARGET, plus
+the vendored citation resources. The Nightly app also includes Sparkle.
+The workflow attests the final package bytes with their SBOMs.
 """
 
 import json
@@ -36,8 +21,6 @@ ROOT = Path(__file__).resolve().parent.parent
 PLATFORMS = {
     "aarch64-apple-darwin": ("macOS-Apple-silicon", "aarch64-apple-darwin"),
     "x86_64-apple-darwin": ("macOS-Intel", "x86_64-apple-darwin"),
-    "x86_64-pc-windows-msvc": ("Windows", "x86_64-pc-windows-msvc"),
-    "x86_64-unknown-linux-gnu": ("Linux", "x86_64-unknown-linux-musl"),
 }
 # A fixed namespace, so the same inputs always give the same serial number.
 NAMESPACE = uuid.UUID("5f1b9c3e-7a51-4d1e-9a39-6b0b3c2f8e10")
@@ -70,17 +53,11 @@ def workspace_crates():
 
 WORKSPACE = set()
 
-# The features a release build turns on beyond the defaults (tauri build).
-RELEASE_FEATURES = {"ibis-desktop": ["tauri/custom-protocol"]}
-
-
 def crates(root_name, target):
     """Third-party crates `root_name` links for `target` with the features a
     release build activates, as CycloneDX components (cargo tree, offline)."""
     command = ["cargo", "tree", "--locked", "--offline", "-p", root_name, "--target", target, "-e", "normal,build",
                "--prefix", "none", "--format", "{p}|{l}"]
-    for feature in RELEASE_FEATURES.get(root_name, []):
-        command += ["--features", feature]
     try:
         out = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True).stdout
     except (OSError, subprocess.CalledProcessError) as error:
@@ -144,30 +121,6 @@ def vendored():
     return components
 
 
-def npm_packages():
-    try:
-        listed = subprocess.run(["pnpm", "-C", str(ROOT / "apps/desktop"), "licenses", "list", "--prod", "--json"],
-                                check=True, capture_output=True, text=True).stdout
-    except (OSError, subprocess.CalledProcessError) as error:
-        fail(f"pnpm licenses list failed: {error}")
-    components = []
-    for licence, entries in json.loads(listed).items():
-        for entry in entries:
-            for version in entry["versions"]:
-                name = entry["name"]
-                purl_name = "%40" + name[1:] if name.startswith("@") else name
-                components.append({
-                    "type": "library",
-                    "name": name,
-                    "version": version,
-                    "purl": f"pkg:npm/{purl_name}@{version}",
-                    "licenses": [{"expression": licence}],
-                })
-    if not components:
-        fail("pnpm listed no production packages")
-    return components
-
-
 def bom(name, version, description, components):
     unique = {component["purl"]: component for component in components}
     ordered = [unique[purl] | {"bom-ref": purl} for purl in sorted(unique)]
@@ -215,23 +168,20 @@ def main():
     if len(args) >= 2 and args[0] == "--check":
         check(args[1], args[2:])
         return
-    if len(args) == 2 and args[0] == "npm":
-        Path(args[1]).write_text(json.dumps(npm_packages(), indent=1) + "\n", encoding="utf-8")
-        return
-    if len(args) != 5:
+    if len(args) != 3:
         print(__doc__.strip(), file=sys.stderr)
         sys.exit(2)
-    out, target, cli_target, version, components = Path(args[0]), *args[1:]
+    out, target, version = Path(args[0]), *args[1:]
     platform = PLATFORMS.get(target, (None,))[0] or fail(f"no packages are known for {target}")
-    native = components == "--native-macos"
-    npm = [] if native else json.loads(Path(components).read_text(encoding="utf-8"))
-    if not native and not npm:
-        fail("the npm list is empty")
     WORKSPACE.update(workspace_crates())
     out.mkdir(parents=True, exist_ok=True)
-    cli = crates("ibis", cli_target) + vendored()
-    # The app bundles this same command line (scripts/build-cli.sh).
-    app = crates("ibis-native-ffi" if native else "ibis-desktop", target) + cli + npm
+    cli = crates("ibis", target) + vendored()
+    # The app bundles the same command line.
+    app = crates("ibis-native-ffi", target) + cli
+    if "-nightly." in version:
+        app.append({"type": "library", "name": "Sparkle", "version": "2.10.1",
+                    "purl": "pkg:github/sparkle-project/sparkle@2.10.1",
+                    "licenses": [{"license": {"id": "MIT"}}]})
     files = {
         f"Ibis-{platform}.cdx.json": bom("Ibis", version, f"The Ibis app for {platform}", app),
         f"ibis-{platform}-cli.cdx.json": bom("ibis", version, f"The ibis command line for {platform}", cli),

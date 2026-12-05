@@ -9,8 +9,8 @@
 //! file holds ids and times only, at most [`MAX_KEPT`], none older than
 //! [`KEPT_FOR`].
 
+use ibis_core::contract::picker::DeliveryId;
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Read};
@@ -25,28 +25,6 @@ const MAX_BYTES: u64 = 64 * 1024;
 /// A claim waits this long for another process's claim, then this delivery copies.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 const VERSION: u32 = 1;
-
-/// A shell's name for one Return: 32 lowercase hexadecimal digits, random.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(try_from = "String", into = "String")]
-pub struct DeliveryId(String);
-
-impl TryFrom<String> for DeliveryId {
-    type Error = &'static str;
-    fn try_from(id: String) -> Result<Self, Self::Error> {
-        if id.len() == 32 && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
-            Ok(Self(id))
-        } else {
-            Err("a delivery id is 32 lowercase hexadecimal digits")
-        }
-    }
-}
-
-impl From<DeliveryId> for String {
-    fn from(id: DeliveryId) -> Self {
-        id.0
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

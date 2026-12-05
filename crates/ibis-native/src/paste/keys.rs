@@ -61,7 +61,11 @@ impl PasteKeys {
                 self.control = true;
                 self.v = count == 2;
                 self.release(send, wait, warn);
-                false
+                // Once V went down with Ctrl, the app has the paste, whether or
+                // not the keys came back up: saying it only copied would invite
+                // a second paste by hand. Keys still down stay pending, for the
+                // caller to report and the next delivery to release first.
+                count >= 2
             }
             _ => false,
         }

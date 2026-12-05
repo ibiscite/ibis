@@ -11,8 +11,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use clap::{Arg, ArgMatches, Command};
+use ibis_core::contract::LibraryKind;
 use ibis_core::contract::{ErrorCode, ExitCode, LibraryId, LibraryObject};
-use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, LibraryKind, SourceCapability};
+use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, SourceCapability};
 use serde_json::{Value, json};
 
 use crate::Failure;
@@ -130,15 +131,17 @@ pub(crate) fn keep(engine: &crate::headless::Backend<'_>, matches: &ArgMatches) 
                 break;
             }
         }
-        text.push_str(&crate::human::cli(
-            "cli-folder-kept",
+        let id = "cli-folder-kept";
+        let kept = ibis_engine::catalogue::counted(
+            id,
+            &[("folder", &folder.display().to_string())],
             &[
-                ("folder", &folder.display().to_string()),
-                ("kept", &total.kept.to_string()),
-                ("unread", &total.unread.to_string()),
-                ("retry", &total.retried.len().to_string()),
+                ("kept", total.kept),
+                ("unread", total.unread),
+                ("retry", total.retried.len()),
             ],
-        ));
+        );
+        text.push_str(&kept.unwrap_or_else(|| id.to_owned()));
         text.push('\n');
         reports.push(json!({"folder": folder, "kept": total}));
     }

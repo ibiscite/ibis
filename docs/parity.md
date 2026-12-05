@@ -1,16 +1,10 @@
 # Citation features and editor protocol
 
-This page records implemented citation editing and CAYW support. It does not
-claim complete replacement of Zotero's citation dialog. Plans live in
-[ROADMAP.md](../ROADMAP.md); platforms and writing-app limits are in
-[compatibility](compatibility.md).
+The [native cutover ledger](native-parity.md) tracks which outcomes each
+native app provides. This page explains the citation syntax and editor protocol.
+See the [compatibility guide](compatibility.md) for writing-app limits.
 
 ## Finding references
-
-The picker searches title, creator, year, key and recognised identifiers in
-the selected personal/group Zotero libraries or library file. Empty search can
-show app recents and recently added references. It can open a selected Zotero
-item through its Zotero URI.
 
 The picker, CLI and MCP accept unhyphenated, syllable-by-syllable readings of
 Hangul author names, such as `namu hana` for 나무 하나. The reading is used for search.
@@ -28,12 +22,9 @@ Audio and video searches can end with a timestamp such as `12:34` or
 
 ## Shaping one citation
 
-The picker supports ordered selections, repeated references, Page, citation
-form, plain-text prefix/suffix and Keep My Order. Typed labels
-in Page can name another locator type. Empty or incomplete locators are
-refused. Engine requests also support styled affixes.
+Type a locator label in Page to choose another locator type. Empty or incomplete
+locators are refused. Engine requests also support styled affixes.
 
-Forms are normal, narrative, author-only, year-only, full and bibliography-only.
 Each output lists its supported forms through `ibis outputs`; unsupported
 combinations are refused or report field losses. For example, Pandoc narrative
 requires one reference. CSL narrative has style and creator-list restrictions.
@@ -41,10 +32,9 @@ Mixed forms are supported only where the output can represent them.
 A timestamp must appear in the citation. Ibis asks for a different format if
 the selected one would drop it.
 
-Cited since opening collects copied references for an editable, copyable or
-exportable bibliography. It does not inspect the document. Ibis cannot edit
-live citation fields, place footnotes or establish document-wide numbering and
-disambiguation.
+Cited Since Opening builds a bibliography from the references you delivered.
+For document-wide numbering, disambiguation and live citation fields, see
+[writing-app limits](compatibility.md#writing-apps).
 
 Contract evidence lives in `citation.rs`, `syntax_rules.rs`, `key_syntaxes.rs`
 and the formatted fixtures. Picker/engine agreement is checked in desktop

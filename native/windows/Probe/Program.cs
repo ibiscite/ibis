@@ -12,21 +12,57 @@ var daemon = await ReadPicker(useDaemon: true);
 var stdio = await ReadPicker(useDaemon: false);
 if (daemon != stdio)
     throw new InvalidOperationException("The daemon and private engine displayed different results.");
+await CheckLibraryWarning();
 
 Console.WriteLine($"Both transports displayed: {daemon}");
-Console.WriteLine("The private engine refused a stale ticket and renewed the preview after a refused write.");
+Console.WriteLine("Both transports refused a stale ticket and renewed the preview after a refused write.");
+Console.WriteLine("A citation problem blocks Copy and Return. In the copy-only picker, a library warning takes priority and the preview stays copyable.");
 return 0;
+
+async Task CheckLibraryWarning()
+{
+    var directory = Directory.CreateTempSubdirectory("ibis-picker-warning-");
+    try
+    {
+        string file = Path.Combine(directory.FullName, "warning.bib");
+        await File.WriteAllTextAsync(file, """
+            @misc{lantern,
+              author = {Vale, Imani},
+              title = {Invented Lantern},
+              year = {2026},
+            }
+
+            @misc{unfinished,
+              title = {Missing closing brace}
+            """);
+
+        using var engine = new PickerEngine(cli, useDaemon: false);
+        var opened = await engine.OpenAsync(file, CancellationToken.None);
+        if (opened.Libraries.FirstOrDefault()?.Condition != PickerLibraryCondition.Ready)
+            throw new InvalidOperationException("The library with a damaged entry did not open.");
+
+        await engine.SetCopyPresentationAsync(PickerNoticeCopyReason.CopyOnly, CancellationToken.None);
+        var state = await engine.ActAsync(new PickerIntentType("lantern"), CancellationToken.None);
+        if (state.Rows.Length != 1 || state.Preview is null || !state.Screen.Action(PickerActionId.Copy).Enabled ||
+            state.Notice is not { Kind: PickerNoticeKind.Problem, Text: "1 entry to check" })
+            throw new InvalidOperationException("Expected the library warning to take priority with a copyable match.");
+    }
+    finally
+    {
+        directory.Delete(recursive: true);
+    }
+}
 
 async Task<(string First, string FirstCitation, string Second, string SecondCitation)> ReadPicker(bool useDaemon)
 {
     using var engine = new PickerEngine(cli, useDaemon);
     var opened = await engine.OpenAsync(library, CancellationToken.None);
-    if (opened.Library?.Condition != "ready")
+    if (opened.Libraries.FirstOrDefault()?.Condition != PickerLibraryCondition.Ready)
         throw new InvalidOperationException("The sample library did not open.");
 
     try
     {
-        await engine.ActAsync(new { intent = "type", query = new string('x', 65_537) }, CancellationToken.None);
+        await engine.ActAsync(new PickerIntentType(new string('x', 65_537)), CancellationToken.None);
         throw new InvalidOperationException("The engine accepted an oversized query.");
     }
     catch (PickerRequestException)
@@ -34,17 +70,16 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
         // The next query uses the same connection after the rejected turn.
     }
 
-    var found = await engine.ActAsync(new { intent = "type", query = "vale" }, CancellationToken.None);
-    var moved = await engine.ActAsync(new { intent = "move", step = 1 }, CancellationToken.None);
-    var first = found.Rows.Single(row => row.Matches(found.Highlight));
-    var second = moved.Rows.Single(row => row.Matches(moved.Highlight));
+    var found = await engine.ActAsync(new PickerIntentType("vale"), CancellationToken.None);
+    var moved = await engine.ActAsync(new PickerIntentMove(1), CancellationToken.None);
+    var first = found.Rows.Single(row => row.Id == found.Highlight);
+    var second = moved.Rows.Single(row => row.Id == moved.Highlight);
     var visible = new[] { (first.Title, found.Preview?.Text), (second.Title, moved.Preview?.Text) };
     if (!visible.ToHashSet().SetEquals(
         [("Maps of islands that drift", "(Reed & Vale, 2025)"),
          ("Lantern gardens and the rhythm of imaginary cities", "(Vale, 2024)")]))
         throw new InvalidOperationException($"Unexpected picker results: {visible[0]} / {visible[1]}");
 
-    if (!useDaemon)
     {
         try
         {
@@ -68,13 +103,13 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
         if (!writerCalled || refused)
             throw new InvalidOperationException("The client did not acknowledge the refused write.");
 
-        var refreshed = await engine.ActAsync(new { intent = "move", step = 0 }, CancellationToken.None);
+        var refreshed = await engine.ActAsync(new PickerIntentMove(0), CancellationToken.None);
         bool copied = await engine.CopyAsync(refreshed.Preview!, text => text == moved.Preview!.Text, CancellationToken.None);
         if (!copied)
             throw new InvalidOperationException("The search could not copy after a refused write.");
     }
 
-    var empty = await engine.ActAsync(new { intent = "type", query = "zzznomatch" }, CancellationToken.None);
+    var empty = await engine.ActAsync(new PickerIntentType("zzznomatch"), CancellationToken.None);
     if (empty.Rows.Length != 0 || empty.Preview is not null)
         throw new InvalidOperationException("The picker kept a result or citation after a search with no matches.");
 

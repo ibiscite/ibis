@@ -148,6 +148,26 @@ fn trait_attribute(attrs: &str, key: &str) -> Option<String> {
     Some(decoded)
 }
 
+/// Which representations the caller uses. A reading list uses checked text
+/// and HTML to build its display tree and has no RTF destination.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CitationRepresentations {
+    Clipboard,
+    ReadingList,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RenderKind {
+    Citation(CitationRepresentations),
+    Document,
+}
+
+impl RenderKind {
+    pub(crate) fn includes_rtf(self) -> bool {
+        self == Self::Citation(CitationRepresentations::Clipboard)
+    }
+}
+
 pub(crate) struct Prepared {
     pub json: String,
     /// The rules to run, unpacked once and shared with the worker.
@@ -162,8 +182,7 @@ pub(crate) struct Prepared {
     /// Candidates lack details: prove output support before refusing their metadata.
     pub missing_details: bool,
     pub empty: bool,
-    /// Formatted as one document's citations, in order (see `document`).
-    pub document: bool,
+    pub kind: RenderKind,
 }
 
 /// Whether the requested style and locale exist, before any item is looked at.
@@ -232,7 +251,14 @@ pub(crate) fn prepare(
         return Err(FormatError::UnsupportedStyle);
     };
     let resolved = ResolvedOutput::new(style, request.output_locale.as_deref())?;
-    prepare_resolved(snapshot, request, limits, &resolved, CitableFields::new)
+    prepare_resolved(
+        snapshot,
+        request,
+        limits,
+        &resolved,
+        CitableFields::new,
+        CitationRepresentations::Clipboard,
+    )
 }
 
 /// Compile only trusted formatting material, without waiting for a library.
@@ -251,7 +277,7 @@ pub(crate) fn warm(style: &str, locale: Option<&str>) -> Result<Prepared, Format
         warnings: vec![],
         missing_details: false,
         empty: false,
-        document: false,
+        kind: RenderKind::Citation(CitationRepresentations::Clipboard),
     })
 }
 
@@ -261,33 +287,49 @@ pub(crate) fn prepare_resolved(
     limits: &Limits,
     resolved: &ResolvedOutput,
     project_fields: FieldProjection,
+    representations: CitationRepresentations,
 ) -> Result<Prepared, FormatError> {
-    prepare_with(snapshot, request, limits, resolved, project_fields, None)
+    prepare_with(
+        snapshot,
+        request,
+        limits,
+        resolved,
+        project_fields,
+        representations,
+        None,
+    )
 }
 
-/// A document's citations as one sequence: `clusters` are the indices of
-/// `request.items` each citation holds, in document order. In-text
-/// citations, never entries; numbers, year letters and positions follow the
-/// whole document.
+/// A document's citations as one sequence, `clusters` in document order.
+/// Citations, never entries; numbers, year letters, positions and a note
+/// style's first and subsequent notes follow the whole document.
 pub(crate) fn prepare_document(
     snapshot: &Snapshot,
     request: &CitationRequest,
     limits: &Limits,
     resolved: &ResolvedOutput,
-    clusters: &[Vec<usize>],
+    clusters: &[crate::Cluster],
 ) -> Result<Prepared, FormatError> {
     let mut seen = vec![false; request.items.len()];
-    for index in clusters.iter().flatten() {
+    for index in clusters.iter().flat_map(|cluster| &cluster.items) {
         // Every item in exactly one citation, in order.
         if seen.get(*index).copied() != Some(false) {
             return Err(FormatError::InvalidRequest);
         }
         seen[*index] = true;
     }
-    if clusters.iter().any(Vec::is_empty) || seen.contains(&false) || resolved.style.traits.note {
+    if clusters.iter().any(|cluster| cluster.items.is_empty()) || seen.contains(&false) {
         return Err(FormatError::InvalidRequest);
     }
-    prepare_with(snapshot, request, limits, resolved, CitableFields::new, Some(clusters))
+    prepare_with(
+        snapshot,
+        request,
+        limits,
+        resolved,
+        CitableFields::new,
+        CitationRepresentations::Clipboard,
+        Some(clusters),
+    )
 }
 
 fn prepare_with(
@@ -296,7 +338,8 @@ fn prepare_with(
     limits: &Limits,
     resolved: &ResolvedOutput,
     project_fields: FieldProjection,
-    clusters: Option<&[Vec<usize>]>,
+    representations: CitationRepresentations,
+    clusters: Option<&[crate::Cluster]>,
 ) -> Result<Prepared, FormatError> {
     let style = &*resolved.style;
     let traits = style.traits;
@@ -328,8 +371,8 @@ fn prepare_with(
     let document = clusters.is_some();
     let mut cluster_size = vec![request.items.len(); request.items.len()];
     for cluster in clusters.into_iter().flatten() {
-        for index in cluster {
-            cluster_size[*index] = cluster.len();
+        for index in &cluster.items {
+            cluster_size[*index] = cluster.items.len();
         }
     }
     let bibliography = !document
@@ -610,7 +653,11 @@ fn prepare_with(
         missing_details,
         // A document is formatted whole or not at all.
         empty: cites.is_empty() || document && cites.len() != request.items.len(),
-        document,
+        kind: if document {
+            RenderKind::Document
+        } else {
+            RenderKind::Citation(representations)
+        },
     })
 }
 

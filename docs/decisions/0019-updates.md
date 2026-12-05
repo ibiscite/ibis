@@ -27,3 +27,22 @@ the release-hardening series lands. Every file, SBOMs included, is attached
 while a release is a draft. The rolling `nightly` and `stable` releases
 predate the setting and stay replaceable; they must never be recreated
 ([RELEASING.md](../../RELEASING.md#immutable-releases)).
+
+2026-11-29 (maintainer): the native apps update quietly. On the Mac, Sparkle
+downloads and verifies an update in the background; the menu bar menu then shows
+one Restart to Update item, and the update applies only when no citation is in
+progress ([#2135](https://github.com/ibiscite/ibis/issues/2135)). No update
+window interrupts an opening. About shows two lines of what is new. Store and
+Flathub installs update through their store.
+
+2026-12-02 (maintainer, [#2443](https://github.com/ibiscite/ibis/issues/2443)):
+a menu bar app is rarely quit, so a staged Mac update also applies by itself
+once Ibis is idle (picker hidden, no citation in progress, no Ibis window
+open). Ibis compares the Accessibility grant before and after the update and
+asks again when it was lost.
+
+2026-12-04: updates still install quietly with no interrupting window, and their state is visible in Settings › Updates and the menus, with Check for Updates….
+
+**Amended** 2026-11-30 by [0071](0071-native-consolidation.md).
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

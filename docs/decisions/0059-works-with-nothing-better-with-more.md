@@ -80,8 +80,11 @@ cited entry appended to a project's own `.bib` (append-only, with Undo, off by
 default per project), and a small `.bib` holding what it found for a folder of
 PDFs, which the person can see and take elsewhere.
 
-## Not doing
+## Limits
 
-No new crate and no published crate before 1.0. No citation fields of Ibis's
-own in Word or Google Docs: Zotero keeps managed copies live. No Ibis Zotero
-plugin before 1.0: exact selection comes from Better BibTeX where present.
+No new crate, published crate or Ibis Zotero plugin before 1.0. Exact selection
+comes from Better BibTeX where present.
+
+Zotero keeps its managed copies live. Editable Ibis citations are covered by
+[the Word client decision](0067-whatever-people-have.md#the-decision) and
+[the Google Docs trial](../../ROADMAP.md#m3-documents-by-the-standard).

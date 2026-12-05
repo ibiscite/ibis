@@ -12,20 +12,20 @@
 //! the store has been written: `apps.json.lock` stays behind, and a store
 //! that is gone may have held a Copy only choice.
 
+use ibis_core::contract::picker::PasteChoice;
 use ibis_core::destination::{AppId, AppPaste, CopyReason, PasteSafety, has_citation_plugins, lookup};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// Apps remembered; the least recently chosen goes first.
 pub const MAX_APPS: usize = 200;
 /// A file this large was not written by Ibis.
 const MAX_BYTES: u64 = 256 * 1024;
-/// A change waits this long for another process's change, then fails.
+/// One lock wait. Writers may retry the delivery lock after a save.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 const VERSION: u32 = 1;
 
@@ -70,13 +70,6 @@ pub struct Grants {
 pub(crate) struct PasteLease {
     _lock: fs::File,
     pub(crate) preference: Option<AppPaste>,
-}
-
-/// The current user policy for one app, before an operating-system capture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct PasteChoice {
-    pub enabled: bool,
-    pub preference: Option<AppPaste>,
 }
 
 /// Read the profile's saved grant and primary Paste setting together. A
@@ -234,7 +227,19 @@ impl Grants {
         if let Some(directory) = self.path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
             fs::create_dir_all(directory)?;
         }
-        let _delivery = self.delivery_lock(LOCK_WAIT)?;
+        let saved_before = self.saved_at();
+        let _delivery = self.delivery_lock(LOCK_WAIT).or_else(|error| {
+            // Several slow saves can use up one wait even as writers make progress.
+            if error.kind() == io::ErrorKind::WouldBlock
+                && self
+                    .saved_at()
+                    .is_some_and(|saved_after| Some(saved_after) != saved_before)
+            {
+                self.delivery_lock(LOCK_WAIT)
+            } else {
+                Err(error)
+            }
+        })?;
         let written = self.lock_path().exists();
         let lock = open_private(&self.lock_path())?;
         lock_within(&lock, LOCK_WAIT)?;
@@ -243,6 +248,10 @@ impl Grants {
         let excess = file.apps.len().saturating_sub(MAX_APPS);
         file.apps.drain(..excess);
         write(&self.path, &file)
+    }
+
+    fn saved_at(&self) -> Option<SystemTime> {
+        fs::metadata(&self.path).and_then(|metadata| metadata.modified()).ok()
     }
 
     fn lock_path(&self) -> PathBuf {

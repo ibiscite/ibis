@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Install CI's Ubuntu packages for the desktop runner or web container.
+# Install CI's Ubuntu packages for the brand drift check, the GTK picker, the
+# fidelity check's Pandoc, the web container or the installed-package journey
+# (install-and-start.sh), whose package brings the rest.
 set -euo pipefail
 # Bound hung mirrors while allowing slow downloads to finish.
 apt=(timeout 15m apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
@@ -7,11 +9,13 @@ apt=(timeout 15m apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o A
 profile=${1:-}
 if [ "$profile" = cache-key ] || [ "$profile" = list ]; then profile=${2:-}; fi
 case $profile in
-  desktop)
-    packages=(libwebkit2gtk-4.1-dev librsvg2-dev librsvg2-bin fonts-inter libsoup-3.0-dev libjavascriptcoregtk-4.1-dev patchelf xvfb xauth imagemagick fonts-noto-core fonts-noto-cjk xdotool x11-utils openbox xterm python3-pyatspi xclip at-spi2-core iproute2 lsof)
-    ;;
+  # The brand writes only Latin text, in Inter.
+  brand) packages=(librsvg2-bin fonts-inter) ;;
+  gtk) packages=(libgtk-4-dev libadwaita-1-dev dbus-daemon xvfb xauth) ;;
+  pandoc) packages=(pandoc) ;;
   web) packages=(python3-yaml) ;;
-  *) echo 'Usage: ci-ubuntu-deps.sh [cache-key|list] desktop|web' >&2; exit 2 ;;
+  installed) packages=(xvfb xauth xdotool x11-utils openbox xterm python3-pyatspi xclip at-spi2-core fonts-noto-core fonts-noto-cjk) ;;
+  *) echo 'Usage: ci-ubuntu-deps.sh [cache-key|list] brand|gtk|pandoc|web|installed' >&2; exit 2 ;;
 esac
 # The same packages for a Linux session outside CI (scripts/cloud-setup.sh).
 if [ "$1" = list ]; then printf '%s\n' "${packages[@]}"; exit 0; fi
@@ -39,7 +43,7 @@ if ! grep -q '^URIs:' "$scratch/ubuntu.sources"; then
   exit 1
 fi
 case $1 in
-  desktop)
+  brand | gtk | pandoc | installed)
     # Keep the hosted runner's Azure-first order and its fallback mirrors.
     apt=(sudo "${apt[@]}")
     ;;
@@ -55,12 +59,18 @@ case $1 in
 esac
 apt+=(-o "Dir::Etc::sourcelist=$scratch/ubuntu.sources" -o Dir::Etc::sourceparts=-)
 
-# Mirror/index/download failures are infrastructure, never a passing check.
-if ! "${apt[@]}" -o APT::Update::Error-Mode=any update; then
-  echo '::error title=Infrastructure::Ubuntu mirror/index refresh failed.' >&2
-  exit 75
-fi
-if ! "${apt[@]}" install -y --no-install-recommends "${packages[@]}"; then
-  echo '::error title=Infrastructure::Ubuntu package provisioning failed.' >&2
-  exit 75
-fi
+# A mirror caught mid-sync usually recovers within a minute, so a failed
+# refresh or install gets one more attempt. A second failure is infrastructure
+# (exit 75), never a passing check.
+for attempt in 1 2; do
+  if ! "${apt[@]}" -o APT::Update::Error-Mode=any update; then
+    failure='Ubuntu mirror/index refresh failed.'
+  elif ! "${apt[@]}" install -y --no-install-recommends "${packages[@]}"; then
+    failure='Ubuntu package provisioning failed.'
+  else
+    exit 0
+  fi
+  [ "$attempt" = 2 ] || { echo "::warning title=Infrastructure::$failure Retrying in a minute." >&2; sleep 60; }
+done
+echo "::error title=Infrastructure::$failure" >&2
+exit 75

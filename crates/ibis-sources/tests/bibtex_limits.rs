@@ -1,16 +1,15 @@
-//! Work limits: hostile BibTeX is bounded, ordinary large libraries are never
-//! truncated, and the file size boundary is exact. Synthetic data only.
+//! Work limits: hostile BibTeX is bounded and ordinary large libraries are never
+//! truncated. Synthetic data only; the file size boundary is tested in `file.rs`.
 
 #[path = "support/bib.rs"]
 mod bib;
 #[path = "support/subprocess_watchdog.rs"]
 mod subprocess_watchdog;
 
-use std::io::{Read, Write};
 use std::time::Instant;
 
-use bib::{find, keys, load, records, text, warned_at, year};
-use ibis_sources::{MAX_LIBRARY_BYTES, SourceError, WarningCode};
+use bib::{find, load, records, text, warned_at, year};
+use ibis_sources::WarningCode;
 
 // --- ordinary libraries load completely -------------------------------------------
 
@@ -126,46 +125,4 @@ fn repeated_and_fanned_out_inheritance_is_bounded() {
     assert!(start.elapsed().as_secs() < 5, "took {:?}", start.elapsed());
     assert_eq!(year(&r, "r"), Some(2024));
     assert_eq!(text(&r, "wide", "publisher"), Some("P"));
-}
-
-// --- abbreviation caching keeps per-use meaning and warnings ------------------------
-
-// --- size boundary -----------------------------------------------------------------------
-
-#[test]
-#[allow(clippy::disallowed_methods)]
-fn exactly_sixty_four_mib_loads_and_one_more_byte_is_rejected() {
-    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
-    let path = dir.path().join("参考文献 synthetic.bib");
-    let first = b"@misc{first,title={Synthetic first}}\n";
-    let last = b"@misc{last,title={Synthetic last}}\n";
-    let padding = MAX_LIBRARY_BYTES - (first.len() + last.len()) as u64;
-    {
-        let mut file = std::fs::File::create(&path).unwrap_or_else(|e| panic!("{e}"));
-        file.write_all(first).unwrap_or_else(|e| panic!("{e}"));
-        std::io::copy(&mut std::io::repeat(b' ').take(padding), &mut file).unwrap_or_else(|e| panic!("{e}"));
-        file.write_all(last).unwrap_or_else(|e| panic!("{e}"));
-    }
-    assert_eq!(
-        std::fs::metadata(&path).unwrap_or_else(|e| panic!("{e}")).len(),
-        64 * 1024 * 1024
-    );
-    for reload in [false, true] {
-        let loaded = if reload {
-            ibis_sources::reload_file(&path)
-        } else {
-            ibis_sources::load_file(&path)
-        }
-        .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(keys(&loaded), ["first", "last"]);
-        assert!(loaded.warnings.is_empty());
-    }
-    std::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .unwrap_or_else(|e| panic!("{e}"))
-        .write_all(b" ")
-        .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(ibis_sources::load_file(&path).err(), Some(SourceError::TooLarge));
-    assert_eq!(ibis_sources::reload_file(&path).err(), Some(SourceError::TooLarge));
 }

@@ -13,9 +13,11 @@
 
 use ibis_os::sync::MutexExt;
 pub mod backup;
+pub mod declaration;
+use ibis_core::contract::settings::{Appearance, Density, TextSize};
 pub mod native;
 mod owner;
-pub use owner::{Owner, Pending, Watching};
+pub use owner::{Owner, Pending, Waited, Watching};
 pub mod writings;
 
 use std::collections::BTreeMap;
@@ -33,6 +35,37 @@ use ibis_os::atomic_file::{AtomicFile, create_numbered, open_private, sync_direc
 
 /// Version of the settings format this build reads and writes.
 pub const SCHEMA_VERSION: u32 = 2;
+
+/// Which Ibis app a settings folder belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    Stable,
+    Nightly,
+}
+
+impl Channel {
+    /// Every native picker (Mac, Windows, GTK) ships as the Nightly.
+    pub const PICKER: Self = Self::Nightly;
+
+    /// The app's settings folder under the config directory, one name per
+    /// system and channel. The pickers write it and the command line's
+    /// `--app-libraries` reads it, so both always name the same file.
+    pub const fn profile(self) -> &'static str {
+        match self {
+            Self::Stable => "com.ibiscite.ibis",
+            Self::Nightly if cfg!(target_os = "macos") => "com.ibiscite.ibis.native",
+            Self::Nightly => "com.ibiscite.ibis.nightly",
+        }
+    }
+
+    /// The app's name, as messages about its settings say it.
+    pub const fn app(self) -> &'static str {
+        match self {
+            Self::Stable => "Ibis",
+            Self::Nightly => "Ibis Nightly",
+        }
+    }
+}
 
 /// How many apps keep a format of their own; the least recently chosen goes first.
 pub const MAX_APP_OUTPUTS: usize = 200;
@@ -123,11 +156,6 @@ impl From<ZoteroLibraries> for OneOrMore {
 pub struct Shortcuts(BTreeMap<System, String>);
 
 impl Shortcuts {
-    /// Only this system's shortcut.
-    pub fn only_here(shortcut: impl Into<String>) -> Self {
-        Self(BTreeMap::from([(crate::SYSTEM, shortcut.into())]))
-    }
-
     /// The explicit shortcut for this system; `None` means the default.
     pub fn here(&self) -> Option<&str> {
         self.0.get(&crate::SYSTEM).map(String::as_str)
@@ -254,15 +282,6 @@ impl std::fmt::Debug for EditorEndpoint {
     }
 }
 
-/// How much each result row shows (ADR 0020).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum Density {
-    #[default]
-    Compact,
-    Comfortable,
-}
-
 /// What each unset switch means. Choices with several values own theirs as
 /// their type's `Default`. These are the only place a default is written: the
 /// file names only choices that differ ([`unless_default`]), and the app reads
@@ -272,14 +291,20 @@ pub struct Defaults {
     pub menu_bar: bool,
     pub recent_citations: bool,
     pub small_surprises: bool,
-    pub larger_text: bool,
+    pub give_back_clipboard: bool,
+    pub row_authors: bool,
+    pub row_year: bool,
+    pub row_venue: bool,
 }
 pub const DEFAULTS: Defaults = Defaults {
     paste: true,
     menu_bar: true,
     recent_citations: true,
     small_surprises: true,
-    larger_text: false,
+    give_back_clipboard: false,
+    row_authors: true,
+    row_year: true,
+    row_venue: true,
 };
 
 /// A choice as the file stores it: nothing when it is the default.
@@ -296,32 +321,21 @@ macro_rules! resolved {
             pub fn menu_bar(&self) -> bool { self.menu_bar.unwrap_or(DEFAULTS.menu_bar) }
             pub fn recent_citations(&self) -> bool { self.recent_citations.unwrap_or(DEFAULTS.recent_citations) }
             pub fn small_surprises(&self) -> bool { self.small_surprises.unwrap_or(DEFAULTS.small_surprises) }
-            pub fn larger_text(&self) -> bool { self.larger_text.unwrap_or(DEFAULTS.larger_text) }
+            pub fn row_authors(&self) -> bool { self.row_authors.unwrap_or(DEFAULTS.row_authors) }
+            pub fn row_year(&self) -> bool { self.row_year.unwrap_or(DEFAULTS.row_year) }
+            pub fn row_venue(&self) -> bool { self.row_venue.unwrap_or(DEFAULTS.row_venue) }
+            pub fn give_back_clipboard(&self) -> bool {
+                self.give_back_clipboard.unwrap_or(DEFAULTS.give_back_clipboard)
+            }
             pub fn density(&self) -> Density { self.density.unwrap_or_default() }
+            pub fn text_size(&self) -> TextSize { self.text_size.unwrap_or_default() }
             pub fn appearance(&self) -> Appearance { self.appearance.unwrap_or_default() }
-            pub fn search_glyph(&self) -> SearchGlyph { self.search_glyph.unwrap_or_default() }
             pub fn accent(&self) -> Accent { self.accent.unwrap_or_default() }
             pub fn picker_placement(&self) -> PickerPlacement { self.picker_placement.unwrap_or_default() }
         }
     )*};
 }
 resolved!(Portable, Interface);
-
-impl Portable {
-    /// The saved language if this build speaks it, else the system's.
-    pub fn interface_language(&self) -> InterfaceLanguage {
-        self.interface_language
-            .as_ref()
-            .and_then(SavedLanguage::known)
-            .unwrap_or_default()
-    }
-}
-
-impl Interface {
-    pub fn interface_language(&self) -> InterfaceLanguage {
-        self.interface_language.unwrap_or_default()
-    }
-}
 
 /// Picker content size in logical pixels and optional top-left position as
 /// fractions of the display's usable width and height. Keys are native stable
@@ -353,79 +367,12 @@ pub struct Delights {
     pub practice_offered: bool,
 }
 
-/// The symbol at the start of the picker's search field (the maintainer,
-/// 2026-11-28): the colour bird unless someone chooses otherwise.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum SearchGlyph {
-    #[default]
-    Bird,
-    Magnifier,
-    None,
-}
-
-/// Settings owns these choices until the picker consumes the same event fields.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum Appearance {
-    #[default]
-    System,
-    Light,
-    Dark,
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Accent {
     #[default]
     System,
     Ibis,
-}
-
-/// The interface language chosen in Settings; `System` follows the system's
-/// preferred languages. Citations keep their style's or locale's language.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub enum InterfaceLanguage {
-    #[default]
-    #[serde(rename = "system")]
-    System,
-    #[serde(rename = "en-US")]
-    English,
-    #[serde(rename = "de")]
-    German,
-    #[serde(rename = "ar")]
-    Arabic,
-}
-
-impl InterfaceLanguage {
-    /// The language chosen, or `None` to follow the system.
-    pub fn chosen(self) -> Option<crate::catalogue::Language> {
-        use crate::catalogue::Language;
-        match self {
-            Self::System => None,
-            Self::English => Some(Language::English),
-            Self::German => Some(Language::German),
-            Self::Arabic => Some(Language::Arabic),
-        }
-    }
-}
-
-/// A language as the file holds it: one this build speaks, or another build's,
-/// kept as written so a downgrade and upgrade keep the person's choice.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
-pub enum SavedLanguage {
-    Known(InterfaceLanguage),
-    Other(String),
-}
-
-impl SavedLanguage {
-    pub fn known(&self) -> Option<InterfaceLanguage> {
-        match self {
-            Self::Known(language) => Some(*language),
-            Self::Other(_) => None,
-        }
-    }
 }
 
 /// Default picker placement on the active display; a deliberate move wins there.
@@ -440,12 +387,6 @@ pub enum PickerPlacement {
     BottomRight,
 }
 
-impl Appearance {
-    pub fn is_system(&self) -> bool {
-        *self == Self::System
-    }
-}
-
 /// A website's format is kept by its site name alone: an entry holding
 /// anything else, such as a full address written by hand, is dropped as it is
 /// read, so it is never saved again or shown.
@@ -458,10 +399,6 @@ fn site_names_only<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Vec<App
         }
     });
     Ok(outputs)
-}
-
-fn dropped<'de, D: serde::Deserializer<'de>>(value: D) -> Result<(), D::Error> {
-    serde::de::IgnoredAny::deserialize(value).map(|_| ())
 }
 
 /// Settings retain unknown fields locally, without carrying them in backups.
@@ -484,12 +421,12 @@ pub struct Portable {
     /// Quiet bird facts and milestones; absent means enabled.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub small_surprises: Option<bool>,
-    /// The search field's symbol. `None` means the bird.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub search_glyph: Option<SearchGlyph>,
     /// Explicit global shortcut per system; none stays unwritten.
     #[serde(skip_serializing_if = "Shortcuts::is_empty")]
     pub shortcut: Shortcuts,
+    /// Custom picker keys per command and system; defaults stay unwritten.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<ibis_core::contract::picker::PickerActionId, Shortcuts>,
     /// Library to open at start.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library: Option<LibrarySetting>,
@@ -508,13 +445,23 @@ pub struct Portable {
     /// Default position on the active display. `None` means Centre.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picker_placement: Option<PickerPlacement>,
-    /// Larger text in the picker. `None` means the normal size.
+    /// Text size in the picker and Settings. `None` means the default size.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub larger_text: Option<bool>,
+    pub text_size: Option<TextSize>,
+    /// Which details a result row shows under its title; absent means shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_authors: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_year: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_venue: Option<bool>,
     /// Whether Enter pastes into the app the picker was opened from. `None`
     /// means on; `false` only copies.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paste: Option<bool>,
+    /// Whether a Mac paste puts back what was copied before. `None` means off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub give_back_clipboard: Option<bool>,
     /// The menu bar item; absent means shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar: Option<bool>,
@@ -525,16 +472,14 @@ pub struct Portable {
     pub appearance: Option<Appearance>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub accent: Option<Accent>,
-    /// The interface language; absent, or one this build does not speak,
-    /// follows the system.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "language_or_none")]
-    pub interface_language: Option<SavedLanguage>,
 }
 
 /// Choices and capabilities that belong to this computer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Device {
+    #[serde(skip_serializing_if = "crate::picker::NoticeMemory::is_empty")]
+    pub picker_notices: crate::picker::NoticeMemory,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delights: Option<Delights>,
     /// Explicit writing contexts; bibliography locations stay on this computer.
@@ -557,10 +502,6 @@ pub struct Device {
     /// The editor endpoint; absent means off (decision 0008).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor_endpoint: Option<EditorEndpoint>,
-    /// Once kept the key-format row hidden until a key citation; both rows now
-    /// always show, keys first. A value written before is read and dropped.
-    #[serde(default, skip_serializing, deserialize_with = "dropped")]
-    pub key_formats_used: (),
     /// Whether Ibis checks GitHub for updates (ADR 0019). `None` means the
     /// person has not been asked yet; nothing is checked until they say yes.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -624,23 +565,54 @@ impl Settings {
     }
 }
 
+impl Portable {
+    /// This system's custom picker keys.
+    pub fn keys_here(&self) -> BTreeMap<ibis_core::contract::picker::PickerActionId, String> {
+        self.keys
+            .iter()
+            .filter_map(|(command, keys)| Some((*command, keys.here()?.to_owned())))
+            .collect()
+    }
+
+    /// What these settings choose for the picker on this system.
+    pub fn picker_choices(&self) -> crate::picker::PickerChoices {
+        crate::picker::PickerChoices {
+            keys: crate::keys::picker_keys(crate::SYSTEM, self.shortcut.here(), &self.keys_here()),
+            text_size: self.text_size(),
+            details: crate::picker::RowDetails {
+                authors: self.row_authors(),
+                year: self.row_year(),
+                venue: self.row_venue(),
+            },
+        }
+    }
+
+    /// Every command's effective keys on this system.
+    pub fn effective_keys(&self) -> BTreeMap<crate::keys::Target, Vec<crate::keys::Binding>> {
+        crate::keys::effective(crate::SYSTEM, self.shortcut.here(), &self.keys_here())
+    }
+}
+
 impl Default for Portable {
     fn default() -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             appearance: None,
             accent: None,
-            interface_language: None,
             small_surprises: None,
-            search_glyph: None,
             shortcut: Shortcuts::default(),
+            keys: BTreeMap::new(),
             library: None,
             output: None,
             key_output: None,
             density: None,
             picker_placement: None,
-            larger_text: None,
+            text_size: None,
+            row_authors: None,
+            row_year: None,
+            row_venue: None,
             paste: None,
+            give_back_clipboard: None,
             menu_bar: None,
             recent_citations: None,
         }
@@ -701,15 +673,17 @@ pub struct Interface {
     pub key_output: Option<String>,
     pub appearance: Option<Appearance>,
     pub accent: Option<Accent>,
-    pub interface_language: Option<InterfaceLanguage>,
     pub density: Option<Density>,
     pub picker_placement: Option<PickerPlacement>,
-    pub larger_text: Option<bool>,
+    pub text_size: Option<TextSize>,
+    pub row_authors: Option<bool>,
+    pub row_year: Option<bool>,
+    pub row_venue: Option<bool>,
     pub paste: Option<bool>,
+    pub give_back_clipboard: Option<bool>,
     pub menu_bar: Option<bool>,
     pub recent_citations: Option<bool>,
     pub small_surprises: Option<bool>,
-    pub search_glyph: Option<SearchGlyph>,
     pub delights: Option<Delights>,
     pub picker_windows: BTreeMap<String, PickerWindow>,
 }
@@ -723,15 +697,17 @@ impl From<&Settings> for Interface {
             key_output: portable.key_output.clone(),
             appearance: portable.appearance,
             accent: portable.accent,
-            interface_language: portable.interface_language.as_ref().and_then(SavedLanguage::known),
             density: portable.density,
             picker_placement: portable.picker_placement,
-            larger_text: portable.larger_text,
+            text_size: portable.text_size,
+            row_authors: portable.row_authors,
+            row_year: portable.row_year,
+            row_venue: portable.row_venue,
             paste: portable.paste,
+            give_back_clipboard: portable.give_back_clipboard,
             menu_bar: portable.menu_bar,
             recent_citations: portable.recent_citations,
             small_surprises: portable.small_surprises,
-            search_glyph: portable.search_glyph,
             delights: settings.device.delights.clone(),
             picker_windows: settings.device.picker_windows.clone(),
         }
@@ -763,17 +739,6 @@ fn backup_path(path: &Path) -> PathBuf {
 
 /// A stored choice read leniently: anything but text, as another version may
 /// have written, is no choice at all.
-/// A language another build wrote, or one a later build removed, follows the
-/// system instead of making the whole file invalid.
-fn language_or_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<SavedLanguage>, D::Error> {
-    Ok(match Value::deserialize(deserializer)? {
-        Value::String(tag) => Some(
-            serde_json::from_value(Value::String(tag.clone())).map_or(SavedLanguage::Other(tag), SavedLanguage::Known),
-        ),
-        _ => None,
-    })
-}
-
 fn text_or_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
     Ok(match Value::deserialize(deserializer)? {
         Value::String(text) => Some(text),
@@ -1094,12 +1059,13 @@ fn write_settings_checked(
         return Err(SettingsError::Changed);
     }
     if !recovering && path.exists() {
-        AtomicFile::new(&backup, &read_regular_bytes(path)?)?.replace()?;
+        let copy = AtomicFile::new(&backup, &read_regular_bytes(path)?)?;
+        owner::writing(|| copy.replace())?;
     }
     if *expected != snapshot(path) {
         return Err(SettingsError::Changed);
     }
-    replacement.replace()?;
+    owner::writing(|| replacement.replace())?;
     owner::committed(expected.clone(), format!("{json}\n").into_bytes());
     Ok(())
 }
@@ -1343,21 +1309,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_search_field_shows_the_bird_until_another_symbol_is_chosen() {
-        let defaults = parse(r#"{"schema_version":2}"#).unwrap();
-        assert_eq!(defaults.portable.search_glyph(), SearchGlyph::Bird);
-        assert!(serde_json::to_value(&defaults).unwrap().get("search_glyph").is_none());
-        for (glyph, written) in [(SearchGlyph::Magnifier, "magnifier"), (SearchGlyph::None, "none")] {
-            let text = format!(r#"{{"schema_version":2,"search_glyph":"{written}"}}"#);
-            let settings = parse(&text).unwrap();
-            assert_eq!(settings.portable.search_glyph(), glyph);
-            assert_eq!(serde_json::to_value(&settings).unwrap()["search_glyph"], written);
-            let backup = backup::export(&settings, "0.0.0").unwrap();
-            assert!(backup.contains(written), "the choice travels in a backup");
-        }
-    }
-
-    #[test]
     fn overlapping_in_process_saves_wait_and_the_last_save_survives_reopen() -> Result<(), Box<dyn std::error::Error>> {
         use std::sync::mpsc;
         use std::time::Duration;
@@ -1379,7 +1330,7 @@ mod tests {
         let last_path = path.clone();
         let last_settings = Settings {
             portable: crate::settings::Portable {
-                larger_text: Some(true),
+                text_size: Some(TextSize::Larger),
                 ..Default::default()
             },
             ..Default::default()
@@ -1458,10 +1409,10 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(5))
             .unwrap_or_else(|error| panic!("{error}"));
         drop(locked);
-        let saved = update(&path, |settings| settings.portable.larger_text = Some(true))
+        let saved = update(&path, |settings| settings.portable.text_size = Some(TextSize::Larger))
             .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(saved.portable.larger_text, Some(true));
-        assert_eq!(load(&path).settings.portable.larger_text, Some(true));
+        assert_eq!(saved.portable.text_size, Some(TextSize::Larger));
+        assert_eq!(load(&path).settings.portable.text_size, Some(TextSize::Larger));
     }
 
     #[test]
@@ -1474,10 +1425,10 @@ mod tests {
         ensure_file(&path).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(std::fs::read(&path).unwrap_or_default(), b"{ still editing");
         std::fs::remove_file(&path).unwrap_or_else(|error| panic!("{error}"));
-        std::fs::write(backup_path(&path), br#"{"larger_text":true}"#).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(backup_path(&path), br#"{"text_size":"larger"}"#).unwrap_or_else(|error| panic!("{error}"));
         assert!(ensure_file(&path).is_err());
         assert!(!path.exists(), "opening the editor cannot promote a recovery copy");
-        assert_eq!(load(&path).settings.portable.larger_text, Some(true));
+        assert_eq!(load(&path).settings.portable.text_size, Some(TextSize::Larger));
     }
 
     fn dir(name: &str) -> tempfile::TempDir {
@@ -1531,11 +1482,11 @@ mod tests {
                 fs::write(&path, "{").unwrap_or_else(|e| panic!("{e}"));
             }
             fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap_or_else(|e| panic!("{e}"));
-            for larger in [true, false] {
+            for larger in [TextSize::Larger, TextSize::Smaller] {
                 if recovering && load(&path).problem.is_some() {
                     restore_backup(&path).map(|_| ()).map_err(|error| error.to_string())
                 } else {
-                    update(&path, |s| s.portable.larger_text = Some(larger))
+                    update(&path, |s| s.portable.text_size = Some(larger))
                         .map(|_| ())
                         .map_err(|error| error.to_string())
                 }
@@ -1581,24 +1532,22 @@ mod tests {
 
     #[test]
     fn picker_preferences_round_trip_and_stay_optional() {
-        for text in ["{}", r#"{"larger_text":null}"#] {
-            assert_eq!(
-                parse(text).map(|settings| settings.portable.larger_text).ok(),
-                Some(None)
-            );
+        for text in ["{}", r#"{"text_size":null}"#] {
+            assert_eq!(parse(text).map(|settings| settings.portable.text_size).ok(), Some(None));
         }
         let saved = serde_json::to_string(&Settings::default()).unwrap_or_default();
-        for field in ["output", "density", "larger_text", "paste"] {
+        for field in ["output", "density", "text_size", "row_", "paste"] {
             assert!(!saved.contains(field), "{field} is written only once chosen");
         }
         let settings = parse(
-            r#"{"schema_version": 2, "output": "chicago-author-date", "density": "compact", "larger_text": true, "paste": false, "shortcut":"Control+Command+R", "update_checks":false}"#,
+            r#"{"schema_version": 2, "output": "chicago-author-date", "density": "compact", "text_size": "smaller", "row_year": false, "paste": false, "shortcut":"Control+Command+R", "update_checks":false}"#,
         )
         .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(settings.portable.paste, Some(false));
         assert_eq!(settings.portable.output.as_deref(), Some("chicago-author-date"));
         assert_eq!(settings.portable.density, Some(Density::Compact));
-        assert_eq!(settings.portable.larger_text, Some(true));
+        assert_eq!(settings.portable.text_size, Some(TextSize::Smaller));
+        assert_eq!(settings.portable.row_year, Some(false));
         let directory = dir("preferences");
         let path = directory.path().join("nested/settings.json");
         update(&path, |s| *s = settings.clone()).unwrap_or_else(|e| panic!("{e}"));
@@ -1727,44 +1676,21 @@ mod tests {
     }
 
     #[test]
-    fn a_language_this_build_does_not_speak_follows_the_system_and_is_kept_when_saving() {
+    fn a_language_another_build_saved_is_kept_and_changes_nothing() {
         let directory = dir("language");
         let path = directory.path().join("settings.json");
         let other_build =
-            serde_json::json!({"schema_version": 2, "output": "apa", "density": "compact", "interface_language": "fr"});
+            serde_json::json!({"schema_version": 2, "output": "apa", "density": "compact", "interface_language": "de"});
         fs::write(&path, other_build.to_string()).unwrap_or_else(|e| panic!("{e}"));
         let loaded = load(&path);
         assert!(loaded.problem.is_none(), "{:?}", loaded.problem);
         assert_eq!(loaded.settings.portable.output.as_deref(), Some("apa"));
         assert_eq!(loaded.settings.portable.density, Some(Density::Compact));
-        assert_eq!(loaded.settings.portable.interface_language(), InterfaceLanguage::System);
-        assert_eq!(
-            loaded.interface().map(|i| i.interface_language()).ok(),
-            Some(InterfaceLanguage::System)
-        );
-        let saved = update(&path, |s| s.portable.larger_text = Some(true)).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(saved.portable.output.as_deref(), Some("apa"));
-        assert_eq!(saved.portable.larger_text, Some(true));
-        // A downgrade that saves, then the upgrade, keeps the person's choice.
+        update(&path, |s| s.portable.text_size = Some(TextSize::Larger)).unwrap_or_else(|e| panic!("{e}"));
         let written: Value =
             serde_json::from_str(&fs::read_to_string(&path).unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(written["interface_language"], "fr");
-        let saved = update(&path, |s| {
-            s.portable.interface_language = Some(SavedLanguage::Known(InterfaceLanguage::German))
-        })
-        .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(load(&path).settings, saved);
-        assert_eq!(saved.portable.interface_language(), InterfaceLanguage::German);
-        // A value of the wrong type reads as unset and leaves the rest alone.
-        fs::write(
-            &path,
-            r#"{"schema_version": 2, "output": "apa", "interface_language": 7}"#,
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
-        let loaded = load(&path);
-        assert!(loaded.problem.is_none(), "{:?}", loaded.problem);
-        assert_eq!(loaded.settings.portable.interface_language, None);
-        assert_eq!(loaded.settings.portable.output.as_deref(), Some("apa"));
+        assert_eq!(written["interface_language"], "de");
+        assert_eq!(written["text_size"], "larger");
     }
 
     #[test]

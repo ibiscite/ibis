@@ -1,32 +1,47 @@
-# Ibis Word insertion proof
+# Ibis for Word
 
-The task pane inserts the first APA citation and bibliography at the caret in a blank disposable Word document. It reads an Ibis citation file chosen in the pane. The file carries the two rich-text controls and the same portable citation data used by the Ibis DOCX prototype. Ibis selects and formats the reference before creating the file. The pane checks that Word retained both controls before storing the reference data in a custom XML part.
+Citations in Word are kept in Zotero's own format:
+- each citation is a field holding its CSL citation data;
+- the bibliography is a field of its own;
+- the style is stored in the document's `ZOTERO_PREF_` properties.
 
-## Prepare a disposable citation file
+So a document Ibis wrote keeps refreshing in Zotero, and one Zotero wrote
+refreshes in Ibis. Both clients below share `client.mjs`, which reads the
+document's fields, asks `ibis call fields` what to write and writes it
+([the method](../../docs/cli.md#citations-in-word-and-libreoffice)). The
+style's footnotes become Word footnotes.
 
-Use an Ibis binary with the editable DOCX prototype from [#2214](https://github.com/ibiscite/ibis/pull/2214). For an invented BibTeX library containing the key `Vale2024`, run the following command. Omit `--page` for a citation without a locator.
+## Word for Mac: `mac.mjs`
+
+`mac.mjs` drives the frontmost Word document through Apple Events, as
+Zotero's Mac integration does. It needs Node and an `ibis` command. Options
+after `--` name the library, as for any `ibis` command.
 
 ```sh
-python3 plugins/word/prepare.py --ibis /path/to/ibis --file refs.bib \
-  --key Vale2024 --page 7 citation.json
+node plugins/word/mac.mjs insert --style apa --key vale2024 --page 7 -- --file refs.bib
+node plugins/word/mac.mjs edit --field b1 --key vale2024 --page 41 -- --file refs.bib
+node plugins/word/mac.mjs bibliography -- --file refs.bib
+node plugins/word/mac.mjs refresh [--style chicago-notes-bibliography] -- --file refs.bib
+node plugins/word/mac.mjs read
 ```
 
-Use `--zotero` to select from Zotero instead of `--file`. Supply `--item-id` with the item ID JSON from Ibis search when the record has no citation key. Keep the citation file with the disposable document since both contain the cited bibliographic fields.
+A field is `b<n>` (the nth field of the text) or `n<note>.<n>` (in a footnote),
+as `read` lists them. This is also the real-Word check in
+[testing](../../docs/testing.md).
 
-## Check the command offline
+## The Office add-in: `manifest.xml`, `taskpane.html`, `office.mjs`
 
-With the repository's frontend development dependencies installed, run:
+The add-in writes the same fields through Office.js. It uses WordApi 1.5 for
+field codes, `Addin` fields and footnotes, and WordApi 1.3 for document
+properties. One manifest covers Word on Windows, Mac and the web.
 
-```sh
-node --test plugins/word/word.test.mjs
-IBIS_WORD_TEST_BIN=/path/to/ibis node --test plugins/word/word.test.mjs
-```
+`office.test.mjs` checks it against a stand-in for Word's object model and
+the real `ibis` command. It has not run in a real Word yet, for these reasons:
+- the pane reaches Ibis at the origin that serves it, and Ibis does not serve
+  it yet;
+- sideloading needs a trusted HTTPS certificate for `localhost`.
 
-The first command drives the form and checks the calls made to a stand-in for Word. It exercises the blank-document check and cleanup when Word drops a control. The second also uses the real Ibis CLI with invented BibTeX and a loopback Zotero fixture, reconstructs the DOCX from the captured calls, and checks library-free refresh and a locator edit on that copy.
-
-## Qualify the Word host
-
-The manifest is for an isolated Office profile and a coordinated desktop slot. It expects an approved HTTPS development origin at `localhost:37477` and the official Office.js runtime. Once those are available, open a new disposable document, load the pane, choose the citation file, and select **Insert citation**. Save and reopen the result, then use `ibis __word` in a fresh Ibis configuration to refresh and change the locator. Confirm that Word kept the inline and block controls and the custom XML part. The offline test proves the handoff to the Word API boundary. Word's insertion and save behavior require this live check.
-
-- [Word OOXML insertion](https://learn.microsoft.com/en-us/office/dev/add-ins/word/create-better-add-ins-for-word-with-office-open-xml)
-- [WordApi 1.4 custom XML parts](https://learn.microsoft.com/en-us/javascript/api/requirement-sets/word/word-api-1-4-requirement-set)
+Microsoft's documentation says Word on the web supports WordApi 1.5. It also
+says the web interface "primarily only supports fields as read-only". Whether
+the web lets an add-in insert `Addin` fields is not documented and is
+untested.

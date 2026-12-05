@@ -6,9 +6,10 @@ mod fixture;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ibis_core::contract::settings::{Density, TextSize};
 use ibis_core::destination::System;
 use ibis_engine::settings::backup::{self, BackupError, Note};
-use ibis_engine::settings::{self, Density, LibrarySetting, PickerWindow, Settings, SettingsError, ZoteroLibrary};
+use ibis_engine::settings::{self, LibrarySetting, PickerWindow, Settings, SettingsError, ZoteroLibrary};
 use serde_json::{Value, json};
 
 fn folder() -> tempfile::TempDir {
@@ -54,7 +55,7 @@ fn chosen() -> Settings {
             "writings":[{"name":"Atlas","format":"pandoc"}],
             "writing_apps":{"macos:example.writer":"Atlas"},
             "app_outputs":[{"app":{"system":"macos","id":"example.writer"},"output":"ieee"}],
-            "suggestion_reports":["keys"], "key_formats_used":true,
+            "suggestion_reports":["keys"],
             "attachment_text":["lib_invented_profile_a","lib_invented_file"]
         }))
         .unwrap_or_else(|error| panic!("{error}")),
@@ -72,6 +73,22 @@ fn chosen() -> Settings {
     );
     settings.portable.accent = Some(settings::Accent::Ibis);
     settings
+}
+
+#[test]
+fn retired_key_formats_flag_loads_as_an_unknown_setting() {
+    let (_directory, path) = fixture::file();
+    write(
+        &path,
+        r#"{"schema_version":2,"key_formats_used":true,"key_output":"pandoc"}"#,
+    );
+    let settings = fixture::read(&path);
+    assert_eq!(settings.portable.key_output.as_deref(), Some("pandoc"));
+    assert_eq!(settings.unknown.get("key_formats_used"), Some(&json!(true)));
+
+    let text = backup::export(&settings, "0.2.8").unwrap_or_else(|error| panic!("{error}"));
+    let exported: Value = serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}"));
+    assert!(exported["settings"].get("key_formats_used").is_none());
 }
 
 #[test]
@@ -186,14 +203,14 @@ fn a_settings_file_linked_into_a_synced_folder_stays_linked() {
     let path = directory.path().join("settings.json");
     std::os::unix::fs::symlink(&target, &path).unwrap_or_else(|error| panic!("{error}"));
     fixture::edit(&path, |s| {
-        s.portable.larger_text = Some(true);
+        s.portable.text_size = Some(TextSize::Larger);
     })
     .unwrap_or_else(|error| panic!("{error}"));
     assert!(fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()));
     let saved = fixture::read(&target);
     assert_eq!(
-        (saved.portable.paste, saved.portable.larger_text),
-        (Some(false), Some(true))
+        (saved.portable.paste, saved.portable.text_size),
+        (Some(false), Some(TextSize::Larger))
     );
     assert_eq!(read(&directory.path().join("settings.json.bak")), r#"{"paste":false}"#);
     // No temporary file is left in either folder.
@@ -412,7 +429,7 @@ fn a_restore_shown_before_another_change_is_refused_and_changes_nothing() {
     let plan = backup::plan(&fixture::read(&path), &backup, |_| true);
     // Another window changes a setting after the restore was shown.
     fixture::edit(&path, |s| {
-        s.portable.larger_text = Some(true);
+        s.portable.text_size = Some(TextSize::Larger);
     })
     .unwrap_or_else(|error| panic!("{error}"));
     let changed = read(&path);

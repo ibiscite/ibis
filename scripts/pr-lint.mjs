@@ -1,4 +1,4 @@
-// Check only the pull request title. Reads --title/--branch or the Actions event.
+// Reads --title/--branch or the Actions event. With --base, also checks the diff.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -32,22 +32,20 @@ function fromEvent(path) {
   return { title: pr.title, branch: pr.head.ref };
 }
 
-function fromArgs(argv) {
+function main() {
+  const argv = process.argv.slice(2);
   const get = (name) => {
     const at = argv.indexOf(name);
     return at >= 0 ? argv[at + 1] : undefined;
   };
-  return { title: get("--title") ?? "", branch: get("--branch") ?? "" };
-}
-
-function main() {
-  const argv = process.argv.slice(2);
-  const input = argv.length === 0 && process.env.GITHUB_EVENT_PATH ? fromEvent(process.env.GITHUB_EVENT_PATH) : fromArgs(argv);
+  const input = !argv.includes("--title") && process.env.GITHUB_EVENT_PATH
+    ? fromEvent(process.env.GITHUB_EVENT_PATH)
+    : { title: get("--title"), branch: get("--branch") };
   const { errors, warnings } = lint(input);
   const ci = Boolean(process.env.GITHUB_ACTIONS);
   for (const w of warnings) console.log(ci ? `::warning title=Pull request conventions::${w}` : `warning: ${w}`);
   for (const e of errors) console.log(ci ? `::error title=Pull request conventions::${e}` : `error: ${e}`);
-  console.log(errors.length ? "See CONTRIBUTING.md#pull-requests." : "Pull request follows the conventions.");
+  console.log(errors.length ? "See docs/development.md#landing." : "Pull request follows the conventions.");
   if (errors.length) process.exitCode = 1;
 }
 

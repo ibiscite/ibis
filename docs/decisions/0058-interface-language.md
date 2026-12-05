@@ -42,3 +42,9 @@ Decided 2026-11-18 with German and Arabic, the 0.4 order's first item
 - **Long words fit.** The canvas draws the picker, setup and Settings in each
   language, in light and dark, and the layout guards measure every slot's
   messages in every language at the narrowest window.
+
+**Amended** 2026-11-30 by [0071](0071-native-consolidation.md).
+
+**Amended** 2026-12-02 by [0073](0073-milestones-and-zotero-documents.md)
+(its 2026-12-02 amendment, point 7): English only until the string freeze, so the German and Arabic
+catalogues, the Language row and its tests are out for now.

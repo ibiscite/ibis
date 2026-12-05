@@ -1,4 +1,4 @@
-use super::super::tests::{act, scope, session, two_books};
+use super::super::tests::{act, ready_library, scope, session, two_books};
 use super::*;
 use serde_json::json;
 
@@ -30,10 +30,10 @@ fn a_citation_saved_by_one_engine_comes_back_in_another() -> io::Result<()> {
     let mut restarted = session(&engine, "apa");
     let state = restarted.open(
         &engine,
-        true,
+        ready_library(),
         scope("apa"),
         Vec::new(),
-        crate::catalogue::Language::English,
+        ibis_core::contract::Language::English,
         loaded.map(Into::into),
     );
     let cited: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
@@ -69,13 +69,16 @@ fn warm_reopen_retains_the_search_and_details_until_the_boundary() {
     let resume = picker.take_resume_at(false, at + Duration::from_secs(179));
     let reopened = picker.open(
         &engine,
-        true,
+        ready_library(),
         scope("apa"),
         Vec::new(),
-        crate::catalogue::Language::English,
+        ibis_core::contract::Language::English,
         resume,
     );
     assert_eq!(reopened.resumed.as_deref(), Some("Where you left off, 2 minutes ago"));
+    // Start Over lives in the menu only; the resumed notice offers no button.
+    let notice = reopened.notice.as_ref().unwrap();
+    assert!(notice.command.is_none() && notice.action.is_none());
     assert_eq!(reopened.query, "i");
     assert_eq!(reopened.highlight, Some(highlight));
     let entry = reopened.citation.iter().find(|entry| entry.added).unwrap();
@@ -117,10 +120,10 @@ fn a_reference_the_library_no_longer_has_is_left_out() {
     let mut restarted = session(&engine, "apa");
     let state = restarted.open(
         &engine,
-        true,
+        ready_library(),
         scope("apa"),
         Vec::new(),
-        crate::catalogue::Language::English,
+        ibis_core::contract::Language::English,
         Some(draft.into()),
     );
     assert_eq!(state.citation.len(), 1);

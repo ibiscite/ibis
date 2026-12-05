@@ -6,7 +6,8 @@ mod fixture;
 use std::fs;
 
 use ibis_core::contract::ErrorCode;
-use ibis_engine::settings::{self, Density, LibrarySetting};
+use ibis_core::contract::settings::{Density, TextSize};
+use ibis_engine::settings::{self, LibrarySetting};
 use ibis_engine::settings_backup::{self as backup, BackupProblem};
 
 #[test]
@@ -135,7 +136,7 @@ fn a_missing_settings_file_can_be_restored_from_its_automatic_copy_through_eithe
         .unwrap();
     owner
         .change(|settings| {
-            settings.portable.larger_text = Some(true);
+            settings.portable.text_size = Some(TextSize::Larger);
             Ok::<_, settings::SettingsError>(())
         })
         .unwrap();

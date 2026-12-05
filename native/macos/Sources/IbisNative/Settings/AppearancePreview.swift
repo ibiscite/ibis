@@ -5,15 +5,12 @@ import SwiftUI
 struct AppearancePreview: View {
     let appearance: Appearance
     let density: Density
-    let searchGlyph: SearchGlyph
 
     var body: some View {
         let grid = PickerGrid(s: 0.9)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                if searchGlyph != .none {
-                    SearchFieldGlyph(kind: searchGlyph, grid: grid).padding(.trailing, grid.title - grid.edge - grid.icon)
-                }
+                SearchFieldGlyph(grid: grid).padding(.trailing, grid.title - grid.edge - grid.icon)
                 Text(verbatim: "shoreline").font(.system(size: grid.query))
                 Spacer(minLength: 0)
             }
@@ -49,7 +46,8 @@ struct AppearancePreview: View {
 
     private static func sample(_ key: String, _ title: String, _ byline: String, _ year: String?,
                                _ kind: PickerRowKind) -> PickerRow {
-        PickerRow(authorCount: 1, authors: [], bylines: [byline], citationKey: key, cite: key, firstAuthor: nil,
+        PickerRow(authorCount: 1, authors: [], bylines: [byline], citationKey: key, cite: key, dateText: year,
+                  firstAuthor: nil,
                   fullByline: byline, id: ItemRef(key: key, library: "sample"), itemType: nil, journal: nil,
                   kind: kind, kindLabel: "", matchReasons: [], title: title, year: year)
     }

@@ -2,9 +2,42 @@
 
 The WinUI 3 picker opens the repository’s invented library. Type `vale` and
 use Down and Up to move between the two matches. The preview follows the
-highlight. Press Return or choose **Copy citation** to copy the highlighted
-citation as plain text. A successful copy clears the search field. Rust
-checks the displayed citation before WinUI writes it to the clipboard.
+highlight. The engine supplies notices in English. When a citation is ready,
+the button names the app that was in front when the picker opened, such as
+**Paste into Notepad**. Press Return or choose it to paste the highlighted
+citation there: the picker hides, the app comes back and receives one Ctrl+V.
+Press Alt+Return to copy instead. When pasting is off, there is no app, or
+Settings make that app copy-only, the notice says why and Return copies. A paste
+that cannot be proven safe at the last moment, such as when the window changed
+or the clipboard was overwritten, only copies and says why in a Windows
+notification. If the selected citation form is unsupported, the notice explains
+the problem and delivery is disabled. If a library fails to open, the status
+line names it. A copy clears the search and shows a localized Ctrl+V
+instruction. Rust checks the displayed citation and writes the clipboard; the
+paste checks live in `crates/ibis-native-ffi/src/windows.rs`.
+Use the format button in the citation bar to choose a format for this
+citation. The highlight stays on the same result. Use **Use default format**
+to restore the engine's usual format.
+
+The picker opens as a borderless Acrylic popup near the upper third of
+the active display. Use Ctrl+Shift+Y to reopen it when the shortcut is
+available, or choose **Open Ibis** from the Ibis notification-area icon.
+The same menu opens the library chooser and Settings. Choose **Quit Ibis**
+to remove the icon and release the shortcut. Clicking outside the picker or pressing Escape with an empty
+search dismisses it. Escape clears a typed search first. Alt+F4 quits the picker. Search uses the Ibis mark
+and follows Windows text size and contrast settings. Results put the date
+at the trailing edge and leave it blank when the source has no date.
+
+Open **Settings** beside Search or press Ctrl+, when the picker is active.
+The window groups General, Libraries and Appearance. Under Libraries, use
+**Choose Library…** to open a bibliography. If a replacement is refused or
+you cancel, Ibis keeps the current source and returns keyboard focus to the
+library button. The chosen source reopens on the next launch. If it moves,
+use **Find…** to choose a replacement. Settings keeps the last known source
+readable when the engine disconnects and offers **Reconnect engine**.
+Appearance saves the search field symbol. General shows the opening shortcut
+when registered and the bundled engine version. Press Escape to close Settings and return to the control that
+opened it.
 
 ## Build and open
 
@@ -12,25 +45,28 @@ Use a Windows x64 development machine with the .NET 8 SDK, Rust, and the
 Visual Studio C++ build tools. From the repository root in PowerShell:
 
 ```powershell
-cargo build -p ibis --locked
+cargo build -p ibis -p ibis-native-ffi --locked
 $bundle = Join-Path $PWD 'target/winui-picker'
 dotnet build native/windows/IbisPicker -p:Platform=x64 --output $bundle
-Copy-Item target/debug/ibis.exe $bundle
+Copy-Item target/debug/ibis.exe, target/debug/ibis_native_ffi.dll $bundle
 Start-Process (Join-Path $bundle 'IbisPicker.exe')
 ```
 
 This is an unpackaged build with the Windows App SDK runtime beside it. The
-bundled CLI runs the picker session on its private standard streams so search,
-preview, checked copy and acknowledgement share one turn sequence. The
-sample-library build also serves as the first step toward personal library
-setup, a global shortcut, paste delivery, and an installed MSIX package.
+bundled CLI relays the picker session to the warm engine, or runs one of its
+own when none can be reached, so search, preview, checked delivery and
+acknowledgement share one turn sequence. The relay holds the engine's delivery
+fence until the paste has finished. Each showing opens a new search for the
+app then in front. An installed MSIX package is future work.
 
 ## Compare the two transports
 
 The console probe compares search, keyboard movement and preview text through
-the daemon and the private standard-stream engine. It also checks that the
-private engine refuses a superseded preview and can copy again after a refused
-write. A Unix host exercises the daemon turns through its local socket.
+the daemon and the private standard-stream engine. It checks that both
+refuse a superseded preview and can copy again after a refused write.
+The private-stream probe also checks that a library warning takes priority
+over the copy explanation and that the match stays copyable.
+A Unix host exercises the daemon turns through its local socket.
 
 ```powershell
 $env:IBIS_CONFIG_DIR = Join-Path ([IO.Path]::GetTempPath()) ("ibis-picker-" + [guid]::NewGuid())
@@ -40,3 +76,16 @@ Remove-Item Env:IBIS_CONFIG_DIR
 
 The probe checks the client and engine. Window activation, focus, keyboard
 input and assistive technology need a Windows desktop.
+
+## Check the engine contract
+
+The picker sends and decodes every engine call through `EngineContract.g.cs`,
+which `node scripts/gen.mjs` generates from the engine's method schemas. The
+contract test decodes every reply the daemon tests capture into
+`target/shell-replies`, re-encodes it without losing a value, and checks that
+each request is written exactly as the capture records it:
+
+```powershell
+cargo test --locked -p ibis --test daemon shell_replies
+dotnet run --project native/windows/ContractTests
+```

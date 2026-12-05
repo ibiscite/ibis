@@ -1,76 +1,76 @@
-import AppKit
-import CoreGraphics
-import XCTest
 @testable import IbisNative
+import XCTest
 
+@MainActor
 final class SettingsSearchTests: XCTestCase {
-    func testMatchesPaneControlsByLabelAndTaskWords() throws {
-        var search = SettingsSearch()
-        search.update(SettingsSearchRow.shortcut.title.uppercased())
-        XCTAssertEqual(search.highlighted, .shortcut)
-
-        search.update(PickerWords.text(.comfortable))
-        XCTAssertEqual(search.highlighted, .density)
-        XCTAssertEqual(search.highlighted?.pane, .appearance)
-
-        search.update(SettingsSearchRow.library.title)
-        XCTAssertEqual(search.highlighted, .library)
-        XCTAssertEqual(search.highlighted?.pane, .library)
-
-        search.update(SettingsPane.general.title)
-        XCTAssertTrue(search.matches.contains(.shortcut))
-        XCTAssertTrue(search.matches.contains(.paste))
-
-        let hotkey = try XCTUnwrap(PickerWords.text(.settingsShortcutWords).split(whereSeparator: \.isWhitespace).last)
-        search.update(String(hotkey))
-        XCTAssertEqual(search.highlighted, .shortcut)
-        if PickerWords.language == .enUS {
-            search.update("clipboard")
-            XCTAssertEqual(search.highlighted, .paste)
-            search.update("dark theme")
-            XCTAssertEqual(search.highlighted, .appearance)
-        }
-
-        search.update("ivoryquartzmissing")
-        XCTAssertTrue(search.isSearching)
-        search.move(1)
-        XCTAssertNil(search.highlighted)
-        search.update(" \n ")
-        XCTAssertFalse(search.isSearching)
+    func testFindsRowsByLabelBeforeHelpAndSearchWords() {
+        let label = SettingsDeclaration.text(SettingsDeclaration.paste.label)
+        let found = SettingsMatch.search(label)
+        XCTAssertEqual(found.first?.row.id, SettingsDeclaration.paste.id)
+        XCTAssertEqual(found.first?.pane, .general)
     }
 
-    @MainActor
-    func testReturnRevealsTheSettingPaneAndEscapeKeepsIt() throws {
-        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
-        _ = NSApplication.shared
-        let fixture = try Fixture()
-        let engine = fixture.client()
-        let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts) { _, _ in }
-        let window = try XCTUnwrap(settings.window)
-        let field = settings.searchField
-        let editor = NSTextView()
-        let originalFrame = window.frame
+    func testFindsChoicesAndIgnoresCaseAndAccents() {
+        let option = SettingsDeclaration.text("general-density-comfortable").uppercased()
+        XCTAssertEqual(SettingsMatch.search(option).map(\.row.id), [SettingsDeclaration.density.id])
+        XCTAssertTrue(SettingsMatch.search("   ").isEmpty)
+        XCTAssertTrue(SettingsMatch.search("zzqxv").isEmpty)
+    }
 
-        field.stringValue = PickerWords.text(.compact)
-        settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
-        XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
-        XCTAssertEqual(window.title, SettingsPane.appearance.title)
-        XCTAssertEqual(field.stringValue, "")
-        XCTAssertEqual(window.frame, originalFrame)
+    func testEveryDeclaredRowIsFoundByItsOwnLabel() {
+        let everything = SettingsCapabilities(updates: true)
+        for page in SettingsDeclaration.pages {
+            for row in page.groups.flatMap(\.rows) where everything.supports(row) {
+                let found = SettingsMatch.search(SettingsDeclaration.text(row.label), in: everything)
+                if case .pickerKey = row.binding {
+                    // A key shares its command's name, so it follows the row that names it first.
+                    XCTAssertEqual(found.first { $0.row.id == row.id }?.pane, page.id, "A key's label finds it")
+                    continue
+                }
+                XCTAssertEqual(found.first?.row.id, row.id, "A row's own label finds it first")
+                XCTAssertEqual(found.first?.pane, page.id)
+            }
+        }
+    }
 
-        field.stringValue = "ivoryquartzmissing"
-        settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
-        XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
-        XCTAssertEqual(field.stringValue, "ivoryquartzmissing")
-        XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
-        XCTAssertEqual(field.stringValue, "")
-        XCTAssertEqual(window.title, SettingsPane.appearance.title)
+    func testRevealOpensThePaneAndClearsTheSearch() throws {
+        let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
+        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in }
+        model.query = SettingsDeclaration.text(SettingsDeclaration.density.label)
+        let match = try XCTUnwrap(model.matches.first)
+        model.reveal(match)
+        XCTAssertEqual(model.pane, .appearance)
+        XCTAssertEqual(model.revealed?.row, SettingsDeclaration.density.id)
+        XCTAssertEqual(model.query, "")
+    }
 
-        field.stringValue = SettingsSearchRow.library.title
-        settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
-        XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
-        XCTAssertEqual(window.title, SettingsPane.library.title)
-        XCTAssertEqual(window.frame, originalFrame)
+    func testArrowsChooseWhichResultReturnOpens() throws {
+        let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
+        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in }
+        model.query = "paste"
+        let matches = model.matches
+        XCTAssertGreaterThan(Set(matches.map(\.pane)).count, 1, "The review query reaches more than one pane")
+        XCTAssertEqual(model.highlighted, matches.first?.id)
+        XCTAssertTrue(model.moveHighlight(1))
+        XCTAssertTrue(model.moveHighlight(-1))
+        XCTAssertTrue(model.moveHighlight(1))
+        model.revealHighlighted()
+        XCTAssertEqual(model.revealed?.row, matches[1].id)
+        let first = model.revealed
+        model.query = "paste"
+        _ = model.moveHighlight(1)
+        model.revealHighlighted()
+        XCTAssertEqual(model.revealed?.row, first?.row)
+        XCTAssertNotEqual(model.revealed, first, "Opening the same result again is a new jump")
+        XCTAssertEqual(model.pane, matches[1].pane)
+        XCTAssertNil(model.highlighted)
+        XCTAssertFalse(model.moveHighlight(1), "Arrows move the cursor when there is no search")
+    }
+
+    func testRemembersThePaneInItsStore() {
+        let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
+        let defaults = TestDefaults()
+        SettingsModel(engine: engine, defaults: defaults) { _ in }.choose(.libraries)
+        XCTAssertEqual(SettingsModel(engine: engine, defaults: defaults) { _ in }.pane, .libraries)
     }
 }

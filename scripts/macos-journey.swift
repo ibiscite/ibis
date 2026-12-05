@@ -1,4 +1,4 @@
-// The macOS hands of smoke-native.py --journey: accessibility reads, key
+// The macOS hands of smoke-native.py: accessibility reads, key
 // posting and text selection, one command per run, one JSON line out.
 // It reads and writes only what the journey names; it never searches other
 // apps' windows. Build: swiftc -O scripts/macos-journey.swift -o helper
@@ -24,6 +24,11 @@ func string(_ element: AXUIElement, _ name: String) -> String {
     attribute(element, name) as? String ?? ""
 }
 
+func label(_ element: AXUIElement) -> String {
+    let description = string(element, kAXDescriptionAttribute)
+    return description.isEmpty ? string(element, kAXTitleAttribute) : description
+}
+
 func elements(_ element: AXUIElement, _ name: String) -> [AXUIElement] {
     (attribute(element, name) as? [AnyObject] ?? []).map { $0 as! AXUIElement }
 }
@@ -41,9 +46,14 @@ func range(_ element: AXUIElement) -> [Int]? {
     return [range.location, range.length]
 }
 
-/// The app's one document text area, found by role (TextEdit has one per window).
-func textArea(_ app: AXUIElement) -> AXUIElement? {
-    var stack = elements(app, kAXWindowsAttribute)
+/// The text area of the window showing this document, found by role (TextEdit
+/// has one per window). TextEdit can restore other documents at launch, so
+/// only the journey's own window is read or selected.
+func textArea(_ app: AXUIElement, _ path: String) -> AXUIElement? {
+    let wanted = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    var stack = elements(app, kAXWindowsAttribute).filter {
+        URL(string: string($0, kAXDocumentAttribute))?.resolvingSymlinksInPath().path == wanted
+    }
     var seen = 0
     while let item = stack.popLast(), seen < 2000 {
         seen += 1
@@ -115,25 +125,23 @@ case "picker":
     let app = AXUIElementCreateApplication(target)
     let focused = attribute(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
     let systemFocus = attribute(system, kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) } ?? 0
-    var role = "", label = "", value = ""
-    if let focused {
-        role = string(focused, kAXRoleAttribute)
-        label = string(focused, kAXDescriptionAttribute)
-        if label.isEmpty { label = string(focused, kAXTitleAttribute) }
-        value = string(focused, kAXValueAttribute)
-    }
-    out(["onscreen": onscreen, "role": role, "label": label, "value": value, "system_pid": Int(systemFocus)])
+    let role = focused.map { string($0, kAXRoleAttribute) } ?? ""
+    let name = focused.map(label) ?? ""
+    let value = focused.map { string($0, kAXValueAttribute) } ?? ""
+    out(["onscreen": onscreen, "role": role, "label": name, "value": value, "system_pid": Int(systemFocus)])
 case "strings":
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
     out(strings(AXUIElementCreateApplication(target)))
 case "document":
-    guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
-    guard let area = textArea(AXUIElementCreateApplication(target)) else { out(["available": false]); break }
+    // document PID PATH
+    guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    guard let area = textArea(AXUIElementCreateApplication(target), arguments[2]) else { out(["available": false]); break }
     out(["available": true, "text": string(area, kAXValueAttribute), "selection": range(area) as Any])
 case "select":
-    guard arguments.count == 4, let target = pid_t(arguments[1]), let start = Int(arguments[2]),
-          let length = Int(arguments[3]) else { fail("usage") }
-    guard let area = textArea(AXUIElementCreateApplication(target)) else { fail("no-text-area") }
+    // select PID PATH START LENGTH
+    guard arguments.count == 5, let target = pid_t(arguments[1]), let start = Int(arguments[3]),
+          let length = Int(arguments[4]) else { fail("usage") }
+    guard let area = textArea(AXUIElementCreateApplication(target), arguments[2]) else { fail("no-text-area") }
     var wanted = CFRange(location: start, length: length)
     guard let value = AXValueCreate(.cfRange, &wanted),
           AXUIElementSetAttributeValue(area, kAXSelectedTextRangeAttribute as CFString, value) == .success
@@ -158,6 +166,33 @@ case "type":
     guard arguments.count == 2 else { fail("usage") }
     for character in arguments[1] { post(0, [], unicode: Array(String(character).utf16)) }
     out(["posted": true])
+case "picker-search":
+    guard arguments.count == 3 || arguments.count == 4, let target = pid_t(arguments[1]),
+          let app = NSRunningApplication(processIdentifier: target),
+          app.bundleIdentifier == "com.ibiscite.ibis.native",
+          app.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath: arguments[2]).resolvingSymlinksInPath().path
+    else { out(["found": false]); break }
+    let windows = elements(AXUIElementCreateApplication(target), kAXWindowsAttribute)
+        .filter { string($0, kAXTitleAttribute) == "Ibis, citation picker" }
+    guard windows.count == 1 else { out(["found": false]); break }
+    var stack = windows
+    var fields: [AXUIElement] = []
+    var seen = 0
+    while let item = stack.popLast(), seen < 4000 {
+        seen += 1
+        if string(item, kAXRoleAttribute) == kAXTextFieldRole, label(item) == "Search references", pid(of: item) == target {
+            fields.append(item)
+        }
+        stack.append(contentsOf: elements(item, kAXChildrenAttribute))
+    }
+    guard stack.isEmpty, fields.count == 1, let field = fields.first else { out(["found": false]); break }
+    var changed = false
+    if arguments.count == 4 {
+        var writable = DarwinBoolean(false)
+        changed = AXUIElementIsAttributeSettable(field, kAXValueAttribute as CFString, &writable) == .success &&
+            writable.boolValue && AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, arguments[3] as CFString) == .success
+    }
+    out(["found": true, "changed": changed, "value": string(field, kAXValueAttribute)])
 case "collector-key":
     guard arguments.count == 3, let target = pid_t(arguments[1]),
           arguments[2].hasPrefix("ibis-journey-collector-") else { fail("usage") }

@@ -23,61 +23,89 @@ struct PickerGrid {
     var rowInset: CGFloat { 8 * s }
     var trailing: CGFloat { 16 * s }
     /// The query's font size.
-    var query: CGFloat { 22 * s }
+    var query: CGFloat { fieldFont(.query).pointSize }
     /// How far the query's x-height middle sits below its line's centre.
     var queryXHeightDrop: CGFloat {
-        let font = NSFont.systemFont(ofSize: query)
+        let font = fieldFont(.query)
         return (font.ascender + font.descender) / 2 - font.xHeight / 2
     }
     var header: CGFloat { 56 * s }
     var hint: CGFloat { 22 * s }
     var heading: CGFloat { 26 * s }
+    var resultsInset: CGFloat { 6 * s }
     var footer: CGFloat { 44 * s }
     var status: CGFloat { 30 * s }
     /// Room for an empty state's symbol, two lines and a button, at any text size.
     var empty: CGFloat { 170 + 50 * s }
     func row(_ density: Density) -> CGFloat { (density == .compact ? 44 : 52) * s }
-    func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size * s, weight: weight) }
 }
 
 struct PickerView: View {
     @ObservedObject var store: PickerStore
+    @FocusState private var focusedControl: PickerControl?
 
     var body: some View {
         let grid = PickerGrid(s: store.scale)
-        VStack(spacing: 0) {
-            SearchHeader(store: store, grid: grid)
-            if let resumed = store.resumed {
-                ResumedDraftLine(text: resumed, grid: grid) { store.run(.startOver) }
+        GeometryReader { geometry in
+            let layout = store.resultsLayout(in: geometry.size, grid: grid)
+            VStack(spacing: 0) {
+                SearchHeader(store: store, grid: grid)
+                if let readsAs = store.state?.readsAs {
+                    Text(readsAs)
+                        .pickerText(.quiet, grid)
+                        .lineLimit(1)
+                        .padding(.leading, grid.title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(height: grid.hint, alignment: .top)
+                        .accessibilityLabel(readsAs)
+                }
+                if let empty = store.screen?.empty {
+                    Divider().frame(height: 1)
+                    EmptyStateView(state: empty, store: store, grid: grid)
+                        .frame(height: store.emptyViewport(in: geometry.size, grid: grid))
+                        .anchor(.results)
+                } else if store.showsList {
+                    Divider().frame(height: 1)
+                    ResultsList(store: store, grid: grid, layout: layout)
+                        .frame(height: layout.viewport.height)
+                        .anchor(.results)
+                }
+                if let notice = store.engineNotice {
+                    PickerNoticeLine(text: notice.text, kind: notice.kind, notice: notice, store: store, grid: grid, focus: $focusedControl)
+                        .id(InlineNoticeIdentity(opening: notice.opening, prompt: notice.prompt))
+                        .onAppear { store.noticeShown(notice) }
+                        .anchor(.status)
+                } else if let problem = store.clientProblem {
+                    PickerNoticeLine(text: problem, kind: .problem, store: store, grid: grid, focus: $focusedControl).anchor(.status)
+                }
+                if store.practicing {
+                    Divider().frame(height: 1)
+                    PickerPracticeLine(store: store, grid: grid)
+                } else if store.showsFooter {
+                    Divider().frame(height: 1)
+                    Footer(store: store, grid: grid, focus: $focusedControl)
+                }
+                if !store.showsList { Spacer(minLength: 0) }
             }
-            if let readsAs = store.state?.readsAs {
-                Text(readsAs)
-                    .font(grid.font(12))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.leading, grid.title)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: grid.hint, alignment: .top)
-                    .accessibilityLabel(readsAs)
-            }
-            if let empty = store.emptyState {
-                Divider()
-                EmptyStateView(state: empty, store: store, grid: grid).frame(height: grid.empty)
-            } else if store.showsList {
-                Divider()
-                ResultsList(store: store, grid: grid).frame(height: store.listHeight(grid))
-            }
-            if let problem = store.problem {
-                StatusLine(problem: problem, store: store, grid: grid)
-            }
-            if store.showsFooter {
-                Divider()
-                Footer(store: store, grid: grid)
-            }
-            Spacer(minLength: 0)
+            .onPreferenceChange(AnchorFrames.self) { store.anchors = $0 }
         }
-        .onPreferenceChange(AnchorFrames.self) { store.anchors = $0 }
+        .onAppear { store.panel?.keyboardFocus = $focusedControl }
+        .onDisappear { store.panel?.keyboardFocus = nil }
+        .onChange(of: focusedControl) { previous, next in
+            store.keyboardFocusMoved(from: previous, to: next)
+            guard previous != nil, next == nil else { return }
+            // SwiftUI can also clear the binding as the control leaves.
+            // Let any new focus settle before returning to the AppKit field.
+            Task { @MainActor in
+                if focusedControl == nil { store.restoreSearchFocus() }
+            }
+        }
     }
+}
+
+private struct InlineNoticeIdentity: Hashable {
+    let opening: UInt64
+    let prompt: NoticePrompt?
 }
 
 // MARK: Search
@@ -86,22 +114,32 @@ private struct SearchHeader: View {
     @ObservedObject var store: PickerStore
     let grid: PickerGrid
 
+    private var drag: some Gesture {
+        WindowDragGesture().onEnded { _ in store.panel?.rememberPosition() }
+    }
+
     var body: some View {
+        let label = PickerWords.text(.search)
+        let placeholder = store.screen.map { $0.searchPrompt ?? "" } ?? label
         HStack(spacing: 0) {
-            if store.searchGlyph != .none {
-                SearchFieldGlyph(kind: store.searchGlyph, grid: grid)
-                    .anchor(.glyph)
-                    .padding(.trailing, grid.title - grid.edge - grid.icon)
-            }
+            SearchFieldGlyph(grid: grid)
+                .contentShape(Rectangle())
+                .gesture(drag)
+                .simultaneousGesture(LongPressGesture().onEnded { _ in store.panel?.resetPosition() })
+                .allowsWindowActivationEvents()
+                .anchor(.glyph)
+                .padding(.trailing, grid.title - grid.edge - grid.icon)
             NativeTextField(
                 text: store.query,
                 selectAllOnChange: store.selectionSeed,
-                placeholder: PickerWords.text(.search),
-                label: PickerWords.text(.search),
+                placeholder: placeholder,
+                label: label,
                 style: .plain,
-                font: .systemFont(ofSize: grid.query),
+                font: grid.fieldFont(.query),
+                textColor: grid.fieldColor(.query),
+                placeholderColor: grid.fieldColor(.quiet),
                 register: { store.searchField = $0 },
-                change: { store.type($0) }
+                change: { store.searchInput($0) }
             )
             .anchor(.query)
             if store.isOpening {
@@ -111,30 +149,24 @@ private struct SearchHeader: View {
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
         .frame(height: grid.header)
-        .background(WindowDragArea())
+        .background {
+            Color.clear.contentShape(Rectangle())
+                .gesture(drag)
+                .allowsWindowActivationEvents()
+        }
     }
 }
 
-/// The search field's symbol in the icon column, centred above the rows'
-/// symbols: the colour bird by default, or the magnifying glass (Settings ›
-/// Appearance). With none, the query starts on the grid's edge.
+/// The search field's colour bird in the icon column, centred above the rows' symbols.
 struct SearchFieldGlyph: View {
-    let kind: SearchGlyph
     let grid: PickerGrid
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Group {
-            switch kind {
-            case .bird:
-                if let image = PickerArt.image(scheme == .dark ? "pickerMark-dark" : "pickerMark") {
-                    Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-                        .frame(height: 28 * grid.s)
-                }
-            case .magnifier:
-                Image(systemName: "magnifyingglass").font(.system(size: grid.query)).foregroundStyle(.secondary)
-            case .none:
-                EmptyView()
+            if let image = PickerArt.image(scheme == .dark ? "pickerMark-dark" : "pickerMark") {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                    .frame(height: 28 * grid.s)
             }
         }
         .frame(width: grid.icon)
@@ -161,60 +193,57 @@ enum PickerArt {
 
 // MARK: Results
 
-private struct RowFrames: PreferenceKey {
-    static let defaultValue: [ItemRef: CGRect] = [:]
-    static func reduce(value: inout [ItemRef: CGRect], nextValue: () -> [ItemRef: CGRect]) {
-        value.merge(nextValue()) { $1 }
-    }
-}
-
 private struct ResultsList: View {
     @ObservedObject var store: PickerStore
     let grid: PickerGrid
+    let layout: PickerResultsLayout
+    @State private var position = ScrollPosition()
 
     var body: some View {
-        GeometryReader { viewport in
-            ScrollViewReader { scroll in
-                ScrollView(.vertical) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(store.sections.enumerated()), id: \.offset) { _, section in
-                            SectionHeading(title: section.kind.label, grid: grid)
-                            ForEach(section.rows, id: \.id) { row in
-                                resultRow(row)
-                            }
-                        }
+        ScrollView(.vertical) {
+            // The engine bounds the results. A regular stack gives the scroll
+            // view exact offsets even when headings and rows differ in height.
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(store.sections, id: \.kind) { section in
+                    SectionHeading(title: section.kind.label, grid: grid)
+                    ForEach(section.rows, id: \.id) { row in
+                        resultRow(row)
                     }
-                    .padding(.vertical, 6 * grid.s)
-                }
-                .scrollIndicators(.automatic)
-                .coordinateSpace(name: "results")
-                .onPreferenceChange(RowFrames.self) { frames in
-                    store.visibleRows = frames
-                        .filter { $0.value.minY >= -0.5 && $0.value.maxY <= viewport.size.height + 0.5 }
-                        .sorted { $0.value.minY < $1.value.minY }
-                        .map(\.key)
-                }
-                .onChange(of: store.revealed, initial: true) {
-                    if let highlight = store.highlight { scroll.scrollTo(highlight) }
                 }
             }
+            .padding(.vertical, grid.resultsInset)
+        }
+        .scrollIndicators(.automatic)
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            let maximumOffset = max(0, geometry.contentSize.height - geometry.containerSize.height)
+            return min(max(0, geometry.visibleRect.minY), maximumOffset)
+        } action: { _, offset in
+            store.updateResultsOffset(offset, byUser: position.isPositionedByUser)
+        }
+        .onChange(of: store.revealRequest.map { min($0, layout.maximumOffset) }, initial: true) { _, target in
+            guard let target else { return }
+            position.scrollTo(y: target)
+            if target == layout.offset { store.updateResultsOffset(target) }
         }
         .accessibilityLabel(PickerWords.text(.references))
     }
 
-    private func resultRow(_ row: PickerRow) -> some View {
+    @ViewBuilder private func resultRow(_ row: PickerRow) -> some View {
         let highlighted = row.id == store.highlight
         let added = store.isAdded(row.id)
-        return ResultRow(row: row, highlighted: highlighted, emphasized: highlighted && store.isKey,
-                         added: added, note: store.entry(row.id)?.note, number: store.number(for: row.id),
+        let view = ResultRow(row: row, highlighted: highlighted, emphasized: highlighted && store.isKey,
+                         added: added, note: store.entry(row.id)?.note, number: store.numbers ? layout.number(for: row.id) : nil,
                          density: store.density, grid: grid, marksColumns: row.id == store.rows.first?.id,
-                         actions: RowActions(toggle: { store.toggle(row.id) }, peek: { store.togglePeek(row.id) }))
-            .background(GeometryReader { geometry in
-                Color.clear.preference(key: RowFrames.self, value: [row.id: geometry.frame(in: .named("results"))])
-            })
+                         actions: store.practicing ? RowActions() :
+                            RowActions(toggle: { store.toggle(row.id) }, peek: { store.togglePeek(row.id) }))
             .onTapGesture { click(row) }
-            .contextMenu { rowMenu(row, added: added) }
-            .id(row.id)
+            .contextMenu { if !store.practicing { rowMenu(row, added: added) } }
+        if highlighted, ReviewState.requested == .larger {
+            view.anchor(.selectedRow)
+        } else {
+            view
+        }
     }
 
     @ViewBuilder private func rowMenu(_ row: PickerRow, added: Bool) -> some View {
@@ -225,7 +254,7 @@ private struct ResultsList: View {
 
     private func click(_ row: PickerRow) {
         let event = NSApp.currentEvent
-        if event?.modifierFlags.contains(.command) == true {
+        if !store.practicing, event?.modifierFlags.contains(.command) == true {
             store.toggle(row.id)
         } else if (event?.clickCount ?? 1) >= 2, row.id == store.highlight {
             store.deliver()
@@ -243,8 +272,7 @@ private struct SectionHeading: View {
 
     var body: some View {
         Text(title)
-            .font(grid.font(11, .semibold))
-            .foregroundStyle(.secondary)
+            .pickerText(.heading, grid)
             .padding(.leading, grid.edge)
             .padding(.bottom, 4 * grid.s)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -258,8 +286,8 @@ struct RowActions {
     var peek: (() -> Void)?
 }
 
-/// Two lines: the title, then who, when and any page. A reference in the
-/// citation carries a check; the highlighted one takes the selection colour.
+/// Two lines: the title and its actions, then the byline and trailing date.
+/// A reference in the citation carries a check in the icon column.
 struct ResultRow: View {
     let row: PickerRow
     let highlighted: Bool
@@ -275,19 +303,13 @@ struct ResultRow: View {
     @State private var hovered = false
 
     // Each piece has its own type, so the compiler checks the row quickly.
-    private var ink: Color {
-        emphasized ? Color(nsColor: .alternateSelectedControlTextColor) : Color(nsColor: .labelColor)
-    }
-    private var quiet: Color { emphasized ? ink.opacity(0.82) : Color(nsColor: .secondaryLabelColor) }
+    private var ink: Color { grid.textColor(.body, selected: emphasized) }
     private var accent: Color { emphasized ? ink : Color.accentColor }
 
     var body: some View {
         HStack(spacing: 0) {
             icon
             lines
-            Spacer(minLength: 8 * grid.s)
-            if hovered { hoverButtons }
-            if emphasized { returnKey }
         }
         .padding(.leading, grid.edge - grid.rowInset)
         .padding(.trailing, 12 * grid.s)
@@ -307,11 +329,11 @@ struct ResultRow: View {
     /// The icon column: a number while ⌘ is held, a check once added, else the kind.
     @ViewBuilder private var symbol: some View {
         if let number {
-            Text(verbatim: "\(number)").font(grid.font(13, .medium)).monospacedDigit().foregroundStyle(quiet)
+            Text(verbatim: "\(number)").monospacedDigit().pickerText(.key, grid, selected: emphasized)
         } else if added {
-            Image(systemName: "checkmark.circle.fill").font(grid.font(16)).foregroundStyle(accent)
+            Image(systemName: "checkmark.circle.fill").pickerSymbol(.added, grid).foregroundStyle(accent)
         } else {
-            Image(systemName: row.kind.symbol).font(grid.font(15)).foregroundStyle(quiet)
+            Image(systemName: row.kind.symbol).pickerSymbol(.kind, grid).foregroundStyle(grid.textColor(.quiet, selected: emphasized))
         }
     }
 
@@ -324,19 +346,47 @@ struct ResultRow: View {
 
     private var lines: some View {
         VStack(alignment: .leading, spacing: (density == .compact ? 1 : 3) * grid.s) {
-            Text(row.title ?? PickerWords.text(.untitled))
-                .font(grid.font(14, .medium))
-                .foregroundStyle(ink)
-                .lineLimit(1)
-                .anchor(.rowTitle, if: marksColumns)
-            RowByline(row: row, note: note, accent: accent)
-                .font(grid.font(12))
-                .foregroundStyle(quiet)
+            titleLine(hovered: hovered)
+            HStack(alignment: .firstTextBaseline, spacing: 12 * grid.s) {
+                RowByline(options: bylines, note: note, matchReasons: row.matchReasons)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let date = row.dateText {
+                    Text(date)
+                        .lineLimit(1)
+                        .monospacedDigit()
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                }
+            }
+            .pickerText(.quiet, grid, selected: emphasized)
         }
     }
 
+    func titleLine(hovered: Bool) -> some View {
+        let actionCount = (actions.toggle == nil ? 0 : 1) + (actions.peek == nil ? 0 : 1)
+        let actionWidth = CGFloat(actionCount) * HoverButton.width(grid) + CGFloat(max(0, actionCount - 1)) * actionGap
+        // The buttons keep their own room beside the title, so they never cover its words and
+        // the title does not move when they appear. The tooltip holds the whole title.
+        return HStack(spacing: actionGap) {
+            Text(row.title)
+                .pickerText(.title, grid, selected: emphasized)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .anchor(.rowTitle, if: marksColumns)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if hovered, actionCount > 0 {
+                hoverButtons.fixedSize()
+            } else if actionCount > 0 {
+                Color.clear.frame(width: actionWidth, height: 1)
+            }
+        }
+        .frame(height: 18 * grid.s)
+    }
+
+    private var actionGap: CGFloat { 6 * grid.s }
+
     private var hoverButtons: some View {
-        HStack(spacing: 6 * grid.s) {
+        HStack(spacing: actionGap) {
             if let toggle = actions.toggle {
                 HoverButton(symbol: added ? "minus" : "plus", label: added ? .remove : .add, ink: ink,
                             grid: grid, perform: toggle)
@@ -345,54 +395,73 @@ struct ResultRow: View {
         }
     }
 
-    private var returnKey: some View {
-        Text(verbatim: "↩").font(grid.font(12, .medium)).foregroundStyle(quiet).padding(.leading, 6 * grid.s)
-            .accessibilityHidden(true)
-    }
-
     @ViewBuilder private var accessibilityButtons: some View {
         if let toggle = actions.toggle { Button(PickerWords.text(added ? .remove : .add), action: toggle) }
         if let peek = actions.peek { Button(PickerWords.text(.peek), action: peek) }
     }
 
     private var tooltip: String {
-        let parts: [String] = [row.title ?? "", row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
+        let parts: [String] = [row.title, row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    private var spokenLabel: String {
-        var parts: [String] = [row.title ?? PickerWords.text(.untitled), row.fullByline, row.kindLabel]
+    private var bylineKind: String? {
+        switch row.itemType {
+        case "dataset", "software": row.kindLabel
+        default: nil
+        }
+    }
+
+    private var bylines: [String] {
+        guard let bylineKind else { return row.bylines }
+        if row.bylines.isEmpty { return [bylineKind] }
+        return row.bylines.map { "\($0) · \(bylineKind)" }
+    }
+
+    var spokenLabel: String {
+        var parts = [row.title] + row.authors
+        parts += [row.journal, bylineKind, note].compactMap { $0 }
         parts += row.matchReasons
+        if let date = row.dateText { parts.append(date) }
         if added { parts.append(PickerWords.text(.cited)) }
-        parts += [note, row.citationKey].compactMap { $0 }
-        return parts.joined(separator: ", ")
+        if bylineKind == nil { parts.append(row.kindLabel) }
+        if let key = row.citationKey { parts.append(key) }
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private var fill: Color {
-        if emphasized { return Color(nsColor: .selectedContentBackgroundColor) }
+        if emphasized { return PickerGrid.selectionFill }
         if highlighted { return Color(nsColor: .unemphasizedSelectedContentBackgroundColor) }
         return hovered ? Color.primary.opacity(0.06) : .clear
     }
 }
 
-/// Who, when, any page, and why the row matched, on the row's second line.
-private struct RowByline: View {
-    let row: PickerRow
+/// The people, venue, locator and match reason can share the room left by the date.
+struct RowByline: View {
+    let options: [String]
     let note: String?
-    let accent: Color
+    let matchReasons: [String]
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
-        HStack(spacing: 0) {
-            Byline(options: row.bylines)
-            Text(verbatim: " · " + (row.year ?? PickerWords.text(.noDate))).fixedSize()
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Byline(options: options)
             if let note {
-                Text(verbatim: " · ").fixedSize()
-                Text(note).fontWeight(.medium).foregroundStyle(accent).fixedSize()
+                Text(verbatim: Self.line([note], after: options.isEmpty ? "" : " · ", direction))
+                    .lineLimit(1)
             }
-            if !row.matchReasons.isEmpty {
-                Text(verbatim: "  " + row.matchReasons.joined(separator: " · ")).italic().lineLimit(1)
+            if !matchReasons.isEmpty {
+                Text(verbatim: Self.line(matchReasons, after: "  ", direction)).italic().lineLimit(1)
             }
         }
+    }
+
+    /// `parts` joined by " · " after `lead`. A direction mark sets the line in the layout's
+    /// direction and each part is isolated, so the separators stay between the parts in either
+    /// direction, whatever script each part is in.
+    static func line(_ parts: [String], after lead: String, _ direction: LayoutDirection) -> String {
+        let mark = direction == .rightToLeft ? "\u{200F}" : "\u{200E}"
+        return mark + lead + parts.map { "\u{2068}\($0)\u{2069}" }.joined(separator: " · ")
     }
 }
 
@@ -403,12 +472,14 @@ private struct HoverButton: View {
     let grid: PickerGrid
     let perform: () -> Void
 
+    static func width(_ grid: PickerGrid) -> CGFloat { 24 * grid.s }
+
     var body: some View {
         Button(action: perform) {
             Image(systemName: symbol)
-                .font(grid.font(11, .semibold))
+                .pickerSymbol(.rowAction, grid)
                 .foregroundStyle(ink)
-                .frame(width: 24 * grid.s, height: 24 * grid.s)
+                .frame(width: Self.width(grid), height: Self.width(grid))
                 .background(Circle().fill(Color.primary.opacity(0.08)))
         }
         .buttonStyle(.plain)
@@ -458,62 +529,44 @@ extension PickerSectionKind {
 
 // MARK: Status and empty states
 
-private struct StatusLine: View {
-    let problem: PickerStore.Problem
+private struct EmptyStateView: View {
+    let state: PickerEmpty
     let store: PickerStore
     let grid: PickerGrid
 
     var body: some View {
-        let status = problem.status
-        HStack(spacing: grid.title - grid.edge - grid.icon) {
-            Image(systemName: problem.symbol
-                ?? (status?.kind == .citation ? "xmark.octagon.fill" : "exclamationmark.triangle.fill"))
-                .symbolRenderingMode(problem.symbol == nil ? .multicolor : .monochrome)
-                .foregroundStyle(.secondary)
-                .font(grid.font(12))
-                .frame(width: grid.icon)
-            Text(problem.text).font(grid.font(12)).foregroundStyle(.secondary).lineLimit(1).help(problem.text)
-            Spacer(minLength: 8 * grid.s)
-            if let status, let fix = status.fix {
-                Button(store.fixTitle(fix)) { store.runFix(status) }
-                    .buttonStyle(.link)
-                    .font(grid.font(12))
+        Group {
+            if state.kind == .noMatches {
+                VStack(spacing: 3 * grid.s) {
+                    Text(state.title).pickerText(.panelTitle, grid)
+                    if let detail = state.detail { Text(detail).pickerText(.quiet, grid) }
+                    HStack(spacing: 12 * grid.s) { actions }
+                        .pickerText(.body, grid)
+                }
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, grid.edge)
+            } else {
+                card
             }
         }
-        .padding(.leading, grid.edge)
-        .padding(.trailing, grid.trailing)
-        .frame(height: grid.status)
     }
-}
 
-private struct EmptyStateView: View {
-    let state: PickerStore.EmptyState
-    let store: PickerStore
-    let grid: PickerGrid
-
-    var body: some View {
-        let content = self.content
+    private var card: some View {
         ContentUnavailableView {
-            if let symbol = content.symbol {
-                Label(content.title, systemImage: symbol).foregroundStyle(.primary)
+            if let symbol {
+                Label(state.title, systemImage: symbol).pickerText(.panelTitle, grid)
             } else {
-                Text(content.title).bold().foregroundStyle(.primary)
+                Text(state.title).pickerText(.panelTitle, grid)
             }
         } description: {
-            Text(PickerWords.text(content.hint))
+            if let detail = state.detail { Text(detail).pickerText(.quiet, grid) }
         } actions: {
-            if let primary = content.primary {
-                Button(primary) { store.emptyAction(primary: true) }
-                    .buttonStyle(.borderedProminent)
-            }
-            if let secondary = content.secondary {
-                Button(secondary) { store.emptyAction(primary: false) }.buttonStyle(.link)
-            }
+            actions.pickerText(.body, grid)
         }
         .controlSize(grid.s >= 1.4 ? .large : .regular)
         // A library file dragged from Finder opens as the chooser would open it.
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            guard state == .choose, let provider = providers.first else { return false }
+            guard state.kind == .choose || state.kind == .practiceOffer, let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
                 DispatchQueue.main.async { _ = store.dropLibrary(url.standardizedFileURL) }
@@ -522,20 +575,26 @@ private struct EmptyStateView: View {
         }
     }
 
-    private var content: (symbol: String?, title: String, hint: PickerWord, primary: String?, secondary: String?) {
-        switch state {
-        case .newLibrary:
-            ("books.vertical", PickerWords.text(.emptyLibrary), .emptyLibraryHint, nil, nil)
-        case .noMatches:
-            // The field already shows the search glyph; the message needs none of its own.
-            (nil, PickerWords.text(.noMatchesIn, store.libraryName), .noMatchesHint, PickerWords.text(.clear),
-             PickerWords.text(.openLibrary))
-        case .choose:
-            ("books.vertical", PickerWords.text(.chooseTitle), .chooseHint, PickerWords.text(.choose), nil)
-        case let .missing(title, name):
-            ("questionmark.folder", title, .missingHint, PickerWords.text(.findLibrary, name), PickerWords.text(.choose))
-        case let .unreadable(problem):
-            ("exclamationmark.triangle", problem, .chooseHint, PickerWords.text(.choose), nil)
+    @ViewBuilder private var actions: some View {
+        if let primary = state.primary {
+            PickerTextAction(primary.label, grid: grid, style: store.isKey ? .prominent : .bordered) {
+                store.run(primary.id)
+            }
+            .disabled(!primary.enabled)
+        }
+        if let secondary = state.secondary {
+            PickerTextAction(secondary.label, grid: grid) { store.run(secondary.id) }
+                .disabled(!secondary.enabled)
+        }
+    }
+
+    private var symbol: String? {
+        switch state.kind {
+        case .newLibrary, .choose: "books.vertical"
+        case .practiceOffer: "quote.bubble"
+        case .missing: "questionmark.folder"
+        case .unreadable: "exclamationmark.triangle"
+        case .noMatches, .practiceSearch: nil
         }
     }
 }
@@ -546,26 +605,29 @@ private struct EmptyStateView: View {
 private struct Footer: View {
     @ObservedObject var store: PickerStore
     let grid: PickerGrid
+    let focus: FocusState<PickerControl?>.Binding
+
+    private var formatName: String { store.screen?.formatName ?? "" }
+
+    private func canHoldFocus(_ control: PickerControl) -> Bool {
+        store.canHoldFocus(control, focused: focus.wrappedValue)
+    }
 
     var body: some View {
         HStack(spacing: 12 * grid.s) {
-            Button { store.openFormatMenu() } label: {
-                HStack(spacing: 3 * grid.s) {
-                    Text(store.formatName).lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down").font(grid.font(8, .semibold))
-                }
+            PickerTextAction(formatName, grid: grid, style: .menu, perform: store.openFormatMenu)
+                .disabled(!store.canRun(.format))
+                .pickerKeyboardFocus(enabled: canHoldFocus(.format),
+                                     activate: store.openFormatMenu)
+                .focused(focus, equals: .format)
                 .frame(maxWidth: 140 * grid.s)
                 .fixedSize()
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.primary)
-            .disabled(!store.canChooseFormat)
-            .help(store.formatContext.isEmpty ? store.formatName : store.formatContext)
-            .accessibilityLabel(PickerWords.text(.formatValue, store.formatName))
-            .accessibilityHint(store.formatContext)
-            .anchor(.format)
+                .help(store.screen?.formatContext ?? formatName)
+                .accessibilityLabel(store.screen?.formatAccessibilityLabel ?? formatName)
+                .accessibilityHint(store.screen?.formatContext ?? "")
+                .anchor(.format)
 
-            CitationPreview(store: store, grid: grid)
+            CitationPreview(store: store, grid: grid, focus: focus)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .anchor(.citation)
                 .popover(isPresented: Binding(
@@ -580,45 +642,40 @@ private struct Footer: View {
                 deliveryButton(store.deliveryTitle)
                 deliveryButton(store.deliveryShortTitle)
             }
+            .pickerKeyboardFocus(enabled: canHoldFocus(.delivery),
+                                 activate: deliver)
+            .focused(focus, equals: .delivery)
             .layoutPriority(1)
+            .anchor(.delivery)
 
-            Button { store.openActionsMenu() } label: {
-                HStack(spacing: 5 * grid.s) {
-                    Text(PickerWords.text(.actionsTitle)).lineLimit(1)
-                    KeyCap("⌘K", grid: grid)
-                }
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
+            PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command,
+                             perform: store.openActionsMenu)
+            .disabled(store.isOpening)
+            .pickerKeyboardFocus(activate: store.openActionsMenu)
             .fixedSize()
-            .help(PickerWords.text(.actionsTitle))
+            .focused(focus, equals: .actions)
+            .help(PickerWords.text(.actionsTitle) + "  ⌘K")
             .accessibilityLabel(PickerWords.text(.actionsTitle))
             .anchor(.actions)
         }
-        .font(grid.font(12))
+        .pickerText(.body, grid)
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
         .frame(height: grid.footer)
     }
 
+    private func deliver() {
+        guard !store.isOpening else { return }
+        store.deliver(copyOnly: store.optionHeld)
+    }
+
     private func deliveryButton(_ title: String) -> some View {
-        Button { store.deliver(copyOnly: store.optionHeld) } label: {
-            HStack(spacing: 5 * grid.s) {
-                if let icon = store.destinationIcon {
-                    Image(nsImage: icon).resizable().frame(width: 16 * grid.s, height: 16 * grid.s)
-                        .accessibilityHidden(true)
-                }
-                Text(title).lineLimit(1)
-                KeyCap(store.deliveryKey, grid: grid)
-            }
-        }
-        .buttonStyle(.borderless)
-        .foregroundStyle(.primary)
-        .fontWeight(.medium)
+        PickerTextAction(title, grid: grid, style: .command, icon: store.destinationIcon, perform: deliver)
         .fixedSize()
-        .disabled(!store.canDeliver)
+        .help([store.deliveryTitle, store.deliveryKey].compactMap { $0 }.joined(separator: "  "))
+        .disabled(!store.canRun(store.optionHeld ? .copy : .deliver))
         .accessibilityLabel(store.deliveryTitle)
-        .accessibilityHint(PickerWords.text(.returnKey))
+        .accessibilityHint(store.action(store.optionHeld ? .copy : .deliver)?.refusal?.text ?? PickerWords.text(.returnKey))
     }
 }
 
@@ -628,32 +685,32 @@ private struct Footer: View {
 private struct CitationPreview: View {
     @ObservedObject var store: PickerStore
     let grid: PickerGrid
+    let focus: FocusState<PickerControl?>.Binding
 
     var body: some View {
         let added = store.added
         HStack(spacing: 8 * grid.s) {
-            if let preview = store.state?.preview, !preview.text.isEmpty {
+            if store.canHoldFocus(.citation, focused: focus.wrappedValue), let preview = store.state?.preview {
                 let provisional = Set(store.citation.indices.filter { !store.citation[$0].added })
-                Text(CitationText.styled(preview.display, fallback: preview.text, scale: grid.s * 0.92,
-                                         quiet: provisional))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .opacity(store.canDeliver ? 1 : 0.6)
-                    .help(preview.text)
-                    .accessibilityLabel(PickerWords.text(.token, preview.text))
-                    .onTapGesture { store.citationClicked() }
-            }
-            if added.count > 1 {
-                Button { store.openCitationMenu() } label: {
-                    HStack(spacing: 2 * grid.s) {
-                        Text(PickerWords.text(.referenceCount, added.count.formatted()))
-                        Image(systemName: "chevron.up.chevron.down").font(grid.font(8, .semibold))
-                    }
-                    .fixedSize()
+                Button(action: store.citationClicked) {
+                    Text(CitationText.styled(preview.display, fallback: preview.text, grid: grid,
+                                             quiet: provisional))
+                        .pickerText(.citation, grid)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+                .pickerKeyboardFocus(activate: store.citationClicked)
+                .focused(focus, equals: .citation)
+                .help(preview.text)
+                .accessibilityLabel(PickerWords.text(.token, preview.text))
+            }
+            if store.canHoldFocus(.references, focused: focus.wrappedValue) {
+                PickerTextAction(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid, style: .menu,
+                                 perform: store.openCitationMenu)
+                .pickerKeyboardFocus()
+                .focused(focus, equals: .references)
+                .fixedSize()
             }
         }
     }
@@ -665,24 +722,26 @@ private struct DetailsPopover: View {
     let item: ItemRef
 
     var body: some View {
+        let grid = PickerGrid(s: store.scale)
         let entry = store.entry(item)
         let details = store.details(for: item)
         let options = store.catalog?.locators ?? []
         let term = store.locatorKind(for: item)
         let name = options.first { $0.term == term }?.name ?? PickerWords.text(.page)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10 * grid.s) {
         if let title = entry?.row.title {
-            Text(title).font(.headline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(title).pickerText(.panelTitle, grid).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
         Form {
             LabeledContent {
                 NativeTextField(
                     text: details.locator?.value ?? "", placeholder: "", label: name, style: .rounded,
-                    font: .systemFont(ofSize: NSFont.systemFontSize),
+                    font: grid.fieldFont(.body),
+                    textColor: grid.fieldColor(.body),
                     register: { store.locatorField = $0 },
                     change: { value in store.changeLocator(item, value: value) }
                 )
-                .frame(width: 120)
+                .frame(width: 120 * grid.s)
             } label: {
                 // The locator's kind is the row's label, so "Page" is said once.
                 Picker(PickerWords.text(.locatorType), selection: Binding(
@@ -700,11 +759,11 @@ private struct DetailsPopover: View {
             TextField(PickerWords.text(.before), text: Binding(
                 get: { details.prefix ?? "" },
                 set: { store.changeDetails(item, to: details.with(prefix: $0)) }
-            ), prompt: Text(PickerWords.text(.beforeExample)))
+            ), prompt: prompt(.beforeExample, grid: grid))
             TextField(PickerWords.text(.after), text: Binding(
                 get: { details.suffix ?? "" },
                 set: { store.changeDetails(item, to: details.with(suffix: $0)) }
-            ), prompt: Text(PickerWords.text(.afterExample)))
+            ), prompt: prompt(.afterExample, grid: grid))
             let forms = formChoices(details)
             if forms.count > 1 {
                 Picker(PickerWords.text(.showAs), selection: Binding(
@@ -713,15 +772,21 @@ private struct DetailsPopover: View {
                 )) {
                     ForEach(forms, id: \.form) { option in Text(option.name).tag(option.form) }
                 }
+                .buttonStyle(.borderless)
             }
         }
         // One box: the popover is the group, so the form draws none of its own.
         .formStyle(.columns)
+        .pickerText(.body, grid)
         }
-        .padding(16)
-        .frame(width: 340)
+        .padding(16 * grid.s)
+        .frame(width: 340 * grid.s)
         .fixedSize(horizontal: false, vertical: true)
         .onSubmit { store.closeEditing() }
+    }
+
+    private func prompt(_ word: PickerWord, grid: PickerGrid) -> Text {
+        Text(PickerWords.text(word)).font(grid.textFont(.quiet)).foregroundColor(grid.textColor(.quiet))
     }
 
     /// Only forms this format writes for this reference, shown with the engine's names.
@@ -736,28 +801,10 @@ private struct DetailsPopover: View {
     }
 }
 
-struct KeyCap: View {
-    let key: String
-    let grid: PickerGrid
-    init(_ key: String, grid: PickerGrid) {
-        self.key = key
-        self.grid = grid
-    }
-
-    var body: some View {
-        Text(key)
-            .font(grid.font(11, .medium))
-            .padding(.horizontal, 5 * grid.s)
-            .padding(.vertical, 2 * grid.s)
-            .background(RoundedRectangle(cornerRadius: 5 * grid.s, style: .continuous).fill(Color.primary.opacity(0.07)))
-            .accessibilityHidden(true)
-    }
-}
-
 /// The engine's rich runs as text: italics, small caps and superscripts kept.
 enum CitationText {
-    /// Runs owned by a `quiet` entry take the secondary label colour.
-    static func styled(_ display: DisplayTree, fallback: String, scale: CGFloat,
+    /// Runs owned by a pending entry take the quiet colour.
+    static func styled(_ display: DisplayTree, fallback: String, grid: PickerGrid,
                        quiet: Set<Int> = []) -> AttributedString {
         let runs = display.nodes.flatMap { node in node.content.map { (run: $0, item: node.item.map(Int.init)) } }
         guard !runs.isEmpty else { return AttributedString(fallback) }
@@ -765,18 +812,18 @@ enum CitationText {
         for (run, item) in runs {
             let shift = run.script == .superscript ? 1 : (run.script == .`subscript` ? -1 : 0)
             var part = AttributedString(run.text.replacingOccurrences(of: "\n", with: " "))
-            var font = Font.system(size: (shift == 0 ? 13 : 10) * scale, weight: run.bold == true ? .semibold : .regular)
+            var font = grid.textFont(shift == 0 ? .citation : .citationScript, bold: run.bold == true)
             if run.italic == true { font = font.italic() }
             if run.smallCaps == true { font = font.lowercaseSmallCaps() }
             part[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = font
             if shift != 0 {
-                part[AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] = CGFloat(shift * 3) * scale
+                part[AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] = CGFloat(shift * 3) * grid.s
             }
             if run.underline == true {
                 part[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] = Text.LineStyle.single
             }
             if let item, quiet.contains(item) {
-                part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = Color(nsColor: .secondaryLabelColor)
+                part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = grid.textColor(.quiet)
             }
             text += part
         }
@@ -800,15 +847,4 @@ private extension View {
             Color.clear.preference(key: AnchorFrames.self, value: recorded ? [anchor: geometry.frame(in: .global)] : [:])
         })
     }
-}
-
-/// Lets the header move the window, as a title bar would.
-private struct WindowDragArea: NSViewRepresentable {
-    final class Area: NSView {
-        override var mouseDownCanMoveWindow: Bool { false }
-        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
-    }
-
-    func makeNSView(context: Context) -> Area { Area() }
-    func updateNSView(_ view: Area, context: Context) {}
 }

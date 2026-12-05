@@ -159,12 +159,12 @@ ask() {
 }
 
 manual_check() {
-  if pgrep -x IbisNative >/dev/null; then
-    fail "Quit the running native Ibis before testing its shortcut."
+  if pgrep -x IbisNative >/dev/null || pgrep -x ibis-desktop >/dev/null; then
+    fail "Quit all running Ibis apps before testing the shortcut."
     return
   fi
   launch_fixture --file "$dir/real-world.bib" --show
-  echo "Use ⌥⇧⌘Y or the Ibis menu-bar menu to reopen the picker."
+  echo "Use ⇧⌘Y or the Ibis menu-bar menu to reopen the picker."
   ask "Search for garcia sleep. Does Ibis show the invented reference and citation preview?"
   ask "Search for sleep and add a result with Tab. Search for sleep again and add another result. Does Return give you both?"
   ask "With an empty TextEdit document, summon Ibis, choose a reference and press Return. Does the citation paste, or can you paste the copied citation with ⌘V?"
@@ -193,7 +193,7 @@ reuse_staged_app() {
 
 run_journey() {
   no_links "$dir/journey" || return 1
-  python3 "$scripts/smoke-native.py" --journey --app "$app" \
+  python3 "$scripts/smoke-native.py" --app "$app" \
     --identifier "$identifier" --output "$dir/journey"
 }
 

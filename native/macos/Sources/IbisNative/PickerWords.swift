@@ -5,12 +5,8 @@ enum PickerWord {
     case about
     case accessDrag
     case accessTitle
-    case accessWait
-    case actionWordsChoose
-    case actionWordsText
-    case actionsCitation
-    case actionsIbis
-    case actionsLibrary
+    case accessTurnOn
+    case accessWhy
     case actionsTitle
     case add
     case after
@@ -18,16 +14,17 @@ enum PickerWord {
     case allowPaste
     case app
     case appearance
-    case appearanceSettings
-    case automaticPaste
     case before
     case beforeExample
     case best
     case busy
+    case cancel
     case changeFormat
     case changed
+    case checkForUpdates
     case choose
     case chooseHint
+    case chooseLibraryFile
     case chooseTitle
     case cited
     case citedHere
@@ -40,61 +37,64 @@ enum PickerWord {
     case copiedClipboardChanged
     case copiedWithReason
     case copyCitation
+    case copyDiagnostics
     case copyFailed
     case copyMode
-    case copyShort
     case dark
     case density
     case details
+    case diagnosticsCopied
     case disconnected
+    case dismissNotice
+    case editCopy
+    case editCut
+    case editMenu
     case editPage
-    case emptyLibrary
-    case emptyLibraryHint
+    case editPaste
+    case editRedo
+    case editSelectAll
     case findLibrary
     case findSource
     case format
-    case formatCustom
     case formatDefault
     case formatForOne
     case formatForget
     case formatHeld
-    case formatKeyGroup
     case formatLibraryUsual
-    case formatProject
-    case formatProjectBlocked
     case formatRememberFor
-    case formatRemembered
-    case formatStyleGroup
-    case formatSuggestedFor
-    case formatSuggestion
-    case formatValue
-    case generalSettings
+    case helpMenu
     case invalidFrame
     case keepOrder
-    case largerText
     case library
     case libraryMissing
     case light
     case locatorType
-    case missingHint
+    case loginItem
+    case loginItemNeedsApproval
+    case loginItemRefused
+    case loginItemRemove
+    case loginItemUnavailable
+    case loginOfferNotNow
+    case loginOfferTurnOn
     case missingShortcut
     case moveEarlier
     case moveLater
     case newerEngine
-    case noDate
     case noEngine
     case noLibrarySelected
-    case noMatchesHint
-    case noMatchesIn
+    case noticeRestartAction
     case open
     case openLibrary
     case openSource
     case openSystemSettings
+    case ownLibrary
     case page
     case panel
     case paste
     case pasteAccessibilityRequired
     case pasteCopyOnly
+    case pasteCtrlAndVHeld
+    case pasteCtrlHeld
     case pasteNeedsAccess
     case pasteNoPermission
     case pasteNoTarget
@@ -102,14 +102,15 @@ enum PickerWord {
     case pasteSecureField
     case pasteSecureInput
     case pasteSelectionNotShown
-    case pasteSettings
-    case pasteShort
     case pasteTargetChanged
     case pasteTryAgain
     case pasteUnavailable
+    case pasteVHeld
     case pasted
     case peek
-    case pickerPreferences
+    case practiceConfirm
+    case practiceResult
+    case previousZoteroUnreadable
     case quit
     case recentlyAdded
     case recordShortcut
@@ -117,28 +118,25 @@ enum PickerWord {
     case references
     case reload
     case remove
-    case removeToken
     case removedToken
     case requestFailed
+    case resetPosition
     case restoreShortcut
     case returnKey
+    case sampleReferences
     case search
-    case searchGlyph
-    case searchGlyphBird
-    case searchGlyphMagnifier
-    case searchGlyphNone
     case secureInputShortcut
     case settings
-    case settingsAppearanceWords
     case settingsNoResults
-    case settingsPasteWords
+    case settingsPasteAccessNeeded
+    case settingsPasteReady
     case settingsReadFailed
+    case settingsReplaceLibrary
+    case settingsResetConfirm
+    case settingsResetConfirmButton
     case settingsSaveFailed
     case settingsSearch
-    case settingsSearchGlyphWords
     case settingsSearchResults
-    case settingsShortcutWords
-    case settingsTextSize
     case shortcutInUse
     case shortcutInvalid
     case shortcutNeedsModifier
@@ -149,20 +147,149 @@ enum PickerWord {
     case showAs
     case startOver
     case system
-    case textLarger
-    case textSmaller
     case token
     case tryAgain
     case undo
-    case untitled
+    case usePreviousZotero
+    case useZotero
     case windowMenu
     case wrongPeer
+    case zoteroLibraryHint
+    case zoteroPresenceUnknown
+    case appTraySettings
+    case generalDensityComfortable
+    case generalDensityCompact
+    case generalLoginDescription
+    case generalLoginLabel
+    case generalPasteDescription
+    case generalPasteGuideWhy
+    case generalPasteLabel
+    case generalPasteOpen
+    case generalPasteTitle
+    case generalRowsDescription
+    case lookAppearance
+    case lookAppearanceDescription
+    case lookDark
+    case lookDefaultText
+    case lookLargerText
+    case lookLight
+    case lookSystem
+    case lookTextSize
+    case lookTextSizeDescription
+    case lookTextSizeLine
+    case lookTextSmaller
+    case onboardingBack
+    case onboardingDone
+    case onboardingNext
+    case onboardingPasteLine
+    case onboardingPasteTitle
+    case onboardingProgress
+    case onboardingShortcutLine
+    case onboardingShortcutTitle
+    case onboardingTitle
+    case onboardingTryHelp
+    case onboardingTryLabel
+    case onboardingTryLine
+    case onboardingTryTitle
+    case paletteActionsTitle
+    case palettePeek
+    case paletteWordsChooseSource
+    case pickerChangeFormat
+    case pickerChooseLibraryMenu
+    case pickerClearSearch
+    case pickerFindSourceUnnamed
+    case pickerKeepMyOrder
+    case pickerLibraryRegion
+    case pickerNativeCopyCitation
+    case pickerNativeDensity
+    case pickerNativeEditPage
+    case pickerNativeLocateFile
+    case pickerNativeNoticeDismiss
+    case pickerNativeOpen
+    case pickerNativeOpenSource
+    case pickerNativePasteCopyMode
+    case pickerNativeSettingsGiveBack
+    case pickerNativeSettingsGiveBackDescription
+    case pickerNativeSettingsGiveBackLine
+    case pickerNativeSettingsGiveBackWords
+    case pickerNativeSettingsLibraries
+    case pickerNativeSettingsLibraryDescription
+    case pickerNativeSettingsPasteAccess
+    case pickerNativeSettingsPasteAccessNeeded
+    case pickerNativeSettingsPasteReady
+    case pickerNativeSettingsPicker
+    case pickerNativeSettingsReplaceLibrary
+    case pickerNativeStartOver
+    case pickerNativeTextLarger
+    case pickerNativeTextReset
+    case pickerNativeTextSmaller
+    case pickerReloadLibrary
+    case pickerUndo
+    case settingsAdvancedTitle
+    case settingsAppearanceWords
+    case settingsDensityWords
+    case settingsFile
+    case settingsFileLine
+    case settingsFileOpen
+    case settingsFileWords
+    case settingsGeneral
+    case settingsKeyHelp
+    case settingsKeyLine
+    case settingsKeyNoticeAction
+    case settingsKeyWords
+    case settingsLook
+    case settingsPasteAccessLine
+    case settingsPasteWords
+    case settingsPermissionWords
+    case settingsPermissions
+    case settingsPickerKeys
+    case settingsResetAll
+    case settingsResetAllButton
+    case settingsResetAllConfirmDetail
+    case settingsResetAllLine
+    case settingsResetAllWords
+    case settingsRowAuthors
+    case settingsRowAuthorsLine
+    case settingsRowDetailsWords
+    case settingsRowVenue
+    case settingsRowVenueLine
+    case settingsRowYear
+    case settingsRowYearLine
+    case settingsShortcutLine
+    case settingsShortcutWords
+    case settingsShortcuts
+    case settingsStartup
+    case settingsStartupWords
+    case settingsTextSizeWords
+    case settingsUpdates
+    case settingsUpdatesAutomatic
+    case settingsUpdatesAutomaticDescription
+    case settingsUpdatesAutomaticLine
+    case settingsUpdatesAvailable
+    case settingsUpdatesCheck
+    case settingsUpdatesCheckDescription
+    case settingsUpdatesCheckNow
+    case settingsUpdatesChecked
+    case settingsUpdatesChecking
+    case settingsUpdatesDownloading
+    case settingsUpdatesFailed
+    case settingsUpdatesInstall
+    case settingsUpdatesNever
+    case settingsUpdatesReady
+    case settingsUpdatesRestart
+    case settingsUpdatesWords
+    case setupSamples
+    case setupSourcesLine
+    case setupSourcesTitle
+    case shortcutsActionTextSize
+    case shortcutsDescription
+    case shortcutsUseDefault
 }
 
 enum PickerWords {
     static let language: Language = Locale.preferredLanguages.lazy.compactMap { tag in
         let primary = tag.split(whereSeparator: { "-_".contains($0) }).first?.lowercased()
-        return ["en": .enUS, "de": .de, "ar": .ar][primary ?? ""]
+        return ["en": .enUS][primary ?? ""]
     }.first ?? .enUS
 
     static func text(_ key: PickerWord, _ value: String? = nil) -> String {
@@ -171,330 +298,12 @@ enum PickerWords {
     }
 
     private static let words: [Language: [PickerWord: String]] = [
-        .ar: [
-            .about: "حول Ibis",
-            .accessDrag: "إن لم يكن في القائمة، اسحب هذه الأيقونة إليها.",
-            .accessTitle: "شغّل {IBIS_VALUE}",
-            .accessWait: "تُغلق هذه النافذة وحدها عند التشغيل. حتى ذلك الحين، تُنسخ الاستشهادات للصقها بـ ⌘V.",
-            .actionWordsChoose: "مكتبة ملف bib zotero فتح تبديل تغيير",
-            .actionWordsText: "تكبير النص أو تصغيره",
-            .actionsCitation: "هذا الاستشهاد",
-            .actionsIbis: "Ibis",
-            .actionsLibrary: "هذه المكتبة",
-            .actionsTitle: "الإجراءات",
-            .add: "إضافة إلى الاستشهاد",
-            .after: "نص بعده",
-            .afterExample: "التشديد مضاف",
-            .allowPaste: "السماح باللصق…",
-            .app: "Ibis",
-            .appearance: "المظهر",
-            .appearanceSettings: "المظهر",
-            .automaticPaste: "اللصق في التطبيق الذي جئت منه",
-            .before: "نص قبله",
-            .beforeExample: "انظر",
-            .best: "أفضل التطابقات",
-            .busy: "هناك عملية تسليم أخرى في Ibis.",
-            .changeFormat: "تغيير التنسيق…",
-            .changed: "تغيّر الاستشهاد. راجعه قبل المحاولة مجددًا.",
-            .choose: "اختيار المكتبة…",
-            .chooseHint: "اختر ملف BibTeX أو CSL JSON أو RIS أو CSV للبحث فيه.",
-            .chooseTitle: "اختر مكتبة",
-            .cited: "في الاستشهاد",
-            .citedHere: "استُشهد بها هنا مؤخرًا",
-            .clear: "مسح البحث",
-            .closeWindow: "إغلاق النافذة",
-            .closest: "أقرب التطابقات",
-            .comfortable: "مريحة",
-            .compact: "مضغوطة",
-            .copied: "تم النسخ. اضغط ⌘V للصق.",
-            .copiedClipboardChanged: "تم النسخ. تغيّرت الحافظة منذ ذلك الحين. انسخ الاستشهاد مجددًا.",
-            .copiedWithReason: "نُسخ الاستشهاد. {IBIS_VALUE} اضغط ⌘V للصق.",
-            .copyCitation: "نسخ الاستشهاد",
-            .copyFailed: "تغيّرت الحافظة أو تعذّرت الكتابة فيها.",
-            .copyMode: "ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.",
-            .copyShort: "نسخ",
-            .dark: "داكن",
-            .density: "الصفوف",
-            .details: "تفاصيل الاستشهاد",
-            .disconnected: "توقّف محرك Ibis. حاول مجددًا.",
-            .editPage: "تعديل الصفحة أو الموضع",
-            .emptyLibrary: "اكتب للعثور على مرجع",
-            .emptyLibraryHint: "ابحث بالعنوان أو المؤلف أو السنة أو المفتاح.",
-            .findLibrary: "البحث عن {IBIS_VALUE}…",
-            .findSource: "بحث…",
-            .format: "التنسيق",
-            .formatCustom: "تنسيق مخصّص",
-            .formatDefault: "التنسيق الافتراضي",
-            .formatForOne: "هذه المرة فقط",
-            .formatForget: "انسَ تنسيق {IBIS_VALUE}",
-            .formatHeld: "يسري {IBIS_VALUE} على هذه المرة فقط.",
-            .formatKeyGroup: "تنسيقات المفاتيح",
-            .formatLibraryUsual: "استخدم {IBIS_VALUE} مجددًا",
-            .formatProject: "المشروع: {IBIS_VALUE}",
-            .formatProjectBlocked: "افتح {IBIS_VALUE} في منتقي سطح المكتب للتحقق من قائمة المراجع قبل الاستشهاد.",
-            .formatRememberFor: "تذكّر التنسيق لـ {IBIS_VALUE}",
-            .formatRemembered: "محفوظ لـ {IBIS_VALUE}.",
-            .formatStyleGroup: "أنماط الاستشهاد",
-            .formatSuggestedFor: "مقترح لـ {IBIS_VALUE}.",
-            .formatSuggestion: "مقترح إلى أن تختار تنسيقًا.",
-            .formatValue: "التنسيق، {IBIS_VALUE}",
-            .generalSettings: "عام",
-            .invalidFrame: "أرسل محرك Ibis ردًا غير صالح.",
-            .keepOrder: "الإبقاء على ترتيبي",
-            .largerText: "نص أكبر",
-            .library: "المكتبة",
-            .libraryMissing: "تعذّر العثور على {IBIS_VALUE}",
-            .light: "فاتح",
-            .locatorType: "نوع الموضع",
-            .missingHint: "ربما نُقل الملف أو تغيّر اسمه.",
-            .missingShortcut: "اختصار Ibis غير متاح.",
-            .moveEarlier: "نقل إلى الأمام",
-            .moveLater: "نقل إلى الخلف",
-            .newerEngine: "يعمل إصدار أحدث من محرك Ibis. ابنِ التطبيق الأصلي بالإصدار الأحدث.",
-            .noDate: "بلا تاريخ",
-            .noEngine: "تعذّر على Ibis تشغيل محركه المحلي.",
-            .noLibrarySelected: "لم تُختر أي مكتبة",
-            .noMatchesHint: "جرّب اسم عائلة أو سنة أو كلمات أقل.",
-            .noMatchesIn: "لا نتائج في {IBIS_VALUE}",
-            .open: "فتح Ibis",
-            .openLibrary: "فتح المكتبة",
-            .openSource: "فتح المصدر",
-            .openSystemSettings: "فتح إعدادات النظام",
-            .page: "صفحة",
-            .panel: "Ibis، منتقي الاستشهادات",
-            .paste: "لصق في {IBIS_VALUE}",
-            .pasteAccessibilityRequired: "يحتاج Ibis إلى إذن تسهيلات الاستخدام للصق بأمان.",
-            .pasteCopyOnly: "اللصق التلقائي غير متاح في هذا التطبيق.",
-            .pasteNeedsAccess: "ليلصق بأمان، يحتاج Ibis إلى إذن تسهيلات الاستخدام ليتحقق من النافذة التي تتلقى الكتابة، وإلى إذن بضغط ⌘V. ولا يقرأ أبدًا ما تكتبه.",
-            .pasteNoPermission: "يحتاج Ibis إلى إذنك للصق.",
-            .pasteNoTarget: "لا يوجد تطبيق للصق فيه.",
-            .pasteOff: "اللصق متوقف في الإعدادات.",
-            .pasteSecureField: "يخفي هذا الحقل ما تكتبه.",
-            .pasteSecureInput: "الإدخال الآمن بلوحة المفاتيح مفعّل.",
-            .pasteSelectionNotShown: "لا يستبدل Ibis سوى النص الذي عرضه لك.",
-            .pasteSettings: "اللصق",
-            .pasteShort: "لصق",
-            .pasteTargetChanged: "تغيّر التطبيق أو النافذة المستهدفة.",
-            .pasteTryAgain: "عُد إلى مستندك وافتح Ibis مجددًا. اضغط Enter للمحاولة مرة أخرى.",
-            .pasteUnavailable: "تعذّر على Ibis التحقق من وجهة النص.",
-            .pasted: "القائمة الملصقة",
-            .peek: "لمحة عن المرجع",
-            .pickerPreferences: "منتقي الاستشهادات",
-            .quit: "إنهاء Ibis",
-            .recentlyAdded: "أُضيفت مؤخرًا",
-            .recordShortcut: "اكتب اختصارًا…",
-            .referenceCount: "{IBIS_VALUE} مراجع",
-            .references: "المراجع",
-            .reload: "إعادة تحميل المكتبة",
-            .remove: "إزالة من الاستشهاد",
-            .removeToken: "إزالة {IBIS_VALUE} من الاستشهاد",
-            .removedToken: "تمت إزالة {IBIS_VALUE}",
-            .requestFailed: "تعذّر على Ibis إكمال الطلب. حاول مجددًا.",
-            .restoreShortcut: "استخدام الافتراضي",
-            .returnKey: "مفتاح الإدخال",
-            .search: "البحث في المراجع",
-            .searchGlyph: "رمز حقل البحث",
-            .searchGlyphBird: "طائر Ibis",
-            .searchGlyphMagnifier: "عدسة مكبّرة",
-            .searchGlyphNone: "بلا",
-            .secureInputShortcut: "الإدخال الآمن بلوحة المفاتيح مفعّل. قد لا يعمل الاختصار.",
-            .settings: "الإعدادات…",
-            .settingsAppearanceWords: "الوضع الداكن داكن فاتح سمة النظام",
-            .settingsNoResults: "لا إعدادات تطابق «{IBIS_VALUE}»",
-            .settingsPasteWords: "لصق نسخ الحافظة Enter",
-            .settingsReadFailed: "تعذّر على Ibis قراءة إعداداتك؛ أعد فتح الإعدادات للمحاولة مرة أخرى.",
-            .settingsSaveFailed: "تعذّر على Ibis حفظ هذا الخيار؛ تظهر القيمة المحفوظة.",
-            .settingsSearch: "البحث في الإعدادات",
-            .settingsSearchGlyphWords: "رمز شعار طائر عدسة شريط البحث",
-            .settingsSearchResults: "نتائج البحث",
-            .settingsShortcutWords: "لوحة مفاتيح اختصار مفتاح ربط",
-            .settingsTextSize: "حجم النص",
-            .shortcutInUse: "قد يكون هذا الاختصار مستخدمًا من تطبيق آخر أو من النظام. جرّب غيره.",
-            .shortcutInvalid: "لا يستطيع Ibis استخدام تركيبة المفاتيح هذه. جرّب اختصارًا آخر.",
-            .shortcutNeedsModifier: "أضف Control أو Alt أو Command. لا يكفي Shift وحده.",
-            .shortcutNotAssigned: "غير معيّن",
-            .shortcutNotSaved: "تعذّر على Ibis تأكيد حفظ الاختصار.",
-            .shortcutReserved: "هذا الاختصار مخصص لأوامر التطبيق. أضف مفتاح تعديل آخر.",
-            .shortcuts: "الاختصارات",
-            .showAs: "طريقة العرض",
-            .startOver: "البدء من جديد",
-            .system: "النظام",
-            .textLarger: "تكبير النص",
-            .textSmaller: "تصغير النص",
-            .token: "استشهاد: {IBIS_VALUE}",
-            .tryAgain: "إعادة المحاولة",
-            .undo: "تراجع",
-            .untitled: "بلا عنوان",
-            .windowMenu: "نافذة",
-            .wrongPeer: "تعذّر على Ibis التحقق من محركه المحلي.",
-        ],
-        .de: [
-            .about: "Über Ibis",
-            .accessDrag: "Falls es nicht in der Liste steht, ziehen Sie dieses Symbol hinein.",
-            .accessTitle: "{IBIS_VALUE} einschalten",
-            .accessWait: "Dies schließt sich, sobald es eingeschaltet ist. Bis dahin werden Zitate zum Einfügen mit ⌘V kopiert.",
-            .actionWordsChoose: "bibliothek datei bib zotero öffnen wechseln ändern",
-            .actionWordsText: "Text vergrößern oder verkleinern",
-            .actionsCitation: "Diese Zitation",
-            .actionsIbis: "Ibis",
-            .actionsLibrary: "Diese Bibliothek",
-            .actionsTitle: "Aktionen",
-            .add: "Zur Zitation hinzufügen",
-            .after: "Text danach",
-            .afterExample: "Hervorhebung hinzugefügt",
-            .allowPaste: "Einfügen erlauben…",
-            .app: "Ibis",
-            .appearance: "Erscheinungsbild",
-            .appearanceSettings: "Erscheinungsbild",
-            .automaticPaste: "In die vorherige App einfügen",
-            .before: "Text davor",
-            .beforeExample: "siehe",
-            .best: "Beste Treffer",
-            .busy: "Ibis fügt gerade ein anderes Zitat ein.",
-            .changeFormat: "Format ändern…",
-            .changed: "Das Zitat hat sich geändert. Prüfen Sie es vor dem nächsten Versuch.",
-            .choose: "Bibliothek wählen…",
-            .chooseHint: "Wählen Sie eine BibTeX-, CSL-JSON-, RIS- oder CSV-Datei zum Durchsuchen.",
-            .chooseTitle: "Bibliothek auswählen",
-            .cited: "Im Zitat",
-            .citedHere: "Hier zuletzt zitiert",
-            .clear: "Suche löschen",
-            .closeWindow: "Fenster schließen",
-            .closest: "Nächste Treffer",
-            .comfortable: "Komfortabel",
-            .compact: "Kompakt",
-            .copied: "Kopiert. Drücken Sie ⌘V zum Einfügen.",
-            .copiedClipboardChanged: "Kopiert. Die Zwischenablage hat sich inzwischen geändert. Kopieren Sie die Zitation erneut.",
-            .copiedWithReason: "Kopiert. {IBIS_VALUE} Drücke ⌘V zum Einfügen.",
-            .copyCitation: "Zitat kopieren",
-            .copyFailed: "Die Zwischenablage hat sich geändert oder konnte nicht beschrieben werden.",
-            .copyMode: "Ibis kopiert Zitate. Drücken Sie ⌘V zum Einfügen.",
-            .copyShort: "Kopieren",
-            .dark: "Dunkel",
-            .density: "Zeilen",
-            .details: "Zitationsdetails",
-            .disconnected: "Die Ibis-Engine wurde beendet. Versuchen Sie es erneut.",
-            .editPage: "Seite oder Fundstelle bearbeiten",
-            .emptyLibrary: "Tippen, um eine Referenz zu finden",
-            .emptyLibraryHint: "Suchen Sie nach Titel, Autor, Jahr oder Schlüssel.",
-            .findLibrary: "{IBIS_VALUE} suchen…",
-            .findSource: "Suchen…",
-            .format: "Format",
-            .formatCustom: "Eigenes Format",
-            .formatDefault: "Standardformat",
-            .formatForOne: "Nur dieses Mal",
-            .formatForget: "Format für {IBIS_VALUE} vergessen",
-            .formatHeld: "{IBIS_VALUE} gilt nur für dieses Mal.",
-            .formatKeyGroup: "Schlüsselformate",
-            .formatLibraryUsual: "Wieder {IBIS_VALUE} verwenden",
-            .formatProject: "Projekt: {IBIS_VALUE}",
-            .formatProjectBlocked: "Öffne {IBIS_VALUE} in der Desktop-Auswahl, um die Bibliografie vor dem Zitieren zu prüfen.",
-            .formatRememberFor: "Für {IBIS_VALUE} merken",
-            .formatRemembered: "Für {IBIS_VALUE} gespeichert.",
-            .formatStyleGroup: "Zitierstile",
-            .formatSuggestedFor: "Für {IBIS_VALUE} empfohlen.",
-            .formatSuggestion: "Vorgeschlagen, bis Sie ein Format wählen.",
-            .formatValue: "Format, {IBIS_VALUE}",
-            .generalSettings: "Allgemein",
-            .invalidFrame: "Die Ibis-Engine hat eine ungültige Antwort gesendet.",
-            .keepOrder: "Meine Reihenfolge beibehalten",
-            .largerText: "Größerer Text",
-            .library: "Bibliothek",
-            .libraryMissing: "{IBIS_VALUE} wurde nicht gefunden",
-            .light: "Hell",
-            .locatorType: "Art der Fundstelle",
-            .missingHint: "Die Datei wurde möglicherweise verschoben oder umbenannt.",
-            .missingShortcut: "Das Tastenkürzel von Ibis ist nicht verfügbar.",
-            .moveEarlier: "Nach vorne",
-            .moveLater: "Nach hinten",
-            .newerEngine: "Eine neuere Ibis-Engine läuft. Bauen Sie die native App mit der neueren Version.",
-            .noDate: "Ohne Datum",
-            .noEngine: "Ibis konnte seine lokale Engine nicht starten.",
-            .noLibrarySelected: "Keine Bibliothek gewählt",
-            .noMatchesHint: "Versuchen Sie einen Nachnamen, ein Jahr oder weniger Wörter.",
-            .noMatchesIn: "Keine Treffer in {IBIS_VALUE}",
-            .open: "Ibis öffnen",
-            .openLibrary: "Bibliothek öffnen",
-            .openSource: "Quelle öffnen",
-            .openSystemSettings: "Systemeinstellungen öffnen",
-            .page: "Seite",
-            .panel: "Ibis, Zitationsauswahl",
-            .paste: "In {IBIS_VALUE} einfügen",
-            .pasteAccessibilityRequired: "Ibis braucht Zugriff auf Bedienungshilfen, um sicher einzufügen.",
-            .pasteCopyOnly: "Automatisches Einfügen ist in dieser App nicht verfügbar.",
-            .pasteNeedsAccess: "Um sicher einzufügen, braucht Ibis Zugriff auf Bedienungshilfen, um zu prüfen, welches Fenster die Tastatur hat, und die Erlaubnis, ⌘V zu drücken. Was Sie tippen, liest Ibis nie.",
-            .pasteNoPermission: "Ibis braucht deine Erlaubnis zum Einfügen.",
-            .pasteNoTarget: "Es ist keine App zum Einfügen verfügbar.",
-            .pasteOff: "Einfügen ist in den Einstellungen ausgeschaltet.",
-            .pasteSecureField: "Dieses Feld verbirgt deine Eingabe.",
-            .pasteSecureInput: "Die sichere Tastatureingabe ist eingeschaltet.",
-            .pasteSelectionNotShown: "Ibis ersetzt nur Text, den es dir gezeigt hat.",
-            .pasteSettings: "Einfügen",
-            .pasteShort: "Einfügen",
-            .pasteTargetChanged: "Die Ziel-App oder das Zielfenster hat sich geändert.",
-            .pasteTryAgain: "Kehren Sie zu Ihrem Dokument zurück und öffnen Sie Ibis erneut. Drücken Sie Enter, um es noch einmal zu versuchen.",
-            .pasteUnavailable: "Ibis konnte das Ziel für den Text nicht bestätigen.",
-            .pasted: "Eingefügte Liste",
-            .peek: "Kurzansicht der Referenz",
-            .pickerPreferences: "Auswahlfenster",
-            .quit: "Ibis beenden",
-            .recentlyAdded: "Zuletzt hinzugefügt",
-            .recordShortcut: "Tastenkürzel eingeben…",
-            .referenceCount: "{IBIS_VALUE} Quellen",
-            .references: "Referenzen",
-            .reload: "Bibliothek neu laden",
-            .remove: "Aus Zitation entfernen",
-            .removeToken: "{IBIS_VALUE} aus der Zitation entfernen",
-            .removedToken: "{IBIS_VALUE} entfernt",
-            .requestFailed: "Ibis konnte die Anfrage nicht abschließen. Versuchen Sie es erneut.",
-            .restoreShortcut: "Standard verwenden",
-            .returnKey: "Eingabetaste",
-            .search: "Referenzen suchen",
-            .searchGlyph: "Symbol im Suchfeld",
-            .searchGlyphBird: "Ibis-Vogel",
-            .searchGlyphMagnifier: "Lupe",
-            .searchGlyphNone: "Keins",
-            .secureInputShortcut: "Die sichere Tastatureingabe ist eingeschaltet. Der Kurzbefehl ist möglicherweise nicht verfügbar.",
-            .settings: "Einstellungen…",
-            .settingsAppearanceWords: "dunkelmodus dunkel hell thema design system",
-            .settingsNoResults: "Keine Einstellungen zu „{IBIS_VALUE}“",
-            .settingsPasteWords: "einfügen kopieren zwischenablage enter",
-            .settingsReadFailed: "Ibis konnte Ihre Einstellungen nicht lesen; öffnen Sie die Einstellungen erneut, um es noch einmal zu versuchen.",
-            .settingsSaveFailed: "Ibis konnte diese Wahl nicht speichern; der gespeicherte Wert wird angezeigt.",
-            .settingsSearch: "Suchen",
-            .settingsSearchGlyphWords: "Symbol Logo Vogel Lupe Suchleiste",
-            .settingsSearchResults: "Suchergebnisse",
-            .settingsShortcutWords: "tastatur tastenkürzel tastenbelegung kurzbefehl",
-            .settingsTextSize: "Textgröße",
-            .shortcutInUse: "Eine andere App oder das System verwendet dieses Tastenkürzel womöglich. Versuchen Sie ein anderes.",
-            .shortcutInvalid: "Ibis kann diese Tastenkombination nicht verwenden. Versuchen Sie ein anderes Tastenkürzel.",
-            .shortcutNeedsModifier: "Nehmen Sie Control, Alt oder Command dazu. Shift allein reicht nicht.",
-            .shortcutNotAssigned: "Nicht zugewiesen",
-            .shortcutNotSaved: "Ibis konnte nicht bestätigen, dass das Tastenkürzel gespeichert wurde.",
-            .shortcutReserved: "Dieses Tastenkürzel ist für App-Befehle reserviert. Nehmen Sie eine weitere Sondertaste dazu.",
-            .shortcuts: "Tastenkürzel",
-            .showAs: "Anzeigen als",
-            .startOver: "Neu beginnen",
-            .system: "System",
-            .textLarger: "Größere Schrift",
-            .textSmaller: "Kleinere Schrift",
-            .token: "Zitat: {IBIS_VALUE}",
-            .tryAgain: "Erneut versuchen",
-            .undo: "Rückgängig",
-            .untitled: "Ohne Titel",
-            .windowMenu: "Fenster",
-            .wrongPeer: "Ibis konnte seine lokale Engine nicht überprüfen.",
-        ],
         .enUS: [
             .about: "About Ibis",
-            .accessDrag: "If it’s not in the list, drag this icon in.",
-            .accessTitle: "Switch on {IBIS_VALUE}",
-            .accessWait: "This closes by itself once it’s on. Until then, citations are copied for ⌘V.",
-            .actionWordsChoose: "library file bib zotero open switch change",
-            .actionWordsText: "Make text larger or smaller",
-            .actionsCitation: "This citation",
-            .actionsIbis: "Ibis",
-            .actionsLibrary: "This library",
+            .accessDrag: "Not there? Drag this icon in.",
+            .accessTitle: "Allow {IBIS_VALUE} to paste",
+            .accessTurnOn: "Turn on {IBIS_VALUE} in the list",
+            .accessWhy: "{IBIS_VALUE} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Actions",
             .add: "Add to Citation",
             .after: "Text after",
@@ -502,16 +311,17 @@ enum PickerWords {
             .allowPaste: "Allow Paste…",
             .app: "Ibis",
             .appearance: "Appearance",
-            .appearanceSettings: "Appearance",
-            .automaticPaste: "Paste into the app you came from",
             .before: "Text before",
             .beforeExample: "see",
             .best: "Best matches",
             .busy: "Another Ibis delivery is in progress.",
+            .cancel: "Cancel",
             .changeFormat: "Change Format…",
             .changed: "The citation changed. Review it before trying again.",
+            .checkForUpdates: "Check for Updates…",
             .choose: "Choose Library…",
-            .chooseHint: "Choose a BibTeX, CSL JSON, RIS or CSV file to search.",
+            .chooseHint: "Choose Zotero or a library file to search.",
+            .chooseLibraryFile: "Choose a Library File…",
             .chooseTitle: "Choose a library",
             .cited: "In citation",
             .citedHere: "Cited here recently",
@@ -524,61 +334,64 @@ enum PickerWords {
             .copiedClipboardChanged: "Copied. The clipboard changed since. Copy the citation again.",
             .copiedWithReason: "Copied. {IBIS_VALUE} Press ⌘V to paste.",
             .copyCitation: "Copy Citation",
+            .copyDiagnostics: "Copy Diagnostics",
             .copyFailed: "The clipboard changed or could not be written.",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
-            .copyShort: "Copy",
             .dark: "Dark",
-            .density: "Rows",
+            .density: "Row density",
             .details: "Citation details",
+            .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
+            .dismissNotice: "Dismiss Notice",
+            .editCopy: "Copy",
+            .editCut: "Cut",
+            .editMenu: "Edit",
             .editPage: "Edit Page or Locator",
-            .emptyLibrary: "Type to find a reference",
-            .emptyLibraryHint: "Search by title, author, year or key.",
+            .editPaste: "Paste",
+            .editRedo: "Redo",
+            .editSelectAll: "Select All",
             .findLibrary: "Find {IBIS_VALUE}…",
             .findSource: "Find…",
             .format: "Format",
-            .formatCustom: "Custom format",
             .formatDefault: "Default format",
             .formatForOne: "This paste only",
             .formatForget: "Forget format for {IBIS_VALUE}",
             .formatHeld: "{IBIS_VALUE} applies to this paste only.",
-            .formatKeyGroup: "Key formats",
             .formatLibraryUsual: "Use {IBIS_VALUE} again",
-            .formatProject: "Project: {IBIS_VALUE}",
-            .formatProjectBlocked: "Open {IBIS_VALUE} in the desktop picker to check its bibliography before citing.",
             .formatRememberFor: "Remember for {IBIS_VALUE}",
-            .formatRemembered: "Remembered for {IBIS_VALUE}.",
-            .formatStyleGroup: "Citation styles",
-            .formatSuggestedFor: "Suggested for {IBIS_VALUE}.",
-            .formatSuggestion: "Suggested until you choose a format.",
-            .formatValue: "Format, {IBIS_VALUE}",
-            .generalSettings: "General",
+            .helpMenu: "Help",
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
-            .largerText: "Larger text",
             .library: "Library",
-            .libraryMissing: "{IBIS_VALUE} can’t be found",
+            .libraryMissing: "{IBIS_VALUE} was moved or deleted. Choose it again.",
             .light: "Light",
             .locatorType: "Locator type",
-            .missingHint: "It may have moved or been renamed.",
+            .loginItem: "Open at login",
+            .loginItemNeedsApproval: "macOS is waiting for your approval. Turn on {IBIS_VALUE} in System Settings > General > Login Items.",
+            .loginItemRefused: "The system did not let {IBIS_VALUE} change this. You can change it in System Settings > General > Login Items.",
+            .loginItemRemove: "Remove Login Item",
+            .loginItemUnavailable: "{IBIS_VALUE} could not check whether it starts when you log in. Look in System Settings > General > Login Items.",
+            .loginOfferNotNow: "Not Now",
+            .loginOfferTurnOn: "Turn On",
             .missingShortcut: "The Ibis shortcut is unavailable.",
             .moveEarlier: "Move Earlier",
             .moveLater: "Move Later",
-            .newerEngine: "A newer Ibis engine is running. Build the native app with the newer Ibis.",
-            .noDate: "No date",
+            .newerEngine: "A newer Ibis is running. Quit this Ibis and open the newer one.",
             .noEngine: "Ibis could not start its local engine.",
             .noLibrarySelected: "No library chosen",
-            .noMatchesHint: "Try a surname, year or fewer words.",
-            .noMatchesIn: "No matches in {IBIS_VALUE}",
+            .noticeRestartAction: "Restart to Update",
             .open: "Open Ibis",
             .openLibrary: "Open Library",
             .openSource: "Open Source",
             .openSystemSettings: "Open System Settings",
+            .ownLibrary: "Use Your Own Library",
             .page: "Page",
             .panel: "Ibis, citation picker",
             .paste: "Paste into {IBIS_VALUE}",
             .pasteAccessibilityRequired: "Ibis needs Accessibility access to paste safely.",
             .pasteCopyOnly: "Automatic paste is unavailable in this app.",
+            .pasteCtrlAndVHeld: "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
+            .pasteCtrlHeld: "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
             .pasteNeedsAccess: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
             .pasteNoPermission: "Ibis needs your OK to paste.",
             .pasteNoTarget: "There’s no app to paste into.",
@@ -586,14 +399,15 @@ enum PickerWords {
             .pasteSecureField: "This field hides what you type.",
             .pasteSecureInput: "Secure Keyboard Entry is on.",
             .pasteSelectionNotShown: "Ibis replaces only text it showed you.",
-            .pasteSettings: "Pasting",
-            .pasteShort: "Paste",
             .pasteTargetChanged: "The target app or window changed.",
-            .pasteTryAgain: "Return to your document and open Ibis again. Press Enter to try again.",
+            .pasteTryAgain: "Return to your document and open Ibis again. Press Return to try again.",
             .pasteUnavailable: "Ibis couldn’t confirm where the text would go.",
+            .pasteVHeld: "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
-            .pickerPreferences: "Picker",
+            .practiceConfirm: "Practice Citation",
+            .practiceResult: "Your practice citation",
+            .previousZoteroUnreadable: "Ibis couldn’t read the library settings from the previous Nightly. Choose a library to search.",
             .quit: "Quit Ibis",
             .recentlyAdded: "Recently added",
             .recordShortcut: "Type a shortcut…",
@@ -601,31 +415,28 @@ enum PickerWords {
             .references: "References",
             .reload: "Reload Library",
             .remove: "Remove from Citation",
-            .removeToken: "Remove {IBIS_VALUE} from citation",
             .removedToken: "Removed {IBIS_VALUE}",
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
+            .resetPosition: "Reset Picker Position",
             .restoreShortcut: "Use Default",
             .returnKey: "Return",
+            .sampleReferences: "Sample references",
             .search: "Search references",
-            .searchGlyph: "Search field symbol",
-            .searchGlyphBird: "Ibis bird",
-            .searchGlyphMagnifier: "Magnifying glass",
-            .searchGlyphNone: "None",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
-            .settingsAppearanceWords: "dark mode light theme system",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
-            .settingsPasteWords: "paste copy clipboard Enter",
-            .settingsReadFailed: "Ibis could not read your settings; reopen Settings to try again.",
+            .settingsPasteAccessNeeded: "Not allowed · Ibis copies instead",
+            .settingsPasteReady: "Allowed",
+            .settingsReadFailed: "Ibis could not read your settings.",
+            .settingsReplaceLibrary: "Replace Library…",
+            .settingsResetConfirm: "Reset all settings?",
+            .settingsResetConfirmButton: "Reset",
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
             .settingsSearch: "Search Settings",
-            .settingsSearchGlyphWords: "icon logo bird magnifier search bar",
             .settingsSearchResults: "Search results",
-            .settingsShortcutWords: "keyboard hotkey keybinding",
-            .settingsTextSize: "Text size",
             .shortcutInUse: "Another app or the system may be using that shortcut. Try another.",
             .shortcutInvalid: "Ibis cannot use that key combination. Try another shortcut.",
-            .shortcutNeedsModifier: "Include Control, Alt or Command. Shift alone is not enough.",
+            .shortcutNeedsModifier: "Include Control, Option or Command. Shift alone is not enough.",
             .shortcutNotAssigned: "Not assigned",
             .shortcutNotSaved: "Ibis could not confirm that the shortcut was saved.",
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
@@ -633,14 +444,143 @@ enum PickerWords {
             .showAs: "Show as",
             .startOver: "Start Over",
             .system: "System",
-            .textLarger: "Larger Text",
-            .textSmaller: "Smaller Text",
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
             .undo: "Undo",
-            .untitled: "Untitled",
+            .usePreviousZotero: "Use Zotero from Previous Nightly",
+            .useZotero: "Use Zotero",
             .windowMenu: "Window",
             .wrongPeer: "Ibis could not verify its local engine.",
+            .zoteroLibraryHint: "Your Zotero library, open or closed",
+            .zoteroPresenceUnknown: "Zotero could not be checked.",
+            .appTraySettings: "Settings…",
+            .generalDensityComfortable: "Comfortable",
+            .generalDensityCompact: "Compact",
+            .generalLoginDescription: "Keeps the shortcut ready after a restart.",
+            .generalLoginLabel: "Open at login",
+            .generalPasteDescription: "Otherwise Ibis copies and you press ⌘V.",
+            .generalPasteGuideWhy: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
+            .generalPasteLabel: "Paste into the app you came from",
+            .generalPasteOpen: "Open System Settings",
+            .generalPasteTitle: "Pasting",
+            .generalRowsDescription: "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
+            .lookAppearance: "Appearance",
+            .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
+            .lookDark: "Dark",
+            .lookDefaultText: "Default",
+            .lookLargerText: "Larger",
+            .lookLight: "Light",
+            .lookSystem: "System",
+            .lookTextSize: "Text size",
+            .lookTextSizeDescription: "The size of the words in Ibis and in Settings, apart from the Mac’s own text size.",
+            .lookTextSizeLine: "The size of words in the picker and in Settings.",
+            .lookTextSmaller: "Smaller",
+            .onboardingBack: "Back",
+            .onboardingDone: "Done",
+            .onboardingNext: "Continue",
+            .onboardingPasteLine: "macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.",
+            .onboardingPasteTitle: "Let Ibis paste for you",
+            .onboardingProgress: "Step {IBIS_VALUE} of {IBIS_COUNT}",
+            .onboardingShortcutLine: "Press the shortcut wherever you write. Choose another if an app already uses it.",
+            .onboardingShortcutTitle: "Open Ibis from any app",
+            .onboardingTitle: "Welcome to Ibis",
+            .onboardingTryHelp: "Opens Ibis, as the shortcut does.",
+            .onboardingTryLabel: "Search your library",
+            .onboardingTryLine: "Type a few words of a title or an author, then press Return.",
+            .onboardingTryTitle: "Try it",
+            .paletteActionsTitle: "Actions",
+            .palettePeek: "Peek at Reference",
+            .paletteWordsChooseSource: "library file bib zotero open switch change",
+            .pickerChangeFormat: "Change Format…",
+            .pickerChooseLibraryMenu: "Choose Library…",
+            .pickerClearSearch: "Clear Search",
+            .pickerFindSourceUnnamed: "Find…",
+            .pickerKeepMyOrder: "Keep My Order",
+            .pickerLibraryRegion: "Library",
+            .pickerNativeCopyCitation: "Copy Citation",
+            .pickerNativeDensity: "Row density",
+            .pickerNativeEditPage: "Edit Page or Locator",
+            .pickerNativeLocateFile: "Find File…",
+            .pickerNativeNoticeDismiss: "Dismiss Notice",
+            .pickerNativeOpen: "Open Ibis",
+            .pickerNativeOpenSource: "Open Source",
+            .pickerNativePasteCopyMode: "Ibis copies citations. Press ⌘V to paste.",
+            .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
+            .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis are not put back. An app that is slow to read a paste could get your earlier copy instead.",
+            .pickerNativeSettingsGiveBackLine: "Puts back what you had copied, a second after a paste.",
+            .pickerNativeSettingsGiveBackWords: "clipboard restore earlier history manager",
+            .pickerNativeSettingsLibraries: "Libraries",
+            .pickerNativeSettingsLibraryDescription: "Choose the library Ibis searches.",
+            .pickerNativeSettingsPasteAccess: "Paste access",
+            .pickerNativeSettingsPasteAccessNeeded: "Not allowed · Ibis copies instead",
+            .pickerNativeSettingsPasteReady: "Allowed",
+            .pickerNativeSettingsPicker: "Picker",
+            .pickerNativeSettingsReplaceLibrary: "Replace Library…",
+            .pickerNativeStartOver: "Start Over",
+            .pickerNativeTextLarger: "Larger Text",
+            .pickerNativeTextReset: "Default Text Size",
+            .pickerNativeTextSmaller: "Smaller Text",
+            .pickerReloadLibrary: "Reload Library",
+            .pickerUndo: "Undo",
+            .settingsAdvancedTitle: "Advanced",
+            .settingsAppearanceWords: "dark mode light theme system",
+            .settingsDensityWords: "rows spacing compact comfortable list size",
+            .settingsFile: "Settings file",
+            .settingsFileLine: "Every setting lives in one text file you can edit.",
+            .settingsFileOpen: "Open Settings File",
+            .settingsFileWords: "settings file json text edit editor config configuration advanced",
+            .settingsGeneral: "General",
+            .settingsKeyHelp: "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
+            .settingsKeyLine: "Works while the picker is open.",
+            .settingsKeyNoticeAction: "Notice Action",
+            .settingsKeyWords: "shortcut key keyboard hotkey accelerator binding",
+            .settingsLook: "Appearance",
+            .settingsPasteAccessLine: "Lets Ibis press ⌘V in the app you came from.",
+            .settingsPasteWords: "paste copy clipboard Enter",
+            .settingsPermissionWords: "permission accessibility privacy security allow access",
+            .settingsPermissions: "Permissions",
+            .settingsPickerKeys: "In the picker",
+            .settingsResetAll: "Reset all settings",
+            .settingsResetAllButton: "Reset All Settings…",
+            .settingsResetAllConfirmDetail: "Shortcuts, keys, text size, row details, pasting and formats go back to how Ibis came. Your library, writings and permissions stay. You can’t undo this.",
+            .settingsResetAllLine: "Puts every setting back as Ibis came, apart from your library.",
+            .settingsResetAllWords: "reset defaults restore clear start over",
+            .settingsRowAuthors: "Show authors",
+            .settingsRowAuthorsLine: "Each result names who wrote it under its title.",
+            .settingsRowDetailsWords: "row details byline authors year date journal venue website site show hide",
+            .settingsRowVenue: "Show journal or site",
+            .settingsRowVenueLine: "Each result names where it appeared, such as its journal or website.",
+            .settingsRowYear: "Show year",
+            .settingsRowYearLine: "Each result shows its date at the end of its row.",
+            .settingsShortcutLine: "Opens Ibis from any app.",
+            .settingsShortcutWords: "keyboard hotkey keybinding",
+            .settingsShortcuts: "Shortcuts",
+            .settingsStartup: "Startup",
+            .settingsStartupWords: "startup launch restart login",
+            .settingsTextSizeWords: "text size font bigger smaller larger zoom",
+            .settingsUpdates: "Updates",
+            .settingsUpdatesAutomatic: "Keep Ibis up to date",
+            .settingsUpdatesAutomaticDescription: "Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.",
+            .settingsUpdatesAutomaticLine: "Installs a new version while you are not using Ibis.",
+            .settingsUpdatesAvailable: "Ibis {IBIS_VALUE} is available",
+            .settingsUpdatesCheck: "Check for updates",
+            .settingsUpdatesCheckDescription: "Ibis looks for a newer version on GitHub a few times a day.",
+            .settingsUpdatesCheckNow: "Check Now",
+            .settingsUpdatesChecked: "Last checked {IBIS_VALUE}",
+            .settingsUpdatesChecking: "Checking…",
+            .settingsUpdatesDownloading: "Downloading Ibis {IBIS_VALUE}…",
+            .settingsUpdatesFailed: "Couldn’t check. Ibis tries again later.",
+            .settingsUpdatesInstall: "Install and Relaunch",
+            .settingsUpdatesNever: "Not checked yet",
+            .settingsUpdatesReady: "Ibis {IBIS_VALUE} is ready",
+            .settingsUpdatesRestart: "Restart to Update",
+            .settingsUpdatesWords: "update upgrade version new release nightly",
+            .setupSamples: "Try Sample References",
+            .setupSourcesLine: "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
+            .setupSourcesTitle: "Where do your references live?",
+            .shortcutsActionTextSize: "Make text larger or smaller",
+            .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
+            .shortcutsUseDefault: "Use Default",
         ],
     ]
 }

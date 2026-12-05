@@ -82,15 +82,20 @@ impl Build {
 enum Mode {
     Rpc,
     Cli,
-    PickerPreview,
-    #[cfg(target_os = "macos")]
+    /// A picker that writes the clipboard itself: search through Copy, never a paste.
+    PickerCopy,
+    /// A picker that may paste: the macOS app on its own socket, or the
+    /// Windows shell through its relay, holding the delivery fence each turn.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     Picker,
 }
 
+/// The daemon reads the mode only once the builds match, so a client that
+/// names a mode this build lacks still gets the build reply and can drain it.
 #[derive(Serialize, Deserialize)]
-struct Hello {
+struct Hello<M = Mode> {
     build: Build,
-    mode: Mode,
+    mode: M,
 }
 
 /// Identifies the running engine and counts file parses for diagnostics.
@@ -120,21 +125,13 @@ pub struct Endpoint(Address);
 
 impl Endpoint {
     pub fn new(config: &Path, program: &Path, runtime_root: Option<&Path>) -> io::Result<Self> {
-        Address::new(
-            &Self::namespace(config, &Self::installation(program, None)),
-            runtime_root,
-        )
-        .map(Self)
+        Address::new(&Self::namespace(config, &Self::installation(program)), runtime_root).map(Self)
     }
 
     /// The installation a program belongs to: the resolved folder it lives in,
     /// so a command linked elsewhere, such as `~/.local/bin/ibis`, joins the
-    /// installation it points at. An AppImage mounts anew at every launch, so
-    /// its image file is the installation instead.
-    pub fn installation(program: &Path, image: Option<PathBuf>) -> PathBuf {
-        if let Some(image) = image {
-            return std::fs::canonicalize(&image).unwrap_or(image);
-        }
+    /// installation it points at.
+    pub fn installation(program: &Path) -> PathBuf {
         // Resolve the program itself so a link joins its target; a program that
         // cannot be resolved still names its folder in the same resolved form.
         if let Some(folder) = std::fs::canonicalize(program)
@@ -161,15 +158,6 @@ impl Endpoint {
     pub fn current() -> io::Result<Self> {
         let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
         let program = std::env::current_exe()?;
-        let image = if cfg!(target_os = "linux") {
-            ibis_os::command_install::appimage_for(
-                &program,
-                std::env::var_os("APPIMAGE").map(PathBuf::from),
-                std::env::var_os("APPDIR").map(PathBuf::from),
-            )
-        } else {
-            None
-        };
         let root = if cfg!(target_os = "linux") {
             std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)
         } else if cfg!(windows) {
@@ -177,7 +165,7 @@ impl Endpoint {
         } else {
             None
         };
-        let installation = Self::installation(&program, image);
+        let installation = Self::installation(&program);
         Address::new(
             &Self::namespace(&std::path::absolute(config)?, &installation),
             root.as_deref(),
@@ -261,9 +249,9 @@ impl Endpoint {
                             {
                                 launch = None;
                             }
-                            if launch.is_none() {
-                                // Only the daemon takes the lifetime lease. It may
-                                // still be held briefly as a predecessor exits.
+                            // A predecessor can remove its socket before releasing its
+                            // lifetime lease. Probe the lease before spending a launch.
+                            if launch.is_none() && self.0.lock("engine")?.is_some() {
                                 if launches == 2 {
                                     return Err(io::ErrorKind::ConnectionRefused.into());
                                 }
@@ -316,6 +304,27 @@ impl Connection {
 
     pub fn receive(&mut self) -> io::Result<Value> {
         self.framed.receive()
+    }
+
+    /// The daemon closed its end, looked for up to `wait`. Nothing it sent is
+    /// consumed; a connection that fails counts as closed.
+    #[cfg(target_os = "windows")]
+    fn closed_within(&mut self, wait: Duration) -> bool {
+        use std::io::BufRead;
+        if self
+            .framed
+            .reader
+            .get_mut()
+            .set_timeouts(Some(wait), WRITE_TIMEOUT)
+            .is_err()
+        {
+            return true;
+        }
+        let closed = match self.framed.reader.fill_buf() {
+            Ok(waiting) => waiting.is_empty(),
+            Err(error) => !matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock),
+        };
+        closed || self.framed.session().is_err()
     }
 
     pub(super) fn exchange<T: DeserializeOwned>(&mut self, request: impl Serialize) -> io::Result<T> {
@@ -551,10 +560,10 @@ fn serve(
     stream: Stream,
     host: &crate::headless::Host,
     connections: &Connections,
-    _delivery: &Mutex<()>,
+    delivery: &Mutex<()>,
 ) -> io::Result<()> {
     let mut framed = Framed::hello(stream)?;
-    let Some(hello): Option<Hello> = framed.request()? else {
+    let Some(hello): Option<Hello<Value>> = framed.request()? else {
         return Ok(());
     };
     let local = Build::here();
@@ -571,6 +580,7 @@ fn serve(
         }
         return Ok(());
     }
+    let mode: Mode = serde_json::from_value(hello.mode).map_err(|_| io::ErrorKind::InvalidData)?;
     framed.send(&Welcome::Ready(Status {
         pid: std::process::id(),
         library_loads: host.library_loads(),
@@ -578,25 +588,37 @@ fn serve(
         mcp_sessions: connections.mcp_sessions.load(Ordering::Relaxed),
     }))?;
     framed.session()?;
-    match hello.mode {
+    match mode {
         Mode::Rpc => crate::server::serve(host.rpc_engine(), framed.reader, framed.writer).map_err(frame_error),
         Mode::Cli => {
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
         }
-        Mode::PickerPreview => picker::serve(&mut framed, host, &connections.draining, picker::Access::Preview),
-        #[cfg(target_os = "macos")]
-        Mode::Picker => {
-            let endpoint = Endpoint::current()?;
-            let fence = picker::Fence {
-                turn: _delivery,
-                endpoint: &endpoint,
+        Mode::PickerCopy => {
+            let access = picker::Access::Warm {
+                turn: delivery,
+                paste: None,
             };
             picker::serve(
                 &mut framed,
                 host,
                 &connections.draining,
-                picker::Access::Full(Some(fence)),
+                access,
+                picker::PRIVATE_PROFILE,
+            )
+        }
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        Mode::Picker => {
+            let endpoint = Endpoint::current()?;
+            picker::serve(
+                &mut framed,
+                host,
+                &connections.draining,
+                picker::Access::Warm {
+                    turn: delivery,
+                    paste: Some(&endpoint),
+                },
+                picker::PRIVATE_PROFILE,
             )
         }
     }
@@ -617,35 +639,115 @@ pub fn picker_endpoint() -> io::Result<()> {
     serde_json::to_writer(io::stdout().lock(), &result).map_err(io::Error::other)
 }
 
-/// Use the authenticated local daemon for picker turns that only draw the picker.
+/// A picker shell's engine on its standard streams: the warm daemon over its
+/// authenticated socket, holding one picker session from search through Copy,
+/// or, when no daemon can be reached or it is full, an engine of the shell's own.
+///
+/// On Windows the WinUI shell pastes itself, so its relay opens the paste
+/// mode and holds the delivery fence for each delivery turn; elsewhere the
+/// relay is copy-only (the GTK shell).
 pub fn picker_daemon() -> io::Result<()> {
+    const PASTES: bool = cfg!(target_os = "windows");
+    let connection = Endpoint::current().and_then(|endpoint| {
+        // An older daemon can reject PickerCopy before comparing builds.
+        drop(endpoint.connect_or_start(Mode::Rpc)?);
+        #[cfg(target_os = "windows")]
+        let mode = Mode::Picker;
+        #[cfg(not(target_os = "windows"))]
+        let mode = Mode::PickerCopy;
+        Ok((endpoint.open(mode, Build::here())?, endpoint))
+    });
+    match connection {
+        Ok((connection, endpoint)) => relay_picker(connection, PASTES.then_some(endpoint)),
+        Err(error) if unavailable(&error) || error.kind() == io::ErrorKind::ResourceBusy => {
+            private_picker(picker::PRIVATE_PROFILE, PASTES)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Relay the shell's frames in order. A granted delivery waits for the
+/// shell's word that its clipboard write ended and passes it on; a shell that
+/// never gives it closes the connection, as on the private engine's streams.
+/// A pasting relay holds the endpoint's delivery lock from the request until
+/// that word, as the macOS app does around its own turn.
+fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<()> {
     use crate::rpc::{self, Message, Request};
-    use ibis_engine::PickerMethod;
+    use ibis_engine::ShellMethod;
     use picker::Wire;
 
-    let mut engine = Endpoint::current()?.connect_or_start(Mode::PickerPreview)?;
     let mut shell = picker::Pipes::standard();
     while let Some(frame) = shell.request()? {
-        let reply = match rpc::parse_message_for(&frame, PickerMethod::parse) {
-            Message::Request(Request { id: Some(_), .. }) => engine.exchange(frame)?,
-            Message::Reply(reply) => reply,
-            _ => continue,
-        };
-        shell.send(&reply)?;
+        match rpc::parse_message_for(&frame, ShellMethod::parse) {
+            Message::Request(Request {
+                id: Some(id), method, ..
+            }) => {
+                let held = method.turn() == ibis_engine::Turn::Held;
+                let _fence = match &fence {
+                    Some(endpoint) if held => match endpoint.0.lock("delivery")? {
+                        Some(lock) => Some(lock),
+                        // Another delivery, or a restart, holds the fence. The
+                        // engine would take theirs for this turn's, so the turn
+                        // is not forwarded and nothing is copied.
+                        None => {
+                            let busy = ibis_core::contract::EngineError::new(ibis_core::contract::ErrorCode::Cancelled);
+                            shell.send(&rpc::failure(Some(&id), busy))?;
+                            continue;
+                        }
+                    },
+                    _ => None,
+                };
+                let reply: Value = engine.exchange(frame)?;
+                if held && reply.get("result").is_some() {
+                    shell.send_in_time(&reply)?;
+                    let acknowledged = acknowledgement_while_granted(&mut shell, &mut engine)?;
+                    engine.send(&Value::Bool(acknowledged))?;
+                } else {
+                    shell.send(&reply)?;
+                }
+            }
+            // The engine refuses a frame its table cannot answer, in the shell's words.
+            Message::Reply(_) => shell.send(&engine.exchange::<Value>(frame)?)?,
+            _ => {}
+        }
     }
     Ok(())
+}
+
+/// The shell's word on a granted delivery. The grant lives in the daemon, so
+/// a daemon that quits meanwhile ends this relay at once, fence held to the
+/// end: the shell, which pastes only while this process runs, sees the grant
+/// gone before the fence lets another engine start.
+fn acknowledgement_while_granted(shell: &mut picker::Pipes, engine: &mut Connection) -> io::Result<bool> {
+    let until = picker::deadline();
+    loop {
+        if let Some(acknowledged) = shell.acknowledgement_by(until, Duration::from_millis(20))? {
+            return Ok(acknowledged);
+        }
+        #[cfg(target_os = "windows")]
+        if engine.closed_within(Duration::from_millis(5)) {
+            std::process::exit(1);
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = &engine;
+    }
 }
 
 /// A picker engine of the shell's own over its standard streams, for when the
 /// daemon cannot be reached: the same turns and files, without the socket.
 pub fn picker_stdio() -> io::Result<()> {
+    private_picker(picker::PRIVATE_PROFILE, true)
+}
+
+fn private_picker(profile: &str, paste: bool) -> io::Result<()> {
     ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
     let host = crate::headless::Host::new().map_err(|_| io::Error::other("engine unavailable"))?;
     picker::serve(
         &mut picker::Pipes::standard(),
         &host,
         &AtomicBool::new(false),
-        picker::Access::Full(None),
+        picker::Access::Private { paste },
+        profile,
     )
 }
 

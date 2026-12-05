@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review an Ibis diff or pull request for bugs, broken rules and bloat, once, and report P1-P3 findings. Use before landing major work, for the independent review that guarded paths need, or when asked to review.
+description: Review an Ibis diff or pull request for bugs, broken rules and bloat, once, and report P1-P3 findings. Use before landing major or risky work, or when asked to review.
 ---
 
 # Review a change
@@ -33,15 +33,7 @@ One light pass over the final head. Report what is wrong; do not redesign.
 - **P3:** worth fixing, not blocking.
 
 List the findings most severe first, each with the file, the line and the
-failure. Fix P1 and P2 without adding guards for anything else. For paths that
-`land.sh` guards, the reviewer itself (a session or subagent that did not write
-the change) posts the verdict when none remain; the author never does:
-
-```sh
-gh api -X POST repos/ibiscite/ibis/issues/PR/comments \
-  -f body="Independent review: no P1 or P2 at FULL_HEAD_SHA"
-```
-
-For a Sol review, the subagent that runs Codex posts Sol's verdict this way.
-The author then requests squash auto-merge, which the maintainer has approved
-for their own branches.
+failure. Fix P1 and P2 without adding guards for anything else. The review
+is a habit for [risky changes](../../../docs/development.md#landing-pitfalls),
+not a CI gate: report the verdict to the author, who then requests squash
+auto-merge.

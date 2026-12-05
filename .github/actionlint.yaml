@@ -1,3 +1,6 @@
+# GitHub-hosted images newer than actionlint's built-in label list.
+self-hosted-runner:
+  labels: [ubuntu-26.04, xcode-27]
 # Remove this once actionlint recognizes the concurrency queue key.
 paths:
   .github/workflows/preview.yml:

@@ -45,6 +45,21 @@ impl CitableFields {
         Self::with_path_filter(fields, |_| false)
     }
 
+    /// A reference stored in a file that can travel to another installation.
+    pub fn for_shared_file(fields: Map<String, Value>) -> Self {
+        Self::with_path_filter(fields, |word| {
+            word.strip_prefix('~')
+                .and_then(|rest| rest.split_once('/'))
+                .is_some_and(|(user, tail)| {
+                    !tail.is_empty()
+                        && user.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                        && user
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+                })
+        })
+    }
+
     /// Apply an output's extra path check to decoded metadata as it is projected.
     pub fn with_path_filter(mut fields: Map<String, Value>, is_private_path: fn(&str) -> bool) -> Self {
         let project = |value: &mut Value, keep_markup| project_scalar(value, keep_markup, is_private_path);
@@ -94,23 +109,7 @@ impl CitableFields {
                 !names.is_empty()
             } else if DATES.contains(&name.as_str()) {
                 let Value::Object(parts) = value else { return false };
-                parts.retain(|part, _| DATE_PARTS.contains(&part.as_str()));
-                let has_raw = parts
-                    .get("raw")
-                    .and_then(Value::as_str)
-                    .is_some_and(|raw| !raw.is_empty());
-                parts.retain(|name, value| {
-                    if name == "date-parts" {
-                        normalize_date_parts(value)
-                    } else {
-                        scalar(value)
-                    }
-                });
-                normalize_raw_date(parts, has_raw);
-                if let Some(circa) = parts.get_mut("circa") {
-                    *circa = Value::Bool(truthy(circa));
-                }
-                !parts.is_empty()
+                normalize_date(parts, normalize_date_parts, scalar)
             } else if matches!(value, Value::String(_) | Value::Number(_)) {
                 let Some(projected) = project(value, true) else {
                     return false;
@@ -239,10 +238,55 @@ const NAME_PARTS: [&str; 9] = [
 ];
 const DATE_PARTS: [&str; 5] = ["date-parts", "season", "circa", "literal", "raw"];
 
+fn normalize_date(
+    parts: &mut Map<String, Value>,
+    normalize_parts: impl Fn(&mut Value) -> bool,
+    scalar: impl Fn(&mut Value) -> bool,
+) -> bool {
+    let has_raw = parts
+        .get("raw")
+        .and_then(Value::as_str)
+        .is_some_and(|raw| !raw.is_empty());
+    parts.retain(|name, value| match name.as_str() {
+        "date-parts" => normalize_parts(value),
+        name => DATE_PARTS.contains(&name) && scalar(value),
+    });
+    normalize_raw_date(parts, has_raw);
+    if let Some(circa) = parts.get_mut("circa") {
+        *circa = Value::Bool(truthy(circa));
+    }
+    !parts.is_empty()
+}
+
+/// Apply the CSL date rules while preserving each endpoint's display precision.
+pub(crate) fn date_for_display(date: &Value) -> Map<String, Value> {
+    let mut parts = DATE_PARTS
+        .into_iter()
+        .filter_map(|name| Some((name.to_owned(), date.get(name)?.clone())))
+        .collect();
+    normalize_date(
+        &mut parts,
+        |value| valid_date_parts(value).is_some(),
+        |value| project_scalar(value, false, |_| false).is_some(),
+    );
+    parts
+}
+
 fn normalize_date_parts(value: &mut Value) -> bool {
-    let Some(dates) = value.as_array_mut() else {
+    let Some(dates) = valid_date_parts(value) else {
         return false;
     };
+    // CSL ranges need both endpoints at the same precision.
+    if let [Value::Array(start), Value::Array(end)] = dates.as_mut_slice() {
+        let precision = start.len().min(end.len());
+        start.truncate(precision);
+        end.truncate(precision);
+    }
+    true
+}
+
+fn valid_date_parts(value: &mut Value) -> Option<&mut Vec<Value>> {
+    let dates = value.as_array_mut()?;
     dates.truncate(2);
     dates.retain_mut(|date| {
         let Some(parts) = date.as_array_mut() else {
@@ -252,13 +296,7 @@ fn normalize_date_parts(value: &mut Value) -> bool {
         parts.truncate(precision);
         precision > 0
     });
-    // CSL ranges need both endpoints at the same precision.
-    if let [Value::Array(start), Value::Array(end)] = dates.as_mut_slice() {
-        let precision = start.len().min(end.len());
-        start.truncate(precision);
-        end.truncate(precision);
-    }
-    !dates.is_empty()
+    (!dates.is_empty()).then_some(dates)
 }
 
 fn date_precision(parts: &mut [Value]) -> usize {
@@ -803,6 +841,20 @@ mod tests {
         ] {
             assert!(PublicUrl::new(url).is_some(), "{url}");
         }
+    }
+
+    #[test]
+    fn shared_files_omit_named_home_paths_in_bibliographic_fields() {
+        let fields = json!({
+            "type": "book",
+            "title": "Invented title",
+            "abstract": "Invented memo ~invented/confidential-source"
+        });
+        let shared = CitableFields::for_shared_file(fields.as_object().unwrap().clone());
+        assert_eq!(
+            serde_json::to_value(shared).unwrap(),
+            json!({"type":"book","title":"Invented title"})
+        );
     }
 
     #[test]

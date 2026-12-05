@@ -4,20 +4,12 @@
 //! connection closing.
 use super::{Endpoint, Framed, Stream, WRITE_TIMEOUT, decode as decode_frame};
 use crate::rpc;
-use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
-use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
-use ibis_engine::citations::SessionId;
-use ibis_engine::picker::{
-    self, Drafts, PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerDraft, PickerLibraryCondition,
-    PickerOpenRequest, PickerSession,
-};
-use ibis_engine::recents::{List, SessionReferences};
-use ibis_engine::settings::native::SettingsRequest;
-use ibis_engine::{Cancellation, Engine, PickerMethod, protocol, settings};
-use serde::{Serialize, de::DeserializeOwned};
+use ibis_core::contract::ErrorCode;
+use ibis_core::destination::PASTE_DEADLINE_MS;
+use ibis_engine::picker::connection::{self, Connection, Services, Turned};
+use ibis_engine::{ShellMethod, protocol};
 use serde_json::Value;
 use std::io::{self, BufRead, BufReader, Read};
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -33,7 +25,7 @@ pub(crate) trait Wire {
     fn acknowledgement(&mut self) -> io::Result<bool>;
 }
 
-fn deadline() -> Instant {
+pub(super) fn deadline() -> Instant {
     Instant::now() + Duration::from_millis(PASTE_DEADLINE_MS) + ACK_GRACE
 }
 
@@ -111,6 +103,40 @@ impl Pipes {
     }
 }
 
+impl Pipes {
+    /// The shell's word on its clipboard write, waiting at most `slice`:
+    /// `None` while it has not come and `until` has not passed.
+    pub(crate) fn acknowledgement_by(&mut self, until: Instant, slice: Duration) -> io::Result<Option<bool>> {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        match self.frames.recv_timeout(left.min(slice)) {
+            Ok(frame) => serde_json::from_value(frame?.ok_or(io::ErrorKind::UnexpectedEof)?)
+                .map(Some)
+                .map_err(io::Error::other),
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(io::ErrorKind::UnexpectedEof.into()),
+        }
+    }
+
+    /// Send a delivery's grant. The shell must take it before the engine
+    /// stops waiting for its acknowledgement: a shell that stops reading
+    /// cannot keep the relay, and the delivery fence it holds, waiting.
+    pub(crate) fn send_in_time(&mut self, message: &Value) -> io::Result<()> {
+        let (done, written) = mpsc::sync_channel(1);
+        let message = message.clone();
+        std::thread::spawn(move || {
+            let written = protocol::write_frame(&mut io::stdout().lock(), &message).map_err(super::frame_error);
+            let _ = done.send(written);
+        });
+        match written.recv_timeout(deadline().saturating_duration_since(Instant::now())) {
+            Ok(written) => written,
+            Err(_) => Err(io::ErrorKind::TimedOut.into()),
+        }
+    }
+}
+
 impl Wire for Pipes {
     fn request(&mut self) -> io::Result<Option<Value>> {
         self.frames.recv().unwrap_or(Ok(None))
@@ -130,335 +156,89 @@ impl Wire for Pipes {
     }
 }
 
-pub(crate) struct History {
-    refs: SessionReferences,
-    enabled: Mutex<bool>,
-}
-
-impl History {
-    fn open(path: &Path) -> Self {
-        let enabled = Self::wanted(path);
-        let refs = SessionReferences::default();
-        *refs.lock() = List::open(path.with_file_name("recents.json"), enabled);
-        if !enabled {
-            let _ = ibis_engine::recents::clear_disabled(path);
-        }
-        Self {
-            refs,
-            enabled: Mutex::new(enabled),
-        }
-    }
-
-    fn wanted(path: &Path) -> bool {
-        settings::load(path)
-            .cites()
-            .is_ok_and(|settings| settings.portable.recent_citations())
-    }
-
-    fn enabled(&self, path: &Path) -> bool {
-        let Ok(mut previous) = self.enabled.lock() else {
-            return false;
-        };
-        let enabled = Self::wanted(path);
-        if *previous != enabled {
-            let _ = self.refs.set_enabled(enabled);
-            *previous = enabled;
-        }
-        enabled
-    }
-
-    fn recent(&self, path: &Path, app: Option<&AppId>) -> Vec<ItemRef> {
-        if self.enabled(path) {
-            self.refs.lock().ids(app.map(AppId::normalized).as_deref()).to_vec()
-        } else {
-            Vec::new()
-        }
-    }
-
-    fn record(&self, path: &Path, app: Option<&AppId>, items: &[ItemRef]) {
-        if self.enabled(path) {
-            let epoch = self.refs.lock().epoch();
-            self.refs.record(&epoch, app.map(AppId::normalized).as_deref(), items);
-        }
-    }
-}
-
-struct Picker<'a> {
-    host: &'a crate::headless::Host,
-    settings: PathBuf,
-    engine: Engine,
-    source: Option<settings::LibrarySetting>,
-    target: Option<AppId>,
-    target_identity: Option<String>,
-    site: Option<AppId>,
-    session: PickerSession,
-    paste_at_opening: bool,
-    /// The citation last saved to `picker-draft.json`, and when, so typing
-    /// alone writes nothing until the saved copy nears its expiry. None
-    /// writes at the next turn.
-    saved: Option<(PickerDraft, Instant)>,
-}
-
-impl Picker<'_> {
-    fn open(&mut self, request: PickerOpenRequest) -> Result<picker::PickerOpenResult, EngineError> {
-        self.engine.citations().invalidate(SessionId::PICKER);
-        self.paste_at_opening = false;
-        self.site = request.site();
-        self.target = request.destination();
-        self.target_identity = request.identity.clone();
-        let source = request.library(&self.settings)?;
-        let drafts = Drafts::beside(&self.settings);
-        let resume = if self.session.scope().is_some() {
-            self.session.take_resume(request.resume)
-        } else if request.resume && self.history().enabled(&self.settings) {
-            drafts.load().map(Into::into)
-        } else {
-            None
-        };
-        let mut error = None;
-        if request.reload || source != self.source {
-            // Each picker connection has its own library selection; file reads
-            // and formatting still use the daemon's shared caches.
-            self.engine = self.host.cli_engine()?;
-            self.source = None;
-            let cancel = Cancellation::default();
-            let opened = match &source {
-                Some(settings::LibrarySetting::Bibtex(path)) => self.engine.open_file_id(path, &cancel).map(|_| ()),
-                Some(settings::LibrarySetting::Zotero(libraries)) => self
-                    .engine
-                    .prepare_zotero_reload(request.reload, Some(libraries.libraries()), None, &cancel)
-                    .and_then(|prepared| self.engine.accept_zotero_reload(prepared)),
-                None => Ok(()),
-            };
-            match opened {
-                Ok(()) => self.source = source.clone(),
-                Err(failure) => error = Some(failure),
-            }
-        }
-        let recent = self.history().recent(&self.settings, self.target.as_ref());
-        if resume.is_none() {
-            let _ = drafts.save(&PickerDraft::default());
-        }
-        let (session, engine) = (&mut self.session, &self.engine);
-        let result = picker::open_result(
-            &self.settings,
-            self.target.as_ref(),
-            self.site.as_ref(),
-            source.as_ref(),
-            error,
-            request.language,
-            |scope, ready| {
-                session.open(
-                    engine,
-                    ready,
-                    scope.clone(),
-                    recent,
-                    request.language,
-                    resume.filter(|_| ready),
-                )
-            },
-        );
-        let ready = result
-            .library
-            .as_ref()
-            .is_some_and(|library| library.condition == PickerLibraryCondition::Ready);
-        // A ready opening writes what it holds, so a restored citation is as
-        // fresh as its opening; one still loading leaves the file alone.
-        self.saved = (!ready).then(|| (PickerDraft::default(), Instant::now()));
-        if ready {
-            self.keep();
-        }
-        self.paste_at_opening = result.paste_enabled && ready;
-        Ok(result)
-    }
-
-    /// Save the citation when it changed, for an engine that takes over
-    /// (decision 0065). Nothing is kept while recent citations are off, and a
-    /// file that cannot be written costs only that.
-    fn keep(&mut self) {
-        let draft = if self.history().enabled(&self.settings) {
-            self.session.draft()
-        } else {
-            PickerDraft::default()
-        };
-        let current = self.saved.as_ref().is_some_and(|(saved, at)| {
-            *saved == draft && (draft.is_empty() || at.elapsed() < picker::DRAFT_KEPT_FOR / 2)
-        });
-        if !current {
-            let _ = Drafts::beside(&self.settings).save(&draft);
-            self.saved = Some((draft, Instant::now()));
-        }
-    }
-
-    fn history(&self) -> &History {
-        self.host.picker_history.get_or_init(|| History::open(&self.settings))
-    }
-}
-
-/// The daemon's restart fence: a delivery turn holds its connection's lock,
-/// and a held endpoint `delivery` lock means a replacement is starting.
-pub(crate) struct Fence<'a> {
-    pub(crate) turn: &'a Mutex<()>,
-    pub(crate) endpoint: &'a Endpoint,
-}
-
+/// Who answers a picker connection, and whether its delivery may paste.
 pub(crate) enum Access<'a> {
-    Preview,
-    Full(Option<Fence<'a>>),
+    /// The shell's own engine on its standard streams.
+    Private { paste: bool },
+    /// The warm daemon. A delivery turn holds its connection's `turn` lock,
+    /// so a drain waits for the shell's acknowledgement. Only a shell that
+    /// holds the endpoint's `delivery` fence through the turn may be granted
+    /// a paste; with no fence the connection copies only.
+    Warm {
+        turn: &'a Mutex<()>,
+        paste: Option<&'a Endpoint>,
+    },
 }
 
+/// The settings every native picker reads and writes: the Nightly app's, the
+/// same file `--app-libraries` reads.
+pub(super) const PRIVATE_PROFILE: &str = ibis_engine::settings::Channel::PICKER.profile();
+
+/// Carry one shell's turns to the engine's picker connection until the shell
+/// closes or the engine drains.
 pub(crate) fn serve(
     wire: &mut impl Wire,
     host: &crate::headless::Host,
     draining: &AtomicBool,
     access: Access<'_>,
+    profile: &str,
 ) -> io::Result<()> {
-    let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
-    let mut picker = Picker {
-        host,
-        settings: config.join("com.ibiscite.ibis.native/settings.json"),
-        engine: host.cli_engine().map_err(|_| io::Error::other("engine unavailable"))?,
-        source: None,
-        target: None,
-        target_identity: None,
-        site: None,
-        session: PickerSession::default(),
-        paste_at_opening: false,
-        saved: None,
+    let engine = || host.cli_engine();
+    let settings = |path| host.settings_for(path, |_| {});
+    let services = Services {
+        engine: &engine,
+        settings: &settings,
+        histories: &host.picker_histories,
+        problems: &host.problems,
+        checks: &host.picker_checks,
     };
+    let unfenced = match &access {
+        Access::Warm {
+            paste: Some(endpoint), ..
+        } => Some(move || endpoint.0.lock("delivery").map(|lock| lock.is_some())),
+        _ => None,
+    };
+    let access = match access {
+        Access::Private { paste } => connection::Access::Private { paste },
+        Access::Warm { turn, .. } => connection::Access::Warm {
+            turn,
+            draining,
+            unfenced: unfenced
+                .as_ref()
+                .map(|check| check as &(dyn Fn() -> io::Result<bool> + Sync)),
+        },
+    };
+    let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
+    let settings = config.join(profile).join("settings.json");
+    let mut picker = Connection::new(services, access, settings).map_err(|_| io::Error::other("engine unavailable"))?;
     while !draining.load(Ordering::Acquire) {
         let Some(frame) = wire.request()? else {
             break;
         };
-        let request = match rpc::parse_message_for(&frame, PickerMethod::parse) {
+        let request = match rpc::parse_message_for(&frame, ShellMethod::parse) {
             rpc::Message::Request(request) => request,
-            rpc::Message::Reply(reply) => {
+            // A frame the table cannot answer is refused in the shell's words too.
+            rpc::Message::Reply(mut reply) => {
+                let code =
+                    serde_json::from_value(reply["error"]["data"]["code"].clone()).unwrap_or(ErrorCode::BadInput);
+                reply["error"]["data"] = serde_json::to_value(picker.refusal(code.into()))?;
                 wire.send(&reply)?;
                 continue;
             }
             _ => continue,
         };
         let Some(id) = request.id else { continue };
-        if matches!(access, Access::Preview) && !matches!(request.method, PickerMethod::Open | PickerMethod::Act) {
-            wire.send(&rpc::failure(Some(&id), ErrorCode::Usage.into()))?;
-            continue;
-        }
-        let params = request.params;
-        let result = match request.method {
-            PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest>(params)
-                .and_then(|request| encode(request.answer(&picker.settings)?)),
-            PickerMethod::Open => decode(params).and_then(|params| encode(picker.open(params)?)),
-            PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest>(params).and_then(|request| {
-                let owner = host.settings_for(picker.settings.clone(), |_| {});
-                let scope = request.answer(&owner, picker.target.as_ref(), picker.site.as_ref())?;
-                if picker.session.scope() != Some(&scope) {
-                    picker.engine.citations().invalidate(SessionId::PICKER);
-                }
-                let state = picker.session.set_scope(&picker.engine, scope);
-                picker.keep();
-                encode(state)
-            }),
-            PickerMethod::Act => decode(params).and_then(|intent| {
-                let state = picker.session.act(&picker.engine, intent)?;
-                picker.keep();
-                encode(state)
-            }),
-            PickerMethod::Settings => decode::<Option<SettingsRequest>>(params).and_then(|params| {
-                let owner = host.settings_for(picker.settings.clone(), |_| {});
-                let saved = params.unwrap_or_default().answer(&owner, |path| {
-                    // Validate a replacement off to the side so the current picker ticket stays usable.
-                    host.cli_engine()?
-                        .open_file_id(path, &Cancellation::default())
-                        .map(|_| ())
-                })?;
-                encode(saved)
-            }),
-            PickerMethod::Forms => decode(params).and_then(|params| {
-                encode(
-                    picker::forms(&picker.engine, params, Cancellation::default()).map_err(|_| ErrorCode::Cancelled)?,
-                )
-            }),
-            PickerMethod::Deliver => {
-                let _turn = match &access {
-                    Access::Full(Some(fence)) => Some(
-                        fence
-                            .turn
-                            .lock()
-                            .map_err(|_| io::Error::other("delivery unavailable"))?,
-                    ),
-                    _ => None,
-                };
-                if draining.load(Ordering::Acquire) {
-                    return Ok(());
-                }
-                // Over the socket the shell holds the fence for the whole turn.
-                let unfenced = match &access {
-                    Access::Full(Some(fence)) => fence.endpoint.0.lock("delivery")?.is_some(),
-                    _ => false,
-                };
-                if unfenced {
-                    Err(ErrorCode::BadInput.into())
-                } else if let Ok(params) = decode(params) {
-                    let mut pasting = false;
-                    match picker::deliver(
-                        &picker.engine,
-                        &picker.settings,
-                        params,
-                        picker.paste_at_opening,
-                        picker
-                            .target
-                            .as_ref()
-                            .map(|app| (app, picker.target_identity.as_deref())),
-                        |saved| {
-                            picker.session.scope().is_some_and(|scope| {
-                                scope.is_current(saved, picker.target.as_ref(), picker.site.as_ref())
-                            })
-                        },
-                        |grant| {
-                            pasting = grant.paste;
-                            wire.send(&rpc::success(&id, serde_json::to_value(grant)?))?;
-                            // The client keeps the restart fence until its last native effect.
-                            wire.acknowledgement()
-                        },
-                    ) {
-                        Ok((copied, items)) => {
-                            // A paste granted but never acknowledged may have
-                            // happened: it is not offered again after a restart.
-                            if pasting && copied.as_ref().is_err() {
-                                picker.session.delivered();
-                                picker.keep();
-                            }
-                            if copied? {
-                                picker
-                                    .history()
-                                    .record(&picker.settings, picker.target.as_ref(), &items);
-                                picker.session.delivered();
-                                picker.keep();
-                            } else {
-                                // The write failed after its ticket was spent: render again.
-                                picker.session.forget_preview();
-                            }
-                            continue;
-                        }
-                        Err(_) => Err(ErrorCode::Cancelled.into()),
-                    }
-                } else {
-                    Err(ErrorCode::BadInput.into())
-                }
-            }
-        };
-        wire.send(&match result {
-            Ok(value) => rpc::success(&id, value),
-            Err(error) => rpc::failure(Some(&id), error),
+        let turned = picker.answer(request.method, request.params, |grant| {
+            wire.send(&rpc::success(&id, serde_json::to_value(grant)?))?;
+            // The client keeps the restart fence until its last native effect.
+            wire.acknowledgement()
         })?;
+        match turned {
+            Turned::Reply(Ok(value)) => wire.send(&rpc::success(&id, value))?,
+            Turned::Reply(Err(error)) => wire.send(&rpc::shell_failure(Some(&id), &error))?,
+            Turned::Delivered => {}
+            Turned::Draining => return Ok(()),
+        }
     }
     Ok(())
-}
-
-fn decode<T: DeserializeOwned>(params: &Value) -> Result<T, EngineError> {
-    serde_json::from_value(params.clone()).map_err(|_| ErrorCode::BadInput.into())
-}
-
-fn encode(value: impl Serialize) -> Result<Value, EngineError> {
-    serde_json::to_value(value).map_err(|_| ErrorCode::Internal.into())
 }

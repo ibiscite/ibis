@@ -3,18 +3,17 @@
 //! Every manuscript, record and PDF here is invented.
 #![cfg(test)]
 
+use ibis_engine::test_support::TestHome;
 use serde_json::Value;
-use std::path::PathBuf;
-use std::process::Command;
 
 struct Project {
-    root: PathBuf,
+    home: TestHome,
 }
 
 impl Project {
-    fn new(name: &str) -> Self {
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("check-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+    fn new() -> Self {
+        let home = TestHome::new().unwrap();
+        let root = home.path();
         std::fs::create_dir_all(root.join("papers")).unwrap();
         // Printed pages i, 1, 2: the lantern is on page 2.
         let pdf = ibis_sources::pdf::read::invented_pdf(
@@ -26,14 +25,14 @@ impl Project {
             Some(&[(0, Some("r"), "", 1), (1, Some("D"), "", 1)]),
         );
         std::fs::write(root.join("papers/atlas.pdf"), pdf).unwrap();
-        let project = Self { root };
+        let project = Self { home };
         project.library("Invented seas");
         project
     }
 
     fn library(&self, title: &str) {
         std::fs::write(
-            self.root.join("refs.bib"),
+            self.home.path().join("refs.bib"),
             format!(
                 "@book{{atlas2026, title = {{An Invented Atlas}}, author = {{Lee, Ada}}, year = {{2026}}, \
                  file = {{Invented atlas:papers/atlas.pdf:application/pdf}}}}\n\
@@ -44,19 +43,17 @@ impl Project {
     }
 
     fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.root.join(name), text).unwrap();
+        std::fs::write(self.home.path().join(name), text).unwrap();
     }
 
     fn run(&self, args: &[&str]) -> (i32, String, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_ibis"))
-            .current_dir(&self.root)
+        let output = self
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(self.home.path())
             .arg("--file")
-            .arg(self.root.join("refs.bib"))
+            .arg(self.home.path().join("refs.bib"))
             .args(args)
-            .env("HOME", &self.root)
-            .env("USERPROFILE", &self.root)
-            .env("APPDATA", self.root.join("AppData"))
-            .env("XDG_CONFIG_HOME", self.root.join("config"))
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
@@ -78,15 +75,16 @@ Okafor writes \u{201c}invented seas\u{201d} [@okafor2018], as [@ghost] does.
 
 #[test]
 fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
-    let project = Project::new("findings");
+    let project = Project::new();
     project.write("draft.md", DRAFT);
 
     let (status, stdout, stderr) = project.run(&["check", "draft.md"]);
     assert_eq!(status, 1, "{stdout}{stderr}");
     assert_eq!(
         stdout,
-        "5:49\tghost\tNo open library has this key\n\
-         Citations read: 4. Keys: 3. Problems: 1.\n"
+        "5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
+         5:49\tghost\tNo open library has this key\n\
+         Citations read: 4. Keys: 3. Problems: 2.\n"
     );
 
     let (status, stdout, stderr) = project.run(&["check", "draft.md", "--quotes"]);
@@ -94,9 +92,10 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
     assert_eq!(
         stdout,
         "3:46\tatlas2026\tThe quotation is not on the cited page; it is on 2\n\
+         5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
          5:31\tokafor2018\tThe cited reference has no attachment whose text could be read\n\
          5:49\tghost\tNo open library has this key\n\
-         Citations read: 4. Keys: 3. Problems: 3.\n"
+         Citations read: 4. Keys: 3. Problems: 4.\n"
     );
     // The manuscript's text and the attachment's never reach the report.
     assert!(!stdout.contains("door") && !stdout.contains("Invented page"));
@@ -131,7 +130,7 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
 
 #[test]
 fn a_reference_set_locks_the_cited_records_for_co_authors() {
-    let project = Project::new("set");
+    let project = Project::new();
     project.write("draft.md", "As [@atlas2026] and [@okafor2018] show.\n");
     let (status, set, stderr) = project.run(&["cite", "atlas2026", "okafor2018", "--format", "csl-json"]);
     assert_eq!(status, 0, "{stderr}");
@@ -167,7 +166,7 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
 
 #[test]
 fn a_following_page_or_typst_supplement_is_read_and_nocite_is_named() {
-    let project = Project::new("pages");
+    let project = Project::new();
     project.write(
         "draft.md",
         "Lee finds \u{201c}a brass lantern\u{201d} [@atlas2026, p. 1f].\n",

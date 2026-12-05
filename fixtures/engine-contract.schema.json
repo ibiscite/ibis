@@ -1230,6 +1230,26 @@
           "const": "missing-file"
         },
         {
+          "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+          "type": "string",
+          "const": "file-read-timeout"
+        },
+        {
+          "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+          "type": "string",
+          "const": "online-only-file"
+        },
+        {
+          "description": "The library file changed while it was read: it is still being saved.",
+          "type": "string",
+          "const": "file-changing"
+        },
+        {
+          "description": "The operating system did not let Ibis open the library file.",
+          "type": "string",
+          "const": "file-permission"
+        },
+        {
           "description": "The program started as the Ibis app does not exist.",
           "type": "string",
           "const": "app-missing"
@@ -1248,6 +1268,11 @@
           "description": "The app's library settings did not finish loading in time.",
           "type": "string",
           "const": "settings-read-timeout"
+        },
+        {
+          "description": "No library was named, and the Ibis app here has none chosen.",
+          "type": "string",
+          "const": "no-library-chosen"
         },
         {
           "description": "Zotero is running but does not let other applications read it.",
@@ -1285,7 +1310,7 @@
           "const": "library-cut-short"
         },
         {
-          "description": "Neither the file's name nor its contents identify a supported library format.",
+          "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
           "type": "string",
           "const": "unknown-format"
         },

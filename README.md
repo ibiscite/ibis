@@ -13,26 +13,43 @@ citation where you write. No account, no uploads, no telemetry; sources read wit
 
 ## Install
 
-Download the numbered [release](https://github.com/ibiscite/ibis/releases/latest) or
-[Ibis Nightly](https://github.com/ibiscite/ibis/releases/tag/nightly).
-They install as separate apps. Both are early previews.
+### Ibis Nightly for Mac
+
+Ibis Nightly is the native Mac app, for macOS 26 and 27. Download the disk image
+for [Apple silicon](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS-Apple-silicon.dmg)
+or [Intel](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS-Intel.dmg).
+
+1. Open the disk image and drag Ibis Nightly to Applications.
+2. Open it from Applications. It is signed with Ibis's own certificate, not
+   Apple's, so macOS blocks the first opening. Choose System Settings ›
+   Privacy & Security › Open Anyway and confirm with your password or Touch
+   ID. When macOS asks once more, click **Open**.
+3. The picker opens. Choose Zotero or a library file. If Ibis finds no
+   library, press Return to practise with sample references.
+4. Your first real paste asks for Accessibility: turn on Ibis Nightly in the
+   list. Until then Ibis copies the citation for ⌘V.
+
+Updates download in the background, with no switch. A downloaded update
+installs by itself and restarts Ibis Nightly while you are not using it, or
+at once when you close the picker and choose **Restart to Update** in the
+menu bar. If macOS turns off paste permission during an update, Ibis opens
+Accessibility after the restart, but only when the build it updated from had
+recorded the permission as on. If pasting stops after an update, open System
+Settings › Privacy & Security › Accessibility and turn Ibis Nightly on, or add
+it with **+** ([installation help](docs/compatibility.md#installation-blocks)).
+To report a problem, open Settings and choose Help › **Copy Diagnostics**,
+then paste it into the report.
+
+### Numbered release and other systems
+
+On Mac, Ibis and Ibis Nightly install as separate apps. Both are early previews.
 See [how to recognise official Ibis](TRADEMARKS.md#how-to-recognise-official-ibis).
 
-| System | Ibis download |
-| --- | --- |
-| macOS Apple silicon | [Disk image](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-macOS-Apple-silicon.dmg) |
-| macOS Intel | [Disk image](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-macOS-Intel.dmg) |
-| Windows x64 | [Installer](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-Windows-setup.exe) |
-| Linux x64 | [AppImage](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-Linux.AppImage); `.deb` on the release page |
+For macOS, choose the Apple silicon or Intel disk image from the
+[latest numbered release](https://github.com/ibiscite/ibis/releases/latest).
+Move Ibis to Applications before opening it.
 
-On macOS, drag Ibis to Applications. On Windows, run the installer. On Linux,
-make the AppImage executable (`chmod +x Ibis-Linux.AppImage`) and open it.
-See [installation help and tested systems](docs/compatibility.md) for security
-warnings, WebView2, FUSE and Wayland shortcuts.
-
-[Install with Nix](docs/nix.md): `nix profile add github:ibiscite/ibis` installs
-the CLI on Linux and macOS (x86_64 and aarch64). Add `#ibis-desktop` for the
-Linux desktop app.
+Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
 
 ## First use
 
@@ -76,10 +93,8 @@ Ibis reads local changes automatically where file notifications work.
 
 ## Command line
 
-The desktop app puts the matching `ibis` command in `~/.local/bin` on macOS and
-Linux (Settings shows the line to add if that folder is not on your PATH) and on
-PATH on Windows. The command also installs on its own (Homebrew, winget, Nix
-or a download) and works without the app:
+The `ibis` command installs through Homebrew, winget, Nix or a download and
+works without the desktop app:
 
 ```sh
 ibis search lantern --file refs.bib
@@ -103,7 +118,8 @@ Use [GitHub issues](https://github.com/ibiscite/ibis/issues/new/choose),
 [diyanko@ibiscite.org](mailto:diyanko@ibiscite.org). Public reports need
 invented examples; omit private library records and document text.
 
-[Contributing](CONTRIBUTING.md) explains development and AI assistance.
+Ibis is a solo project: the maintainer and their AI agents write it, and pull
+requests from others are not accepted ([0075](docs/decisions/0075-solo-project.md)).
 Future work lives in [ROADMAP.md](ROADMAP.md).
 
 ## License

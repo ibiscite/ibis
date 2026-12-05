@@ -10,10 +10,11 @@ use clap::ArgMatches;
 use ibis_core::contract::{ErrorCode, ExitCode};
 use ibis_core::destination::System;
 use ibis_engine::DispatchResult;
+use ibis_engine::settings::Channel;
 use ibis_engine::settings_backup::{self as backup, Backup, BackupError, Note};
 use serde_json::{Value, json};
 
-use crate::{Failure, app_libraries, bounded, human::cli};
+use crate::{Failure, bounded, human::cli};
 
 pub(crate) fn command() -> clap::Command {
     use clap::{Arg, ArgAction, Command};
@@ -83,18 +84,14 @@ pub(crate) fn settings_file(nightly: bool) -> Result<(&'static str, PathBuf), Fa
 pub(super) fn profile_file(nightly: bool) -> Result<(&'static str, PathBuf), Failure> {
     let directory = ibis_engine::identity::config_dir()
         .ok_or_else(|| Failure::new(ErrorCode::Usage, cli("cli-settings-no-folder", &[])))?;
-    let (identifier, app) = if nightly {
-        app_libraries::NIGHTLY_PROFILE
-    } else {
-        app_libraries::STABLE_PROFILE
-    };
-    Ok((app, directory.join(identifier).join("settings.json")))
+    let channel = if nightly { Channel::Nightly } else { Channel::Stable };
+    Ok((channel.app(), directory.join(channel.profile()).join("settings.json")))
 }
 
 pub(super) fn is_nightly(path: &Path) -> bool {
     path.parent()
         .and_then(Path::file_name)
-        .is_some_and(|name| name == app_libraries::NIGHTLY_PROFILE.0)
+        .is_some_and(|name| name == Channel::Nightly.profile())
 }
 
 pub(crate) fn run(matches: &ArgMatches, backend: &crate::headless::Backend<'_>) -> Result<DispatchResult, Failure> {
@@ -230,12 +227,15 @@ fn setting_label(setting: &str) -> String {
         "library" => "Library",
         "output" => "Default format",
         "density" => "Row density",
-        "larger_text" => "Larger text",
+        "text_size" => "Text size",
+        "row_authors" => "Authors in result rows",
+        "row_year" => "Year in result rows",
+        "row_venue" => "Journal or site in result rows",
         "paste" => "Enter pastes",
+        "give_back_clipboard" => "Restore the clipboard after pasting",
         "menu_bar" => "Menu bar item",
         "recent_citations" => "Recent citations",
         "small_surprises" => "Small surprises",
-        "search_glyph" => "Search field symbol",
         "appearance" => "Appearance",
         "accent" => "Accent colour",
         _ => {

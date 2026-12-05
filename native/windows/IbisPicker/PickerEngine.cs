@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -6,36 +7,56 @@ using System.Text.Json;
 
 namespace IbisPicker;
 
-// These projections consume the existing picker method table. The engine owns
+// The contract types are generated in EngineContract.g.cs. The engine owns
 // ordering, highlighting and citation text, including the opaque ItemRef.
-internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status, PickerState State);
-internal sealed record PickerLibrary(string Condition);
-internal sealed record PickerStatus(string Text);
-internal sealed record PickerSection(PickerRow[] Rows);
-internal sealed record PickerPreview(string Ticket, string ContentHash, string Text);
-internal sealed record PickerState(
-    string Query, PickerSection[] Sections, JsonElement Highlight, PickerPreview? Preview, PickerStatus[] Status, string? CountLabel)
+public sealed partial record PickerScreen
+{
+    internal PickerAction Action(PickerActionId id) => Actions.First(action => action.Id == id);
+}
+
+public sealed partial record PickerState
 {
     public PickerRow[] Rows => Sections.SelectMany(section => section.Rows).ToArray();
 }
 
-public sealed record PickerRow(JsonElement Id, string? Title, string FullByline)
+public sealed partial record PickerRow
 {
-    public bool Matches(JsonElement item) =>
-        item.ValueKind == Id.ValueKind && item.GetRawText() == Id.GetRawText();
+    public string? Byline => Bylines.FirstOrDefault();
+
+    public override string ToString() => Title;
 }
 
-internal sealed class PickerRequestException(string message) : IOException(message);
+/// <summary>The engine refused a request: its JSON-RPC code and the engine's error, words included.</summary>
+internal sealed class PickerRequestException(int code, ShellError error) : IOException(error.Text)
+{
+    public int Code { get; } = code;
+    public ShellError Error { get; } = error;
+    public CitationError? CitationError => Error.CitationError;
+}
 
 // Each process holds an ordered picker connection. The daemon bridge keeps
 // peer authentication and the build handshake in Rust on both pipe and socket.
 internal sealed class PickerEngine : IDisposable
 {
-    private static readonly JsonSerializerOptions Wire = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
     // Allow less time for the local clipboard than the engine waits for an acknowledgement.
     private static readonly TimeSpan CopyGrantBudget = TimeSpan.FromSeconds(1);
-    private sealed record CopyGrant(string Text, bool Paste);
     private readonly Process process;
+
+    /// <summary>The engine process still runs, so a delivery it granted is still held.</summary>
+    internal bool Running
+    {
+        get
+        {
+            try
+            {
+                return !process.HasExited;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        }
+    }
     private readonly Stream input;
     private readonly BufferedStream output;
     private int nextId;
@@ -55,37 +76,67 @@ internal sealed class PickerEngine : IDisposable
         output = new BufferedStream(process.StandardOutput.BaseStream);
     }
 
-    public Task<PickerOpen> OpenAsync(string file, CancellationToken cancellation) =>
-        CallAsync<PickerOpen>("picker/open", new { file, language = "en-US" }, cancellation);
+    /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
+    public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
+        string? app = null, string? identity = null, string? site = null) =>
+        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity, Reload: reload, Site: site), cancellation);
 
-    public Task<PickerState> ActAsync(object intent, CancellationToken cancellation) =>
-        CallAsync<PickerState>("picker/act", intent, cancellation);
+    /// <summary>Whether Settings let Ibis paste into this app.</summary>
+    public Task<PasteChoice> CapturePolicyAsync(string app, string? identity, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerCapturePolicy, new PickerCapturePolicyRequest(app, identity), cancellation);
 
-    public async Task<bool> CopyAsync(PickerPreview preview, Func<string, bool> write, CancellationToken cancellation)
+    public Task<PickerState> ActAsync(PickerIntent intent, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerAct, intent, cancellation);
+
+    /// <summary>Say why this showing copies, or with no reason, that Return pastes into <paramref name="target"/>.</summary>
+    public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason? copy, CancellationToken cancellation, string? target = null) =>
+        ActAsync(new PickerIntentPresentation(copy is null
+            ? new PickerPresentation(NoticeSurface: PickerNoticeSurface.Delivery, TargetName: target)
+            : new PickerPresentation(Copy: copy, NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
+
+    public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsRead, new SettingsReadRequestRead(), cancellation);
+
+    // A Settings row sends its preference key and the value it shows.
+    public Task<SettingsResult> SetPreferenceAsync(SettingsPreference key, PreferenceValue value, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestSet(key, value), cancellation);
+
+    public Task<SettingsResult> ChooseLibraryAsync(string file, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestChooseFile(file), cancellation);
+
+    public Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
+        DeliverAsync(preview, paste: false, grant => write(grant.Text) ? 1u : 0u, _ => Task.CompletedTask, cancellation);
+
+    /// <summary>
+    /// Ask the engine for the citation, let the shell write it (<paramref name="write"/> returns a receipt, 0 when
+    /// nothing was written), and run a granted paste before the acknowledgement: the engine and the relay hold the
+    /// delivery until then. True when the citation was written.
+    /// </summary>
+    public async Task<bool> DeliverAsync(PickerPreviewResult preview, bool paste, Func<PickerDeliverResult, uint> write,
+        Func<uint, Task> pasteWritten, CancellationToken cancellation)
     {
         long started = Stopwatch.GetTimestamp();
-        var grant = await CallAsync<CopyGrant>("picker/deliver", new
-        {
-            preview.Ticket,
-            preview.ContentHash,
-            paste = false,
-            delivery = Guid.NewGuid().ToString("N"),
-        }, cancellation);
+        var grant = await CallAsync(EngineMethods.PickerDeliver, new PickerDeliverRequest(
+            ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"), Paste: paste, Ticket: preview.Ticket), cancellation);
 
-        bool copied = false;
+        uint receipt = 0;
         try
         {
-            copied = !cancellation.IsCancellationRequested && Stopwatch.GetElapsedTime(started) < CopyGrantBudget &&
-                !grant.Paste && !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0') && write(grant.Text);
-            return copied;
+            if (!cancellation.IsCancellationRequested && Stopwatch.GetElapsedTime(started) < CopyGrantBudget &&
+                (paste || !grant.Paste) && !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0'))
+                receipt = write(grant);
+            if (receipt != 0 && grant.Paste)
+                await pasteWritten(receipt);
+            return receipt != 0;
         }
         finally
         {
-            await WriteFrameAsync(copied, cancellation);
+            await WriteFrameAsync(receipt != 0 ? "true"u8.ToArray() : "false"u8.ToArray(), cancellation);
         }
     }
 
-    private async Task<T> CallAsync<T>(string method, object parameters, CancellationToken cancellation) where T : class
+    private async Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
+        CancellationToken cancellation)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
@@ -93,23 +144,53 @@ internal sealed class PickerEngine : IDisposable
         using var abort = deadline.Token.Register(Stop);
 
         int id = ++nextId;
-        await WriteFrameAsync(new { jsonrpc = "2.0", id, method, @params = parameters }, deadline.Token);
+        await WriteFrameAsync(Request(method, id, parameters), deadline.Token);
+        return Reply(method, id, await ReadFrameAsync(deadline.Token));
+    }
 
-        using var response = JsonDocument.Parse(await ReadFrameAsync(deadline.Token));
-        if (!response.RootElement.TryGetProperty("id", out var replyId) ||
-            replyId.ValueKind != JsonValueKind.Number || !replyId.TryGetInt32(out int receivedId) || receivedId != id)
+    internal static byte[] Request<TParams, TReply>(EngineMethod<TParams, TReply> method, int id, TParams parameters)
+    {
+        var body = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(body))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("jsonrpc", "2.0");
+            writer.WriteNumber("id", id);
+            writer.WriteString("method", method.Name);
+            writer.WritePropertyName("params");
+            JsonSerializer.Serialize(writer, parameters, method.Parameters);
+            writer.WriteEndObject();
+        }
+        return body.WrittenSpan.ToArray();
+    }
+
+    /// <summary>The reply to turn <paramref name="id"/>, decoded as the method's generated reply type.</summary>
+    internal static TReply Reply<TParams, TReply>(EngineMethod<TParams, TReply> method, long id, ReadOnlyMemory<byte> frame)
+    {
+        using var response = JsonDocument.Parse(frame);
+        if (response.RootElement.ValueKind != JsonValueKind.Object ||
+            !response.RootElement.TryGetProperty("id", out var replyId) ||
+            replyId.ValueKind != JsonValueKind.Number || !replyId.TryGetInt64(out long receivedId) || receivedId != id)
             throw new IOException("Ibis engine returned a reply for a different turn.");
         if (response.RootElement.TryGetProperty("error", out var error))
-            throw new PickerRequestException(error.GetProperty("message").GetString() ?? "Ibis rejected the request.");
+        {
+            if (error.ValueKind != JsonValueKind.Object || !error.TryGetProperty("code", out var code) ||
+                code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int number))
+                throw new IOException("Ibis engine returned an invalid error code.");
+            var refusal = error.TryGetProperty("data", out var data)
+                ? data.Deserialize(EngineContractJson.Default.ShellError)
+                : null;
+            throw new PickerRequestException(number,
+                refusal ?? throw new IOException("Ibis engine returned a refusal without its error."));
+        }
         if (!response.RootElement.TryGetProperty("result", out var result))
             throw new IOException("Ibis engine did not return a picker result.");
 
-        return result.Deserialize<T>(Wire) ?? throw new IOException("Ibis engine returned an empty picker result.");
+        return result.Deserialize(method.Reply) ?? throw new IOException("Ibis engine returned an empty picker result.");
     }
 
-    private async Task WriteFrameAsync<T>(T message, CancellationToken cancellation)
+    private async Task WriteFrameAsync(byte[] body, CancellationToken cancellation)
     {
-        byte[] body = JsonSerializer.SerializeToUtf8Bytes(message, Wire);
         byte[] header = Encoding.ASCII.GetBytes(FormattableString.Invariant($"Content-Length: {body.Length}\r\n\r\n"));
         await input.WriteAsync(header, cancellation);
         await input.WriteAsync(body, cancellation);

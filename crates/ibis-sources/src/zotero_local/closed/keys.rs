@@ -43,7 +43,10 @@ pub(super) fn attach(
             // store once it has migrated it. A store still here means the
             // migration is pending or failed, so Zotero's field may lack keys
             // Better BibTeX will add later.
-            _ => unknown = true,
+            _ => {
+                unknown = true;
+                snapshot.better_bibtex_unmoved = true;
+            }
         }
     }
     if copy.file(READ_ONLY).exists() {

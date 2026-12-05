@@ -9,7 +9,7 @@ The logo, app icon and other brand files for Ibis. Use the files in [`exports/`]
 | The logo on a web page or README | `exports/ibis-logo.svg` (light backgrounds), `exports/ibis-logo-on-dark.svg` (dark) |
 | The logo where SVG is not accepted (slides, documents) | `exports/png/ibis-logo-800.png`, `exports/png/ibis-logo-on-dark-800.png` |
 | The bird alone | `exports/ibis-mark.svg`, `exports/ibis-mark-on-dark.svg` |
-| The Mac app icon's appearances | `exports/Ibis.icon`; after changing it, run `scripts/macos-icon.sh` on a Mac with Xcode 26. Its layers are flat because macOS adds its own glass and depth; every other platform keeps our soft depth |
+| Mac app icon | `native/macos/icon.icns`, generated from the brand master |
 | One colour (print, stickers, monochrome) | `exports/ibis-mark-flat.svg`, `-black.svg`, `-white.svg` |
 | A profile picture (GitHub, social sites) | `exports/png/ibis-avatar-512.png` |
 | GitHub's link preview | `exports/png/github-social-preview.png`: repository Settings, General, Social preview, Edit, Upload |
@@ -23,6 +23,7 @@ The logo, app icon and other brand files for Ibis. Use the files in [`exports/`]
 | Video title, end card and YouTube banner | `exports/png/video-title-card.png`, `-title-card-dark.png`, `-end-card.png`, `-youtube-banner.png` (1920 × 1080; banner 2560 × 1440) |
 | A YouTube thumbnail | Edit `words.thumbnail` in `settings.json`, rebuild, then use `exports/png/video-thumbnail-template.png` |
 | The quote mark from the app's citation shelf | `exports/ibis-quote-beak.svg` |
+| The WinUI search mark | `exports/png/ibis-picker-mark-64.png`, tinted by the native control for each Windows theme |
 
 ## Rules
 
@@ -33,7 +34,6 @@ M is the height of the bird.
 - **In a container.** The bird is 62% of the height of an app icon, avatar or maskable icon. Favicons use the largest bird that fits.
 - **Optical centre.** The bird's weight is in its head, so its outline's centre looks too far left. Square files and containers move it sideways halfway toward its centre of mass (which `build.py` measures from the master) and, vertically, keep the outline's centre lifted 0.75% of the container, just above the middle.
 - **Eye.** The bird has an eye, cut out so the background shows through it. It is cut crisply after the depth, and `eye_depth` in `settings.json` (0 for flat, 1 for full) sets how much soft shading shows inside it. Favicons leave it out, because it would be under a pixel.
-- **Picker.** The generated `welcomeMark` in `apps/desktop/src/brand.ts` keeps the light or dark gradient, selected by the app's colour scheme; the small `mark` and `pickerMark` are flat and take the page's `--scarlet`. The 32 px `pickerMark` opens the eye to 2 px across (`picker` in `settings.json`); welcome (56 px, with depth) and opening (40 px) use the master's eye. Below 48 px the bird stays flat, with its gradient and no depth effects.
 - **Depth.** A soft light along the top edge, a shade along the bottom, a tight contact shadow and a wide, faint ambient shadow, all set in `settings.json`. The soft depth is for 48 px and up; smaller uses the flat bird. Favicons use a slightly thicker neck so the bird still reads at 16 px.
 - **Colour.** Scarlet 600 `#C23A1C` on light backgrounds and Scarlet 400 `#F2552F` on dark (the darker stop of the dark gradient, so a white check still reads on it). Text is Ink `#171717` or Slate `#525252` on light, and near-white on dark. The full Scarlet scale (50 to 900) is for websites and videos: tints for backgrounds, 600 to 800 for text and links on light. Never stretch, outline or recolour the bird in other hues, or add effects.
 - **Themes.** `brand/build.py` generates website colour roles in the app’s `tokens.css` and the portable `colors.css`: light by default, dark when the system is dark, and an optional dim theme (`data-theme="dim"`) for a softer charcoal. Each theme names the same roles: `bg`, `surface`, `line`, `text`, `muted`, `accent`, `accent-soft`.
@@ -48,7 +48,7 @@ unchanged. Each file is named for what it means in Ibis (`peek`, `settings`,
 `reset`), and [`icons/SOURCES.json`](icons/SOURCES.json) names the upstream glyph,
 so updating is a copy. One meaning, one glyph. A glyph Phosphor lacks is drawn on
 its 256-unit grid at Regular weight (16-unit stroke, round caps and joins,
-outlined to a fill). The build writes `apps/desktop/src/icon-art.ts`; never edit it
+outlined to a fill). The build writes `website/shared/icon-art.ts`; never edit it
 by hand. `Icon` draws 16 px in controls and menus and 20 px in a list's lead
 column ([decision 0053](../docs/decisions/0053-window-grid-and-icons.md)). The
 Ibis bird and logos remain our artwork and never stand in an icon's place.
@@ -67,11 +67,9 @@ Ibis bird and logos remain our artwork and never stand in an icon's place.
    and `exports/png/ibis-avatar-512.png` to GitHub if they changed.
 
 The build needs Python 3, librsvg's `rsvg-convert`, fontconfig and Inter Display
-(the Linux CI packages are `librsvg2-bin` and `fonts-inter`). The [desktop icon
-notes](../apps/desktop/src-tauri/icons/source/README.md) describe platform sizing
-and formats. Rendering uses Pango's fontconfig backend on every platform so it
+(the Linux CI packages are `librsvg2-bin` and `fonts-inter`). The generator writes the macOS icon and Windows Store assets. Rendering uses Pango's fontconfig backend on every platform so it
 matches the font check, rather than the host's native font substitutions.
-Never edit generated SVGs, PNGs, icon containers or `src/brand.ts`
+Never edit generated SVGs, PNGs, icon containers
 by hand.
 
 `python3 brand/build.py --check` is the drift check; Linux CI runs it. It rebuilds into a temporary folder and names every stale,

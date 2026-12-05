@@ -10,9 +10,6 @@ version = 2
 yanked = "deny"
 unsound = "all"
 ignore = [
-    # Preview acceptance for Tauri's Linux GTK3 stack; revisit when Tauri uses
-    # a fixed GLib. This records an exception, not a dependency fix.
-    { id = "RUSTSEC-2024-0429", reason = "0.1 preview acceptance: https://github.com/ibiscite/ibis/issues/109; revisit when Tauri uses fixed GLib" },
     # `paste` is unmaintained (not vulnerable). It comes in through the `biblatex`
     # parser. Revisit when biblatex drops it or a replacement parser is chosen.
     { id = "RUSTSEC-2024-0436", reason = "transitive via biblatex; unmaintained, no known vulnerability" },
@@ -20,16 +17,10 @@ ignore = [
     # Ibis's own code no longer uses it; it remains a required dependency of
     # `uiautomation`, used for Windows paste checks. Revisit when that crate drops it.
     { id = "RUSTSEC-2026-0543", reason = "transitive via uiautomation (Windows paste checks); unmaintained, no known vulnerability" },
-    # `proc-macro-error` is unmaintained (not vulnerable). It is a build-time
-    # macro helper reached through Tauri's GTK bindings on Linux; nothing
-    # from it ships in the app. Revisit when the GTK bindings drop it.
-    { id = "RUSTSEC-2024-0370", reason = "build-time only, transitive via gtk-rs used by Tauri on Linux; no known vulnerability" },
-    # zbus_names, zvariant and zvariant_derive were merged into zbus 6 (not
-    # vulnerable). They come through tauri-plugin-single-instance, which still
-    # uses zbus 5 for D-Bus on Linux. Revisit when the plugin moves to zbus 6.
-    { id = "RUSTSEC-2026-0370", reason = "merged into zbus 6; transitive via tauri-plugin-single-instance on Linux; no known vulnerability" },
-    { id = "RUSTSEC-2026-0371", reason = "merged into zbus 6; transitive via tauri-plugin-single-instance on Linux; no known vulnerability" },
-    { id = "RUSTSEC-2026-0372", reason = "merged into zbus 6; transitive via tauri-plugin-single-instance on Linux; no known vulnerability" },
+    # The native Linux portal bindings still use zbus 5. These crates merged into zbus 6.
+    { id = "RUSTSEC-2026-0370", reason = "merged into zbus 6; transitive via ibis-native on Linux; no known vulnerability" },
+    { id = "RUSTSEC-2026-0371", reason = "merged into zbus 6; transitive via ibis-native on Linux; no known vulnerability" },
+    { id = "RUSTSEC-2026-0372", reason = "merged into zbus 6; transitive via ibis-native on Linux; no known vulnerability" },
 ]
 
 [licenses]

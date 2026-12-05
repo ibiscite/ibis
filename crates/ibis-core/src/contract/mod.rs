@@ -8,8 +8,13 @@ pub use document::{
 };
 mod csl;
 pub use csl::{CompactName, Csl, CslRef};
+pub mod diagnostics;
 pub mod envelope;
+mod language;
 pub mod model;
+pub mod picker;
+pub mod settings;
+pub use language::Language;
 
 pub use citation::*;
 pub use envelope::*;
@@ -17,7 +22,7 @@ pub use model::*;
 mod recovery;
 pub use recovery::*;
 mod added;
-pub use added::added_date;
+pub use added::{added_date, utc_minute};
 
 pub(crate) mod response;
 mod schema;

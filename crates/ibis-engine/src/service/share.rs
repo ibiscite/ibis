@@ -133,7 +133,10 @@ impl Engine {
                 expected_annotation_cite: None,
             })
             .collect();
-        let listed = self.prepare_in_state(
+        let health::Checked {
+            value: listed,
+            source_health,
+        } = self.prepare_pack_in_state(
             &state,
             &CitationRequest {
                 strict: false,
@@ -150,18 +153,16 @@ impl Engine {
                 output_locale: request.output_locale.clone(),
             },
             every_library,
-            pack_fields,
             cancel,
         )?;
-        let source_health = listed.source_health().clone();
         let fields: Vec<CitableFields> = picks
             .iter()
             .map(|(_, pick)| match &pick.object {
-                LibraryObject::Record(record) => pack_fields(record.csl.to_map()),
-                _ => pack_fields(serde_json::Map::new()),
+                LibraryObject::Record(record) => CitableFields::for_shared_file(record.csl.to_map()),
+                _ => CitableFields::for_shared_file(serde_json::Map::new()),
             })
             .collect();
-        let bibtex = match self.prepare_in_state(
+        let bibtex = match self.prepare_pack_in_state(
             &state,
             &CitationRequest {
                 strict: false,
@@ -173,10 +174,9 @@ impl Engine {
                 output_locale: None,
             },
             false,
-            pack_fields,
             cancel,
         ) {
-            Ok(bibtex) => Some(bibtex.into_result()),
+            Ok(bibtex) => Some(bibtex.value),
             // No reference has a usable key: the pack goes without a `.bib`.
             Err(failure) if failure.citation_error.is_some() => None,
             Err(failure) => return Err(failure),
@@ -216,13 +216,7 @@ impl Engine {
                 }
             }
         }
-        let list = reading_list(
-            listed.result(),
-            &fields,
-            bibtex.is_some(),
-            !pdf_files.is_empty(),
-            &not_in_ris,
-        )?;
+        let list = reading_list(&listed, &fields, bibtex.is_some(), !pdf_files.is_empty(), &not_in_ris)?;
         let mut files = vec![
             (READING_LIST.to_owned(), Content::Bytes(list.html.into_bytes())),
             (MARKDOWN_LIST.to_owned(), Content::Bytes(list.markdown.into_bytes())),
@@ -365,20 +359,6 @@ impl Engine {
     }
 }
 
-fn pack_fields(fields: serde_json::Map<String, Value>) -> CitableFields {
-    CitableFields::with_path_filter(fields, |word| {
-        word.strip_prefix('~')
-            .and_then(|rest| rest.split_once('/'))
-            .is_some_and(|(user, tail)| {
-                !tail.is_empty()
-                    && user.starts_with(|c: char| c.is_alphabetic() || c == '_')
-                    && user
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
-            })
-    })
-}
-
 /// The places in the request of the items a result rendered.
 fn rendered(result: &CitationResult) -> Vec<usize> {
     result
@@ -424,7 +404,7 @@ fn reading_list(
     // A pack is written for other people: what it holds never follows the
     // language this app speaks.
     let words =
-        |id: &str| crate::catalogue::text_in(crate::catalogue::Language::English, id, None, &[]).unwrap_or_default();
+        |id: &str| crate::catalogue::text_in(ibis_core::contract::Language::English, id, None, &[]).unwrap_or_default();
     let title = words("app-share-page-title");
     let mut page = String::from("<!doctype html>\n<html");
     if let Some(language) = list

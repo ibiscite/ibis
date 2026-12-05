@@ -1,3 +1,4 @@
+use ibis_core::contract::settings::TextSize;
 use ibis_core::contract::{KeySyntax, OutputSpec};
 use ibis_engine::settings::{self, Settings, writings};
 
@@ -35,15 +36,15 @@ fn invalid_or_duplicate_names_leave_all_definitions_unchanged() {
 
 #[test]
 fn another_process_refuses_immediately_with_recovery_and_retry_preserves_its_changes() {
-    use std::io::{BufRead, Read, Write};
+    use std::io::{BufRead, Read};
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
     const CHILD: &str = "IBIS_SETTINGS_EXTERNAL_WRITER";
     if let Some(path) = std::env::var_os(CHILD) {
         let lock = std::fs::OpenOptions::new().read(true).write(true).open(path).unwrap();
         lock.try_lock().unwrap();
-        println!("ibis-writer-ready");
-        std::io::stdout().flush().unwrap();
+        // The serial test harness writes its progress prefix to stdout.
+        eprintln!("ibis-writer-ready");
         std::io::stdin().read_to_end(&mut Vec::new()).unwrap();
         return;
     }
@@ -69,11 +70,12 @@ fn another_process_refuses_immediately_with_recovery_and_retry_preserves_its_cha
             ])
             .env(CHILD, path.with_extension("json.lock"))
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
     );
-    let child_output = child.0.stdout.take().unwrap();
+    let child_output = child.0.stderr.take().unwrap();
     let (ready, waiting) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in std::io::BufReader::new(child_output).lines().map_while(Result::ok) {
@@ -145,7 +147,7 @@ fn another_process_refuses_immediately_with_recovery_and_retry_preserves_its_cha
 fn an_app_binding_limit_cannot_publish_settings_that_the_next_launch_refuses() {
     let (_directory, path) = fixture::file();
     fixture::edit(&path, |settings| {
-        settings.portable.density = Some(settings::Density::Compact);
+        settings.portable.density = Some(ibis_core::contract::settings::Density::Compact);
     })
     .unwrap();
     let before = std::fs::read(&path).unwrap();
@@ -181,7 +183,7 @@ fn a_dangling_writing_binding_is_reported_and_never_silently_saved_as_another_fo
     assert!(settings::load(&path).problem.is_some());
     assert!(
         fixture::edit(&path, |settings| {
-            settings.portable.larger_text = Some(true);
+            settings.portable.text_size = Some(TextSize::Larger);
         })
         .is_err()
     );

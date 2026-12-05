@@ -20,12 +20,12 @@ does not execute the app while holding the identity.
 Without `MACOS_SIGNING_LEAF`, the job is disabled and packages stay ad-hoc
 signed. With the pin, missing signing secrets fail the job. Stable and Nightly
 use distinct bundle IDs even when they share the certificate. The certificate
-is not a boundary between channels; [updater keys](../RELEASING.md#update-keys)
+is not a boundary between channels; [Sparkle signing](../RELEASING.md#how-a-release-is-built)
 are separate.
 
 ## Roles and review
 
-[AGENTS.md](../AGENTS.md#trust-and-authority) defines independent review and merge rules.
+[AGENTS.md](../AGENTS.md#trust-and-authority) defines merge rules; signing changes get an [independent review](development.md#landing-pitfalls) before merge.
 The maintainer controls signing configuration and stable publication approval.
 Nightly publication is automatic. Signing changes do not waive those gates.
 
@@ -42,6 +42,22 @@ pin using a 20-year RSA certificate. It does not import the identity, change
 system trust or call GitHub. Keep the directory out of the repository and
 logs; back it up privately. Losing or rotating the identity can require new
 paste permission grants.
+
+## Local builds keep their grant
+
+An ad-hoc build changes identity on every rebuild, so macOS forgets its
+Accessibility grant. On a development Mac, run once:
+
+```sh
+bash scripts/macos-local-signing.sh
+```
+
+It prepares a separate identity with the helper above in
+`~/Library/Application Support/IbisDev`, imports it into its own keychain and
+appends that keychain to the search list. `scripts/native-macos.sh` then signs
+local builds with it, warns and signs ad hoc if it is gone, and ignores it in
+CI. `IBIS_MACOS_SIGN_IDENTITY` overrides it. This identity is for one Mac's
+local builds only, never the Nightly's.
 
 ## GitHub configuration requiring maintainer authorization
 
@@ -68,3 +84,18 @@ permission on N, update through Ibis to N+1, relaunch and paste into an invented
 blank document without another grant. Record OS, versions/source SHAs and
 outcomes. Equal requirements or a fresh install cannot replace this check.
 Paid signing and outstanding qualification are in [ROADMAP.md](../ROADMAP.md).
+
+## Native Mac Nightly updates
+
+The native updater needs an approved HTTPS appcast and its own Sparkle EdDSA
+key. The signed appcast and update archive must describe the same build as
+the matching manual disk image. Put two short release notes in the signed
+bundle’s `IbisReleaseNotes` array for About Ibis.
+
+Back up the native Nightly update key offline. Installed copies keep refusing
+invalid feed signatures indefinitely. If the key and its backups are lost, use
+the verified Nightly disk image to deliver a build with a replacement public key. Tell
+users to quit Ibis and replace it with the app from the disk image for their
+Mac. Keep the existing bundle identifier and signing requirement through
+that recovery. See [Nightly downloads](https://github.com/ibiscite/ibis/releases/tag/nightly)
+and [Sparkle’s signing options](https://sparkle-project.org/documentation/customization/#security-settings).

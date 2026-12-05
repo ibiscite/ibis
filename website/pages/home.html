@@ -47,7 +47,7 @@
       <li><p class="action flow-copy">You paste it. Pandoc, LaTeX or Typst builds the reference list.</p>
         <p class="draft" data-result>Lantern gardens follow the rhythm of imaginary cities <code class="key">[@vale2024lanterns]</code>.</p></li>
     </ol>
-    <div class="text after"><p class="small">Ibis finds and copies the key; it does not generate your document’s bibliography. It also copies formatted citations in APA, Chicago, Harvard and MLA, and IEEE reference entries.</p><p class="small">Search Hangul author names by their romanised reading without hyphens, such as <code>namu hana</code> for 나무 하나.</p></div>
+    <div class="text after"><p class="small">Ibis finds and copies the key; it does not generate your document’s bibliography. It also copies formatted citations in APA, Chicago, Harvard and MLA, and IEEE reference entries.</p><p class="small">If the native picker refuses a citation after a library file edit, reload the library or restart Ibis and choose the reference again.</p><p class="small">Search Hangul author names by their romanised reading without hyphens, such as <code>namu hana</code> for 나무 하나.</p></div>
   </section>
 
   <section id="where" class="row" aria-labelledby="where-h">
@@ -57,8 +57,13 @@
       <p class="small">Pick where you write to see what Enter puts there for page 12 of the lantern gardens paper.</p>
       <div data-where>{{writing-apps}}</div>
       <p class="small">On Mac, select a few words in a writing app that supports paste and open Ibis to search for them. Start typing to replace that search.</p>
-      <p class="small">Enter pastes into the app you came from on macOS and Windows. On Linux, and wherever pasting isn’t safe, Ibis copies instead and says why.</p>
-      <p class="small">The <a href="https://github.com/ibiscite/ibis/blob/main/native/linux/README.md">GTK 4 development build for Linux</a> can search a BibTeX file, preview the selected citation and copy plain text.</p></div>
+      <p class="small">In Mac Settings, press ⌘F and search for Library. Return focuses the library action, Space opens the chooser, and Escape returns you to the action.</p>
+      <p class="small">After your third citation, the native Mac picker can offer <strong>Open at login</strong> in its notice line. You can also change it in Ibis Settings under <strong>General</strong>.</p>
+      <p class="small">The native Mac picker keeps search, format and delivery visible on short displays, including with Larger text. The arrow keys bring each selected result fully into view. Press ⌘Y for Peek, which follows the picker’s text size and shows the venue and year when available.</p>
+      <p class="small">Enter pastes into the app you came from on macOS and Windows. On Linux, and wherever pasting isn’t safe, Ibis copies instead and says why. The native picker enables delivery when there’s a citation ready, and names the file when it needs you to find or replace a library.</p>
+      <p class="small">The <a href="https://github.com/ibiscite/ibis/blob/main/native/windows/README.md">WinUI 3 development picker</a> opens as a popup on Windows. Press Ctrl+Shift+Y or choose Open Ibis from its notification-area menu to reopen it. When a citation is ready, the picker shows a localized reason for copying. If the selected citation form is unsupported, the picker shows the reason and disables copying. Press Return to copy a ready citation. Switch back to your document and press Ctrl+V to paste. Escape clears Search, then dismisses the popup when Search is empty.</p>
+      <p class="small">The <a href="https://github.com/ibiscite/ibis/blob/main/native/linux/README.md">GTK 4 development build for Linux</a> can search a BibTeX file, choose the citation format for the selected reference, and preview and copy the citation as plain text. Short result lists keep the preview and Copy Citation close to the results.</p>
+      <p class="small">In the <a href="https://github.com/ibiscite/ibis/blob/main/native/linux/deb/README.md#local-nightly-candidate">native GTK Nightly candidate</a>, open Settings and choose Library to change the saved BibTeX file. Ibis checks the new file before saving it.</p></div>
   </section>
 
   <section id="why" class="row" aria-labelledby="why-h">
@@ -70,8 +75,7 @@
       <p>Where do you write? How do you keep your references? What pulls you out of the flow? A workflow or a missing piece is enough to shape what gets built.</p>
       <p class="signature">— <a class="key" href="https://github.com/diyanko">@diyanko</a></p>
       <ul class="rows"><li><a href="https://github.com/ibiscite/ibis/discussions"><strong>Share what you need</strong><span>Ideas, workflows and questions</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></a></li>
-        <li><a href="https://github.com/ibiscite/ibis/issues/new/choose"><strong>Report a problem</strong><span>Something broke or confused you</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></a></li>
-        <li><a href="https://github.com/ibiscite/ibis/blob/main/CONTRIBUTING.md"><strong>Contribute</strong><span>Examples, tests, docs or code</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></a></li></ul>
+        <li><a href="https://github.com/ibiscite/ibis/issues/new/choose"><strong>Report a problem</strong><span>Something broke or confused you</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></a></li></ul>
     </div>
   </section>
 

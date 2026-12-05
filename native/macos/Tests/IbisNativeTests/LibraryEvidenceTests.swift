@@ -12,7 +12,7 @@ final class LibraryEvidenceTests: XCTestCase {
         try """
         @book{atlas2026,
           title={An Invented Atlas}, author={Lee, Ada}, year={2026},
-          file={Invented atlas:atlas.pdf:application/pdf}
+          file={Invented companion:missing.pdf:application/pdf;Invented atlas:atlas.pdf:application/pdf}
         }
         """.write(to: library, atomically: true, encoding: .utf8)
 
@@ -30,8 +30,12 @@ final class LibraryEvidenceTests: XCTestCase {
         let engine = LibraryEngine(binary: fixture.binary, file: selected.file, configuration: fixture.configuration)
 
         let attachments = try await engine.attachments(of: source)
-        let attachment = try XCTUnwrap(attachments.first)
-        XCTAssertEqual(attachment.title, "Invented atlas")
+        XCTAssertEqual(attachments.count, 2)
+        let missing = try XCTUnwrap(attachments.first { $0.title == "Invented companion" })
+        XCTAssertEqual(missing.text, .missing)
+        XCTAssertFalse(missing.text.canSearch)
+        let attachment = try XCTUnwrap(attachments.first { $0.title == "Invented atlas" })
+        XCTAssertEqual(attachment.text, .available)
         let grouped = try await engine.find(.init(attachment: attachment, query: "brass LANTERN"))
         XCTAssertEqual(grouped.matches.map(\.passage.pdfPage), [2, 3])
         XCTAssertEqual(grouped.matches.map(\.passage.citePage), ["1", "2"])
@@ -59,7 +63,7 @@ final class LibraryEvidenceTests: XCTestCase {
 
         let oldSource = LibrarySource(item: source.item, title: source.title, citeFingerprint: String(repeating: "0", count: 64))
         let oldAttachments = try await engine.attachments(of: oldSource)
-        let oldAttachment = try XCTUnwrap(oldAttachments.first)
+        let oldAttachment = try XCTUnwrap(oldAttachments.first { $0.text.canSearch })
         let oldMatch = try await engine.find(.init(attachment: oldAttachment, query: search.query))
         do {
             _ = try await engine.cite(XCTUnwrap(oldMatch.matches.first))
@@ -77,7 +81,7 @@ final class LibraryEvidenceTests: XCTestCase {
         } catch LibraryEvidenceError.changed { }
 
         let updated = try await engine.attachments(of: source)
-        let unlabelled = try XCTUnwrap(updated.first)
+        let unlabelled = try XCTUnwrap(updated.first { $0.text.canSearch })
         let newSearch = LibraryPassageSearch(attachment: unlabelled, query: search.query)
         let newResult = try await engine.find(newSearch)
         let newMatch = try XCTUnwrap(newResult.matches.first)
@@ -95,7 +99,8 @@ final class LibraryEvidenceTests: XCTestCase {
             XCTFail("Removing the PDF must invalidate its displayed evidence.")
         } catch LibraryEvidenceError.changed { }
         let afterRemoval = try await engine.attachments(of: source)
-        XCTAssertTrue(afterRemoval.isEmpty)
+        XCTAssertEqual(afterRemoval.map(\.text), [.missing, .missing])
+        XCTAssertEqual(afterRemoval.compactMap(\.title).sorted(), ["Invented atlas", "Invented companion"])
     }
 }
 

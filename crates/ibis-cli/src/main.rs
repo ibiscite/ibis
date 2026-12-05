@@ -57,12 +57,12 @@ fn main() -> std::process::ExitCode {
         };
         termination.exit(status);
     }
-    if arguments.len() == 2 && (arguments[1] == "__picker_stdio" || arguments[1] == "__picker_daemon") {
-        let result = if arguments[1] == "__picker_daemon" {
-            ibis::daemon::picker_daemon()
-        } else {
-            ibis::daemon::picker_stdio()
-        };
+    let picker = match arguments.as_slice() {
+        [_, mode] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio()),
+        [_, mode] if mode == "__picker_daemon" => Some(ibis::daemon::picker_daemon()),
+        _ => None,
+    };
+    if let Some(result) = picker {
         let status = if result.is_ok() { 0 } else { 5 };
         #[cfg(unix)]
         termination.exit(status);

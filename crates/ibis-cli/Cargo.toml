@@ -15,15 +15,17 @@ ibis-engine = { path = "../ibis-engine" }
 # The built-in EndNote source adapter, served as `ibis __source endnote`.
 ibis-sources = { path = "../ibis-sources", features = ["documents", "endnote", "pdf-reader"] }
 serde_json = "1.0.154"
+# The digest of the skill it serves.
+sha2 = "0.11.1"
 serde = { version = "1.0.229", features = ["derive"] }
-jiff = "0.2.38"
+jiff = "1.0.3"
 console = { version = "0.16.6", default-features = false, features = ["std"] }
 icu_properties = "2.4.0"
 unicode-segmentation = "1.13.3"
 
 [target.'cfg(unix)'.dependencies]
 # Parser resource limits and the daemon's peer credentials and socket waits.
-nix = { version = "0.31.3", default-features = false, features = ["fs", "poll", "resource", "socket", "user"] }
+nix = { version = "0.32.0", default-features = false, features = ["fs", "poll", "resource", "socket", "user"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
@@ -36,7 +38,12 @@ tokio = { version = "1.54.1", features = ["net", "rt-multi-thread", "sync", "tim
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
+ibis-engine = { path = "../ibis-engine", features = ["test-support"] }
 insta = "1.49.0"
+# Builds invented closed Zotero databases for the setup matrix.
+rusqlite = { version = "0.43.0", default-features = false }
+# Holds Zotero's port closed in the matrices, so no real Zotero can answer.
+socket2 = "0.6.5"
 tempfile = "3.27.0"
 # Builds and reads invented office documents in the format tests.
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }

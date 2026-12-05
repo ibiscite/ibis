@@ -7,17 +7,26 @@
 //! `main` (no test harness), so it can be both.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod readiness;
+
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use ibis_engine::test_support::TestHome;
 use ibis_engine::{Cancellation, Engine, Method};
 use ibis_sources::adapter::SourceAdapter;
+use readiness::{READINESS_TIMEOUT, wait_for};
 use serde_json::{Value, json};
+
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+const FIXTURE_HANG: Duration = READINESS_TIMEOUT.saturating_mul(4);
+// Cleanup must be observed well before a fixture can exit on its own.
+const _: () = assert!(STOP_TIMEOUT.as_millis() <= FIXTURE_HANG.as_millis() / 4);
 
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--hold-pipe")) {
-        std::thread::sleep(Duration::from_secs(30));
+        std::thread::sleep(FIXTURE_HANG);
         return;
     }
     let program = std::env::args_os().next().map(PathBuf::from).unwrap_or_default();
@@ -69,6 +78,12 @@ fn main() {
     }
 }
 
+fn publish_pid(path: &str, pid: u32) {
+    let pending = Path::new(path).with_extension("tmp");
+    std::fs::write(&pending, pid.to_string()).unwrap();
+    std::fs::rename(pending, path).unwrap();
+}
+
 /// The fake adapter: the request's `library` is a scenario file.
 fn fake() -> i32 {
     let mut request = String::new();
@@ -90,9 +105,9 @@ fn fake() -> i32 {
                 .arg("--hold-pipe")
                 .spawn()
                 .unwrap();
-            std::fs::write(scenario["pid"].as_str().unwrap(), child.id().to_string()).unwrap();
+            publish_pid(scenario["pid"].as_str().unwrap(), child.id());
             if let Some(path) = scenario["adapter-pid"].as_str() {
-                std::fs::write(path, std::process::id().to_string()).unwrap();
+                publish_pid(path, std::process::id());
             }
             if mode == "exit-with-child" {
                 print!("{}", scenario["response"]);
@@ -108,7 +123,7 @@ fn fake() -> i32 {
                 }
             }
             // No EOF or valid answer is forthcoming.
-            std::thread::sleep(Duration::from_secs(30));
+            std::thread::sleep(FIXTURE_HANG);
         }
         "sequence" => {
             let counter = path.to_owned() + ".count";
@@ -121,7 +136,10 @@ fn fake() -> i32 {
         }
         "paused-answer" => {
             std::fs::write(scenario["ready"].as_str().unwrap(), "ready").unwrap();
-            wait_for(Path::new(scenario["release"].as_str().unwrap()));
+            wait_for_marker(
+                "the test to release the publication barrier",
+                Path::new(scenario["release"].as_str().unwrap()),
+            );
             print!("{}", scenario["response"]);
         }
         _ => print!("{}", scenario["response"]),
@@ -130,14 +148,14 @@ fn fake() -> i32 {
 }
 
 struct Fake {
-    directory: tempfile::TempDir,
+    directory: TestHome,
     scenario: PathBuf,
     program: PathBuf,
 }
 
 impl Fake {
     fn new(name: &str) -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestHome::new().unwrap();
         let program = directory
             .path()
             .join(format!("ibis-source-{name}{}", std::env::consts::EXE_SUFFIX));
@@ -163,25 +181,18 @@ impl Fake {
             .with_deadline(Duration::from_secs(6))
     }
     fn configure(&self, configuration: Value) {
-        let directory = self.directory.path();
-        let root = if cfg!(target_os = "macos") {
-            directory.join("Library/Application Support")
-        } else {
-            directory.to_path_buf()
-        };
-        let app = root.join("com.ibiscite.ibis");
+        let app = self.directory.config_dir().join("com.ibiscite.ibis");
         std::fs::create_dir_all(&app).unwrap();
         std::fs::write(app.join("source-adapters.json"), configuration.to_string()).unwrap();
     }
 
     fn cli(&self, args: &[&str]) -> (Option<i32>, Value) {
         let directory = self.directory.path();
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_ibis"))
+        let output = self
+            .directory
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .args(args)
             .env("PATH", directory)
-            .env("HOME", directory)
-            .env("XDG_CONFIG_HOME", directory)
-            .env("APPDATA", directory)
             .output()
             .unwrap();
         (output.status.code(), serde_json::from_slice(&output.stdout).unwrap())
@@ -408,7 +419,7 @@ fn last_good() {
         let hits = call(&engine, Method::Search, json!({"query": "lanterns"})).unwrap();
         assert_eq!(hits["hits"].as_array().unwrap().len(), 1, "{case}");
     }
-    assert_stopped(&pid);
+    assert_stopped("the adapter descendant", &pid);
     // The next good read clears the failure.
     fake.answer(read(invented()));
     call(&engine, Method::Libraries, json!({"action": "reload"})).unwrap();
@@ -555,7 +566,7 @@ fn stale_publication() {
         let scenario = fake.scenario.clone();
         let pending =
             std::thread::spawn(move || older.open_adapter(adapter, scenario.to_str(), &Cancellation::default()));
-        wait_for(&ready);
+        wait_for_marker("the adapter to reach the publication barrier", &ready);
         let mut edited = read(invented());
         edited["revision"] = json!("r2");
         edited["records"][0]["volume"] = json!("99");
@@ -580,15 +591,11 @@ fn stale_publication() {
     }
 }
 
-fn wait_for(path: &Path) {
-    let started = Instant::now();
-    while !path.exists() {
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "adapter did not reach its barrier"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
+fn wait_for_marker(condition: &str, path: &Path) {
+    wait_for(condition, READINESS_TIMEOUT, || {
+        path.try_exists().unwrap().then_some(()).ok_or("marker file is missing")
+    })
+    .unwrap();
 }
 
 fn stale_alias_publication() {
@@ -615,7 +622,7 @@ fn stale_alias_publication() {
         let scenario = fake.scenario.clone();
         let pending =
             std::thread::spawn(move || older.open_adapter(adapter, scenario.to_str(), &Cancellation::default()));
-        wait_for(&ready);
+        wait_for_marker("the adapter to reach the publication barrier", &ready);
 
         let mut edited = read(invented());
         edited["revision"] = json!("r2");
@@ -652,12 +659,10 @@ fn termination_at_eof() {
     use std::process::Stdio;
     for signal in [Signal::SIGINT, Signal::SIGTERM] {
         for _ in 0..16 {
-            let directory = tempfile::tempdir().unwrap();
-            let mut ibis = std::process::Command::new(env!("CARGO_BIN_EXE_ibis"))
+            let directory = TestHome::new().unwrap();
+            let mut ibis = directory
+                .command(env!("CARGO_BIN_EXE_ibis"))
                 .args(["mcp"])
-                .env("HOME", directory.path())
-                .env("XDG_CONFIG_HOME", directory.path())
-                .env("APPDATA", directory.path())
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -693,18 +698,16 @@ fn termination_at_eof() {
             reader.join().unwrap();
             kill(Pid::from_raw(i32::try_from(ibis.id()).unwrap()), signal).unwrap();
             drop(input);
-            let started = Instant::now();
-            let status = loop {
-                if let Some(status) = ibis.try_wait().unwrap() {
-                    break status;
-                }
-                if started.elapsed() > Duration::from_secs(5) {
-                    let _ = ibis.kill();
-                    let _ = ibis.wait();
-                    panic!("Ibis did not finish after {signal} and stdin EOF");
-                }
-                std::thread::sleep(Duration::from_millis(1));
-            };
+            let status = wait_for(
+                &format!("Ibis to exit after {signal} and stdin EOF"),
+                STOP_TIMEOUT,
+                || ibis.try_wait().unwrap().ok_or("Ibis is still running"),
+            )
+            .unwrap_or_else(|error| {
+                let _ = ibis.kill();
+                let _ = ibis.wait();
+                panic!("{error}");
+            });
             let initialized: Value = serde_json::from_str(&initialized).unwrap();
             assert!(initialized["result"].is_object(), "{initialized}");
             assert_eq!(status.code(), Some(128 + signal as i32), "{signal} must win over EOF");
@@ -722,32 +725,26 @@ fn termination() {
         let pid = fake.directory.path().join("pid");
         let adapter_pid = fake.directory.path().join("adapter-pid");
         fake.scenario(json!({"mode":"hang", "pid":pid, "adapter-pid":adapter_pid}));
-        let directory = fake.directory.path();
-        let mut ibis = std::process::Command::new(env!("CARGO_BIN_EXE_ibis"))
+        let mut ibis = fake
+            .directory
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .args(["libraries", "--source", &fake.source(), "--json"])
-            .env("HOME", directory)
-            .env("XDG_CONFIG_HOME", directory)
-            .env("APPDATA", directory)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
             .unwrap();
-        wait_for(&adapter_pid);
+        wait_for_marker("the adapter to record its PID", &adapter_pid);
         let adapter = Pid::from_raw(std::fs::read_to_string(&adapter_pid).unwrap().parse().unwrap());
         kill(Pid::from_raw(i32::try_from(ibis.id()).unwrap()), signal).unwrap();
-        let started = Instant::now();
-        let status = loop {
-            if let Some(status) = ibis.try_wait().unwrap() {
-                break status;
-            }
-            if started.elapsed() > Duration::from_secs(5) {
-                let _ = ibis.kill();
-                let _ = ibis.wait();
-                let _ = killpg(adapter, Signal::SIGKILL);
-                panic!("Ibis did not stop after {signal}");
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        };
+        let status = wait_for(&format!("Ibis to exit after {signal}"), STOP_TIMEOUT, || {
+            ibis.try_wait().unwrap().ok_or("Ibis is still running")
+        })
+        .unwrap_or_else(|error| {
+            let _ = ibis.kill();
+            let _ = ibis.wait();
+            let _ = killpg(adapter, Signal::SIGKILL);
+            panic!("{error}");
+        });
         let adapter_was_running = kill(adapter, None).is_ok();
         // Also clean up the reproducer when testing the unfixed implementation.
         if adapter_was_running {
@@ -760,59 +757,44 @@ fn termination() {
 }
 
 fn daemon_crash() {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let fake = Fake::new("fake");
     fake.configure(json!({"fake": fake.program}));
     let directory = fake.directory.path();
     let descendant = directory.join("pid");
     let parser = directory.join("adapter-pid");
     fake.scenario(json!({"mode":"hang", "pid":descendant, "adapter-pid":parser}));
-    let cache = directory.join("cache");
     let program = Path::new(env!("CARGO_BIN_EXE_ibis"));
     let configured = || {
-        let mut command = Command::new(program);
-        command
-            .env("HOME", directory)
-            .env("XDG_CONFIG_HOME", directory)
-            .env("APPDATA", directory)
-            .env("LOCALAPPDATA", &cache)
-            .env("XDG_RUNTIME_DIR", directory)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+        let mut command = fake.directory.command(program);
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         command
     };
-    let (config, root) = if cfg!(target_os = "macos") {
-        (directory.join("Library/Application Support"), None)
-    } else if cfg!(windows) {
-        (directory.to_path_buf(), Some(cache.as_path()))
-    } else {
-        (directory.to_path_buf(), Some(directory))
-    };
-    let endpoint = ibis::daemon::Endpoint::new(&config, program, root).unwrap();
+    let endpoint = ibis::daemon::Endpoint::new(
+        &fake.directory.config_dir(),
+        program,
+        Some(fake.directory.runtime_dir()),
+    )
+    .unwrap();
     let mut daemon = configured().arg("daemon").spawn().unwrap();
-    let started = Instant::now();
-    let socket = loop {
-        if let Ok(socket) = endpoint.connect(program) {
-            break socket;
-        }
-        if started.elapsed() > Duration::from_secs(5) {
-            let _ = daemon.kill();
-            let _ = daemon.wait();
-            panic!("daemon failed to start");
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    let socket = wait_for("the daemon socket to accept a connection", READINESS_TIMEOUT, || {
+        endpoint.connect(program)
+    })
+    .unwrap_or_else(|error| {
+        let _ = daemon.kill();
+        let _ = daemon.wait();
+        panic!("{error}");
+    });
     assert_eq!(socket.status().pid, daemon.id());
     let mut client = configured()
         .args(["libraries", "--source", &fake.source(), "--json"])
         .spawn()
         .unwrap();
-    wait_for(&parser);
+    wait_for_marker("the daemon parser to record its PID", &parser);
     daemon.kill().unwrap();
     daemon.wait().unwrap();
-    assert_stopped(&parser);
-    assert_stopped(&descendant);
+    assert_stopped("the daemon parser", &parser);
+    assert_stopped("the daemon parser descendant", &descendant);
     assert_eq!(client.wait().unwrap().code(), Some(5));
 }
 
@@ -821,16 +803,7 @@ fn adapter_directory() {
     fake.configure(json!({"fake": fake.program}));
     fake.answer(read(invented()));
     let directory = fake.directory.path();
-    let command = || {
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_ibis"));
-        command
-            .env("HOME", directory)
-            .env("XDG_CONFIG_HOME", directory)
-            .env("APPDATA", directory)
-            .env("LOCALAPPDATA", directory.join("cache"))
-            .env("XDG_RUNTIME_DIR", directory);
-        command
-    };
+    let command = || fake.directory.command(env!("CARGO_BIN_EXE_ibis"));
     let warmed = command().args(["styles", "--limit", "1"]).output().unwrap();
     assert!(warmed.status.success());
     let actual = command()
@@ -858,7 +831,7 @@ fn streaming_limit() {
     assert!(started.elapsed() < Duration::from_secs(10), "refused mid-stream");
     assert_eq!(failure["code"], "source-unavailable", "{failure}");
     assert_eq!(failure["reason"], "source-failed", "{failure}");
-    assert_stopped(&pid);
+    assert_stopped("the adapter descendant", &pid);
 }
 
 fn exited_with_child() {
@@ -869,19 +842,16 @@ fn exited_with_child() {
     engine
         .open_adapter(fake.adapter(), fake.library(), &Cancellation::default())
         .unwrap();
-    assert_stopped(&pid);
+    assert_stopped("the adapter descendant", &pid);
 }
 
-fn assert_stopped(pid: &Path) {
-    let pid = std::fs::read_to_string(pid).expect("the adapter actually spawned a descendant");
-    let started = Instant::now();
-    while still_running(&pid) {
-        assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "a descendant is still running"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+fn assert_stopped(process: &str, pid_file: &Path) {
+    let pid = std::fs::read_to_string(pid_file)
+        .unwrap_or_else(|error| panic!("could not read the PID of {process}: {error}"));
+    wait_for(&format!("{process} (PID {pid}) to exit"), STOP_TIMEOUT, || {
+        (!still_running(&pid)).then_some(()).ok_or("process is still running")
+    })
+    .unwrap();
 }
 
 #[cfg(unix)]

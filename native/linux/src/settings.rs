@@ -1,0 +1,798 @@
+use crate::engine::absolute_filename;
+use crate::word;
+use adw::prelude::*;
+use gtk::{gdk, gio, glib};
+use ibis_core::contract::picker::{PickerActionId, PickerFix};
+use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsFile, SettingsResult};
+use ibis_engine::catalogue;
+use ibis_engine::settings::declaration::{self, Action, Binding, Control, Platform, Row};
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::rc::Rc;
+
+pub struct Settings {
+    window: adw::PreferencesWindow,
+    shortcut: adw::ActionRow,
+    library: adw::ActionRow,
+    choose: gtk::Button,
+    problem: adw::ActionRow,
+    files: Rc<RefCell<FileOptions>>,
+    preferences: Vec<Rc<PreferenceRow>>,
+    keys: Rc<KeyRows>,
+    /// The settings file row, whose line names settings Ibis leaves alone.
+    file: Option<(adw::ActionRow, String)>,
+}
+
+/// What the Advanced rows ask of the settings file.
+#[derive(Clone, Copy)]
+pub enum FileAct {
+    Open,
+    Reset,
+}
+
+#[derive(Default)]
+struct FileOptions {
+    extensions: Vec<String>,
+    folder: Option<gio::File>,
+}
+
+impl Settings {
+    pub fn new(
+        parent: &adw::ApplicationWindow,
+        select: impl Fn(String) + 'static,
+        select_preference: impl Fn(Preference, PreferenceValue) + 'static,
+        set_key: impl Fn(PickerActionId, Option<String>) + 'static,
+        file_act: impl Fn(FileAct) + 'static,
+    ) -> Self {
+        let window = adw::PreferencesWindow::builder()
+            .title(word("shortcuts-command-settings"))
+            .transient_for(parent)
+            .destroy_with_parent(true)
+            .hide_on_close(true)
+            .modal(true)
+            .default_width(540)
+            .default_height(420)
+            .build();
+        window.set_application(parent.application().as_ref());
+
+        let shortcut = adw::ActionRow::builder().use_markup(false).build();
+        let library = adw::ActionRow::builder()
+            .subtitle(word("library-checking"))
+            .use_markup(false)
+            .build();
+        let choose = gtk::Button::builder()
+            .label(word("picker-choose-library-menu"))
+            .valign(gtk::Align::Center)
+            .sensitive(false)
+            .build();
+        library.add_suffix(&choose);
+        let problem = adw::ActionRow::builder().use_markup(false).visible(false).build();
+        let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
+        let mut preferences = Vec::new();
+        let mut keys = Vec::new();
+        let mut file = None;
+        let file_act: Rc<dyn Fn(FileAct)> = Rc::new(file_act);
+
+        let declaration = declaration::compile(Platform::Linux, catalogue::language())
+            .unwrap_or_else(|id| panic!("missing settings word {id}"));
+        let text = |id| declaration.words[id].as_str();
+
+        for page in &declaration.pages {
+            let shown = adw::PreferencesPage::builder()
+                .title(text(page.title))
+                .icon_name(page.symbol)
+                .build();
+            for group in &page.groups {
+                let section = adw::PreferencesGroup::new();
+                if let Some(title) = group.title {
+                    section.set_title(text(title));
+                }
+                if let Some(footer) = group.footer {
+                    section.set_description(Some(text(footer)));
+                }
+                // One renderer per kind; the engine declares here only the kinds this window draws.
+                for row in &group.rows {
+                    let label = text(row.label);
+                    match row.control {
+                        Control::Shortcut { .. } if let Binding::PickerKey { command } = row.binding => {
+                            let key = KeyRow::new(row, &declaration.words, command);
+                            section.add(&key.row);
+                            keys.push(key);
+                        }
+                        Control::Shortcut { .. } => {
+                            shortcut.set_title(label);
+                            shortcut.set_tooltip_text(Some(text(row.help)));
+                            section.add(&shortcut);
+                        }
+                        Control::Library => {
+                            library.set_title(label);
+                            library.set_tooltip_text(Some(text(row.help)));
+                            section.add(&library);
+                            section.add(&problem);
+                        }
+                        Control::Toggle { .. } | Control::Choice { .. } => {
+                            if let Some(preference) =
+                                PreferenceRow::new(row, &declaration.words, Rc::clone(&select_preference))
+                            {
+                                section.add(&preference.row);
+                                preferences.push(preference);
+                            }
+                        }
+                        Control::Action { button } => {
+                            let act = match row.binding {
+                                Binding::Action {
+                                    key: Action::OpenSettingsFile,
+                                } => FileAct::Open,
+                                Binding::Action {
+                                    key: Action::ResetSettings,
+                                } => FileAct::Reset,
+                                _ => continue,
+                            };
+                            let shown = adw::ActionRow::builder()
+                                .title(label)
+                                .subtitle(text(row.help_line))
+                                .tooltip_text(text(row.help))
+                                .use_markup(false)
+                                .build();
+                            let press = gtk::Button::builder()
+                                .label(text(button))
+                                .valign(gtk::Align::Center)
+                                .build();
+                            shown.add_suffix(&press);
+                            shown.set_activatable_widget(Some(&press));
+                            let file_act = Rc::clone(&file_act);
+                            let confirm = (text(row.help).to_owned(), window.downgrade());
+                            press.connect_clicked(move |_| match act {
+                                FileAct::Open => file_act(FileAct::Open),
+                                FileAct::Reset => {
+                                    if let Some(window) = confirm.1.upgrade() {
+                                        confirm_reset(&window, &confirm.0, Rc::clone(&file_act));
+                                    }
+                                }
+                            });
+                            section.add(&shown);
+                            if matches!(act, FileAct::Open) {
+                                file = Some((shown, text(row.help_line).to_owned()));
+                            }
+                        }
+                        Control::Status { .. } | Control::Text { .. } => (),
+                    }
+                }
+                shown.add(&section);
+            }
+            window.add(&shown);
+        }
+
+        let keys = KeyRows::new(keys, &window, set_key);
+        let files = Rc::new(RefCell::new(FileOptions::default()));
+        let select = Rc::new(select);
+        choose.connect_clicked(glib::clone!(
+            #[weak]
+            window,
+            #[weak]
+            choose,
+            #[weak]
+            problem,
+            #[strong]
+            files,
+            move |_| {
+                problem.set_visible(false);
+                let files = files.borrow();
+                choose_file(
+                    &window,
+                    &files.extensions,
+                    files.folder.as_ref(),
+                    glib::clone!(
+                        #[weak]
+                        choose,
+                        #[weak]
+                        problem,
+                        #[strong]
+                        select,
+                        move |choice| match choice {
+                            FileChoice::Selected(path) => {
+                                choose.set_sensitive(false);
+                                select(path);
+                            }
+                            FileChoice::Dismissed => {
+                                choose.grab_focus();
+                            }
+                            FileChoice::Unavailable => {
+                                show_problem(&problem, "settings-choice-failed");
+                                choose.grab_focus();
+                            }
+                        }
+                    ),
+                );
+            }
+        ));
+
+        Self {
+            window,
+            shortcut,
+            library,
+            choose,
+            problem,
+            files,
+            preferences,
+            keys,
+            file,
+        }
+    }
+
+    /// Opens the settings file in the app this desktop edits it with; its note says why it does not read.
+    pub fn open_file(&self, file: &SettingsFile) {
+        if let Some((row, line)) = &self.file {
+            row.set_subtitle(file.note.as_deref().unwrap_or(line));
+        }
+        gtk::FileLauncher::new(Some(&gio::File::for_path(&file.path))).launch(
+            Some(&self.window),
+            None::<&gio::Cancellable>,
+            |_| (),
+        );
+    }
+
+    pub fn present(&self, shortcut: Option<&str>) {
+        self.set_shortcut(shortcut);
+        self.problem.set_visible(false);
+        self.choose.set_sensitive(false);
+        for preference in &self.preferences {
+            preference.set_enabled(false);
+        }
+        self.keys.set_enabled(false);
+        self.window.present();
+    }
+
+    pub fn connect_hidden(&self, hidden: impl Fn() + 'static) {
+        self.window.connect_hide(move |_| hidden());
+    }
+
+    pub fn is_visible(&self) -> bool {
+        self.window.is_visible()
+    }
+
+    pub fn set_shortcut(&self, status: Option<&str>) {
+        let value = status.map_or_else(|| word("shortcuts-refusal-unavailable"), str::to_owned);
+        self.shortcut.set_subtitle(&value);
+    }
+
+    pub fn saved(&self, state: &SettingsResult) {
+        for preference in &self.preferences {
+            preference.confirm(&state.preferences.value(preference.key));
+        }
+        self.keys.saved(state);
+        if let Some((row, line)) = &self.file {
+            row.set_subtitle(state.file.note.as_deref().unwrap_or(line));
+        }
+        let saved = state.libraries.first();
+        let name = saved.map_or_else(
+            || word("library-none-chosen"),
+            |library| format!("{} · {}", library.name, library.status),
+        );
+        // The button opens the file chooser, so it takes the fix's words only for a file to find.
+        let label = saved
+            .and_then(|library| library.fix.as_ref())
+            .filter(|fix| fix.id == PickerFix::LocateLibrary)
+            .map_or_else(|| word("picker-choose-library-menu"), |fix| fix.label.clone());
+        self.choose.set_label(&label);
+        let file = saved.and_then(|library| library.file.as_deref());
+        self.files.replace(FileOptions {
+            extensions: state.library_extensions.clone(),
+            folder: file.and_then(|path| Path::new(path).parent()).map(gio::File::for_path),
+        });
+        self.library.set_subtitle(&name);
+        self.library.set_tooltip_text(file);
+        self.problem.set_visible(false);
+        self.choose.set_sensitive(true);
+    }
+
+    /// The engine refused the chosen library, in its own words.
+    pub fn reject(&self, text: &str) {
+        self.problem.set_title(text);
+        self.problem.set_visible(true);
+        self.choose.set_sensitive(true);
+        self.choose.grab_focus();
+    }
+
+    /// The engine refused a change: the rows waiting for it say so and can be changed again.
+    pub fn rejected_preference(&self) {
+        for preference in self
+            .preferences
+            .iter()
+            .filter(|preference| !preference.row.is_sensitive())
+        {
+            preference.row.set_subtitle(&word("settings-choice-failed"));
+            preference.set_enabled(true);
+        }
+        self.keys.rejected();
+    }
+
+    pub fn unavailable(&self) {
+        for preference in &self.preferences {
+            preference.set_enabled(false);
+        }
+        show_problem(&self.problem, "settings-read-failed");
+        self.choose.set_sensitive(false);
+    }
+}
+
+/// Asks before every setting goes back; nothing changes unless the person says Reset.
+fn confirm_reset(window: &adw::PreferencesWindow, detail: &str, file_act: Rc<dyn Fn(FileAct)>) {
+    let dialog = adw::MessageDialog::new(Some(window), Some(&word("settings-reset-all-confirm")), Some(detail));
+    dialog.add_responses(&[
+        ("cancel", &word("writing-cancel")),
+        ("reset", &word("settings-reset-all-confirm-button")),
+    ]);
+    dialog.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog.connect_response(None, move |_, response| {
+        if response == "reset" {
+            file_act(FileAct::Reset);
+        }
+    });
+    dialog.present();
+}
+
+/// The picker's keys: each row's button records a new key, and Reset returns to the default.
+struct KeyRows {
+    rows: Vec<KeyRow>,
+    /// The command whose button waits for a key.
+    recording: Cell<Option<PickerActionId>>,
+    /// The command last changed, whose row shows the engine's refusal.
+    asked: Cell<Option<PickerActionId>>,
+    set_key: Box<dyn Fn(PickerActionId, Option<String>)>,
+}
+
+struct KeyRow {
+    command: PickerActionId,
+    row: adw::ActionRow,
+    record: gtk::Button,
+    reset: gtk::Button,
+    help_line: String,
+    /// The saved primary key, as the button shows it.
+    shown: RefCell<String>,
+}
+
+impl KeyRow {
+    fn new(row: &Row, words: &BTreeMap<&'static str, String>, command: PickerActionId) -> Self {
+        let help_line = words[row.help_line].clone();
+        let shown = word("shortcuts-not-assigned");
+        let record = gtk::Button::builder()
+            .label(&shown)
+            .valign(gtk::Align::Center)
+            .sensitive(false)
+            .build();
+        record.update_property(&[gtk::accessible::Property::Label(&words[row.label])]);
+        let reset = gtk::Button::builder()
+            .label(word("shortcuts-use-default"))
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .build();
+        let shown_row = adw::ActionRow::builder()
+            .title(&words[row.label])
+            .subtitle(&help_line)
+            .tooltip_text(&words[row.help])
+            .use_markup(false)
+            .build();
+        shown_row.add_suffix(&reset);
+        shown_row.add_suffix(&record);
+        Self {
+            command,
+            row: shown_row,
+            record,
+            reset,
+            help_line,
+            shown: RefCell::new(shown),
+        }
+    }
+}
+
+impl KeyRows {
+    fn new(
+        rows: Vec<KeyRow>,
+        window: &adw::PreferencesWindow,
+        set_key: impl Fn(PickerActionId, Option<String>) + 'static,
+    ) -> Rc<Self> {
+        let keys = Rc::new(Self {
+            rows,
+            recording: Cell::new(None),
+            asked: Cell::new(None),
+            set_key: Box::new(set_key),
+        });
+        for row in &keys.rows {
+            let command = row.command;
+            let weak = Rc::downgrade(&keys);
+            row.record.connect_clicked(move |_| {
+                if let Some(keys) = weak.upgrade() {
+                    let next = (keys.recording.get() != Some(command)).then_some(command);
+                    keys.record(next);
+                }
+            });
+            let weak = Rc::downgrade(&keys);
+            row.reset.connect_clicked(move |_| {
+                if let Some(keys) = weak.upgrade() {
+                    keys.change(command, None);
+                }
+            });
+        }
+        // The next key pressed while a button waits becomes that command's key.
+        let pressed = gtk::EventControllerKey::new();
+        pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(&keys);
+        pressed.connect_key_pressed(move |_, key, _, state| {
+            let Some(keys) = weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            let Some(command) = keys.recording.get() else {
+                return glib::Propagation::Proceed;
+            };
+            if crate::keys::is_modifier(key) {
+                return glib::Propagation::Stop;
+            }
+            let modifiers = state & gtk::accelerator_get_default_mod_mask();
+            if key == gdk::Key::Escape && modifiers.is_empty() {
+                keys.record(None);
+            } else {
+                keys.change(command, Some(crate::keys::binding(key, modifiers)));
+            }
+            glib::Propagation::Stop
+        });
+        window.add_controller(pressed);
+        let weak = Rc::downgrade(&keys);
+        window.connect_hide(move |_| {
+            if let Some(keys) = weak.upgrade() {
+                keys.record(None);
+            }
+        });
+        keys
+    }
+
+    fn record(&self, command: Option<PickerActionId>) {
+        self.recording.set(command);
+        for row in &self.rows {
+            let label = if command == Some(row.command) {
+                word("shortcuts-record")
+            } else {
+                row.shown.borrow().clone()
+            };
+            row.record.set_label(&label);
+        }
+    }
+
+    fn change(&self, command: PickerActionId, binding: Option<String>) {
+        self.record(None);
+        self.asked.set(Some(command));
+        self.set_enabled(false);
+        (self.set_key)(command, binding);
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        for row in &self.rows {
+            row.record.set_sensitive(enabled);
+            row.reset.set_sensitive(enabled);
+        }
+    }
+
+    fn saved(&self, state: &SettingsResult) {
+        for row in &self.rows {
+            let saved = state.keys.iter().find(|key| key.command == row.command);
+            row.shown.replace(
+                saved
+                    .and_then(|key| key.keys.first())
+                    .map_or_else(|| word("shortcuts-not-assigned"), |key| crate::keys::shown(key)),
+            );
+            row.reset.set_visible(saved.is_some_and(|key| key.custom));
+            let refusal = state
+                .key_refusal
+                .as_deref()
+                .filter(|_| self.asked.get() == Some(row.command));
+            row.row.set_subtitle(refusal.unwrap_or(&row.help_line));
+        }
+        self.record(self.recording.get());
+        self.set_enabled(true);
+    }
+
+    fn rejected(&self) {
+        if let Some(row) = self.rows.iter().find(|row| Some(row.command) == self.asked.get()) {
+            row.row.set_subtitle(&word("settings-choice-failed"));
+        }
+        self.set_enabled(true);
+    }
+}
+
+/// A row bound to one saved preference: a switch or a menu of choices.
+struct PreferenceRow {
+    key: Preference,
+    row: adw::ActionRow,
+    help_line: String,
+    control: PreferenceControl,
+    /// Set while the row shows a saved value, so showing it sends nothing.
+    applying: Cell<bool>,
+}
+
+enum PreferenceControl {
+    Toggle(gtk::Switch),
+    Choice {
+        button: gtk::MenuButton,
+        action: gio::SimpleAction,
+        options: Vec<(&'static str, String)>,
+    },
+}
+
+impl PreferenceRow {
+    fn new(
+        row: &Row,
+        words: &BTreeMap<&'static str, String>,
+        select: Rc<dyn Fn(Preference, PreferenceValue)>,
+    ) -> Option<Rc<Self>> {
+        let Binding::Preference { key } = row.binding else {
+            return None;
+        };
+        let label = words[row.label].as_str();
+        let help_line = words[row.help_line].clone();
+        let shown = adw::ActionRow::builder()
+            .title(label)
+            .subtitle(help_line.as_str())
+            .tooltip_text(words[row.help].as_str())
+            .use_markup(false)
+            .build();
+        let control = match row.control {
+            Control::Toggle { .. } => {
+                let switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
+                switch.update_property(&[gtk::accessible::Property::Label(label)]);
+                shown.add_suffix(&switch);
+                shown.set_activatable_widget(Some(&switch));
+                PreferenceControl::Toggle(switch)
+            }
+            Control::Choice { options, .. } => {
+                let options: Vec<_> = options
+                    .iter()
+                    .map(|option| (option.id, words[option.label].clone()))
+                    .collect();
+                let menu = gio::Menu::new();
+                for (id, label) in &options {
+                    let item = gio::MenuItem::new(Some(label), None);
+                    item.set_action_and_target_value(Some("preference.choose"), Some(&(*id).to_variant()));
+                    menu.append_item(&item);
+                }
+                let action = gio::SimpleAction::new_stateful("choose", Some(glib::VariantTy::STRING), &"".to_variant());
+                let actions = gio::SimpleActionGroup::new();
+                actions.add_action(&action);
+                let button = gtk::MenuButton::builder()
+                    .valign(gtk::Align::Center)
+                    .menu_model(&menu)
+                    .label("")
+                    .build();
+                button.insert_action_group("preference", Some(&actions));
+                button.update_property(&[gtk::accessible::Property::Label(label)]);
+                shown.add_suffix(&button);
+                shown.set_activatable_widget(Some(&button));
+                PreferenceControl::Choice {
+                    button,
+                    action,
+                    options,
+                }
+            }
+            Control::Shortcut { .. }
+            | Control::Library
+            | Control::Status { .. }
+            | Control::Text { .. }
+            | Control::Action { .. } => return None,
+        };
+        let preference = Rc::new(Self {
+            key,
+            row: shown,
+            help_line,
+            control,
+            applying: Cell::new(false),
+        });
+        match &preference.control {
+            PreferenceControl::Toggle(switch) => {
+                switch.connect_active_notify(glib::clone!(
+                    #[weak]
+                    preference,
+                    move |switch| {
+                        if !preference.applying.get() {
+                            preference.set_enabled(false);
+                            select(preference.key, PreferenceValue::Switch(switch.is_active()));
+                        }
+                    }
+                ));
+            }
+            PreferenceControl::Choice { action, .. } => {
+                action.connect_activate(glib::clone!(
+                    #[weak]
+                    preference,
+                    move |action, target| {
+                        if let Some(id) = target.and_then(|value| value.str())
+                            && action.state().and_then(|state| state.get::<String>()).as_deref() != Some(id)
+                        {
+                            preference.set_enabled(false);
+                            select(preference.key, PreferenceValue::Choice(id.into()));
+                        }
+                    }
+                ));
+            }
+        }
+        preference.set_enabled(false);
+        Some(preference)
+    }
+
+    /// Show the saved value; a choice this Ibis does not offer shows none.
+    fn confirm(&self, saved: &PreferenceValue) {
+        self.applying.set(true);
+        match (&self.control, saved) {
+            (PreferenceControl::Toggle(switch), PreferenceValue::Switch(on)) => switch.set_active(*on),
+            (
+                PreferenceControl::Choice {
+                    button,
+                    action,
+                    options,
+                },
+                PreferenceValue::Choice(saved),
+            ) => {
+                let known = options.iter().find(|(id, _)| id == saved);
+                action.set_state(&known.map_or("", |(id, _)| *id).to_variant());
+                button.set_label(known.map_or("", |(_, label)| label.as_str()));
+            }
+            (PreferenceControl::Toggle(_), PreferenceValue::Choice(_))
+            | (PreferenceControl::Choice { .. }, PreferenceValue::Switch(_)) => (),
+        }
+        self.applying.set(false);
+        self.row.set_subtitle(&self.help_line);
+        self.set_enabled(true);
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        self.row.set_sensitive(enabled);
+        if let PreferenceControl::Choice { action, .. } = &self.control {
+            action.set_enabled(enabled);
+        }
+    }
+}
+
+fn show_problem(row: &adw::ActionRow, message: &str) {
+    row.set_title(&word(message));
+    row.set_visible(true);
+}
+
+pub enum FileChoice {
+    Selected(String),
+    Dismissed,
+    Unavailable,
+}
+
+pub fn choose_file(
+    parent: &impl IsA<gtk::Window>,
+    extensions: &[String],
+    folder: Option<&gio::File>,
+    selected: impl FnOnce(FileChoice) + 'static,
+) {
+    let dialog = gtk::FileDialog::builder()
+        .title(word("picker-open-library"))
+        .modal(true)
+        .build();
+    dialog.set_initial_folder(folder);
+    if !extensions.is_empty() {
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some(&word("app-tray-library")));
+        for extension in extensions {
+            filter.add_suffix(extension);
+        }
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        dialog.set_filters(Some(&filters));
+    }
+    dialog.open(Some(parent), gio::Cancellable::NONE, move |file| {
+        selected(match file {
+            Ok(file) => file
+                .path()
+                .and_then(|path| absolute_filename(path.as_os_str()).ok())
+                .map_or(FileChoice::Unavailable, FileChoice::Selected),
+            Err(error) if error.matches(gtk::DialogError::Dismissed) || error.matches(gio::IOErrorEnum::Cancelled) => {
+                FileChoice::Dismissed
+            }
+            Err(_) => FileChoice::Unavailable,
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ibis_engine::settings::declaration::{Capability, RowId};
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn builds_settings_from_the_full_gtk_declaration() {
+        adw::init().unwrap();
+        let parent = adw::ApplicationWindow::builder().build();
+        let settings = Settings::new(
+            &parent,
+            |_| panic!("opening Settings saved a library"),
+            |_, _| panic!("opening Settings saved a preference"),
+            |_, _| panic!("opening Settings saved a key"),
+            |_| panic!("opening Settings acted on the settings file"),
+        );
+        let declaration = declaration::compile(Platform::Linux, catalogue::language()).unwrap();
+        for page in declaration.pages {
+            for row in page.groups.into_iter().flat_map(|group| group.rows) {
+                let title = match row.control {
+                    Control::Shortcut { .. } if let Binding::PickerKey { command } = row.binding => {
+                        let key = settings.keys.rows.iter().find(|key| key.command == command).unwrap();
+                        key.row.title()
+                    }
+                    Control::Shortcut { .. } => settings.shortcut.title(),
+                    Control::Library => settings.library.title(),
+                    Control::Toggle { .. } | Control::Choice { .. } => {
+                        let Binding::Preference { key } = row.binding else {
+                            panic!("{:?} saves no preference", row.id);
+                        };
+                        let preference = settings.preferences.iter().find(|shown| shown.key == key).unwrap();
+                        preference.row.title()
+                    }
+                    Control::Action { .. }
+                        if matches!(
+                            row.binding,
+                            Binding::Action {
+                                key: Action::OpenSettingsFile
+                            }
+                        ) =>
+                    {
+                        settings.file.as_ref().unwrap().0.title()
+                    }
+                    Control::Action { .. } => continue,
+                    _ => panic!("Linux draws no {:?}", row.id),
+                };
+                assert_eq!(title.as_str(), declaration.words[row.label]);
+            }
+        }
+        settings.window.close();
+        parent.close();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn a_declared_switch_shows_the_saved_value_and_saves_a_change_once() {
+        adw::init().unwrap();
+        let row = Row {
+            id: RowId::RowAuthors,
+            label: "settings-row-authors",
+            help_line: "settings-row-authors-line",
+            help: "settings-row-authors-line",
+            search_words: &[],
+            control: Control::Toggle { default: true },
+            binding: Binding::Preference {
+                key: Preference::RowAuthors,
+            },
+            enabled_when: None,
+            capability: Capability::Always,
+        };
+        let words: BTreeMap<_, _> = [row.label, row.help_line, row.help]
+            .into_iter()
+            .map(|id| (id, id.to_owned()))
+            .collect();
+        let requests = Rc::new(RefCell::new(Vec::new()));
+        let selected = Rc::clone(&requests);
+        let preference = PreferenceRow::new(
+            &row,
+            &words,
+            Rc::new(move |key, value| selected.borrow_mut().push((key, value))),
+        )
+        .unwrap();
+        let PreferenceControl::Toggle(switch) = &preference.control else {
+            panic!("a toggle draws a switch");
+        };
+
+        preference.confirm(&PreferenceValue::Switch(true));
+        assert!(switch.is_active() && requests.borrow().is_empty());
+        switch.set_active(false);
+        assert_eq!(
+            *requests.borrow(),
+            [(Preference::RowAuthors, PreferenceValue::Switch(false))]
+        );
+        assert!(!preference.row.is_sensitive());
+    }
+}

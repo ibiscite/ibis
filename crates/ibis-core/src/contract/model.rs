@@ -175,6 +175,16 @@ impl Record {
         self.lookup_keys().any(|candidate| candidate == key)
     }
 
+    /// Copies of one work in two libraries: both currently use this key and
+    /// share a DOI, so the key names that work rather than two references.
+    pub fn same_work_as(&self, other: &Record, key: &str) -> bool {
+        self.citation_key() == Ok(Some(key))
+            && other.citation_key() == Ok(Some(key))
+            && crate::identifier::record_doi(self)
+                .zip(crate::identifier::record_doi(other))
+                .is_some_and(|(left, right)| left == right)
+    }
+
     fn lookup_keys(&self) -> impl Iterator<Item = &str> {
         self.citation_keys
             .iter()
@@ -538,7 +548,9 @@ impl Snapshot {
             if let LibraryObject::Record(record) = &object.object {
                 for key in record.lookup_keys() {
                     let owner = key_owners.entry(key.to_owned()).or_insert(Some(position));
-                    if *owner != Some(position) {
+                    // The first copy of a work answers for its key.
+                    let same_work = |owner: usize| matches!(&objects[owner].object, LibraryObject::Record(first) if first.same_work_as(record, key));
+                    if owner.is_some_and(|owner| owner != position && !same_work(owner)) {
                         *owner = None;
                     }
                 }
@@ -576,6 +588,11 @@ impl Snapshot {
     pub fn resolve_opaque(&self, reference: &str) -> Option<&ItemRef> {
         let position = *self.opaque_refs.get(reference)?;
         Some(self.objects[position].object.id())
+    }
+
+    /// Whether any record answers to this exact key or alias.
+    pub fn has_key(&self, key: &str) -> bool {
+        self.key_owners.contains_key(key)
     }
 
     /// The sole record that answers to this exact key or alias in the snapshot.
@@ -909,4 +926,20 @@ mod tests {
             Err(ModelError::InvalidObject)
         );
     }
+}
+
+/// What a library is. Front ends read this, never the library's id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LibraryKind {
+    /// A BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file.
+    File,
+    Zotero,
+    /// Data handed to the engine whole, with no source behind it.
+    Snapshot,
+    /// A library a source adapter reads from a reference manager.
+    Adapter,
+    /// A folder of PDFs, whose records Ibis keeps in the folder's
+    /// `ibis-references.bib` (decision 0061).
+    Folder,
 }

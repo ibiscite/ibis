@@ -36,6 +36,9 @@
 //! ```
 pub mod agent_apps;
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+
 use ibis_core::destination::System;
 /// The system this build runs on; other Unix desktops count as Linux.
 pub const SYSTEM: System = if cfg!(target_os = "macos") {
@@ -47,8 +50,8 @@ pub const SYSTEM: System = if cfg!(target_os = "macos") {
 };
 pub mod discovery;
 mod method;
-pub use method::PickerMethod;
 pub use method::{Method, Needs, Network, Row, Selection, methods};
+pub use method::{ShellMethod, ShellRow, Turn, shell_methods};
 
 pub mod cayw;
 
@@ -60,8 +63,11 @@ pub mod outputs;
 
 /// Each delivery pastes at most once, across processes and restarts.
 pub mod delivered;
+pub mod diagnostics;
 /// Per-app paste choices in `apps.json`, shared by every delivering process.
 pub mod grants;
+/// Keyboard bindings for the opening shortcut and picker commands.
+pub mod keys;
 
 pub mod settings;
 pub mod settings_backup;

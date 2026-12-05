@@ -7,9 +7,10 @@
 //! search. It is removed once the citation is delivered or emptied, and is
 //! ignored when older than [`KEPT_FOR`].
 
-use super::session::{PickerDetails, PickerSession};
+use super::session::PickerSession;
 use crate::{Engine, request};
-use ibis_core::contract::ItemRef;
+use ibis_core::contract::picker::PickerDetails;
+use ibis_core::contract::{ItemRef, PICKER_DRAFT_RETENTION_SECONDS};
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -17,8 +18,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// At this age, a draft belongs to a different moment of writing.
-pub const KEPT_FOR: Duration = Duration::from_secs(10 * 60);
+pub const KEPT_FOR: Duration = Duration::from_secs(PICKER_DRAFT_RETENTION_SECONDS);
 const MAX_BYTES: u64 = 256 * 1024;
 const VERSION: u32 = 1;
 
@@ -107,6 +107,7 @@ pub struct PickerResume {
     pub(super) citation: PickerDraft,
     pub(super) query: String,
     pub(super) highlight: Option<ItemRef>,
+    pub(super) chosen: Option<ItemRef>,
     pub(super) dismissed_for: Option<Duration>,
 }
 
@@ -144,7 +145,7 @@ impl PickerSession {
                         item: request::ItemSelector::Id(id),
                     })
                     .ok()?;
-                Some((super::row(&item, self.language())?, details))
+                Some((super::row(&item, self.language(), self.choices().details)?, details))
             })
             .collect();
         self.restored(items, draft.keep_order, draft.held);

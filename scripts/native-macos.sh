@@ -8,13 +8,15 @@ fi
 
 mode=${1:-}
 case "$mode" in
-  build|test|run|dev|install|shots|package) shift ;;
+  build|test|run|dev|install|shots|package|package-app) shift ;;
   *)
-    printf '%s\n' 'Usage: scripts/native-macos.sh build|test|run [--file LIBRARY] [--show]' \
-      '       scripts/native-macos.sh package TARGET NOTICES  build the Nightly app and disk image' \
+    printf '%s\n' 'Usage: scripts/native-macos.sh build|run [--file LIBRARY] [--show]' \
+      '       scripts/native-macos.sh test [--filter TEST]' \
+      '       scripts/native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]  build the app and disk image' \
+      '       scripts/native-macos.sh package-app TARGET NOTICES SPARKLE_ARCHIVE VERSION  build only the Nightly app' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
-      '       scripts/native-macos.sh shots [DIR]  screenshot every review state in light and dark' >&2
+      '       scripts/native-macos.sh shots [DIR] [--only STATE] [--before REF]  build the review gallery' >&2
     exit 2
     ;;
 esac
@@ -23,8 +25,49 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 package="$root/native/macos"
 app="$root/target/native-macos/Ibis.app"
+# A local build signs with this Mac's own pinned identity when
+# scripts/macos-local-signing.sh has set one up, so macOS keeps the
+# Accessibility grant across rebuilds. CI and other Macs sign ad hoc; Preview
+# re-signs published builds with the Nightly identity (docs/code-signing.md).
+identity=${IBIS_MACOS_SIGN_IDENTITY:-}
+if [[ -z "$identity" && -z "${CI:-}" && -n "${HOME:-}" ]]; then
+  dev="$HOME/Library/Application Support/IbisDev"
+  keychain="$HOME/Library/Keychains/ibis-dev.keychain-db"
+  if [[ -r "$dev/sign-identity" ]]; then
+    identity=$(tr -d '[:space:]' < "$dev/sign-identity")
+    if [[ -n "$identity" && -r "$dev/keychain-password.txt" && -e "$keychain" ]]; then
+      # A dedicated keychain locks at logout; it holds only this throwaway identity.
+      security unlock-keychain -p "$(<"$dev/keychain-password.txt")" "$keychain" || true
+    fi
+    if [[ -n "$identity" ]] && ! security find-identity -p codesigning | grep -qi "$identity"; then
+      printf 'The local signing identity %s is missing; signing ad hoc, so Accessibility must be granted again.\n' "$identity" >&2
+      identity=''
+    fi
+  fi
+fi
+identity=${identity:--}
+if [[ "$mode" == shots ]]; then
+  out='' only='' before=''
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --only|--before)
+        [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { printf 'Provide a value for %s.\n' "$1" >&2; exit 2; }
+        if [[ "$1" == --only ]]; then only=$2; else before=$2; fi
+        shift 2
+        ;;
+      -*) printf 'Unknown shots option: %s\n' "$1" >&2; exit 2 ;;
+      *)
+        [[ -z "$out" ]] || { echo 'Provide one gallery directory.' >&2; exit 2; }
+        out=$1
+        shift
+        ;;
+    esac
+  done
+  out=${out:-"$root/target/native-macos/shots"}
+  if [[ -n "$before" ]]; then before=$(git rev-parse --verify --end-of-options "$before^{commit}"); fi
+fi
 export CARGO_TARGET_DIR="$root/target"
-# The app needs the macOS 26 SDK (Swift 6.2) even though it runs on macOS 15.
+# The app needs the macOS 26 SDK (Swift 6.2) or newer.
 # Hosted runners and older Macs may default to an older Xcode beside a newer one.
 if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Swift version (6\.[2-9]|[7-9])'; then
   newest=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode-26*.app 2>/dev/null | sort -V | tail -1 || true)
@@ -35,19 +78,29 @@ if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Sw
     exit 1
   fi
 fi
-# SwiftPM records the deployment target as the SDK version, which makes macOS
-# draw the pre-26 look. Record the SDK the app is really built with.
+# The oldest macOS the app runs on (decision 0074).
+deployment=26.0
+# SwiftPM records the deployment target as the SDK version. Record the SDK the
+# app is really built with, so macOS applies that SDK's behaviour.
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
-link_sdk=(-Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$sdk_version")
+link_sdk=(-Xlinker -platform_version -Xlinker macos -Xlinker "$deployment" -Xlinker "$sdk_version")
 swift_build=(--package-path "$package")
 swift_package=("${swift_build[@]}")
 scratch="$package/.build"
 rust_build=()
 rust_bin="$CARGO_TARGET_DIR/debug"
 product=Ibis
+sparkle_dir=
 
-if [[ "$mode" == package ]]; then
-  [[ $# == 2 ]] || { echo 'Usage: native-macos.sh package TARGET NOTICES' >&2; exit 2; }
+if [[ "$mode" == package || "$mode" == package-app ]]; then
+  if [[ "$mode" == package-app ]]; then
+    [[ $# == 4 ]] || { echo 'Expected TARGET NOTICES SPARKLE_ARCHIVE VERSION' >&2; exit 2; }
+    version=$4
+    set -- "$1" "$2" "$3"
+  else
+    version=$(node scripts/release-version.mjs expected "${GITHUB_REF:-refs/heads/local}")
+  fi
+  [[ $# == 2 || $# == 3 ]] || { echo 'Usage: native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]' >&2; exit 2; }
   target=$1 notices=$2
   case "$target" in
     aarch64-apple-darwin) arch=arm64 ;;
@@ -55,24 +108,44 @@ if [[ "$mode" == package ]]; then
     *) echo "Unknown native macOS target: $target" >&2; exit 2 ;;
   esac
   product='Ibis Nightly'
-  version=$(node scripts/update-feed.mjs version)
   commit=$(git rev-parse HEAD)
-  export IBIS_VERSION="$version+${commit:0:7}"
-  export MACOSX_DEPLOYMENT_TARGET=15.0
+  identifier=com.ibiscite.ibis.native
+  if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+    product=Ibis
+    identifier=com.ibiscite.ibis
+    export IBIS_VERSION="$version"
+  else
+    export IBIS_VERSION="$version+${commit:0:7}"
+  fi
+  export MACOSX_DEPLOYMENT_TARGET=$deployment
   rust_build=(--release --target "$target")
   rust_bin="$CARGO_TARGET_DIR/$target/release"
   bundle="$rust_bin/bundle"
-  app="$bundle/macos/$product.app"
   scratch="$CARGO_TARGET_DIR/native-macos/$target/swift"
+  if [[ $# == 3 ]]; then
+    # Use the same private snapshot for the pin and extraction.
+    mkdir -p "$(dirname "$scratch")"
+    sparkle_dir=$(mktemp -d "$(dirname "$scratch")/sparkle-inputs.XXXXXX")
+    trap 'rm -rf -- "$sparkle_dir"' EXIT
+    cp "$3" "$sparkle_dir/input.tar.xz"
+    bash scripts/sparkle.sh verify "$sparkle_dir/input.tar.xz"
+    tar -xJf "$sparkle_dir/input.tar.xz" -C "$sparkle_dir" ./Sparkle.framework ./LICENSE
+    # Separate link products and installers keep Sparkle out of an ordinary build.
+    scratch="$scratch-sparkle"
+    bundle="$bundle-sparkle"
+    link_sdk+=(-Xswiftc -F -Xswiftc "$sparkle_dir" -Xlinker -F -Xlinker "$sparkle_dir"
+               -Xlinker -framework -Xlinker Sparkle
+               -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+  fi
+  app="$bundle/macos/$product.app"
   swift_package+=(--scratch-path "$scratch")
-  swift_build=("${swift_package[@]}" --configuration release --triple "$arch-apple-macosx15.0")
+  swift_build=("${swift_package[@]}" --configuration release --triple "$arch-apple-macosx$deployment")
   build_mark="$CARGO_TARGET_DIR/native-macos/$target/build"
   mkdir -p "$(dirname "$build_mark")"
   printf '\nIbis-Build: %s\n' "$IBIS_VERSION" > "$build_mark"
   link_sdk+=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ibis_build -Xlinker "$build_mark")
 fi
 export IBIS_NATIVE_RUST_ARCHIVE="$rust_bin/libibis_native_ffi.a"
-export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 
 # The optional arrays are empty for the repo build (including Bash 3.2).
@@ -87,8 +160,33 @@ if [[ ! -f "$link_stamp" || "$(cat "$link_stamp")" != "$fingerprint" ]]; then
 fi
 if [[ "$mode" == test ]]; then
   cargo test --locked -p ibis-native-ffi
-  swift test --package-path "$package" --jobs 3 "${link_sdk[@]}"
-  exit
+  # The contract tests decode the shell replies this captures into target/shell-replies.
+  cargo test --locked -p ibis --test daemon shell_replies
+  hang_log="$CARGO_TARGET_DIR/native-macos/test-hang.txt"
+  # The native CI evidence step uploads this directory even on failure.
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    hang_log="$root/screenshots/native-macos-test-hang.txt"
+  fi
+  test_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/ibis-native-tests.XXXXXXXX")
+  trap 'rm -rf "$test_snapshot"' EXIT
+  preferences="$HOME/Library/Preferences"
+  snapshot_preferences() {
+    if [[ -d "$preferences" ]]; then
+      find "$preferences" -maxdepth 1 -type f \
+        \( -name '*Tests*.plist' -o -name 'com.ibiscite.*.plist' \) \
+        -exec shasum -a 256 {} + | LC_ALL=C sort
+    fi
+  }
+  snapshot_preferences > "$test_snapshot/before"
+  test_status=0
+  python3 scripts/native-macos-watchdog.py "$hang_log" \
+      swift test --package-path "$package" --jobs 3 "${link_sdk[@]}" "$@" || test_status=$?
+  snapshot_preferences > "$test_snapshot/after"
+  if ! cmp -s "$test_snapshot/before" "$test_snapshot/after"; then
+    echo "Native Mac tests changed preferences in the real home directory." >&2
+    exit 1
+  fi
+  exit "$test_status"
 fi
 
 swift build "${swift_build[@]}" --jobs 3 "${link_sdk[@]}"
@@ -103,11 +201,12 @@ cp "$package/Info.plist" "$app/Contents/Info.plist"
 cp "$swift_bin/IbisNative" "$app/Contents/MacOS/IbisNative"
 # The daemon handshake uses the CLI binary's size and modification time.
 cp -p "$rust_bin/ibis" "$app/Contents/MacOS/ibis"
-cp "$root/apps/desktop/src-tauri/icons/icon.icns" "$app/Contents/Resources/"
+cp "$root/native/macos/icon.icns" "$app/Contents/Resources/"
 cp "$root/brand/exports/png/ibis-menu-bar.png" "$app/Contents/Resources/"
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
-if [[ "$mode" == package ]]; then
+if [[ "$mode" == package || "$mode" == package-app ]]; then
   plist="$app/Contents/Info.plist"
+  plutil -replace CFBundleIdentifier -string "$identifier" "$plist"
   plutil -replace CFBundleName -string "$product" "$plist"
   plutil -replace CFBundleDisplayName -string "$product" "$plist"
   plutil -insert CFBundleShortVersionString -string "$version" "$plist"
@@ -115,21 +214,34 @@ if [[ "$mode" == package ]]; then
   for file in LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt; do
     cp "$notices/$file" "$app/Contents/Resources/notices/"
   done
-  codesign --force --sign - "$app/Contents/MacOS/ibis"
+  if [[ -n "$sparkle_dir" ]]; then
+    # Use the same commit timestamp as the Nightly version for Sparkle's build.
+    plutil -replace CFBundleVersion -string "${version##*.}" "$plist"
+    rm -rf -- "$app/Contents/Frameworks"
+    mkdir "$app/Contents/Frameworks"
+    ditto "$sparkle_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+    cp "$sparkle_dir/LICENSE" "$app/Contents/Resources/notices/Sparkle-LICENSE"
+    if [[ "${IBIS_PUBLISHABLE_NIGHTLY:-0}" == 1 ]]; then
+      /usr/libexec/PlistBuddy -c "Merge \"$package/NightlyUpdate.plist\"" "$plist"
+      feed=$(plutil -extract SUFeedURL raw -o - "$plist")
+      plutil -replace SUFeedURL -string "${feed/arm64.xml/$arch.xml}" "$plist"
+      notes=$(git log --first-parent -2 --format=%s "$commit" | node --input-type=module -e '
+        import { readFileSync } from "node:fs";
+        console.log(JSON.stringify(readFileSync(0, "utf8").trimEnd().split("\n")));
+      ')
+      plutil -insert IbisReleaseNotes -json "$notes" "$plist"
+    fi
+  fi
+  codesign --force --sign "$identity" "$app/Contents/MacOS/ibis"
 fi
-codesign --force --sign - "$app"
+codesign --force --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 printf 'Built %s\n' "$app"
 
+if [[ "$mode" == package-app ]]; then exit; fi
 if [[ "$mode" == package ]]; then
-  staging=$(mktemp -d)
-  trap 'rm -rf "$staging"' EXIT
-  mkdir "$staging/image"
-  ditto "$app" "$staging/image/$product.app"
-  ln -s /Applications "$staging/image/Applications"
-  hdiutil create -quiet -fs HFS+ -format UDZO -volname "$product" -srcfolder "$staging/image" "$staging/package.dmg"
   mkdir -p "$bundle/dmg"
-  mv "$staging/package.dmg" "$bundle/dmg/$product.dmg"
+  bash scripts/native-macos-dmg.sh "$app" "$bundle/dmg/$product.dmg"
   exit
 fi
 
@@ -184,44 +296,235 @@ if [[ "$mode" == dev ]]; then
 fi
 
 if [[ "$mode" == shots ]]; then
-  # One isolated profile and daemon for every state; nothing touches your own settings.
-  out=${1:-"$root/target/native-macos/shots"}
   mkdir -p "$out"
+  out=$(cd "$out" && pwd)
   config=$(mktemp -d)
-  states=(results search draft details peek no-matches larger choose
-          settings-general settings-appearance settings-library)
-  # The picker takes keys without activating, so wait while someone is typing.
-  idle() { ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF / 1000000000); exit}'; }
-  for appearance in light dark; do
-    for state in "${states[@]}"; do
-      for _ in $(seq 60); do (( $(idle) >= 3 )) && break; sleep 1; done
-      args=(--state "$state" --appearance "$appearance")
-      [[ "$state" == choose ]] || args+=(--file "$review")
-      log="$config/$state.log"
-      IBIS_CONFIG_DIR="$config" "$app/Contents/MacOS/IbisNative" "${args[@]}" >"$log" 2>"$config/$state.err" &
-      pid=$!
-      for _ in $(seq 600); do grep -q '^ready' "$log" && break; sleep 0.2; done
-      # `ready WINDOW` names one window; `ready rect X,Y,W,H` a screen area
-      # holding the picker with its Peek or popover.
-      ready=$(awk '/^ready/ {print $2, $3; exit}' "$log")
-      if [[ "$ready" == rect* ]]; then
-        screencapture -o -x -R "${ready#rect }" "$out/$appearance-$state.png"
-      elif [[ -n "$ready" ]]; then
-        screencapture -o -x -l "${ready% }" "$out/$appearance-$state.png"
-      else
-        printf 'No window for %s (%s)\n' "$state" "$appearance" >&2
-        cat "$config/$state.err" >&2
-      fi
+  pid='' baseline=''
+  cleanup_shots() {
+    if [[ -n "$pid" ]]; then
       kill "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
-      # A state the engine never caught up with is named, so a flaky shot is visible.
-      grep -h 'settle timeout\|^columns\|column mismatch' "$config/$state.err" >&2 || true
+    fi
+    "$lsregister" -u "$app" 2>/dev/null || true
+    if [[ -n "$baseline" ]]; then
+      "$lsregister" -u "$baseline/target/native-macos/Ibis.app" 2>/dev/null || true
+      git worktree remove --force "$baseline" || true
+    fi
+    rm -rf -- "$config"
+  }
+  trap 'cleanup_shots' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  manifest() {
+    local deadline=$((SECONDS + 15)) result=0
+    IBIS_CONFIG_DIR="$config/list" "$1/Contents/MacOS/IbisNative" --list-review-states > "$2" &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+      if (( SECONDS >= deadline )); then
+        printf 'Timed out listing review states from %s.\n' "$1" >&2
+        kill -KILL "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        pid=''
+        exit 1
+      fi
+      sleep 0.1
     done
-  done
-  # Running the build copy registers it; only the installed copy may stay registered.
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" 2>/dev/null || true
-  printf 'Screenshots in %s\n' "$out"
-  exit
+    wait "$pid" || result=$?
+    pid=''
+    if (( result != 0 )) || [[ ! -s "$2" ]]; then
+      printf 'The app did not list its review states from %s.\n' "$1" >&2
+      exit 1
+    fi
+  }
+
+  idle() { ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF / 1000000000)}'; }
+
+  capture_shots() {
+    local bundle=$1 library=$2 states=$3 destination=$4
+    local state _surface fixture capture _code _name display appearance profile config_dir picture kind place
+    local args=()
+    mkdir -p "$destination"
+    while IFS=$'\t' read -r state _surface fixture capture _code _name display; do
+      for appearance in light dark; do
+        # The picker takes keys without activating. Give the person time to stop typing.
+        for _ in $(seq 60); do (( $(idle) >= 3 )) && break; sleep 1; done
+        profile=$(mktemp -d "$config/shot.XXXXXX")
+        config_dir=$profile
+        # Keep OCR fixtures in English, including the mirrored layout.
+        args=(--state "$state" --appearance "$appearance" -AppleLanguages '(en)')
+        case "$fixture" in
+          library) args+=(--file "$library");;
+          none) ;;
+          missing) args+=(--file "$config/Missing.csljson");;
+          unreadable) args+=(--file "$config/Unreadable.csljson");;
+          blockedProfile)
+            # A file in place of the profile directory makes the engine reject the read.
+            touch "$profile/blocked"
+            config_dir="$profile/blocked"
+            ;;
+          *) printf 'Unknown fixture for %s: %s\n' "$state" "$fixture" >&2; exit 1;;
+        esac
+        case "${display:-standard}" in
+          standard) ;;
+          increase-contrast) args+=(-increaseContrast YES);;
+          right-to-left) args+=(-AppleTextDirection YES -NSForceRightToLeftWritingDirection YES);;
+          *) printf 'Unknown display variant for %s: %s\n' "$state" "$display" >&2; exit 1;;
+        esac
+        picture="$destination/$appearance-$state.png"
+        rm -f -- "$picture"
+        IBIS_CONFIG_DIR="$config_dir" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
+        pid=$!
+        for _ in $(seq 450); do
+          grep -q '^ready ' "$profile/run.log" && break
+          kill -0 "$pid" 2>/dev/null || break
+          sleep 0.2
+        done
+        read -r kind place <<< "$(awk '/^ready / {print $2, $3; exit}' "$profile/run.log")"
+        if [[ "$capture" == rect && "$kind" == rect && -n "$place" ]]; then
+          screencapture -o -x -R "$place" "$picture" || status=1
+        elif [[ "$capture" == window && "$kind" =~ ^[0-9]+$ ]]; then
+          screencapture -o -x -l "$kind" "$picture" || status=1
+        else
+          printf 'No %s capture for %s (%s).\n' "$capture" "$state" "$appearance" >&2
+          cat "$profile/error.log" >&2
+          status=1
+        fi
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        pid=
+        grep '^columns' "$profile/error.log" >&2 || true
+        if [[ ! -s "$picture" ]]; then status=1; fi
+      done
+    done < "$states"
+  }
+
+  gallery_shot() {
+    local state=$1 appearance=$2 prefix=$3 column=$4 missing=$5 width
+    local file="$prefix$appearance-$state.png" id="$column-$appearance-$state"
+    printf '<figure id="%s"><figcaption><a href="#%s">%s %s</a></figcaption>\n' "$id" "$id" "$column" "$appearance"
+    if [[ -s "$out/$file" ]]; then
+      width=$(sips -g pixelWidth -g dpiWidth "$out/$file" |
+        awk '/pixelWidth:/ { width = $2 } /dpiWidth:/ { dpi = $2 } END {
+          if (width <= 0) exit 1
+          printf "%.0f", (dpi > 0 ? width * 72 / dpi : width / 2)
+        }')
+      printf '<a href="%s"><img src="%s" width="%s" alt="%s, %s %s" loading="lazy"></a>\n' \
+        "$file" "$file" "$width" "$state" "$column" "$appearance"
+    else
+      printf '<p>%s</p>\n' "$missing"
+    fi
+    printf '</figure>\n'
+  }
+
+  gallery() {
+    local group name state surface _fixture _capture code _name _display missing
+    cat <<'HTML'
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ibis macOS review gallery</title>
+<style>
+  :root { color-scheme: light dark; font: 16px system-ui; }
+  body { max-width: 112rem; margin: auto; padding: 1.5rem; }
+  nav a { margin-right: 1rem; }
+  section { margin-block: 2rem; }
+  article { border-top: 1px solid GrayText; padding-bottom: 1rem; }
+  .row { overflow-x: auto; padding: .25rem; }
+  .shots { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(14rem, max-content); gap: 1rem; width: max-content; }
+  figure { margin: 0; min-width: 0; }
+  figcaption { margin-bottom: .5rem; }
+  img { display: block; max-width: 100%; height: auto; }
+  :target { outline: 2px solid Highlight; outline-offset: .25rem; }
+</style>
+<h1>Ibis macOS review gallery</h1>
+HTML
+    [[ -z "$before" ]] || printf '<p>Before · <code>%s</code></p>\n' "${before:0:12}"
+    printf '<nav aria-label="Surfaces">\n'
+    while IFS=$'\t' read -r group name; do
+      printf '<a href="#%s">%s</a>\n' "$group" "$name"
+    done < "$config/surfaces"
+    printf '</nav>\n'
+    while IFS=$'\t' read -r group name; do
+      printf '<section id="%s"><h2>%s</h2>\n' "$group" "$name"
+      while IFS=$'\t' read -r state surface _fixture _capture code _name _display; do
+        [[ "$surface" == "$group" ]] || continue
+        printf '<article id="%s"><h3><code>%s</code> · %s</h3><div class="row"><div class="shots">\n' "$state" "$code" "$state"
+        if [[ -n "$before" ]]; then
+          missing='Capture failed'
+          if ! awk -F '\t' -v state="$state" '$1 == state { found = 1 } END { exit !found }' "$config/before-selected"; then
+            missing='New in this build'
+          fi
+          gallery_shot "$state" light before/ Before "$missing"
+        fi
+        gallery_shot "$state" light '' After 'Capture failed'
+        if [[ -n "$before" ]]; then gallery_shot "$state" dark before/ Before "$missing"; fi
+        gallery_shot "$state" dark '' After 'Capture failed'
+        printf '</div></div></article>\n'
+      done < "$config/selected"
+      printf '</section>\n'
+    done < "$config/surfaces"
+  }
+
+  legacy_names() {
+    # Read the historical list in the baseline checkout. Current fixture and
+    # capture metadata apply to the states with the same names.
+    awk '
+      /^[[:space:]]*states=\(/ { sub(/^[^(]*\(/, ""); in_list = 1 }
+      in_list {
+        done = sub(/\).*/, "")
+        for (i = 1; i <= NF; i++) print $i
+        if (done) exit
+      }
+    ' "$1"
+  }
+
+  printf '%s\n' 'This invented library is invalid CSL JSON.' > "$config/Unreadable.csljson"
+  manifest "$app" "$config/states"
+  select_states() { ONLY="$only" awk -F '\t' 'ENVIRON["ONLY"] == "" || $1 == ENVIRON["ONLY"]' "$1"; }
+  select_states "$config/states" > "$config/selected"
+  [[ -s "$config/selected" ]] || { printf 'Unknown review state: %s\n' "$only" >&2; exit 2; }
+  awk -F '\t' 'BEGIN { OFS = FS } !seen[$2]++ { print $2, $6 }' "$config/selected" > "$config/surfaces"
+  status=0
+  if [[ -n "$before" ]]; then
+    git worktree add --detach "$config/baseline" "$before"
+    baseline="$config/baseline"
+    before_app="$baseline/target/native-macos/Ibis.app"
+    (cd "$baseline" && bash scripts/native-macos.sh build)
+    if git -C "$baseline" grep -q -e '--list-review-states' -- native/macos/Sources/IbisNative/App/ReviewState.swift; then
+      manifest "$before_app" "$config/before-states"
+      select_states "$config/before-states" > "$config/before-selected"
+    else
+      legacy_names "$baseline/scripts/native-macos.sh" > "$config/legacy-names"
+      [[ -s "$config/legacy-names" ]] || { echo 'The baseline has no review state list.' >&2; exit 1; }
+      awk -F '\t' 'NR == FNR { old[$1] = 1; next } $1 in old' \
+        "$config/legacy-names" "$config/selected" > "$config/before-selected"
+    fi
+    capture_shots "$before_app" "$baseline/native/macos/Review.csljson" "$config/before-selected" "$config/before"
+    mkdir -p "$out/before"
+    while IFS=$'\t' read -r state _; do
+      for appearance in light dark; do
+        file="$appearance-$state.png"
+        rm -f -- "$out/before/$file"
+        if [[ -s "$config/before/$file" ]]; then cp "$config/before/$file" "$out/before/$file"; fi
+      done
+    done < "$config/selected"
+  fi
+  capture_shots "$app" "$review" "$config/selected" "$out"
+  pictures=()
+  while IFS=$'\t' read -r state _; do
+    for appearance in light dark; do
+      picture="$out/$appearance-$state.png"
+      if [[ -s "$picture" ]]; then pictures+=("$picture"); fi
+    done
+  done < "$config/selected"
+  xcrun swiftc -O scripts/native-macos-contrast.swift -o "$config/contrast"
+  "$config/contrast" ${pictures[@]+"${pictures[@]}"} || status=1
+  gallery > "$config/gallery.html"
+  mv -f -- "$config/gallery.html" "$out/gallery.html"
+  printf 'Review gallery in %s/gallery.html\n' "$out"
+  exit "$status"
 fi
 
 if [[ "$mode" == run ]]; then

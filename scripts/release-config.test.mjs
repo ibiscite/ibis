@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -11,7 +11,7 @@ const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === "pa
 // Linux-only publication steps use POSIX executable shims in these fixtures.
 const skip = process.platform === "win32";
 // The jobs of preview.yml that publish, and the script each one runs.
-const scripts = { publish: "publish-release.sh", "stable-feed": "publish-stable-feed.sh", nightly: "publish-nightly.sh" };
+const scripts = { publish: "publish-release.sh", nightly: "publish-nightly.sh" };
 
 // Execute the publication scripts and real version comparator with fake GitHub and jq.
 function fakeGithub() {
@@ -23,13 +23,6 @@ function fakeGithub() {
   const value = (flag) => args[args.indexOf(flag) + 1];
   const response = (status, body, network = false) => {
     if (network) { console.log("partial response"); process.exit(1); }
-    if (status === 200 && args.includes("--jq")) {
-      if (value("--jq") !== 'if type == "array" then map({id, tag_name, draft}) else error("expected release array") end') process.exit(2);
-      const entries = JSON.parse(body);
-      if (!Array.isArray(entries)) process.exit(1);
-      // gh applies its projection before writing the response to stdout.
-      body = JSON.stringify(entries.map((entry) => ({ id: entry?.id, tag_name: entry?.tag_name, draft: entry?.draft })));
-    }
     console.log(`HTTP/2.0 ${status} Test\r\nContent-Type: application/json\r\n\r\n${body}`);
     if (status !== 200) process.exit(1);
   };
@@ -52,27 +45,6 @@ function fakeGithub() {
       response(state.immutableStatus ?? 200, JSON.stringify({ enabled: state.immutable ?? false, enforced_by_owner: false }));
       return;
     }
-    if (args[1] === "repos/example/ibis/releases/tags/stable") {
-      // GitHub's tag lookup does not expose drafts, even with authentication.
-      response(state.feedStatus ?? (state.releases.stable && !state.releases.stable.isDraft ? 200 : 404), JSON.stringify({ id: 12 }), state.feedNetwork);
-      return;
-    }
-    const releasesPage = /^repos\/example\/ibis\/releases\?per_page=100&page=(\d+)$/.exec(args[1]);
-    if (releasesPage) {
-      const page = Number(releasesPage[1]);
-      const releases = state.releasePages?.[page - 1] ?? Object.entries(state.releases).map(([tag, release], index) => ({
-        id: tag === "stable" ? 12 : 20 + index, tag_name: tag, draft: release.isDraft,
-      }));
-      response(state.releaseStatuses?.[page - 1] ?? 200,
-        state.releaseBodies?.[page - 1] ?? JSON.stringify(releases), state.releaseNetworks?.[page - 1]);
-      return;
-    }
-    if (args[1].startsWith("repos/example/ibis/releases/12/assets?per_page=100&page=")) {
-      const page = Number(args[1].split("page=").at(-1));
-      const assets = state.assetPages?.[page - 1] ?? Object.keys(state.releases.stable.assets).map((name) => ({ name }));
-      response(state.assetStatuses?.[page - 1] ?? state.assetStatus ?? 200, JSON.stringify(assets));
-      return;
-    }
     if (args[1].startsWith("repos/example/ibis/compare/")) {
       if (args[1] !== `repos/example/ibis/compare/${state.currentSha}...${"a".repeat(40)}`) process.exit(2);
       console.log(state.relation ?? "ahead");
@@ -80,7 +52,14 @@ function fakeGithub() {
       return;
     }
     // Nightly publication moves its tag only after replacing the assets.
-    if (args.includes("--method")) return;
+    if (args.includes("--method")) {
+      // GitHub refuses the workflow token a tag at a commit whose workflow files no branch holds.
+      if (state.refusedSha && args.includes(`sha=${state.refusedSha}`)) {
+        console.error("gh: Resource not accessible by integration (HTTP 403)");
+        process.exit(1);
+      }
+      return;
+    }
     if (args[1] !== "repos/example/ibis/releases/latest") process.exit(1);
     console.log(state.latest);
     if (state.failLatest) process.exit(1); // Even plausible partial output is not success.
@@ -91,13 +70,8 @@ function fakeGithub() {
   let release = state.releases[tag];
   if (command === "view") {
     if (!release) process.exit(1);
-    console.log(args.includes("--jq") ? Object.keys(release.assets).join("\n") : JSON.stringify(release));
-    return;
-  }
-  if (command === "download") {
-    if (!release?.assets["latest.json"]) process.exit(1);
-    console.log(release.assets["latest.json"]);
-    if (state.feedDownloadFailure) process.exit(1);
+    const separator = value("--jq") === '[.assets[].name] | join(" ")' ? " " : "\n";
+    console.log(args.includes("--jq") ? Object.keys(release.assets).join(separator) : JSON.stringify(release));
     return;
   }
   if (command === "create") {
@@ -113,11 +87,6 @@ function fakeGithub() {
     if (state.failUpload) process.exit(1);
     for (const path of args.filter((arg) => /^(dist|feed|sbom|style-changes)\//.test(arg))) {
       release.assets[path.split("/").at(-1)] = fs.readFileSync(path, "utf8");
-    }
-    if (state.failAfterFeedUpload && args.includes("feed/latest.json")) {
-      state.failAfterFeedUpload = false;
-      save(); // The upload succeeded remotely before its client reported failure.
-      process.exit(1);
     }
   }
   if (command === "edit" || command === "create") {
@@ -147,18 +116,24 @@ function fixture(t, initial = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ibis-release-config-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const name of ["scripts", "dist", "feed", "sbom", "style-changes"]) mkdirSync(join(dir, name));
-  for (const name of ["update-feed.mjs", "release-notes.mjs", "publication-guard.mjs", "ci-main.mjs", ...Object.values(scripts)]) {
+  for (const name of ["release-version.mjs", "release-notes.mjs", "publication-guard.mjs", "ci-main.mjs", ...Object.values(scripts)]) {
     copyFileSync(new URL(name, import.meta.url), join(dir, "scripts", name));
   }
   writeFileSync(join(dir, "gh"), `#!/usr/bin/env node\n(${fakeGithub.toString()})();\n`, { mode: 0o755 });
   // The publication step's version command is unrelated to these guards and
   // would read Git. Keep the real comparator for numbered release checks.
-  writeFileSync(join(dir, "node"), `#!/bin/sh\nif [ "$1" = scripts/update-feed.mjs ] && [ "$2" = version ]; then\n  echo 0.2.4-nightly.20261031000000\nelse\n  exec '${process.execPath.replaceAll("'", "'\\''")}' "$@"\nfi\n`, { mode: 0o755 });
+  writeFileSync(join(dir, "node"), `#!/bin/sh\nif [ "$1" = scripts/release-version.mjs ] && [ "$2" = version ]; then\n  echo 0.2.4-nightly.20261031000000\nelse\n  exec '${process.execPath.replaceAll("'", "'\\''")}' "$@"\nfi\n`, { mode: 0o755 });
   writeFileSync(join(dir, "jq"), `#!/usr/bin/env node\n(${fakeJq.toString()})();\n`, { mode: 0o755 });
   writeFileSync(join(dir, "dist/Ibis-synthetic.zip"), "invented package");
   const hash = createHash("sha256").update("invented package").digest("hex");
   writeFileSync(join(dir, "dist/SHA256SUMS-synthetic.txt"), `${hash}  Ibis-synthetic.zip\n`);
-  writeFileSync(join(dir, "feed/latest.json"), JSON.stringify({ version: "0.2.3" }));
+  {
+    for (const [arch, platform] of [["arm64", "Apple-silicon"], ["x86_64", "Intel"]]) {
+      const name = `Ibis-macOS-${platform}-20261031000000-invented.app.tar.gz`;
+      writeFileSync(join(dir, "feed", name), "invented package");
+      writeFileSync(join(dir, "feed", `appcast-${arch}.xml`), `<enclosure url="${name}" />`);
+    }
+  }
   writeFileSync(join(dir, "sbom/Ibis-synthetic.cdx.json"), JSON.stringify({ bomFormat: "CycloneDX" }));
   writeFileSync(join(dir, "style-changes/notes.md"), "**Citation styles**\n\n- Output changed since v0.2.2 in 1 style: `invented-style`\n");
   writeFileSync(join(dir, "style-changes/changed-styles.txt"), "Citation styles compared with v0.2.2.\n\nOutput changed:\ninvented-style\n");
@@ -166,10 +141,12 @@ function fixture(t, initial = {}) {
   writeFileSync(join(dir, "github.json"), JSON.stringify({ latest: "v0.2.2", releases: { "v0.2.3": draft }, calls: [], ...initial }));
   const state = () => JSON.parse(readFileSync(join(dir, "github.json"), "utf8"));
   // As the workflow runs them: executed from the checkout.
-  const run = (job, env = {}) => spawnSync(`scripts/${scripts[job]}`, [], {
-    cwd: dir, encoding: "utf8", timeout: 15_000,
-    env: { ...process.env, [pathKey]: `${dir}${delimiter}${process.env[pathKey] ?? ""}`, REPO: "example/ibis", TAG: "v0.2.3", ACTOR: "maintainer", FEED: "stable", SHA: "a".repeat(40), ...env },
-  });
+  const run = (job, env = {}) => {
+    return spawnSync(`scripts/${scripts[job]}`, [], {
+      cwd: dir, encoding: "utf8", timeout: 15_000,
+      env: { ...process.env, [pathKey]: `${dir}${delimiter}${process.env[pathKey] ?? ""}`, REPO: "example/ibis", TAG: "v0.2.3", ACTOR: "maintainer", SHA: "a".repeat(40), ...env },
+    });
+  };
   return { dir, state, run };
 }
 
@@ -215,186 +192,6 @@ test("public numbered releases and bot tags without a draft still refuse publica
   }
 });
 
-test("stable-feed alone replaces assets, uploads the feed last and never moves the fixed tag", { skip }, (t) => {
-  const f = fixture(t, { releases: { stable: { isDraft: false, assets: { "latest.json": '{"version":"0.2.2"}', "old.zip": "old" } } } });
-  for (let rerun = 0; rerun < 2; rerun++) {
-    const result = f.run("stable-feed");
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    const state = f.state(), feed = state.releases.stable;
-    assert.equal(feed.prerelease, true);
-    assert.equal(feed.title, "Ibis update feed");
-    assert.equal(feed.assets["Ibis-synthetic.zip"], "invented package");
-    assert.equal(JSON.parse(feed.assets["latest.json"]).version, "0.2.3");
-    assert.ok(!("old.zip" in feed.assets));
-    assert.match(feed.body, /\*\*Not a release\.\*\*.*\[Ibis 0\.2\.3\]\(https:\/\/github.com\/example\/ibis\/releases\/tag\/v0\.2\.3\)/);
-    assert.equal(state.latest, "v0.2.2");
-    assert.ok(state.calls.every((args) => !args.includes("--method") && args[1] !== "create"));
-    const uploads = state.calls.filter((args) => args[1] === "upload");
-    assert.ok(uploads.at(-2).includes("dist/Ibis-synthetic.zip"));
-    assert.ok(uploads.at(-1).includes("feed/latest.json"));
-    assert.ok(state.calls.at(-1).includes("--latest=false"));
-  }
-});
-
-test("delayed older runs cannot move Latest or the stable feed backwards", { skip }, (t) => {
-  const f = fixture(t, { latest: "v0.2.10", releases: {
-    "v0.2.3": { isDraft: true, prerelease: true, body: "", assets: {} },
-    stable: { isDraft: false, assets: { "latest.json": '{"version":"0.2.10"}' } },
-  } });
-  assert.equal(f.run("publish").status, 0);
-  assert.equal(f.state().latest, "v0.2.10");
-  assert.equal(f.state().releases["v0.2.3"].prerelease, false);
-  assert.notEqual(f.run("publish").status, 0, "a rerun cannot overwrite the now-public older release");
-  const callsBeforeFeed = f.state().calls.length;
-  for (let rerun = 0; rerun < 2; rerun++) {
-    assert.equal(f.run("stable-feed").status, 0);
-    assert.equal(f.state().latest, "v0.2.10");
-    assert.equal(JSON.parse(f.state().releases.stable.assets["latest.json"]).version, "0.2.10");
-    assert.ok(f.state().calls.slice(callsBeforeFeed).every((args) => args[0] === "api" || args[1] === "download"));
-  }
-});
-
-test("stable feed publication permits confirmed absence or an older parsed feed", { skip }, (t) => {
-  for (const assets of [undefined, { "old.zip": "old" }, { "latest.json": '{"version":"0.2.2"}' }]) {
-    const f = fixture(t, { releases: assets === undefined ? {} : { stable: { isDraft: false, assets } } });
-    const result = f.run("stable-feed");
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.equal(JSON.parse(f.state().releases.stable.assets["latest.json"]).version, "0.2.3");
-  }
-});
-
-test("stable feed checks authenticated draft assets before replacing permanent downloads", { skip }, (t) => {
-  const assets = { "latest.json": '{"version":"0.2.10"}', "Ibis-synthetic.zip": "newer package" };
-  const f = fixture(t, { releases: { stable: { isDraft: true, assets } } });
-  const result = f.run("stable-feed");
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(f.state().releases.stable.assets, assets);
-  assert.equal(f.state().releases.stable.isDraft, true);
-  assert.ok(f.state().calls.some((args) => args[1] === "repos/example/ibis/releases?per_page=100&page=1"));
-});
-
-test("stable draft discovery reads every release page and refuses incomplete or invalid listings", { skip }, (t) => {
-  const firstPage = Array.from({ length: 100 }, (_, index) => ({ id: 100 + index, tag_name: `synthetic-${index}`, draft: false }));
-  const stable = { id: 12, tag_name: "stable", draft: true };
-  for (const failure of [
-    {}, { releaseStatuses: [200, 500] }, { releaseStatuses: [200, 404] },
-    { releaseNetworks: [false, true] }, { releaseBodies: [undefined, "{"] },
-    { releasePages: [firstPage, { unexpected: "response" }] },
-    { releasePages: [firstPage, [{}]] },
-    { releasePages: [[stable, ...firstPage.slice(1)], []], releaseStatuses: [200, 500] },
-    { releasePages: [[stable, ...firstPage.slice(1)], [stable]] },
-  ]) {
-    const assets = { "latest.json": '{"version":"0.2.10"}', "Ibis-synthetic.zip": "newer package" };
-    const f = fixture(t, { releases: { stable: { isDraft: true, assets } }, releasePages: [firstPage, [stable]], ...failure });
-    const result = f.run("stable-feed");
-    if (Object.keys(failure).length === 0) assert.equal(result.status, 0, result.stdout + result.stderr);
-    else assert.notEqual(result.status, 0, JSON.stringify(failure));
-    assert.deepEqual(f.state().releases.stable.assets, assets);
-    assert.equal(f.state().releases.stable.isDraft, true);
-    assert.equal(f.state().calls.filter((args) => args[1]?.includes("/releases?")).length, 2);
-    assert.ok(f.state().calls.every((args) => args[0] === "api" || args[1] === "download"));
-  }
-});
-
-test("stable release absence requires a complete successful release listing", { skip }, (t) => {
-  const firstPage = Array.from({ length: 100 }, (_, index) => ({ id: 100 + index, tag_name: `synthetic-${index}`, draft: false }));
-  for (const status of [200, 500]) {
-    const f = fixture(t, { releases: {}, releasePages: [firstPage, []], releaseStatuses: [200, status] });
-    const result = f.run("stable-feed");
-    if (status === 200) {
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.equal(f.state().releases.stable.isDraft, false);
-      assert.equal(JSON.parse(f.state().releases.stable.assets["latest.json"]).version, "0.2.3");
-    } else {
-      assert.notEqual(result.status, 0);
-      assert.deepEqual(f.state().releases, {});
-      assert.ok(f.state().calls.every((args) => args[0] === "api"));
-    }
-    assert.equal(f.state().calls.filter((args) => args[1]?.includes("/releases?")).length, 2);
-  }
-});
-
-test("oversized release pages are projected by gh before buffering without losing pagination or draft protection", { skip }, (t) => {
-  const firstPage = Array.from({ length: 100 }, (_, index) => ({
-    id: 100 + index, tag_name: `synthetic-${index}`, draft: false, body: "invented notes ".repeat(2048),
-  }));
-  assert.ok(Buffer.byteLength(JSON.stringify(firstPage)) > 1024 * 1024, "the unprojected page exceeds the lookup buffer");
-  for (const current of [undefined, "0.2.10"]) {
-    const assets = { "latest.json": JSON.stringify({ version: current }), "Ibis-synthetic.zip": "newer package" };
-    const f = fixture(t, {
-      releases: current === undefined ? {} : { stable: { isDraft: true, assets } },
-      releasePages: [firstPage, current === undefined ? [] : [{ id: 12, tag_name: "stable", draft: true }]],
-    });
-    const result = f.run("stable-feed");
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    const state = f.state();
-    const listing = state.calls.filter((args) => args[1]?.includes("/releases?"));
-    assert.equal(listing.length, 2, "the entire listing must still be read");
-    assert.ok(listing.every((args) => args.includes("--jq")), "projection must happen in gh, before Node buffers output");
-    if (current === undefined) {
-      assert.equal(state.releases.stable.isDraft, false);
-      assert.equal(JSON.parse(state.releases.stable.assets["latest.json"]).version, "0.2.3");
-    } else {
-      assert.equal(state.releases.stable.isDraft, true);
-      assert.deepEqual(state.releases.stable.assets, assets);
-      assert.ok(state.calls.every((args) => args[0] === "api" || args[1] === "download"));
-    }
-  }
-});
-
-test("equal-version retries finish cleanup and finalization after the feed upload", { skip }, (t) => {
-  for (const isDraft of [false, true]) for (const failure of ["failAfterFeedUpload", "failCleanup", "failFinalize"]) {
-    const f = fixture(t, { releases: { stable: { isDraft, assets: { "latest.json": '{"version":"0.2.2"}', "old.zip": "old" } } }, [failure]: true });
-    const interrupted = f.run("stable-feed");
-    assert.notEqual(interrupted.status, 0, failure);
-    assert.equal(JSON.parse(f.state().releases.stable.assets["latest.json"]).version, "0.2.3", "the candidate feed is already uploaded");
-    assert.equal(f.state().releases.stable.isDraft, isDraft);
-    assert.equal("old.zip" in f.state().releases.stable.assets, failure !== "failFinalize");
-    const callsBeforeRetry = f.state().calls.length;
-    const retried = f.run("stable-feed");
-    assert.equal(retried.status, 0, retried.stdout + retried.stderr);
-    const release = f.state().releases.stable;
-    assert.equal(release.isDraft, false);
-    assert.equal(release.title, "Ibis update feed");
-    assert.equal("old.zip" in release.assets, false);
-    assert.equal(release.assets["Ibis-synthetic.zip"], "invented package");
-    assert.equal(JSON.parse(release.assets["latest.json"]).version, "0.2.3");
-    assert.ok(f.state().calls.slice(callsBeforeRetry).some((args) => args[1] === "edit" && args.includes("--draft=false")));
-  }
-});
-
-test("stable feed must read later asset pages and refuses an incomplete listing", { skip }, (t) => {
-  for (const status of [200, 500]) {
-    const assets = { "latest.json": '{"version":"0.2.10"}', "Ibis-synthetic.zip": "newer package" };
-    const f = fixture(t, { releases: { stable: { isDraft: false, assets } },
-      assetPages: [Array.from({ length: 100 }, (_, index) => ({ name: `old-${index}.zip` })), [{ name: "latest.json" }]],
-      assetStatuses: [200, status],
-    });
-    const result = f.run("stable-feed");
-    if (status === 200) assert.equal(result.status, 0, result.stdout + result.stderr);
-    else assert.notEqual(result.status, 0);
-    assert.deepEqual(f.state().releases.stable.assets, assets);
-    assert.equal(f.state().calls.filter((args) => args[1]?.includes("/assets?")).length, 2);
-    assert.ok(f.state().calls.every((args) => args[0] === "api" || args[1] === "download"));
-  }
-});
-
-test("stable feed read failures stop before changing permanent installers or latest.json", { skip }, (t) => {
-  for (const failure of [
-    { feedStatus: 500 }, { feedStatus: 403 }, { feedNetwork: true },
-    { feedStatus: 404, feedNetwork: true }, { feedDownloadFailure: true }, { assetStatus: 500 },
-    { assetPages: [[{}]] }, { assetPages: [{ unexpected: "response" }] },
-    ...["{", "null", "{}", '{"version":null}', '{"version":""}', '{"version":"invalid"}'].map((body) => ({ body })),
-  ]) {
-    const assets = { "latest.json": failure.body ?? '{"version":"0.2.10"}', "Ibis-synthetic.zip": "newer package" };
-    const f = fixture(t, { ...failure, releases: { stable: { isDraft: false, assets } } });
-    const result = f.run("stable-feed");
-    assert.notEqual(result.status, 0, JSON.stringify(failure));
-    assert.deepEqual(f.state().releases.stable.assets, assets);
-    assert.ok(f.state().calls.every((args) => args[0] === "api" || args[1] === "download"), "no publication mutations after uncertainty");
-  }
-});
-
 test("red main prevents every nightly publication mutation", { skip }, (t) => {
   const f = fixture(t, { ciConclusion: "failure" });
   const result = f.run("nightly", { TAG: "nightly" });
@@ -408,9 +205,56 @@ test("nightly only publishes after a successful ahead comparison or confirmed re
     const result = f.run("nightly", { TAG: "nightly" });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(f.state().releases.nightly.isDraft, false);
-    assert.equal(JSON.parse(f.state().releases.nightly.assets["latest.json"]).version, "0.2.3");
-    assert.equal(f.state().calls.some((args) => args[1]?.startsWith("repos/example/ibis/compare/")), currentSha !== undefined);
+    const { calls, releases } = f.state();
+    for (const arch of ["arm64", "x86_64"]) {
+      const cast = `appcast-${arch}.xml`;
+      const archive = /url="([^"]+)"/.exec(releases.nightly.assets[cast])[1];
+      const packageUpload = calls.findIndex((args) => args.includes(`feed/${archive}`));
+      const feedUpload = calls.findIndex((args) => args.includes(`feed/${cast}`));
+      assert.ok(packageUpload >= 0 && feedUpload > packageUpload);
+    }
+    assert.equal(calls.some((args) => args[1]?.startsWith("repos/example/ibis/compare/")), currentSha !== undefined);
+    // The tag is tried and removed before the first upload, then moved last.
+    const refCalls = calls.filter((args) => args.includes("--method")).map((args) => `${args[2]} ${args[3]}`.replace(/preflight-.+$/, "preflight"));
+    assert.deepEqual(refCalls, [
+      "POST repos/example/ibis/git/refs",
+      "DELETE repos/example/ibis/git/refs/tags/nightly-preflight",
+      currentSha ? "PATCH repos/example/ibis/git/refs/tags/nightly" : "POST repos/example/ibis/git/refs",
+    ]);
+    const tried = calls.findIndex((args) => args.includes("--method"));
+    assert.ok(tried < calls.findIndex((args) => args[0] === "release" && args[1] !== "view"));
   }
+});
+
+test("nightly uploads nothing when GitHub refuses a tag at the commit", { skip }, (t) => {
+  const assets = { "appcast-arm64.xml": "<rss />" };
+  const f = fixture(t, { currentSha: "b".repeat(40), refusedSha: "a".repeat(40), releases: { nightly: { isDraft: false, assets } } });
+  const result = f.run("nightly", { TAG: "nightly" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /::error::GitHub refused a tag at aaaaaaaaaaaa/);
+  assert.deepEqual(f.state().releases.nightly.assets, assets);
+  assert.ok(f.state().calls.every((args) => args[0] === "api"), "no release mutations after a refused tag");
+});
+
+test("nightly keeps exactly the current build assets", { skip }, (t) => {
+  const stale = {
+    "retired-feed.json": '{"version":"0.2.2-nightly.20261020000000"}',
+    "Ibis-Windows-setup.exe": "earlier package", "ibis-Windows.zip": "earlier package",
+    "Ibis-Windows.cdx.json": "{}", "ibis-Windows-cli.cdx.json": "{}",
+    "Ibis-Linux.AppImage": "earlier package", "Ibis-Linux.deb": "earlier package", "ibis-Linux.tar.gz": "earlier package",
+    "Ibis-Linux.cdx.json": "{}", "ibis-Linux-cli.cdx.json": "{}",
+    "SHA256SUMS-x86_64-pc-windows-msvc.txt": "sums", "SHA256SUMS-x86_64-unknown-linux-gnu.txt": "sums",
+    "latest.json": '{"version":"0.2.2-nightly.20261020000000"}',
+    "Ibis-macOS-Intel-20261020000000-earlier.app.tar.gz": "earlier package",
+    "Ibis-Nightly-bridge-macOS-Intel.app.tar.gz": "earlier package",
+    "unknown.txt": "earlier file",
+  };
+  const f = fixture(t, { currentSha: "b".repeat(40), releases: { nightly: { isDraft: false, assets: stale } } });
+  const result = f.run("nightly", { TAG: "nightly" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { assets } = f.state().releases.nightly;
+  const built = ["dist", "feed", "sbom"].flatMap((folder) => readdirSync(join(f.dir, folder)));
+  assert.deepEqual(Object.keys(assets).sort(), built.sort());
 });
 
 test("nightly read failures and malformed ref responses stop before any publication mutation", { skip }, (t) => {
@@ -454,7 +298,8 @@ test("nightly has a fixed title, never Latest, and links to the numbered release
     assert.equal(state.latest, "v0.2.2", "the nightly never becomes Latest");
     assert.ok(state.calls.filter((args) => args[1] === "edit").every((args) => args.includes("--latest=false")));
     assert.match(nightly.body, /^\*\*Ibis Nightly 0\.2\.4-nightly\.20261031000000\*\*, built from `aaaaaaaaaaaa` on main/);
-    assert.ok(nightly.body.includes("[newest numbered preview release](https://github.com/example/ibis/releases/latest)"));
+    assert.match(nightly.body, /The Nightly is native Mac only for now\. On Windows and Linux/);
+    assert.ok(nightly.body.includes("[0.3.13 release](https://github.com/example/ibis/releases/tag/v0.3.13)"));
   }
 });
 
@@ -466,7 +311,7 @@ test("release flags leave versioning and draft tag creation unchanged", () => {
   assert.equal(config["release-type"], "simple");
   assert.equal(config["bump-minor-pre-major"], true);
   assert.equal(config["bump-patch-for-minor-pre-major"], true);
-  assert.ok(read("README.md").includes("[release](https://github.com/ibiscite/ibis/releases/latest)"));
+  assert.ok(read("README.md").includes("[Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13)"));
 });
 
 test("Release Please bumps every workspace crate in Cargo.lock", () => {
@@ -485,7 +330,7 @@ test("Release Please bumps every workspace crate in Cargo.lock", () => {
 });
 
 test("a rolling release is created only when release immutability is confirmed off", { skip }, (t) => {
-  for (const [job, tag] of [["nightly", "nightly"], ["stable-feed", "stable"]]) {
+  for (const [job, tag] of [["nightly", "nightly"]]) {
     for (const initial of [{ immutable: true }, { immutableStatus: 403 }]) {
       const f = fixture(t, { releases: {}, ...initial });
       assert.notEqual(f.run(job).status, 0, job);

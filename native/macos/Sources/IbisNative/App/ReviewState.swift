@@ -6,61 +6,315 @@ import CIbisNative
 /// window, or `ready rect X,Y,W,H` for the picker with its Peek or popover.
 @MainActor
 enum ReviewState: String, CaseIterable {
+    // Append new cases so existing review codes stay stable within each surface.
     case results, search, draft, details, peek
     case copyReason = "copy-reason"
+    case noticeOffer = "notice-offer"
     case noMatches = "no-matches"
     case larger, choose
+    case missingLibrary = "missing-library"
+    case unreadableLibrary = "unreadable-library"
+    case practice
+    case refusedPaste = "refused-paste"
+    case permission = "permission"
     case settingsGeneral = "settings-general"
     case settingsAppearance = "settings-appearance"
     case settingsLibrary = "settings-library"
+    case settingsGeneralLarger = "settings-general-larger"
+    case settingsAppearanceLarger = "settings-appearance-larger"
+    case settingsLibraryLarger = "settings-library-larger"
+    case settingsIncreaseContrast = "settings-increase-contrast"
+    case settingsRightToLeft = "settings-right-to-left"
+    case settingsEngineFailure = "settings-engine-failure"
+    case settingsGeneralIncreaseContrast = "settings-general-increase-contrast"
 
-    static var requested: ReviewState? {
-        let arguments = CommandLine.arguments
-        return arguments.firstIndex(of: "--state").flatMap { index in
-            arguments.indices.contains(index + 1) ? ReviewState(rawValue: arguments[index + 1]) : nil
+    case reloading
+    case permissionGuide = "permission-guide"
+    case settingsSearch = "settings-search"
+    case settingsUpdates = "settings-updates"
+    case settingsUpdatesReady = "settings-updates-ready"
+    case welcomeLibrary = "welcome-library"
+    case welcomePaste = "welcome-paste"
+    case welcomeShortcut = "welcome-shortcut"
+    case welcomeTry = "welcome-try"
+
+    private enum Surface: String {
+        case picker, settings
+        case firstRun = "first-run"
+
+        var label: (name: String, prefix: String) {
+            switch self {
+            case .picker: ("Picker", "P")
+            case .settings: ("Settings", "S")
+            case .firstRun: ("First run", "F")
+            }
         }
     }
 
-    func run(panel: PickerPanel, settings: NativeSettingsWindow) async {
+    private enum Fixture: String {
+        case library, none, missing, unreadable, blockedProfile
+    }
+
+    private enum Display: String {
+        case standard
+        case increaseContrast = "increase-contrast"
+        case rightToLeft = "right-to-left"
+    }
+
+    private var display: Display {
+        switch self {
+        case .settingsIncreaseContrast, .settingsGeneralIncreaseContrast: .increaseContrast
+        case .settingsRightToLeft: .rightToLeft
+        default: .standard
+        }
+    }
+
+    private enum Capture: String {
+        case rect, window
+    }
+
+    private var surface: Surface {
+        if settingsPane != nil { return .settings }
+        switch self {
+        case .choose, .practice, .permission, .permissionGuide: return .firstRun
+        default: return welcomeStep == nil ? .picker : .firstRun
+        }
+    }
+
+    /// The Welcome window's step a state shows.
+    private var welcomeStep: OnboardingStepId? {
+        switch self {
+        case .welcomeLibrary: .library
+        case .welcomePaste: .paste
+        case .welcomeShortcut: .shortcut
+        case .welcomeTry: .try
+        default: nil
+        }
+    }
+
+    private var fixture: Fixture {
+        switch self {
+        case .choose, .practice, .permission, .permissionGuide,
+             .welcomeLibrary, .welcomePaste, .welcomeShortcut, .welcomeTry: return .none
+        case .missingLibrary: return .missing
+        case .unreadableLibrary: return .unreadable
+        case .settingsEngineFailure: return .blockedProfile
+        default: return .library
+        }
+    }
+
+    private var capture: Capture { settingsPane == nil && welcomeStep == nil ? .rect : .window }
+
+    static let requested: ReviewState? = {
+        let arguments = CommandLine.arguments
+        // The app's existing review dispatch also serves the capture manifest.
+        if arguments.contains("--list-review-states") {
+            var counts: [Surface: Int] = [:]
+            for state in allCases {
+                let surface = state.surface
+                let label = surface.label
+                counts[surface, default: 0] += 1
+                let code = label.prefix + String(counts[surface, default: 0])
+                print([state.rawValue, surface.rawValue, state.fixture.rawValue,
+                       state.capture.rawValue, code, label.name, state.display.rawValue].joined(separator: "\t"))
+            }
+            exit(0)
+        }
+        return arguments.firstIndex(of: "--state").flatMap { index in
+            arguments.indices.contains(index + 1) ? ReviewState(rawValue: arguments[index + 1]) : nil
+        }
+    }()
+
+    private static let reloadCapture = AsyncStream<Void>.makeStream()
+
+    static func pickerOpen(using engine: EngineClient) -> ((PickerOpenRequest) async throws -> PickerOpenResult)? {
+        guard requested == .reloading else { return nil }
+        return { request in
+            let opened = try await engine.open(request)
+            if request.reload == true {
+                // The capture runner ends this process after taking the in-flight shot.
+                var capture = reloadCapture.stream.makeAsyncIterator()
+                _ = await capture.next()
+                try Task.checkCancellation()
+            }
+            return opened
+        }
+    }
+
+    private var settingsPane: SettingsPane? {
+        switch self {
+        case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
+             .settingsSearch: .general
+        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .appearance
+        case .settingsLibrary, .settingsLibraryLarger: .libraries
+        case .settingsUpdates, .settingsUpdatesReady: .updates
+        default: nil
+        }
+    }
+
+    /// An invented updater for the Updates review states: builds without Sparkle have none.
+    var updateStatus: UpdateStatus? {
+        let phase: UpdateStatus.Phase
+        switch self {
+        case .settingsUpdates: phase = .downloading(version: "0.5", fraction: 0.4)
+        case .settingsUpdatesReady: phase = .ready(version: "0.5")
+        default: return nil
+        }
+        return UpdateStatus(phase: phase, automatic: true, check: { false }, install: {}, restart: { false },
+                            canRestart: { true }, setAutomatic: { _ in })
+    }
+
+    private var largerSettings: Bool {
+        switch self {
+        case .settingsGeneralLarger, .settingsAppearanceLarger, .settingsLibraryLarger: true
+        default: false
+        }
+    }
+
+    func run(panel: PickerPanel, settings: NativeSettingsWindow, welcome: () -> WelcomeWindow) async {
+        trace("start")
         // Every shot on the built-in display, at its 2x scale.
         let screen = NSScreen.screens.first { screen in
             (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID)
                 .map { CGDisplayIsBuiltin($0) != 0 } ?? false
         } ?? NSScreen.main
-        switch self {
-        case .settingsGeneral, .settingsAppearance, .settingsLibrary:
+        if self == .permissionGuide {
+            Self.guide = PermissionGuide()
+            let guide = Self.guide!.showForReview()
+            backdrop(behind: guide)
+            await waitFor("the guide on screen") { guide.isVisible && guide.occlusionState.contains(.visible) }
+            try? await Task.sleep(for: .milliseconds(400))
+            if let area = area(of: [guide]) { report(area) }
+            return
+        }
+        if self == .permission {
+            let alert = PermissionHelper.shared.showForReview()
+            backdrop(behind: alert)
+            // AppKit draws the alert in a window server window of its own, so find it there.
+            var previous: CGRect?
+            var shown: CGRect?
+            await waitFor("the alert on screen") {
+                let pid = ProcessInfo.processInfo.processIdentifier
+                let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+                let frame = list.first { entry in
+                    entry[kCGWindowOwnerPID as String] as? Int32 == pid
+                        && entry[kCGWindowLayer as String] as? Int == Int(NSWindow.Level.modalPanel.rawValue)
+                }.flatMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
+                defer { previous = frame }
+                guard let frame, frame == previous else { return false }
+                shown = frame
+                return true
+            }
+            if let shown {
+                let area = shown.insetBy(dx: -24, dy: -24)
+                report("rect \(Int(area.minX)),\(Int(area.minY)),\(Int(area.width)),\(Int(area.height))")
+            }
+            return
+        }
+        if let welcomeStep {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
-            settings.show(self == .settingsGeneral ? .general : self == .settingsAppearance ? .appearance : .library)
-            if let window = settings.window, let area = screen?.visibleFrame {
+            let welcome = welcome()
+            welcome.showWindow(nil)
+            welcome.progress.index = welcome.progress.steps.firstIndex { $0.id == welcomeStep } ?? 0
+            guard let window = welcome.window else { return }
+            if let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
                                               y: area.midY - window.frame.height / 2))
             }
-            await pause(900)
-            guard let window = settings.window else { return }
+            await waitFor("the Welcome window to load", timeout: .seconds(30)) { welcome.loadForReview() }
+            _ = await readyWindows { [window] }
             report("\(window.windowNumber)")
             return
-        default: break
+        }
+        if let settingsPane {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            settings.show(settingsPane)
+            guard let window = settings.window else { return }
+            if let area = screen?.visibleFrame {
+                window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
+                                              y: area.midY - window.frame.height / 2))
+            }
+            if display == .increaseContrast, !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+                trace("Increase Contrast is off")
+                exit(1)
+            }
+            if display == .rightToLeft, window.contentView?.userInterfaceLayoutDirection != .rightToLeft {
+                trace("right-to-left layout is off")
+                exit(1)
+            }
+            if self == .settingsEngineFailure {
+                await waitFor("the Settings read to fail") { settings.reviewReadFailed }
+            } else {
+                await waitFor("Settings to load", timeout: .seconds(30)) { settings.loadForReview() }
+            }
+            if largerSettings {
+                guard ProcessInfo.processInfo.environment["IBIS_CONFIG_DIR"]?.hasPrefix("/") == true else {
+                    trace("Larger Text capture requires an isolated settings directory")
+                    exit(1)
+                }
+                settings.useLargerTextForReview()
+                await waitFor("Larger Text to apply", timeout: .seconds(30)) { settings.reviewTextSize == true }
+            }
+            if self == .settingsSearch {
+                // A query that finds rows on more than one pane.
+                settings.searchForReview("paste")
+                await waitFor("search results") { !settings.reviewMatches.isEmpty }
+            }
+            _ = await readyWindows { [window] }
+            report("\(window.windowNumber)")
+            return
         }
         let store = panel.store
-        trace("start")
         // An invented app to paste into, never the one in front.
         let id = self == .copyReason ? "com.apple.Preview" : "com.apple.TextEdit"
         let name = self == .copyReason ? "Preview" : "TextEdit"
         let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
-        store.pinnedDestination = (name, app.map { NSWorkspace.shared.icon(forFile: $0.path) },
-                                   self == .copyReason ? IbisCopyOnly : IbisPasted)
+        let decision = switch self {
+        case .copyReason: IbisCopyOnly
+        case .refusedPaste: IbisSecureField
+        default: IbisPasted
+        }
+        store.pinnedDestination = (name, app.map { NSWorkspace.shared.icon(forFile: $0.path) }, decision)
         panel.pinned = (id, name, screen)
+        // Keep the captured panel open if another app becomes active.
+        panel.choosingLibrary = true
         panel.summon()
         backdrop(behind: panel)
         await settle(store)
         // The same format in every shot, whichever app is in front.
-        if self != .choose { store.useFormatOnce("apa") }
+        if store.libraryReady { store.useFormatOnce("apa") }
         switch self {
         case .results: store.type("invented")
-        case .search, .copyReason: store.type("shore")
-        case .noMatches: store.type("zzqxv")
-        case .larger: store.changeSize(50); store.type("shore")
+        case .search, .copyReason, .refusedPaste: store.type("shore")
+        case .noticeOffer:
+            store.type("shore")
+            store.offerNotices([.openAtLogin], completedDeliveries: 3)
+        case .reloading: store.type("shore")
+        case .noMatches:
+            store.type("shore")
+            await settle(store)
+            await waitFor("search results to lay out") { resultsFit(panel) && store.anchors[.results] != nil }
+            let priorHeight = store.anchors[.results]?.height
+            store.type("zzqxv")
+            await settle(store)
+            await waitFor("results height and footer after no matches") {
+                guard let priorHeight, let emptyHeight = store.anchors[.results]?.height else { return false }
+                return store.screen?.empty?.kind == .noMatches && abs(priorHeight - emptyHeight) <= 0.5
+                    && store.anchors[.delivery] != nil
+            }
+        case .practice:
+            store.startReviewPractice()
+            await settle(store)
+            store.type("lantern")
+            await settle(store)
+            guard store.practiceResult?.preview != nil else { trace("practice preview missing"); return }
+        case .missingLibrary:
+            guard store.screen?.empty?.kind == .missing else { trace("missing library state absent"); return }
+        case .unreadableLibrary:
+            guard store.screen?.empty?.kind == .unreadable else { trace("unreadable library state absent"); return }
+        case .larger: store.changeSize(50); store.type("invented"); store.showNumbers(true)
         case .draft, .details:
             store.type("shore")
             await settle(store)
@@ -90,11 +344,36 @@ enum ReviewState: String, CaseIterable {
         default: break
         }
         await settle(store)
-        await pause(500)
+        await waitFor("picker layout") { resultsFit(panel) }
+        if self == .reloading {
+            await waitFor("focused footer") {
+                panel.keyboardFocus?.wrappedValue = .format
+                return panel.keyboardFocus?.wrappedValue == .format && store.searchField?.hasFocus == false
+            }
+            let height = panel.frame.height
+            store.reload()
+            await waitFor("the reloading footer") {
+                store.isOpening && store.anchors[.delivery] != nil
+                    && panel.keyboardFocus?.wrappedValue == .format && panel.frame.height == height
+            }
+        }
         guard columnsLineUp(store) else { exit(1) }
-        report(area(of: NSApp.windows.filter {
-            $0.isVisible && $0.level >= .floating && $0 !== Self.backdropWindow && !$0.className.contains("StatusBar")
-        }))
+        if self == .larger, store.resultsLayout.maximumOffset > 0, !(await checkArrowReveal(panel)) { exit(1) }
+        if self == .refusedPaste, store.engineNotice?.kind != .copy {
+            trace("paste refusal notice missing")
+            return
+        }
+        let windows = await readyWindows {
+            let windows = NSApp.windows.filter {
+                $0.isVisible && $0.level >= .floating && !$0.className.contains("StatusBar")
+            }
+            guard windows.contains(panel) else { return [] }
+            if self == .peek, !windows.contains(where: { $0 is PeekPanel }) { return [] }
+            if self == .details, !windows.contains(where: { $0 !== panel }) { return [] }
+            return windows
+        }
+        guard let place = area(of: windows) else { return }
+        report(place)
     }
 
     /// An invented shoreline behind the picker, so a shot shows the glass over
@@ -121,9 +400,11 @@ enum ReviewState: String, CaseIterable {
     }
 
     private static var backdropWindow: NSWindow?
+    private static var guide: PermissionGuide?
 
     /// The windows' union in screen points from the top left, as `screencapture -R` takes it.
-    private func area(of windows: [NSWindow]) -> String {
+    private func area(of windows: [NSWindow]) -> String? {
+        guard !windows.isEmpty else { return nil }
         let union = windows.map(\.frame).reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -24, dy: -24)
         let top = NSScreen.screens.first?.frame.maxY ?? union.maxY
         return "rect \(Int(union.minX)),\(Int(top - union.maxY)),\(Int(union.width)),\(Int(union.height))"
@@ -135,18 +416,106 @@ enum ReviewState: String, CaseIterable {
         fflush(stdout)
     }
 
-    /// Waits up to 15 s for the engine to catch up, and says so when it never does.
     private func settle(_ store: PickerStore) async {
-        await pause(150)
-        for _ in 0..<300 {
-            if store.settled && !store.isChangingFormat {
-                trace("settled")
-                return
+        await waitFor("the picker engine") {
+            if !store.isOpening, let problem = store.clientProblem {
+                trace(problem)
+                exit(1)
             }
-            await pause(50)
+            return store.settled && !store.isChangingFormat
         }
-        trace("settle timeout")
-        FileHandle.standardError.write(Data("settle timeout \(rawValue)\n".utf8))
+        trace("settled")
+    }
+
+    private func waitFor(_ step: String, timeout: Duration = .seconds(15), _ condition: () -> Bool) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        repeat {
+            if condition() { return }
+            try? await Task.sleep(for: .milliseconds(25))
+        } while clock.now < deadline
+        trace("timeout waiting for \(step)")
+        exit(1)
+    }
+
+    /// Wait for layout and for the WindowServer to show the same opaque,
+    /// positioned windows on successive samples. Glass needs its backdrop too.
+    private func readyWindows(_ select: () -> [NSWindow]) async -> [NSWindow] {
+        var ready: [NSWindow] = []
+        var previous: [Int: CGRect] = [:]
+        await waitFor("visible review windows") {
+            let windows = select()
+            var visible = windows
+            if let backdrop = Self.backdropWindow { visible.append(backdrop) }
+            for window in visible {
+                window.contentView?.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+            }
+            CATransaction.flush()
+            let onScreen = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
+            let ids = Set(visible.map(\.windowNumber))
+            var frames: [Int: CGRect] = [:]
+            for entry in onScreen ?? [] {
+                guard let id = entry[kCGWindowNumber as String] as? Int, ids.contains(id),
+                      let alpha = entry[kCGWindowAlpha as String] as? Double, alpha >= 0.99,
+                      let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
+                      let frame = CGRect(dictionaryRepresentation: bounds), !frame.isEmpty else { continue }
+                frames[id] = frame
+            }
+            defer { previous = frames }
+            guard !windows.isEmpty, frames.count == visible.count, frames == previous else { return false }
+            ready = windows
+            return true
+        }
+        return ready
+    }
+
+    /// A dense fixture in the larger-text shot must visibly reveal both ends.
+    private func checkArrowReveal(_ panel: PickerPanel) async -> Bool {
+        let store = panel.store
+        guard let first = store.rows.first?.id, let last = store.rows.last?.id else { return false }
+        panel.focusSearch()
+        for (item, arrow, key) in [(last, "\u{f701}", UInt16(125)), (first, "\u{f700}", UInt16(126))] {
+            for _ in store.rows.dropFirst() {
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                   windowNumber: panel.windowNumber, context: nil, characters: arrow,
+                                                   charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: key)
+                else { return false }
+                panel.sendEvent(event)
+            }
+            await settle(store)
+            await waitFor("arrow to reveal \(item.key)") {
+                let layout = store.resultsLayout
+                guard store.highlight == item, store.revealRequest == nil, layout.visibleRows.contains(item),
+                      let clip = store.anchors[.results], let row = store.anchors[.selectedRow],
+                      row.minY >= clip.minY - 0.5, row.maxY <= clip.maxY + 0.5 else { return false }
+                trace("arrow revealed \(item.key), offset \(layout.offset), row \(row.minY)...\(row.maxY) in \(clip.minY)...\(clip.maxY)")
+                return true
+            }
+        }
+        return panel.searchField?.hasFocus == true
+    }
+
+    /// Compare the planned viewport with the drawn controls on a real display.
+    private func resultsFit(_ panel: PickerPanel) -> Bool {
+        let store = panel.store
+        guard store.showsList else { return true }
+        let bounds = CGRect(origin: .zero, size: panel.frame.size).insetBy(dx: -0.5, dy: -0.5)
+        let expected = store.resultsLayout.viewport
+        let anchors = store.anchors
+        let controls: [PickerStore.Anchor] = store.showsFooter ? [.query, .format, .delivery, .actions] : [.query]
+        guard let results = anchors[.results], abs(results.minY - expected.minY) <= 0.5,
+              abs(results.height - expected.height) <= 0.5,
+              controls.allSatisfy({ anchors[$0].map { bounds.contains($0) } == true }) else {
+            return false
+        }
+        if store.hasNotice {
+            guard let status = anchors[.status], let delivery = anchors[.delivery],
+                  results.maxY <= status.minY + 0.5, status.maxY <= delivery.minY + 0.5 else {
+                return false
+            }
+        }
+        return true
     }
 
     /// The grid holds when the search glyph sits centred over the first row's
@@ -175,6 +544,4 @@ enum ReviewState: String, CaseIterable {
     }
 
     private static let launched = Date()
-
-    private func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
 }

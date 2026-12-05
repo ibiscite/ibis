@@ -55,6 +55,7 @@ mod service;
 pub use catalog::{Curated, LocaleEntry, Release, StyleEntry, StylePage, curated, files, styles};
 use ibis_core::citable::FieldProjection;
 use ibis_core::contract::{CitationForm, CitationRequest, CitationResult, OutputSpec, Snapshot};
+pub use input::CitationRepresentations;
 pub use service::{CancellationToken, FormatTask};
 use std::sync::Arc;
 use std::time::Duration;
@@ -144,6 +145,17 @@ pub const STYLES: [(&str, &str); 5] = [
     ("modern-language-association", "MLA (9th edition)"),
 ];
 
+/// One citation of a document, as Zotero keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Cluster {
+    /// The indices of the request's items it cites.
+    pub items: Vec<usize>,
+    /// The note it is in, 0 in the text: Zotero's `noteIndex`.
+    pub note: u32,
+    /// Its items stay in the order given rather than the style's.
+    pub unsorted: bool,
+}
+
 /// The forms one reference can be cited in with the style `id`.
 pub fn style_forms(id: &str) -> Result<Vec<CitationForm>, FormatError> {
     input::style_forms(id)
@@ -191,6 +203,7 @@ impl Formatter {
         request: CitationRequest,
         output: &ResolvedOutput,
         project_fields: FieldProjection,
+        representations: CitationRepresentations,
     ) -> Result<FormatTask, FormatError> {
         self.service.submit(input::prepare_resolved(
             &snapshot,
@@ -198,23 +211,22 @@ impl Formatter {
             self.service.limits(),
             output,
             project_fields,
+            representations,
         )?)
     }
     pub fn submit(&self, snapshot: Arc<Snapshot>, request: CitationRequest) -> Result<FormatTask, FormatError> {
         self.service
             .submit(input::prepare(&snapshot, &request, self.service.limits())?)
     }
-    /// One document's citations as one sequence, with its reference list
-    /// (`ibis format`). `clusters` hold the indices of `request.items` each
-    /// citation cites, in document order; every item is in exactly one.
-    /// Note styles are refused: their citations belong in footnotes.
+    /// One document's citations as one sequence, with its reference list:
+    /// `clusters` in document order, every item of `request` in exactly one.
     /// The returned task shares the citation scheduler's cancellation and limits.
     pub fn submit_document(
         &self,
         snapshot: &Snapshot,
         request: &CitationRequest,
         output: &ResolvedOutput,
-        clusters: &[Vec<usize>],
+        clusters: &[Cluster],
     ) -> Result<FormatTask, FormatError> {
         let prepared = input::prepare_document(snapshot, request, self.service.limits(), output, clusters)?;
         self.service.submit(prepared)

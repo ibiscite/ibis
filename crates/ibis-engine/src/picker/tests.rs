@@ -12,7 +12,15 @@ pub(super) fn library(records: Vec<serde_json::Value>) -> (tempfile::TempDir, En
 }
 
 fn find(engine: &Engine, query: &str, recent: &[ItemRef], language: Language) -> PickerSearchResult {
-    search(engine, query, recent, language, &Cancellation::default()).unwrap()
+    search(
+        engine,
+        query,
+        recent,
+        language,
+        RowDetails::default(),
+        &Cancellation::default(),
+    )
+    .unwrap()
 }
 
 pub(super) fn scope(format: &str) -> PickerFormatScope {
@@ -27,9 +35,28 @@ pub(super) fn scope(format: &str) -> PickerFormatScope {
     }
 }
 
+pub(super) fn ready_library() -> PickerOpening {
+    PickerOpening {
+        library: Some(PickerLibrary {
+            name: "references.bib".into(),
+            kind: LibraryKind::File,
+            condition: PickerLibraryCondition::Ready,
+            file: None,
+        }),
+        ..PickerOpening::default()
+    }
+}
+
 pub(super) fn session(engine: &Engine, format: &str) -> PickerSession {
     let mut session = PickerSession::default();
-    session.open(engine, true, scope(format), Vec::new(), Language::English, None);
+    session.open(
+        engine,
+        ready_library(),
+        scope(format),
+        Vec::new(),
+        Language::English,
+        None,
+    );
     session
 }
 
@@ -44,6 +71,184 @@ pub(super) fn two_books() -> (tempfile::TempDir, Engine) {
         json!({"id":"fen", "citation-key":"fen2023", "title":"Invented bridges", "type":"book",
             "author":[{"family":"Fen","given":"Tavi"}], "issued":{"date-parts":[[2023]]}}),
     ])
+}
+
+#[test]
+fn undoing_removed_reference_preserves_newer_locator_edits() {
+    let (_dir, engine) = two_books();
+    for remove in ["remove", "toggle"] {
+        let mut picker = session(&engine, "pandoc");
+        let mut add = |query| {
+            act(&mut picker, &engine, json!({"intent":"type","query":query}));
+            act(&mut picker, &engine, json!({"intent":"add"})).citation
+        };
+        let first = add("lanterns")[0].row.id.clone();
+        let second = add("bridges")[1].row.id.clone();
+        let mut page = |item: &ItemRef, number, prefix| {
+            act(
+                &mut picker,
+                &engine,
+                json!({"intent":"details","item":item,"details":{
+                    "locator":{"term":"page","value":number}, "prefix":prefix,
+                }}),
+            )
+        };
+        let first_details = page(&first, "3", "see").citation[0].details.clone();
+        page(&second, "12", "before");
+        let removed = act(&mut picker, &engine, json!({"intent":remove,"item":first}));
+        assert_eq!(removed.citation.len(), 1);
+        assert!(removed.can_undo);
+        assert!(matches!(removed.notice.unwrap().kind, PickerNoticeKind::Removal));
+        let edited = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"details","item":second,"details":{
+                "locator":{"term":"page","value":"28"}, "prefix":"compare",
+            }}),
+        );
+        assert!(matches!(edited.notice.unwrap().kind, PickerNoticeKind::Removal));
+        let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+        assert!(restored.notice.is_none());
+        assert_eq!(restored.citation.len(), 2);
+        assert_eq!(restored.citation[0].row.id, first);
+        assert_eq!(restored.citation[0].details, first_details);
+        assert_eq!(restored.citation[1].row.id, second);
+        assert_eq!(restored.citation[1].details, edited.citation[0].details);
+        assert!(!restored.can_undo);
+        assert_eq!(
+            restored.preview.unwrap().text,
+            "[see @vale2024, p. 3; compare @fen2023, p. 28]"
+        );
+    }
+}
+
+#[test]
+fn undoing_removed_reference_respects_current_format() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let item = added.citation[0].row.id.clone();
+    let detailed = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","item":item,"details":{"form":"year-only"}}),
+    );
+    assert_eq!(detailed.citation[0].details.form, Some(CitationForm::YearOnly));
+    act(&mut picker, &engine, json!({"intent":"remove","item":item}));
+    act(&mut picker, &engine, json!({"intent":"use-format","id":"keys"}));
+    let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(restored.citation[0].row.id, item);
+    assert_eq!(restored.citation[0].details.form, None);
+    assert_eq!(restored.preview.unwrap().text, "vale2024");
+}
+
+#[test]
+fn undoing_reorder_respects_current_format() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let item = added.citation[0].row.id.clone();
+    act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let detailed = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","item":item,"details":{"form":"year-only"}}),
+    );
+    assert_eq!(detailed.citation[0].details.form, Some(CitationForm::YearOnly));
+    let reordered = act(&mut picker, &engine, json!({"intent":"reorder","item":item,"step":1}));
+    assert_eq!(reordered.citation[1].row.id, item);
+    act(&mut picker, &engine, json!({"intent":"use-format","id":"keys"}));
+    let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(restored.citation[0].row.id, item);
+    assert_eq!(restored.citation[0].details.form, None);
+    assert!(!restored.can_undo);
+    let preview = restored.preview.unwrap();
+    assert_eq!(preview.text, "vale2024, fen2023");
+    assert!(preview.problem.is_none());
+}
+
+#[test]
+fn undoing_removed_reference_retires_its_notice_when_replaced() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let removed = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"remove","item":added.citation[0].row.id}),
+    );
+    // Undo is the notice's own button, so a long name never pushes it out of view.
+    let notice = removed.notice.unwrap();
+    assert!(matches!(notice.kind, PickerNoticeKind::Removal));
+    assert_eq!(notice.command, Some(PickerActionId::Undo));
+    assert_eq!(notice.action_label.as_deref(), Some("Undo"));
+    assert!(
+        !notice.text.contains("Undo") && !notice.text.contains('⌘'),
+        "{}",
+        notice.text
+    );
+    act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
+    let bridge = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(bridge.notice.is_none());
+    assert!(bridge.can_undo);
+    let reverted = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert!(reverted.citation.is_empty());
+    assert!(!reverted.can_undo);
+}
+
+#[test]
+fn only_the_cited_file_can_withhold_picker_delivery() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("lantern.bib");
+    let b = dir.path().join("bridge.bib");
+    std::fs::write(
+        &a,
+        "@book{lantern,title={Imaginary Lantern},author={Vale, Ada},year={2026}}",
+    )
+    .unwrap();
+    std::fs::write(&b, "@book{bridge,title={Invented Bridge},author={Fen, Jo},year={2025}}").unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    for path in [&a, &b] {
+        engine.open_file_id(path, &Cancellation::default()).unwrap();
+    }
+    let settings = dir.path().join("settings.json");
+    let mut picker = session(&engine, "apa");
+    let request = |preview: PickerPreviewResult| PickerDeliverRequest {
+        ticket: preview.ticket,
+        content_hash: preview.content_hash,
+        paste: false,
+        delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+    };
+    let old = act(&mut picker, &engine, json!({"intent":"type","query":"bridge"}));
+    assert_eq!(old.preview.as_ref().unwrap().text, "(Fen, 2025)");
+    std::fs::remove_file(&b).unwrap();
+    let denied = deliver(
+        &engine,
+        &settings,
+        request(old.preview.unwrap()),
+        false,
+        None,
+        |_| true,
+        |_| panic!("missing file must withhold the grant"),
+    );
+    assert_eq!(denied.unwrap_err(), SessionError::SnapshotChanged);
+
+    let current = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
+    let (text, _) = deliver(
+        &engine,
+        &settings,
+        request(current.preview.unwrap()),
+        false,
+        None,
+        |_| true,
+        |grant| grant.text,
+    )
+    .unwrap();
+    assert_eq!(text, "(Vale, 2026)");
 }
 
 #[test]
@@ -76,14 +281,165 @@ fn sections_count_the_untruncated_search_and_fill_recent_sections() {
             "Vale",
         ]
     );
-    let recents = find(&engine, "", std::slice::from_ref(&selected.id), Language::German);
+    let recents = find(&engine, "", std::slice::from_ref(&selected.id), Language::English);
     assert_eq!(recents.count_label, None);
     assert_eq!(recents.sections[0].kind, PickerSectionKind::CitedHere);
     assert_eq!(recents.sections[0].rows[0].id, selected.id);
     assert_eq!(recents.sections[1].kind, PickerSectionKind::RecentlyAdded);
     assert_eq!(recents.sections[1].rows.len(), 12);
     assert!(recents.sections[1].rows.iter().all(|row| row.id != selected.id));
-    assert_ne!(recents.sections[0].rows[0].full_byline, selected.full_byline);
+    assert_eq!(recents.sections[0].rows[0].full_byline, selected.full_byline);
+}
+
+#[test]
+fn picker_projects_journal_and_web_details_from_a_ris_library() {
+    let engine = Engine::new().unwrap().without_file_watches();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/ris/picker-row-metadata.ris");
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let inspect = |query| find(&engine, query, &[], Language::English).sections[0].rows[0].clone();
+
+    let article = inspect("lantern survey");
+    assert_eq!(article.journal.as_deref(), Some("Journal of Imaginary Quays"));
+    assert_eq!(article.date_text.as_deref(), Some("2024"));
+    assert_eq!(article.bylines[0], "Mira Vale · Journal of Imaginary Quays 12(3)");
+    assert_eq!(
+        article.full_byline,
+        "Mira Vale · 2024 · Journal of Imaginary Quays 12(3)"
+    );
+
+    let published = inspect("tide calendar");
+    assert_eq!(published.year.as_deref(), Some("2025"));
+    assert_eq!(published.date_text.as_deref(), Some("2025-02-19"));
+    assert_eq!(
+        published.bylines,
+        [
+            "Imaginary Harbour Observatory · harbour.example.org",
+            "Imaginary Harbour Observatory"
+        ]
+    );
+    assert_eq!(
+        published.full_byline,
+        "Imaginary Harbour Observatory · 2025-02-19 · harbour.example.org"
+    );
+
+    let accessed = inspect("tide report");
+    assert!(accessed.year.is_none());
+    assert!(accessed.journal.is_none());
+    assert_eq!(accessed.date_text.as_deref(), Some("read 2025-03-04"));
+    assert_eq!(accessed.bylines[0], "Tavi Fen · tides.example.org");
+    assert_eq!(accessed.full_byline, "Tavi Fen · read 2025-03-04 · tides.example.org");
+
+    let missing = inspect("untimed notice");
+    assert!(missing.date_text.is_none());
+    assert!(missing.journal.is_none());
+    assert!(missing.full_byline.is_empty() && missing.bylines.is_empty());
+
+    let book = inspect("bridge book");
+    assert_eq!(book.bylines[0], "Ada Linn · Invented Society Press");
+    assert_eq!(book.date_text.as_deref(), Some("2021"));
+}
+
+#[test]
+fn row_details_hide_only_the_shown_lines() {
+    let engine = Engine::new().unwrap().without_file_watches();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/ris/picker-row-metadata.ris");
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let inspect = |query, details| {
+        search(
+            &engine,
+            query,
+            &[],
+            Language::English,
+            details,
+            &Cancellation::default(),
+        )
+        .unwrap()
+        .sections[0]
+            .rows[0]
+            .clone()
+    };
+    let shown = |authors, year, venue| RowDetails { authors, year, venue };
+
+    let article = inspect("lantern survey", shown(false, true, true));
+    assert_eq!(article.bylines[0], "Journal of Imaginary Quays 12(3)");
+    assert_eq!(article.full_byline, "2024 · Journal of Imaginary Quays 12(3)");
+    // Peek, search and screen readers keep every fact.
+    assert_eq!(article.authors, ["Mira Vale"]);
+    let article = inspect("lantern survey", shown(true, false, true));
+    assert!(article.date_text.is_none());
+    assert_eq!(article.year.as_deref(), Some("2024"));
+    assert_eq!(article.full_byline, "Mira Vale · Journal of Imaginary Quays 12(3)");
+    let article = inspect("lantern survey", shown(true, true, false));
+    assert_eq!(article.bylines, ["Mira Vale", "Vale"]);
+    assert_eq!(article.journal.as_deref(), Some("Journal of Imaginary Quays"));
+
+    // A web page's site is its venue, so without venues its authors show.
+    let page = inspect("tide report", shown(true, true, false));
+    assert_eq!(page.bylines[0], "Tavi Fen");
+    let page = inspect("tide calendar", shown(true, true, false));
+    assert!(
+        page.bylines.iter().all(|line| !line.contains("harbour.example.org")),
+        "{:?}",
+        page.bylines
+    );
+
+    for query in ["lantern survey", "tide calendar", "tide report", "bridge book"] {
+        let bare = inspect(query, shown(false, false, false));
+        assert!(
+            bare.full_byline.is_empty() && bare.bylines.is_empty(),
+            "{query}: {:?}",
+            bare.bylines
+        );
+        assert!(bare.date_text.is_none(), "{query}");
+    }
+}
+
+#[test]
+fn picker_keeps_only_the_publication_details_given_by_csl() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"article", "title":"Invented issue only", "type":"article-journal",
+            "issue":3, "publisher":"Fictional Press"}),
+        json!({"id":"page", "title":"Invented monthly bulletin", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]]}, "accessed":{"date-parts":[[2025,4,1]]}}),
+        json!({"id":"accessed", "title":"Invented annual report page", "type":"webpage",
+            "accessed":{"date-parts":[[2025]]}}),
+    ]);
+    let inspect = |query| find(&engine, query, &[], Language::English).sections[0].rows[0].clone();
+    let article = inspect("issue only");
+    assert_eq!(article.bylines, ["(3)"]);
+    assert!(article.journal.is_none() && article.date_text.is_none());
+    assert_eq!(inspect("monthly bulletin").date_text.as_deref(), Some("2025-03"));
+    assert_eq!(inspect("annual report").date_text.as_deref(), Some("read 2025"));
+}
+
+#[test]
+fn picker_web_date_gives_raw_precedence_over_a_conflicting_literal() {
+    let (_dir, engine) = library(vec![json!({
+        "id":"invented", "title":"Invented lantern calendar", "type":"webpage",
+        "issued":{"raw":"2025-03-04", "literal":"1998"}
+    })]);
+    let result = find(&engine, "lantern calendar", &[], Language::English);
+    let row = &result.sections[0].rows[0];
+    assert_eq!(row.year.as_deref(), Some("2025"));
+    assert_eq!(row.date_text.as_deref(), Some("2025-03-04"));
+    assert_eq!(row.full_byline, "2025-03-04");
+}
+
+#[test]
+fn picker_web_date_keeps_numeric_and_string_circa_flags() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"numeric", "title":"Invented numeric flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":1}}),
+        json!({"id":"string", "title":"Invented string flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":"1"}}),
+        json!({"id":"exact", "title":"Invented exact flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":0}}),
+    ]);
+    let dates = ["numeric flag", "string flag", "exact flag"].map(|query| {
+        let result = find(&engine, query, &[], Language::English);
+        result.sections[0].rows[0].date_text.clone().unwrap()
+    });
+    assert_eq!(dates, ["~2025-03", "~2025-03", "2025-03"]);
 }
 
 #[test]
@@ -105,7 +461,6 @@ fn search_explains_unexpected_matches_without_labelling_ordinary_rows() {
         reasons("peregrinations", Language::English),
         ["Matched in the abstract"]
     );
-    assert_eq!(reasons("peregrinations", Language::German), ["Treffer im Abstract"]);
     assert_eq!(reasons("lantrns", Language::English), ["Spelling match"]);
     assert_eq!(
         reasons("pernoctation unobtainium", Language::English),
@@ -167,16 +522,6 @@ fn typed_references_read_as_the_citation_that_will_be_delivered() {
             .collect::<String>(),
         preview.text
     );
-    let german = {
-        let mut picker = PickerSession::default();
-        picker.open(&engine, true, scope("apa"), Vec::new(), Language::German, None);
-        act(
-            &mut picker,
-            &engine,
-            json!({"intent":"type","query":"vale Seite12; fen Kapitel3"}),
-        )
-    };
-    assert!(german.citation.iter().all(|entry| entry.details.locator.is_some()));
     // A signal is read only before more words; a plain title search is left alone.
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"see vale"}));
     assert_eq!(state.citation[0].details.prefix.as_deref(), Some("see"));
@@ -226,7 +571,14 @@ fn tab_adds_and_the_citation_keeps_its_own_order_with_undo() {
     assert!(state.revision > first);
     picker.delivered();
     let resume = picker.take_resume(false);
-    let state = picker.open(&engine, true, scope("apa"), Vec::new(), Language::English, resume);
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        resume,
+    );
     assert!(state.citation.len() <= 1 && state.citation.iter().all(|entry| !entry.added));
 }
 
@@ -290,7 +642,7 @@ fn ids(engine: &Engine) -> (ItemRef, ItemRef) {
 
 fn with_recent(engine: &Engine, recent: Vec<ItemRef>) -> PickerSession {
     let mut session = PickerSession::default();
-    session.open(engine, true, scope("apa"), recent, Language::English, None);
+    session.open(engine, ready_library(), scope("apa"), recent, Language::English, None);
     session
 }
 
@@ -310,6 +662,74 @@ fn a_trailing_semicolon_cites_only_what_was_typed() {
     let state = act(&mut picker, &engine, json!({"intent":"add"}));
     let added: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
     assert_eq!(added, [vale], "Tab adds what was typed, not the recent row beside it");
+}
+
+/// An early Return may deliver only a citation the person could expect.
+#[test]
+fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"vale", "citation-key":"vale2024", "title":"Imaginary lanterns", "type":"book",
+            "author":[{"family":"Vale"}], "issued":{"date-parts":[[2024]]}}),
+        json!({"id":"fen", "citation-key":"fen2024", "title":"Imaginary bridges", "type":"book",
+            "author":[{"family":"Fen"}], "issued":{"date-parts":[[2024]]}}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let decided = |state: &PickerState| {
+        assert_eq!(state.citation.len(), 1, "the highlighted row is cited");
+        state.citation_decided
+    };
+    for (query, expected, case) in [
+        ("lanterns", true, "a best match"),
+        ("imaginary", false, "a tie"),
+        ("lanterms", false, "a typo match"),
+        ("lanterns zzqxv", false, "a closest match"),
+    ] {
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert_eq!(decided(&state), expected, "{case}");
+    }
+
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
+    let second = state.sections[0].rows[1].id.clone();
+    let state = act(&mut picker, &engine, json!({"intent":"move","step":1}));
+    assert_eq!(state.highlight.as_ref(), Some(&second));
+    assert!(decided(&state), "the person moved the highlight");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary "}));
+    assert!(decided(&state), "a chosen row stays chosen while it is listed");
+    let first = state.sections[0].rows[0].id.clone();
+    let state = act(&mut picker, &engine, json!({"intent":"highlight","item":first}));
+    assert!(decided(&state), "the person picked the first row");
+
+    let bridges = state.sections[0]
+        .rows
+        .iter()
+        .find(|row| row.title == "Imaginary bridges");
+    let bridges = bridges.unwrap().id.clone();
+    act(&mut picker, &engine, json!({"intent":"highlight","item":bridges}));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterms"}));
+    assert_ne!(state.highlight.as_ref(), Some(&bridges), "the chosen row dropped out");
+    assert!(!decided(&state), "and the row in its place was not chosen");
+
+    let mut picker = with_recent(&engine, vec![bridges.clone()]);
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let state = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert_eq!(state.highlight.as_ref(), Some(&bridges), "a recent row is highlighted");
+    assert!(state.citation.iter().all(|entry| entry.added));
+    assert!(decided(&state), "an added citation cites no guessed row");
+}
+
+#[test]
+fn removing_the_highlight_clears_the_choice_kept_for_resume() {
+    let (_dir, engine) = two_books();
+    let (vale, _) = ids(&engine);
+    let mut picker = with_recent(&engine, vec![vale.clone()]);
+    let state = act(&mut picker, &engine, json!({"intent":"highlight","item":vale}));
+    assert_eq!(state.highlight.as_ref(), Some(&vale));
+    assert_eq!(picker.take_resume(true).unwrap().chosen.as_ref(), Some(&vale));
+
+    act(&mut picker, &engine, json!({"intent":"remove","item":vale}));
+    let resume = picker.take_resume(true).unwrap();
+    assert!(resume.highlight.is_none());
+    assert!(resume.chosen.is_none());
 }
 
 #[test]
@@ -378,7 +798,21 @@ fn a_pasted_list_cites_every_key_in_order() {
         json!({"intent":"type","query":"fen2023, vale2024"}),
     );
     let cited: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
-    assert_eq!(cited, [fen, vale]);
+    assert_eq!(cited, [fen.clone(), vale.clone()]);
+    // Keys separated only by spaces are a list too, when every word is a key.
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"vale2024 fen2023"}),
+    );
+    let cited: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
+    assert_eq!(cited, [vale, fen]);
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"vale2024 harbour"}),
+    );
+    assert!(state.citation.len() < 2, "a word that is not a key keeps the search");
     let state = act(
         &mut picker,
         &engine,
@@ -386,4 +820,387 @@ fn a_pasted_list_cites_every_key_in_order() {
     );
     assert!(state.preview.is_none(), "a missing key is never dropped silently");
     assert!(!state.status.is_empty());
+}
+
+#[test]
+fn picker_screen_distinguishes_an_empty_library_from_first_run() {
+    let (_dir, engine) = library(Vec::new());
+    let mut picker = PickerSession::default();
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        None,
+    );
+    let empty = state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::NewLibrary));
+    assert!(empty.title.starts_with("No references in"), "an empty library says so");
+    assert!(!empty.return_runs_primary);
+
+    let state = picker.open(
+        &engine,
+        PickerOpening::default(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        None,
+    );
+    let empty = state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::Choose));
+    assert!(empty.return_runs_primary);
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::ChooseLibrary));
+
+    let practice = act(
+        &mut picker,
+        &engine,
+        json!({
+            "intent":"presentation",
+            "presentation": {"zotero_presence":"absent"}
+        }),
+    );
+    let empty = practice.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::PracticeOffer));
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::Practice));
+}
+
+#[test]
+fn picker_screen_does_not_offer_paste_without_a_citation() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(
+        &mut picker,
+        &engine,
+        json!({
+            "intent":"presentation",
+            "presentation": {"target_name":"TextEdit"}
+        }),
+    );
+    let found = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    assert!(found.screen.paste);
+    assert_eq!(found.screen.bar_title, "Paste into TextEdit");
+    assert!(found.screen.empty.is_none());
+
+    let missed = act(&mut picker, &engine, json!({"intent":"type","query":"zzznevermatched"}));
+    assert!(!missed.screen.paste);
+    assert_eq!(missed.screen.bar_title, "Copy Citation");
+    let empty = missed.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::NoMatches));
+    assert_eq!(empty.title, "No matches in references.bib");
+    assert!(!empty.return_runs_primary);
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::ClearSearch));
+    let deliver = missed
+        .screen
+        .actions
+        .iter()
+        .find(|a| a.id == PickerActionId::Deliver)
+        .unwrap();
+    assert!(!deliver.enabled);
+    assert_eq!(deliver.refusal.as_ref().unwrap().cause, PickerProblemKind::NoSelection);
+}
+
+#[test]
+fn text_size_actions_follow_the_saved_size() {
+    use PickerActionId::{LargerText, ResetTextSize, SmallerText};
+    use ibis_core::contract::settings::TextSize;
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let enabled = |state: &PickerState, id| {
+        state
+            .screen
+            .actions
+            .iter()
+            .find(|action| action.id == id)
+            .unwrap()
+            .enabled
+    };
+    for (size, larger, smaller, reset) in [
+        (TextSize::Smaller, true, false, true),
+        (TextSize::Default, true, true, false),
+        (TextSize::Larger, false, true, true),
+    ] {
+        picker.set_choices(
+            &engine,
+            PickerChoices {
+                text_size: size,
+                ..PickerChoices::default()
+            },
+        );
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
+        assert_eq!(
+            [
+                enabled(&state, LargerText),
+                enabled(&state, SmallerText),
+                enabled(&state, ResetTextSize)
+            ],
+            [larger, smaller, reset],
+            "{size:?}"
+        );
+    }
+}
+
+#[test]
+fn every_action_carries_this_systems_keys_and_a_custom_key_comes_first() {
+    use PickerActionId::{Actions, Peek, ResetTextSize};
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let keys = |state: &PickerState, id| {
+        let action = state.screen.actions.iter().find(|action| action.id == id).unwrap();
+        action.keys.clone()
+    };
+    let defaults = |id| -> Vec<String> {
+        crate::keys::defaults(id, crate::SYSTEM)
+            .iter()
+            .map(|key| (*key).to_owned())
+            .collect()
+    };
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    for id in [Peek, Actions, ResetTextSize] {
+        assert_eq!(keys(&state, id), defaults(id), "{id:?}");
+    }
+    let custom = std::collections::BTreeMap::from([(Peek, "F8".to_owned())]);
+    picker.set_choices(
+        &engine,
+        PickerChoices {
+            keys: crate::keys::picker_keys(crate::SYSTEM, None, &custom),
+            ..PickerChoices::default()
+        },
+    );
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
+    let peek = keys(&state, Peek);
+    assert_eq!(peek[0], "F8");
+    assert_eq!(peek[1..], defaults(Peek)[1..]);
+}
+
+#[test]
+fn the_footer_takes_the_keyboard_only_while_it_is_shown() {
+    let focus_footer = |state: &PickerState| {
+        let action = state
+            .screen
+            .actions
+            .iter()
+            .find(|action| action.id == PickerActionId::FocusFooter)
+            .unwrap();
+        assert_eq!(action.label, "Focus Picker Footer");
+        assert_eq!(action.keys, ["Shift+Tab"]);
+        action.enabled
+    };
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    assert!(focus_footer(&act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"zzznevermatched"})
+    )));
+
+    let none = picker.open(
+        &engine,
+        PickerOpening::default(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        None,
+    );
+    assert!(!focus_footer(&none));
+    let (_practice, practice) = PickerSession::open_practice(&engine, Language::English, PickerChoices::default());
+    assert!(!focus_footer(&practice));
+}
+
+#[test]
+fn picker_open_names_the_library_and_offers_its_fix() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("references.bib");
+    let source = settings::LibrarySetting::Bibtex(path.clone());
+    let engine = Engine::new().unwrap();
+    let open = |source, error| {
+        open_result(
+            &dir.path().join("settings.json"),
+            None,
+            None,
+            source,
+            error,
+            Language::English,
+            |scope, opening| {
+                PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), Language::English, None)
+            },
+        )
+    };
+    let unchosen = open(None, None);
+    assert!(unchosen.state.screen.search_prompt.is_none());
+    assert!(matches!(
+        unchosen.state.screen.empty.unwrap().kind,
+        PickerEmptyKind::Choose
+    ));
+
+    let error = Some(ErrorCode::BadInput.into());
+    let unreadable = open(Some(&source), error);
+    assert!(unreadable.state.screen.search_prompt.is_none());
+    let empty = unreadable.state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
+    assert_eq!(empty.title, "Ibis couldn’t read references.bib");
+    assert_eq!(
+        empty.detail.as_deref(),
+        Some("The library file does not contain valid reference data.")
+    );
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::ChooseLibrary));
+    let locate = empty.secondary.unwrap();
+    assert_eq!(locate.label, "Find File…");
+    assert!(matches!(locate.id, PickerActionId::LocateLibrary) && locate.enabled);
+    assert_eq!(unreadable.status[0].cause, PickerProblemKind::LibraryUnreadable);
+    assert_eq!(unreadable.status[0].subject.as_deref(), Some("references.bib"));
+
+    let error = EngineError {
+        reason: Some(ErrorReason::MissingFile),
+        ..EngineError::new(ErrorCode::NotFound)
+    };
+    let missing = open(Some(&source), Some(error));
+    assert!(missing.state.screen.search_prompt.is_none());
+    let empty = missing.state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::Missing));
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::LocateLibrary));
+    assert!(matches!(empty.secondary.unwrap().id, PickerActionId::ChooseLibrary));
+
+    let zotero = settings::LibrarySetting::Zotero(ibis_core::zotero::Library::User.into());
+    let sharing_off = EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroSharingOff);
+    let opened = open(Some(&zotero), Some(sharing_off));
+    assert!(opened.status[0].fix == Some(PickerFix::OpenZotero));
+    let empty = opened.state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
+    let primary = empty.primary.as_ref().unwrap();
+    assert!(matches!(primary.id, PickerActionId::OpenSource) && primary.enabled);
+    assert_eq!(primary.label, "Open Zotero");
+    assert_eq!(
+        empty.detail.as_deref(),
+        Some(
+            "In Zotero, open Settings › Advanced and turn on “Allow other applications on this computer to \
+             communicate with Zotero”. Ibis tries again each time it opens."
+        )
+    );
+}
+
+#[test]
+fn picker_notice_order_follows_the_shell_surface() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/picker-library-warning.bib");
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
+
+    for (notice_surface, expected_kind, expected_text) in [
+        (
+            "delivery",
+            "copy",
+            word(Language::English, "picker-native-paste-copy-only", &[]),
+        ),
+        ("copy-only-status", "problem", "1 entry to check".to_owned()),
+    ] {
+        let state = act(
+            &mut picker,
+            &engine,
+            json!({
+                "intent":"presentation",
+                "presentation":{"copy":"copy-only","notice_surface":notice_surface},
+            }),
+        );
+        assert!(
+            state
+                .screen
+                .actions
+                .iter()
+                .any(|action| action.id == PickerActionId::Copy && action.enabled)
+        );
+        let notice = serde_json::to_value(state.notice.unwrap()).unwrap();
+        assert_eq!(notice["kind"], expected_kind);
+        assert_eq!(notice["text"], expected_text);
+    }
+}
+
+#[test]
+fn a_paste_that_needs_permission_offers_to_turn_on_pasting() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/picker-library-warning.bib");
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
+    for (reason, allows) in [
+        ("no-permission", true),
+        ("accessibility-required", true),
+        ("copy-only", false),
+    ] {
+        let state = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"presentation","presentation":{"copy":reason}}),
+        );
+        let notice = state.notice.unwrap();
+        assert!(matches!(notice.kind, PickerNoticeKind::Copy));
+        if allows {
+            assert!(matches!(notice.action, Some(PickerNoticeAction::Fix)));
+            assert!(notice.command == Some(PickerActionId::AllowPaste));
+            assert_eq!(notice.action_label.as_deref(), Some("Turn On Pasting…"));
+            let status = notice.status.unwrap();
+            assert_eq!(status.cause, PickerProblemKind::PasteNotAllowed);
+            assert!(status.fix == Some(PickerFix::AllowPaste));
+            let action = state
+                .screen
+                .actions
+                .iter()
+                .find(|action| action.id == PickerActionId::AllowPaste);
+            assert!(action.is_some_and(|action| action.enabled && action.group.is_none()));
+        } else {
+            assert!(notice.action.is_none() && notice.command.is_none());
+            assert!(
+                state
+                    .screen
+                    .actions
+                    .iter()
+                    .any(|action| action.id == PickerActionId::AllowPaste && !action.enabled)
+            );
+        }
+    }
+}
+
+#[test]
+fn picker_words_reject_transport_diagnostics() {
+    assert!(
+        native_message(
+            Language::English,
+            &EngineError::new(ErrorCode::BadInput).recovery_info().message
+        )
+        .is_none()
+    );
+    for language in Language::ALL {
+        assert!(shell_words(language).values().all(|word| !word.starts_with("error-")));
+    }
+}
+
+#[test]
+fn a_format_owner_is_named_by_its_app_never_its_id() {
+    let (_dir, engine) = two_books();
+    for (id, named) in [
+        ("org.example.inventededitor", None),
+        ("winword.exe", Some("Microsoft Word")),
+    ] {
+        let mut picker = PickerSession::default();
+        let state = picker.open(
+            &engine,
+            ready_library(),
+            PickerFormatScope {
+                from: FormatFrom::Suggestion,
+                remembers_for: Some(id.into()),
+                ..scope("apa")
+            },
+            Vec::new(),
+            Language::English,
+            None,
+        );
+        let context = state.screen.format_context.unwrap();
+        assert!(!context.contains(id), "{context}");
+        assert_eq!(
+            named.is_some_and(|name| context.contains(name)),
+            named.is_some(),
+            "{context}"
+        );
+    }
 }

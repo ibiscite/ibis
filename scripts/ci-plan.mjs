@@ -1,51 +1,58 @@
 // Chooses which CI jobs a pull request can affect. Anything this cannot map with
 // certainty runs the full suite. Every PR must first have a portable tree.
-// Main pushes, schedules, manual runs, the `ci:full` label and the repository
+// Scheduled and manual runs, the `ci:full` label and the repository
 // variable CI_SELECTION=full always run everything. CI result checks that every
 // selected job passed and every other one was skipped (decision 0049).
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { isAbsolute, join, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { OUTPUTS } from "./generated-paths.mjs";
 
-export const SELECTABLE = ["rust", "workspace", "pictures", "csl"];
+export const SELECTABLE = ["rust", "workspace", "csl", "gtk", "macos", "winui"];
 const FULL = Object.fromEntries(SELECTABLE.map((job) => [job, true]));
+const NONE = Object.fromEntries(SELECTABLE.map((job) => [job, false]));
 
-// Build inputs and generated files can affect jobs outside their own folder.
+// Build inputs can affect jobs outside their own folder.
 const ALWAYS_FULL = [
+  // Contract edits must verify every generated binding, including the native contracts.
+  /^crates\/ibis-core\/src\/contract\/.*\.rs$/,
   /(^|\/)(Cargo\.(toml|lock)|rust-toolchain(\.toml)?|build\.rs)$/,
   /(^|\/)\.cargo(\/|$)/,
-  /^docs\/cli\.md$/,
-  /^apps\/desktop\/src\/bindings\.ts$/,
 ];
-// The web job tests links, site page templates and the generated status page.
-const DOCS = [
+// Every file gen.mjs derives from the crates runs everything, which includes the
+// Linux check that regenerates and compares them. The parity page is not one:
+// the script tests compare it on every pull request.
+const GENERATED = new Set(Object.values(OUTPUTS));
+const runsEverything = (path) => typeof path !== "string" || path === "" ||
+  GENERATED.has(path) || ALWAYS_FULL.some((rule) => rule.test(path));
+const CONTENT = [
   /^docs\/.+\.md$/,
-  /^[^/]+\.md$/,
+  /^docs\/parity-native\.json$/,
+  /^(AGENTS|CHANGELOG|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|NOTICE|PRIVACY|README|RELEASING|ROADMAP|SECURITY|TRADEMARKS)\.md$/,
   /^\.github\/pull_request_template\.md$/,
-  /^\.(agents|claude)\/skills(\/|$)/,
   /^website\/(?:pages\/[^/]+\.html|content\/status\.json)$/,
 ];
+// The web job tests links, site page templates and the generated parity page.
+const DOCS = [
+  ...CONTENT,
+  /^\.(agents|claude)\/skills(\/|$)/,
+];
 // Folders outside any crate that a crate's tests run: the CLI's tests run the
-// Pandoc filter and the Obsidian plugin.
-const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"]];
-// The interface: its own tests, the pictures, and the app that embeds it.
-const INTERFACE = /^apps\/desktop\/(?!src-tauri(?:\/|$))/;
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const DESKTOP = join(ROOT, "apps", "desktop");
+// Pandoc filter, the Obsidian and Word plugins and the shell wire examples.
+const TESTED_BY = [[/^plugins\/(pandoc|obsidian|word)\//, "ibis"], [/^fixtures\/shell-wire\//, "ibis"]];
+const NATIVE_SHELL = /^native\/(linux|macos|windows)\//;
 
-// The default actions/checkout paths on the hosted CI matrix. Include the
-// trailing separator. Path limits are exclusive (the terminating NUL must fit).
+// The default actions/checkout paths on GitHub's hosted runners, by system.
+// Path limits are exclusive (the terminating NUL must fit).
 const CHECKOUT_LIMITS = {
-  "ubuntu-24.04": {
+  linux: {
     root: "/home/runner/work/ibis/ibis/",
     measure: Buffer.byteLength,
     unit: "UTF-8 bytes",
     componentMax: 255,
     pathLimit: 4096,
   },
-  "macos-15": {
+  macos: {
     root: "/Users/runner/work/ibis/ibis/",
     measure: Buffer.byteLength,
     unit: "UTF-8 bytes",
@@ -55,7 +62,7 @@ const CHECKOUT_LIMITS = {
     fold: (name) => name.normalize("NFD").replace(/\p{Default_Ignorable_Code_Point}/gu, "").toLowerCase().toUpperCase().normalize("NFD"),
     reserved: /^\.GIT$/,
   },
-  "windows-2025": {
+  windows: {
     root: "D:\\a\\ibis\\ibis\\",
     measure: (name) => name.length,
     unit: "UTF-16 code units",
@@ -121,11 +128,12 @@ export function plan(paths, workspace) {
   if (!Array.isArray(paths) || paths.length === 0) return { ...FULL, full: true, reason: "no changed paths could be read" };
   const byDepth = [...workspace].filter((crate) => crate.dir).sort((a, b) => b.dir.length - a.dir.length);
   const changed = new Set();
-  let interfaceChanged = false;
+  const nativeShells = new Set();
   for (const path of paths) {
-    if (typeof path !== "string" || path === "" || ALWAYS_FULL.some((rule) => rule.test(path))) return { ...FULL, full: true, reason: `${path} affects more than one part` };
+    if (runsEverything(path)) return { ...FULL, full: true, reason: `${path} affects more than one part` };
     if (DOCS.some((rule) => rule.test(path))) continue;
-    if (INTERFACE.test(path)) { interfaceChanged = true; continue; }
+    const shell = path.match(NATIVE_SHELL)?.[1];
+    if (shell) { nativeShells.add(shell); continue; }
     const tester = TESTED_BY.find(([rule]) => rule.test(path))?.[1];
     if (tester) { changed.add(tester); continue; }
     const owner = byDepth.find((crate) => path.startsWith(`${crate.dir}/`));
@@ -145,21 +153,30 @@ export function plan(paths, workspace) {
     return { ...FULL, full: true, reason: "only the fuzz crate changed, which no pull request job tests" };
   }
   const workspaceAffected = tested.some((crate) => crate.workspace);
+  // GTK links Rust crates directly and runs the CLI's engine. WinUI calls the CLI daemon and loads the FFI library.
+  // Each decodes the shell replies the CLI's tests capture.
+  const gtk = nativeShells.has("linux") || affected.has("ibis-engine") || affected.has("ibis-native") || affected.has("ibis");
+  const winui = nativeShells.has("windows") || affected.has("ibis-native-ffi") || affected.has("ibis");
+  // The Mac app links the FFI archive and embeds the CLI.
+  const macos = nativeShells.has("macos") || affected.has("ibis-native-ffi") || affected.has("ibis");
+  const parts = [...[...affected].sort(), ...[...nativeShells].sort().map((shell) => `the native ${shell} shell`)];
   return {
-    rust: workspaceAffected || tested.some((crate) => crate.name !== "ibis-fuzz") || interfaceChanged,
+    rust: tested.some((crate) => crate.name !== "ibis-fuzz") ||
+      nativeShells.has("linux") || nativeShells.has("windows"),
     workspace: workspaceAffected,
-    pictures: interfaceChanged,
     csl: affected.has("ibis-csl"),
+    gtk,
+    macos,
+    winui,
     full: false,
-    reason: affected.size || interfaceChanged ? `affects ${[...[...affected].sort(), ...(interfaceChanged ? ["the interface"] : [])].join(", ")}` : "documentation only",
+    reason: parts.length ? `affects ${parts.join(", ")}` : "documentation only",
   };
 }
 
-/** Everything runs except on a pull request without the label or the rollback variable. */
-export function wantsFull({ event, labels = [], selection = "", macosRunnerOverride = "" }) {
-  if (event !== "pull_request") return `a ${event || "unknown"} run`;
+/** Scheduled and manual runs qualify the whole tree. */
+export function wantsFull({ event, labels = [], selection = "" }) {
+  if (!["pull_request", "merge_group", "push"].includes(event)) return `a ${event || "unknown"} run`;
   if (selection === "full") return "CI_SELECTION is full";
-  if (macosRunnerOverride === "true") return "the macOS runner has a custom checkout root";
   if (!Array.isArray(labels) || labels.some((label) => typeof label !== "string")) return "the labels could not be read";
   if (labels.includes("ci:full")) return "the ci:full label";
   return "";
@@ -175,11 +192,29 @@ function treePaths() {
   return git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0").filter(Boolean);
 }
 
+function verifyIdenticalTrees(base) {
+  const trees = git("rev-parse", `${base}^{tree}`, "HEAD^{tree}").trim().split(/\r?\n/);
+  if (trees.length !== 2 || !/^[0-9a-f]+$/.test(trees[0]) || trees[0] !== trees[1]) {
+    throw new Error("no changed paths could be read for different trees");
+  }
+}
+
 /** Paths a pull request changes: its merge commit against the base it merges into. */
-function changedPaths() {
+function changedPaths(env) {
+  if (env.EVENT !== "pull_request") {
+    const base = env.BASE_SHA;
+    if (!/^[0-9a-f]{40}$/.test(base ?? "") || git("merge-base", base, "HEAD").trim() !== base) {
+      throw new Error("the event base is not an ancestor of the checkout");
+    }
+    const paths = git("diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0").filter(Boolean);
+    if (!paths.length) verifyIdenticalTrees(base);
+    return paths;
+  }
   const parents = git("rev-list", "--parents", "-n", "1", "HEAD").trim().split(" ");
   if (parents.length !== 3) throw new Error("the checkout is not the pull request's merge commit");
-  return git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD").split("\0").filter(Boolean);
+  const paths = git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD").split("\0").filter(Boolean);
+  if (!paths.length) verifyIdenticalTrees("HEAD^1");
+  return paths;
 }
 
 /** Paths this branch changes against origin/main, committed or not, for `--local`. */
@@ -189,7 +224,19 @@ function localPaths() {
     git("diff", "--name-only", "--no-renames", "-z", base),
     git("ls-files", "--others", "--exclude-standard", "-z"),
   ];
-  return [...new Set(lists.join("\0").split("\0").filter(Boolean))];
+  const paths = [...new Set(lists.join("\0").split("\0").filter(Boolean))];
+  if (!paths.length) {
+    verifyIdenticalTrees(base);
+    if (git("status", "--porcelain", "--untracked-files=all")) throw new Error("no changed paths could be read for a dirty worktree");
+  }
+  return paths;
+}
+
+/** The paths still present in the proposed tree, including files yet to be staged. */
+function localTreePaths() {
+  const present = git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
+  const deleted = new Set(git("ls-files", "--deleted", "-z").split("\0").filter(Boolean));
+  return present.filter((path) => !deleted.has(path));
 }
 
 function workspaceCrates() {
@@ -198,81 +245,65 @@ function workspaceCrates() {
   return crates(JSON.parse(result.stdout));
 }
 
-/** Resolve inputs with the Picture gate's Vite configuration, without writing a bundle. */
-export async function canvasInputs(paths) {
-  const require = createRequire(join(DESKTOP, "package.json"));
-  const { build } = await import(pathToFileURL(require.resolve("vite")).href);
-  const inputs = new Set();
-  let publicDir;
-  await build({
-    root: DESKTOP,
-    configFile: join(DESKTOP, "vite.canvas.config.ts"),
-    logLevel: "silent",
-    build: { write: false },
-    plugins: [{
-      name: "ci-canvas-inputs",
-      configResolved(config) {
-        publicDir = config.publicDir && resolve(config.publicDir);
-        for (const file of config.configFileDependencies) inputs.add(resolve(file));
-      },
-      generateBundle(_, bundle) {
-        for (const id of this.getModuleIds()) {
-          const file = id.split("?")[0];
-          if (isAbsolute(file)) inputs.add(resolve(file));
-        }
-        for (const output of Object.values(bundle)) {
-          if (output.type !== "asset") continue;
-          for (const file of output.originalFileNames) inputs.add(resolve(DESKTOP, file));
-        }
-      },
-    }],
-  });
-  if (!inputs.size) throw new Error("the canvas build reported no inputs");
-  return new Set(paths.filter((path) => {
-    const file = resolve(ROOT, path);
-    return inputs.has(file) || (publicDir && file.startsWith(`${publicDir}${sep}`));
-  }));
-}
-
-async function pictureInputs(paths) {
-  const install = spawnSync("pnpm", ["-C", DESKTOP, "install", "--frozen-lockfile"], { timeout: 120_000 });
-  if (install.status !== 0) throw new Error("installing canvas build dependencies failed");
-  return canvasInputs(paths);
-}
-
-export async function decide(env, read = { changedPaths, treePaths, workspaceCrates, pictureInputs }) {
+export async function decide(env, read = { changedPaths, treePaths, workspaceCrates }) {
   // This is a required check, even when selection is disabled or a diff is unreadable.
-  const tracked = env.EVENT === "pull_request" ? new Set(read.treePaths()) : new Set();
-  if (env.EVENT === "pull_request") {
+  const incremental = ["pull_request", "merge_group", "push"].includes(env.EVENT);
+  const tracked = incremental ? new Set(read.treePaths()) : new Set();
+  if (incremental) {
     for (const system of Object.keys(CHECKOUT_LIMITS)) checkPortablePaths(tracked, system);
   }
   let labels = [];
-  try { labels = JSON.parse(env.LABELS || "[]"); } catch { return { ...FULL, full: true, reason: "the labels could not be read" }; }
-  const why = wantsFull({ event: env.EVENT, labels, selection: env.SELECTION, macosRunnerOverride: env.MACOS_RUNNER_OVERRIDE });
+  try { if (env.EVENT === "pull_request") labels = JSON.parse(env.LABELS || "[]"); } catch { return { ...FULL, full: true, reason: "the labels could not be read" }; }
+  const why = wantsFull({ event: env.EVENT, labels, selection: env.SELECTION });
   if (why) return { ...FULL, full: true, reason: why };
   try {
-    const paths = read.changedPaths();
-    const chosen = plan(paths, read.workspaceCrates());
-    if (chosen.pictures) return chosen;
-    // A deletion can remove a member of a glob from the new build's graph.
-    const removed = paths.find((path) => !tracked.has(path));
-    if (removed) return { ...chosen, pictures: true, reason: `${chosen.reason}; ${removed} was removed` };
-    const input = (await read.pictureInputs(paths)).values().next().value;
-    return input ? { ...chosen, pictures: true, reason: `${chosen.reason}; ${input} is a canvas build input` } : chosen;
+    const paths = read.changedPaths(env);
+    if (Array.isArray(paths) && !paths.length) return { ...NONE, full: false, reason: "identical trees" };
+    const isContent = (path) => !runsEverything(path) && CONTENT.some((rule) => rule.test(path));
+    if (Array.isArray(paths) && paths.length && paths.every(isContent)) return { ...NONE, full: false, reason: "documentation and website copy only" };
+    return plan(paths, read.workspaceCrates());
   } catch (error) {
     return { ...FULL, full: true, reason: `${error.message}` };
   }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "--local") {
-  // What scripts/check.sh runs: the same plan for this branch, without the
-  // picture inputs, since the picture gate runs only on CI.
-  const chosen = await decide({ EVENT: "pull_request" }, { changedPaths: localPaths, treePaths, workspaceCrates, pictureInputs: async () => new Set() });
+  // What scripts/check.sh runs for this branch.
+  const chosen = await decide({ EVENT: "pull_request" }, { changedPaths: localPaths, treePaths: localTreePaths, workspaceCrates });
   console.log(`${chosen.full ? "Full suite" : "Selected"}: ${chosen.reason}. ${SELECTABLE.map((job) => `${job}=${chosen[job]}`).join(" ")}`);
-} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
+}
+
+// The merge queue runs exactly what a push to main runs, so nothing main checks
+// can first fail after merging. Pull requests get the fast Linux checks only:
+// format, lint, tests, fidelity and generated files for what changed. The
+// native pickers on three systems, the CSL suite and the release-mode, minimum
+// Rust and budget checks run from the merge queue on, where runners are spent
+// once per merge rather than once per push.
+export function hostedChecks(chosen, env) {
+  const broad = env.EVENT !== "pull_request";
+  const macos = broad && chosen.macos, winui = broad && chosen.winui;
+  const images = [
+    chosen.rust && env.LINUX,
+    (macos || (broad && chosen.workspace)) && env.MACOS,
+    (winui || (broad && chosen.workspace)) && env.WINDOWS,
+  ].filter(Boolean);
+  return {
+    images: JSON.stringify(images),
+    macos,
+    winui,
+    gtk: broad && chosen.gtk,
+    csl: broad && chosen.csl,
+    release: broad && chosen.workspace,
+    broad,
+    policy: chosen.full,
+  };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] !== "--local") {
   const chosen = await decide(process.env);
   const line = `${chosen.full ? "Full suite" : "Selected"}: ${chosen.reason}. ${SELECTABLE.map((job) => `${job}=${chosen[job]}`).join(" ")}`;
   console.log(line);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
-  appendFileSync(process.env.GITHUB_OUTPUT, SELECTABLE.map((job) => `${job}=${chosen[job]}\n`).join(""));
+  appendFileSync(process.env.GITHUB_OUTPUT, Object.entries({ ...chosen, ...hostedChecks(chosen, process.env) })
+    .filter(([key]) => key !== "reason").map(([key, value]) => `${key}=${value}\n`).join(""));
 }

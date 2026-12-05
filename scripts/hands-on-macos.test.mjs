@@ -88,6 +88,19 @@ test("symlinked files, dangling links and symlinked parents are refused without 
 });
 
 
+test("--manual refuses to launch while either Ibis app is running", { skip }, (t) => {
+  const { run } = fixture(t);
+  for (const processName of ["IbisNative", "ibis-desktop"]) {
+    const result = run(`
+      pgrep() { [ "$#" = 2 ] && [ "$1" = -x ] && [ "$2" = ${quote(processName)} ]; }
+      launch_fixture() { echo LAUNCHED; return 99; }
+      manual_check`);
+    assert.equal(result.status, 1, processName + ": " + result.stdout + result.stderr);
+    assert.match(result.stderr, /Quit all running Ibis apps before testing the shortcut/);
+    assert.equal(result.stdout, "");
+  }
+});
+
 test("manual EOF exits without recording an answer", { skip }, (t) => {
   const { root, run } = fixture(t);
   const result = run('exec 3</dev/null\nask "Did the invented reference appear?"');
@@ -179,7 +192,7 @@ test("retry keeps the staged bundle and evidence while unregistering its exact p
     reuse_staged_app ${quote(generated)} ${quote(desktop)}
     arm_cleanup
     python3() {
-      [ "$3" = --app ] && [ "$4" = ${quote(app)} ] || return 99
+      [ "$2" = --app ] && [ "$3" = ${quote(app)} ] || return 99
       echo JOURNEY
       kill -TERM "$$"
     }

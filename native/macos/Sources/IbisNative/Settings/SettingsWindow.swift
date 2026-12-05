@@ -2,200 +2,131 @@ import AppKit
 import CIbisNative
 import SwiftUI
 
+/// The Settings window: a sidebar of panes with search, and each pane a grouped form,
+/// all drawn from the engine's declaration. AppKit owns only the window, so the
+/// shortcut recorder sees every key and ⌘F reaches the search field.
 @MainActor
-final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
-    private let preferences: NativePreferences
+final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
+    private let model: SettingsModel
     private let shortcuts: OpeningShortcuts
-    let searchField = NSSearchField()
-    private weak var searchOpener: NSResponder?
-    private var searchAnnouncement: Task<Void, Never>?
+    private let loginItem: LoginItem
 
-    private let libraryInUse: () -> URL?
-
-    init(engine: EngineClient, shortcuts: OpeningShortcuts, chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
-         libraryInUse: @escaping () -> URL? = { nil }, applied: @escaping (SettingsResult, Bool) -> Void) {
+    init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem,
+         libraries: LibrarySources? = nil,
+         pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
+         defaults: PreferenceStore = UserDefaults.standard,
+         chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
+         reloadLibrary: @escaping () -> Void = {},
+         updates: UpdateStatus? = nil,
+         openFile: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+         applied: @escaping (SettingsResult) -> Void) {
+        let libraries = libraries ?? LibrarySources()
         self.shortcuts = shortcuts
-        self.libraryInUse = libraryInUse
-        let preferences = NativePreferences(engine: engine) { [weak shortcuts] saved, resetText in
+        self.loginItem = loginItem
+        let model = SettingsModel(engine: engine, libraries: libraries, pasteAccess: pasteAccess,
+                                  defaults: defaults, updates: updates, openFile: openFile) { [weak shortcuts] saved in
             shortcuts?.restore(saved.shortcut)
-            applied(saved, resetText)
+            applied(saved)
         }
-        self.preferences = preferences
+        self.model = model
         let window = SettingsHostWindow(shortcuts: shortcuts)
+        window.recordPickerKey = { [weak model] event in model?.recordKey(event) ?? false }
         window.isReleasedWhenClosed = false
         super.init(window: window)
-        // AppKit's own sidebar item, so macOS draws its inset, floating sidebar.
-        let sidebar = NSHostingController(rootView: SettingsSidebar(
-            preferences: preferences, searchField: searchField,
-            select: { [weak self] pane in self?.select(pane) },
-            reveal: { [weak self] row in self?.reveal(row) }
-        ).modifier(SettingsScale(preferences: preferences)))
-        let detail = NSHostingController(rootView: NativeSettingsForm(
-            preferences: preferences, shortcuts: shortcuts,
-            chooseLibrary: { [weak window] file in
-                if let window { chooseLibrary(window, file) }
-            }
-        ).modifier(SettingsScale(preferences: preferences)))
-        sidebar.sizingOptions = []
-        detail.sizingOptions = []
-        let split = NSSplitViewController()
-        let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
-        sidebarItem.minimumThickness = 200
-        sidebarItem.maximumThickness = 260
-        sidebarItem.canCollapse = false
-        sidebarItem.allowsFullHeightLayout = true
-        split.addSplitViewItem(sidebarItem)
-        split.addSplitViewItem(NSSplitViewItem(viewController: detail))
-        window.contentViewController = split
+        let host = NSHostingController(rootView: SettingsRoot(
+            model: model, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
+            fixLibrary: { [weak self, weak model] fix in
+                guard let window = self?.window else { return }
+                switch fix {
+                case .reloadLibrary:
+                    // The engine checks the source again, as the picker's own Reload does.
+                    reloadLibrary()
+                    model?.read()
+                case .locateLibrary: chooseLibrary(window, libraries.missingFile)
+                default: chooseLibrary(window, nil)
+                }
+            }))
+        // The pane names the window; the toolbar stays AppKit's, with no sidebar button, as System Settings has.
+        host.sceneBridgingOptions = [.title]
+        window.contentViewController = host
         window.setContentSize(NSSize(width: 720, height: 520))
-        window.center()
+        window.find = { [weak model] in model?.searchFocused = true }
+        window.arrow = { [weak model] step in model?.moveHighlight(step) ?? false }
         window.delegate = self
-        let prompt = PickerWords.text(.settingsSearch)
-        searchField.placeholderString = prompt
-        searchField.setAccessibilityLabel(prompt)
-        searchField.sendsSearchStringImmediately = true
-        searchField.delegate = self
-        searchField.target = self
-        searchField.action = #selector(searchChanged)
-        window.find = { [weak self] in self?.beginSearch() }
-        select(.general)
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func showWindow(_ sender: Any?) {
+        if window?.isVisible != true { window?.center() }
         super.showWindow(sender)
         window?.makeKeyAndOrderFront(sender)
-        // The search field waits for ⌘F or a click, rather than taking focus on open.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.window?.firstResponder === self.searchField.currentEditor() else { return }
-            self.window?.makeFirstResponder(nil)
-        }
-        preferences.refreshPasteAccess()
-        preferences.inUse = libraryInUse()
-        preferences.read()
+        model.refreshPasteAccess()
+        loginItem.refresh()
+        model.read()
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { preferences.refreshPasteAccess() }
-    func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
-    func windowWillClose(_ notification: Notification) {
-        clearSearch(endInteraction: true)
-        preferences.revealed = nil
+    func windowDidBecomeKey(_ notification: Notification) {
+        model.refreshPasteAccess()
+        loginItem.refresh()
     }
-
-    func showPaste() { reveal(.paste) }
+    func windowDidResignKey(_ notification: Notification) {
+        shortcuts.cancelRecording()
+        model.cancelKeyRecording()
+    }
 
     func show(_ pane: SettingsPane) {
-        select(pane)
+        model.pane = pane
         showWindow(nil)
     }
-    var libraryExtensions: [String] { preferences.saved?.libraryExtensions ?? [] }
-    func setLibraryBusy(_ busy: Bool) { preferences.libraryBusy = busy }
-    func didSelectLibrary(_ saved: SettingsResult) { preferences.useSaved(saved, resetText: false) }
-    func didRejectLibrary(_ error: Error) { preferences.libraryProblem = pickerError(error) }
 
-    private func select(_ pane: SettingsPane, revealing row: SettingsSearchRow? = nil) {
-        shortcuts.cancelRecording()
-        clearSearch(endInteraction: true)
-        preferences.pane = pane
-        preferences.revealed = row
-        window?.title = pane.title
+    var pane: SettingsPane { model.pane }
+
+    func loadForReview() -> Bool {
+        if !model.busy, model.saved == nil, model.problem != nil { model.read() }
+        return reviewTextSize != nil
     }
 
-    private func beginSearch() {
-        if window?.firstResponder !== searchField.currentEditor() {
-            searchOpener = window?.firstResponder
-        }
-        window?.makeFirstResponder(searchField)
-        searchField.selectText(nil)
-    }
+    var reviewTextSize: Bool? { model.busy ? nil : model.saved.map { $0.preferences.textSize == .larger } }
 
-    private func clearSearch(endInteraction: Bool) {
-        searchAnnouncement?.cancel()
-        searchField.stringValue = ""
-        searchField.currentEditor()?.string = ""
-        if !preferences.search.query.isEmpty { preferences.search.update("") }
-        if endInteraction {
-            if searchField.currentEditor() != nil { window?.makeFirstResponder(nil) }
-            searchOpener = nil
-        }
-    }
+    var reviewReadFailed: Bool { !model.busy && model.saved == nil && model.problem != nil }
 
-    @objc private func searchChanged(_ sender: NSSearchField) {
-        guard sender.stringValue != preferences.search.query else { return }
-        if !sender.stringValue.isEmpty, preferences.revealed != nil { preferences.revealed = nil }
-        preferences.search.update(sender.stringValue)
-        searchAnnouncement?.cancel()
-        if preferences.search.isSearching, NSWorkspace.shared.isVoiceOverEnabled {
-            searchAnnouncement = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(350))
-                if !Task.isCancelled { self?.announceSearchHighlight() }
-            }
-        }
-    }
+    func useLargerTextForReview() { model.change(.textSize, .string(TextSize.larger.rawValue)) }
 
-    func controlTextDidChange(_ notification: Notification) {
-        if let sender = notification.object as? NSSearchField { searchChanged(sender) }
-    }
+    func searchForReview(_ query: String) { model.query = query }
 
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        guard control === searchField, !textView.hasMarkedText() else { return false }
-        switch commandSelector {
-        case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
-            guard preferences.search.isSearching else { return false }
-            let previous = preferences.search.highlighted
-            preferences.search.move(commandSelector == #selector(NSResponder.moveDown(_:)) ? 1 : -1)
-            if preferences.search.highlighted != previous {
-                searchAnnouncement?.cancel()
-                announceSearchHighlight()
-            }
-        case #selector(NSResponder.insertNewline(_:)):
-            guard preferences.search.isSearching else { return false }
-            if NSApp.currentEvent?.isARepeat != true, let row = preferences.search.highlighted { reveal(row) }
-        case #selector(NSResponder.cancelOperation(_:)):
-            if preferences.search.query.isEmpty {
-                let opener = searchOpener
-                clearSearch(endInteraction: true)
-                if let opener { window?.makeFirstResponder(opener) }
-            } else {
-                clearSearch(endInteraction: false)
-            }
-        default: return false
-        }
-        return true
-    }
+    var reviewMatches: [SettingsMatch] { model.matches }
 
-    private func announceSearchHighlight() {
-        guard window?.isKeyWindow == true, window?.firstResponder === searchField.currentEditor() else { return }
-        let message = preferences.search.highlighted.map { "\($0.title), \($0.pane.title)" }
-            ?? PickerWords.text(.settingsNoResults, preferences.search.query)
-        NSAccessibility.post(element: searchField, notification: .announcementRequested, userInfo: [
-            .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue
-        ])
-    }
-
-    private func reveal(_ row: SettingsSearchRow) { select(row.pane, revealing: row) }
+    var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
+    /// Settings saved elsewhere, such as a library chosen or a text size stepped in the picker.
+    func didSave(_ saved: SettingsResult) { model.confirmSaved(saved) }
 }
 
 @MainActor
 private final class SettingsHostWindow: NSWindow {
     private let shortcuts: OpeningShortcuts
     var find: (() -> Void)?
+    /// Takes a key for the picker command being recorded; true when it did.
+    var recordPickerKey: ((NSEvent) -> Bool)?
+    /// Up or down in the search field; true when it moved a result.
+    var arrow: ((Int) -> Bool)?
 
     init(shortcuts: OpeningShortcuts) {
         self.shortcuts = shortcuts
         super.init(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
-        contentMinSize = NSSize(width: 640, height: 400)
-        titlebarAppearsTransparent = true
-        // A toolbar, as System Settings has, so the sidebar floats beside the content.
-        toolbar = NSToolbar(identifier: "Settings")
+        contentMinSize = NSSize(width: 640, height: 420)
+        contentMaxSize = NSSize(width: 1000, height: 1000)
+        // Icons only: the default mode keeps a band for item labels above every pane.
+        let toolbar = NSToolbar(identifier: "Settings")
+        toolbar.displayMode = .iconOnly
+        self.toolbar = toolbar
         toolbarStyle = .unified
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if shortcuts.recordKey(event) { return true }
+        if shortcuts.recordKey(event) || recordPickerKey?(event) == true { return true }
         if event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command],
            event.charactersIgnoringModifiers?.lowercased() == "f",
            (firstResponder as? NSTextInputClient)?.hasMarkedText() != true {
@@ -207,440 +138,206 @@ private final class SettingsHostWindow: NSWindow {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown { shortcuts.cancelRecording() }
-        if !shortcuts.recordKey(event) { super.sendEvent(event) }
+        if shortcuts.recordKey(event) || recordPickerKey?(event) == true { return }
+        if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+           let step = [125: 1, 126: -1][event.keyCode],
+           let editor = firstResponder as? NSTextView, editor.delegate is NSSearchField,
+           !editor.hasMarkedText(),
+           arrow?(step) == true {
+            return
+        }
+        super.sendEvent(event)
     }
 }
 
+/// One jump to a row; asking again for the same row is a new jump.
+struct SettingsReveal: Equatable {
+    let row: SettingsRowId
+    let id = UUID()
+}
+
+/// What Settings shows: the saved settings the engine returns, the chosen pane and the search.
 @MainActor
-private final class NativePreferences: ObservableObject {
+final class SettingsModel: ObservableObject {
     @Published private(set) var saved: SettingsResult?
     @Published private(set) var busy = false
     @Published private(set) var problem: String?
+    /// The settings file, named even when it cannot be read so it can be repaired.
+    @Published private(set) var file: SettingsFile?
     @Published private(set) var pasteGranted = false
-    @Published var pane: SettingsPane = .general
-    @Published var search = SettingsSearch()
-    @Published var revealed: SettingsSearchRow?
-    /// The row a search led to, tinted for a moment.
-    @Published var flashed: SettingsSearchRow?
-    @Published var libraryBusy = false {
-        didSet { if libraryBusy { libraryProblem = nil } }
-    }
-    @Published var libraryProblem: String?
-    /// The library the picker has open, as from `--file`, when none is saved.
-    @Published var inUse: URL?
+    @Published var pane: SettingsPane
+    @Published var query = "" { didSet { if query != oldValue { highlighted = matches.first?.id } } }
+    /// The result Return opens: the first match, moved with the arrow keys.
+    @Published var highlighted: SettingsRowId?
+    @Published var searchFocused = false
+    /// The row a search led to: scrolled into view and tinted for a moment.
+    @Published var revealed: SettingsReveal?
+    private static let paneKey = "SettingsPane"
+    /// Counts saves made outside this window, so an older reply here reads again.
+    private var savedElsewhere = 0
     private let engine: EngineClient
-    private let applied: (SettingsResult, Bool) -> Void
+    private let libraries: LibrarySources
+    private let pasteAccess: () -> Bool
+    private let defaults: PreferenceStore
+    private let openFile: (URL) -> Void
+    private let applied: (SettingsResult) -> Void
+    /// The updater, in builds that have one.
+    let updates: UpdateStatus?
+    var capabilities: SettingsCapabilities { SettingsCapabilities(updates: updates != nil) }
 
-    init(engine: EngineClient, applied: @escaping (SettingsResult, Bool) -> Void) {
+    init(engine: EngineClient, libraries: LibrarySources? = nil,
+         pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
+         defaults: PreferenceStore = UserDefaults.standard,
+         updates: UpdateStatus? = nil,
+         openFile: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+         applied: @escaping (SettingsResult) -> Void) {
         self.engine = engine
+        self.updates = updates
+        self.openFile = openFile
+        self.libraries = libraries ?? LibrarySources()
+        self.pasteAccess = pasteAccess
+        self.defaults = defaults
         self.applied = applied
+        let remembered = (defaults.dictionary(forKey: Self.paneKey)?["pane"] as? String).flatMap(SettingsPane.init)
+        let capabilities = SettingsCapabilities(updates: updates != nil)
+        pane = remembered.flatMap { pane in
+            pane.page.groups.contains { $0.rows.contains(where: capabilities.supports) } ? pane : nil
+        } ?? .general
     }
 
-    func read() { send(.readOnly, changing: false) }
+    /// The rows a search finds, in the order the panes show them.
+    var matches: [SettingsMatch] { SettingsMatch.search(query, in: capabilities) }
 
-    func refreshPasteAccess() { pasteGranted = ibis_native_paste_granted() }
+    /// The person picked a pane: it opens next time too.
+    func choose(_ pane: SettingsPane) {
+        self.pane = pane
+        revealed = nil
+        defaults.set(["pane": pane.rawValue], forKey: Self.paneKey)
+    }
+
+    /// Up and down arrows in the search field move through the results.
+    func moveHighlight(_ step: Int) -> Bool {
+        let matches = matches
+        guard !matches.isEmpty else { return false }
+        let index = matches.firstIndex { $0.id == highlighted } ?? -step
+        highlighted = matches[min(max(index + step, 0), matches.count - 1)].id
+        return true
+    }
+
+    func revealHighlighted() {
+        if let match = matches.first(where: { $0.id == highlighted }) ?? matches.first { reveal(match) }
+    }
+
+    func reveal(_ match: SettingsMatch) {
+        query = ""
+        choose(match.pane)
+        revealed = SettingsReveal(row: match.row.id)
+    }
+
+    func read() { send { [engine] in try await engine.readSettings() } }
+
+    func refreshPasteAccess() { pasteGranted = pasteAccess() }
 
     func openPasteAccess() {
         refreshPasteAccess()
-        guard saved?.paste == true, !pasteGranted else { return }
+        guard saved?.preferences.paste == true, !pasteGranted else { return }
         PermissionHelper.shared.show { [weak self] in self?.refreshPasteAccess() }
     }
 
-    func change(appearance: Appearance? = nil, density: Density? = nil, largerText: Bool? = nil, paste: Bool? = nil,
-                searchGlyph: SearchGlyph? = nil) {
+    func change(_ key: SettingsPreference, _ value: PreferenceValue) {
         guard saved != nil else { return }
-        send(.patch(appearance: appearance, density: density, largerText: largerText, paste: paste,
-                    searchGlyph: searchGlyph), changing: true)
+        send(confirming: { $0.preferences.value(key) == value }) { [engine] in
+            try await engine.setPreference(key, value)
+        }
     }
 
-    func useSaved(_ reply: SettingsResult, resetText: Bool) {
+    /// The picker command whose new key is being recorded.
+    @Published private(set) var recordingKey: PickerActionId?
+    /// The command whose key was asked for last, where its refusal shows.
+    @Published private(set) var askedKey: PickerActionId?
+
+    func recordKey(for command: PickerActionId) {
+        recordingKey = recordingKey == command ? nil : command
+    }
+
+    func cancelKeyRecording() { recordingKey = nil }
+
+    /// The pressed key becomes the command's key; Escape alone cancels.
+    func recordKey(_ event: NSEvent) -> Bool {
+        guard let command = recordingKey, event.type == .keyDown else { return false }
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if event.keyCode == 53, flags.isEmpty {
+            recordingKey = nil
+            return true
+        }
+        guard let binding = PickerActionKey.binding(for: event) else { return true }
+        recordingKey = nil
+        setKey(command, binding)
+        return true
+    }
+
+    func setKey(_ command: PickerActionId, _ binding: String?) {
+        guard saved != nil else { return }
+        askedKey = command
+        send { [engine] in try await engine.setKey(command, binding) }
+    }
+
+    /// Opens the one settings file in the app that edits JSON here.
+    func openSettingsFile() {
+        Task {
+            guard let file = try? await engine.settingsFile() else {
+                problem = PickerWords.text(.settingsReadFailed)
+                return
+            }
+            self.file = file
+            openFile(URL(fileURLWithPath: file.path))
+        }
+    }
+
+    /// Puts every setting back; the reply re-registers the opening shortcut.
+    func resetAll() { send { [engine] in try await engine.resetSettings() } }
+
+    func confirmSaved(_ reply: SettingsResult) {
+        savedElsewhere += 1
+        useSaved(reply)
+    }
+
+    private func useSaved(_ reply: SettingsResult) {
         saved = reply
-        applied(reply, resetText)
+        file = reply.file
+        libraries.read(reply.libraries.first)
+        applied(reply)
     }
 
-    private func send(_ request: SettingsRequest, changing: Bool) {
+    private func send(confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil,
+                      request: @escaping () async throws -> SettingsResult) {
         guard !busy else { return }
         busy = true
         problem = nil
+        let revision = savedElsewhere
         Task {
             defer { busy = false }
-            do {
-                let reply = try await engine.settings(request)
-                useSaved(reply, resetText: request.largerText != nil)
-            } catch {
-                if changing {
-                    // A dropped reply can follow a committed write. Recover the saved view.
-                    if let reply = try? await engine.settings(.readOnly) {
-                        useSaved(reply, resetText: request.largerText != nil)
-                    } else {
-                        saved = nil
-                    }
-                } else {
-                    saved = nil
-                }
-                problem = PickerWords.text(changing && saved != nil ? .settingsSaveFailed : .settingsReadFailed)
+            var reply = try? await request()
+            if (matches != nil && reply == nil) || revision != savedElsewhere {
+                // Resolve a lost reply, or refresh after a library choice or picker save meanwhile.
+                let latestRevision = savedElsewhere
+                let latest = try? await engine.readSettings()
+                guard latestRevision == savedElsewhere else { return }
+                // If the write replied, keep the newer library snapshot when refresh fails.
+                guard latest != nil || reply == nil else { return }
+                reply = latest
             }
-        }
-    }
-}
 
-private struct SettingsScale: ViewModifier {
-    @ObservedObject var preferences: NativePreferences
-
-    func body(content: Content) -> some View {
-        let scale: CGFloat = preferences.saved?.largerText == true ? 1.25 : 1
-        GeometryReader { viewport in
-            // Lay out the controls in the space that will be visible after scaling.
-            content
-                .frame(width: viewport.size.width / scale, height: viewport.size.height / scale)
-                .scaleEffect(scale, anchor: .topLeading)
-        }
-        .clipped()
-    }
-}
-
-private struct SettingsSearchHost: NSViewRepresentable {
-    let field: NSSearchField
-
-    func makeNSView(context: Context) -> NSSearchField { field }
-    func updateNSView(_ field: NSSearchField, context: Context) {}
-}
-
-/// The panes, or while searching the settings that match, under the search field.
-private struct SettingsSidebar: View {
-    @ObservedObject var preferences: NativePreferences
-    let searchField: NSSearchField
-    let select: (SettingsPane) -> Void
-    let reveal: (SettingsSearchRow) -> Void
-
-    var body: some View {
-        Group {
-            if preferences.search.isSearching {
-                searchResults.onAppear { preferences.flashed = nil }
+            if let reply {
+                let confirmed = matches?(reply) ?? true
+                useSaved(reply)
+                if !confirmed { problem = PickerWords.text(.settingsSaveFailed) }
             } else {
-                List(selection: Binding<SettingsPane?>(
-                    get: { preferences.pane },
-                    set: { pane in if let pane { select(pane) } }
-                )) {
-                    ForEach(SettingsPane.allCases, id: \.self) { pane in
-                        Label { Text(pane.title) } icon: { PaneIcon(pane: pane) }.tag(pane)
-                    }
-                }
-                .listStyle(.sidebar)
+                if revision == savedElsewhere { saved = nil }
+                if saved == nil { file = try? await engine.settingsFile() }
+                let wording: PickerWord = matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed
+                problem = PickerWords.text(wording)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            SettingsSearchHost(field: searchField)
-                .frame(height: 28)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-        }
-    }
-
-    private var searchResults: some View {
-        List {
-            if preferences.search.matches.isEmpty {
-                Text(PickerWords.text(.settingsNoResults, preferences.search.query))
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(preferences.search.matches) { row in
-                SearchResultRow(row: row, highlighted: row == preferences.search.highlighted) { reveal(row) }
-            }
-        }
-        .listStyle(.sidebar)
-        .accessibilityLabel(Text(PickerWords.text(.settingsSearchResults)))
-    }
-}
-
-/// The chosen pane's settings, as System Settings shows one pane.
-private struct NativeSettingsForm: View {
-    @ObservedObject var preferences: NativePreferences
-    @ObservedObject var shortcuts: OpeningShortcuts
-    @FocusState private var focused: SettingsSearchRow?
-    @AccessibilityFocusState(for: .voiceOver) private var spoken: SettingsSearchRow?
-    let chooseLibrary: (URL?) -> Void
-
-    var body: some View { detail }
-
-    private var detail: some View {
-        ScrollViewReader { scroll in
-            settingsForm
-                .id(preferences.pane)
-                .task(id: revealWhenAvailable) {
-                    guard let target = revealWhenAvailable else { return }
-                    await Task.yield()
-                    guard !Task.isCancelled else { return }
-                    scroll.scrollTo(target, anchor: .center)
-                    preferences.flashed = target
-                    focused = target
-                    spoken = target
-                    preferences.revealed = nil
-                }
-                .task(id: preferences.flashed) {
-                    guard preferences.flashed != nil else { return }
-                    try? await Task.sleep(for: .seconds(2))
-                    if !Task.isCancelled { preferences.flashed = nil }
-                }
-        }
-    }
-
-    private var revealWhenAvailable: SettingsSearchRow? {
-        guard preferences.saved != nil, !preferences.busy, !shortcuts.saving, !preferences.libraryBusy else { return nil }
-        return preferences.revealed
-    }
-
-    private var settingsForm: some View {
-        Form {
-            if let saved = preferences.saved {
-                Group {
-                    switch preferences.pane {
-                    case .general:
-                        shortcutSection
-                        pasteSection(saved)
-                    case .appearance:
-                        // The controls first, then their effect on two rows.
-                        pickerSection(saved)
-                        Section {
-                            AppearancePreview(appearance: saved.appearance, density: saved.density,
-                                              searchGlyph: saved.searchGlyph)
-                                .frame(maxWidth: 420)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                        }
-                    case .library:
-                        librarySection(saved)
-                    }
-                }
-                .disabled(preferences.busy || shortcuts.saving || preferences.libraryBusy)
-            }
-
-            if let problem = preferences.problem {
-                Section {
-                    if preferences.saved == nil {
-                        LabeledContent {
-                            Button(PickerWords.text(.tryAgain)) { preferences.read() }
-                        } label: {
-                            Text(problem).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Text(problem).foregroundStyle(.secondary)
-                    }
-                }
-            } else if preferences.busy && preferences.saved == nil {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    private func control(_ row: SettingsSearchRow, @ViewBuilder content: () -> some View) -> some View {
-        content().focused($focused, equals: row)
-            .accessibilityFocused($spoken, equals: row)
-            .accessibilityIdentifier("ibis.settings.\(row.rawValue)")
-    }
-
-    private func destination(_ row: SettingsSearchRow, @ViewBuilder content: () -> some View) -> some View {
-        content().id(row)
-            .listRowBackground(row == preferences.flashed ? Color.accentColor.opacity(0.14) : nil)
-    }
-
-    private func librarySection(_ saved: SettingsResult) -> some View {
-        // The library in use shows even when it was opened for this session only.
-        let inUse = saved.library == nil ? preferences.inUse : nil
-        return Section {
-            destination(.library) {
-                LabeledContent {
-                    control(.library) {
-                        Button(PickerWords.text(saved.library?.missing == true ? .findSource : .choose)) {
-                            let missing = saved.library?.missing == true ? saved.library?.file.map(URL.init(fileURLWithPath:)) : nil
-                            chooseLibrary(missing)
-                        }
-                    }
-                } label: {
-                    Label {
-                        Text(saved.library?.name ?? inUse?.lastPathComponent ?? PickerWords.text(.noLibrarySelected))
-                        if let problem = preferences.libraryProblem {
-                            Text(problem)
-                        } else if let library = saved.library, library.missing {
-                            Text(PickerWords.text(.libraryMissing, library.name))
-                        } else if let file = saved.library?.file ?? inUse?.path {
-                            // Home as ~, as Finder writes it.
-                            Text((file as NSString).abbreviatingWithTildeInPath).truncationMode(.middle)
-                        } else if saved.library == nil {
-                            Text(PickerWords.text(.chooseHint))
-                        }
-                    } icon: {
-                        Image(systemName: saved.library?.missing == true ? "questionmark.folder" : "books.vertical")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            if preferences.libraryBusy { ProgressView().controlSize(.small) }
-        }
-    }
-
-    private var shortcutSection: some View {
-        Section(PickerWords.text(.shortcuts)) {
-            destination(.shortcut) {
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        if shortcuts.hasCustomShortcut {
-                            Button(PickerWords.text(.restoreShortcut)) { shortcuts.useDefault() }
-                                .buttonStyle(.link)
-                        }
-                        let label = shortcuts.active?.label ?? PickerWords.text(.shortcutNotAssigned)
-                        control(.shortcut) {
-                            Button { shortcuts.beginRecording() } label: {
-                                Text(shortcuts.recording ? PickerWords.text(.recordShortcut) : label)
-                                    .monospaced(!shortcuts.recording && shortcuts.active != nil)
-                                    .frame(minWidth: 96)
-                            }
-                            .accessibilityLabel(Text(SettingsSearchRow.shortcut.title))
-                            .accessibilityValue(Text(shortcuts.recording ? PickerWords.text(.recordShortcut) : label))
-                        }
-                    }
-                } label: {
-                    Text(SettingsSearchRow.shortcut.title)
-                    if let issue = shortcuts.issue { Text(PickerWords.text(issue)) }
-                }
-            }
-        }
-    }
-
-    private func pasteSection(_ saved: SettingsResult) -> some View {
-        Section(PickerWords.text(.pasteSettings)) {
-            destination(.paste) {
-                control(.paste) {
-                    Toggle(isOn: Binding(
-                        get: { preferences.saved?.paste ?? saved.paste }, set: { preferences.change(paste: $0) }
-                    )) {
-                        Text(SettingsSearchRow.paste.title)
-                        // A healthy switch needs no words; copying instead does.
-                        if !saved.paste { Text(PickerWords.text(.copyMode)) }
-                    }
-                    .toggleStyle(.switch)
-                }
-            }
-            if saved.paste && !preferences.pasteGranted {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(PickerWords.text(.pasteNeedsAccess))
-                            Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
-                    }
-                    Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-            }
-        }
-    }
-
-    private func pickerSection(_ saved: SettingsResult) -> some View {
-        Section(PickerWords.text(.pickerPreferences)) {
-            destination(.appearance) {
-                control(.appearance) {
-                    Picker(SettingsSearchRow.appearance.title, selection: Binding(
-                        get: { preferences.saved?.appearance ?? saved.appearance }, set: { preferences.change(appearance: $0) }
-                    )) {
-                        Text(PickerWords.text(.system)).tag(Appearance.system)
-                        Text(PickerWords.text(.light)).tag(Appearance.light)
-                        Text(PickerWords.text(.dark)).tag(Appearance.dark)
-                    }
-                    .pickerStyle(.segmented)
-                }
-            }
-            destination(.searchGlyph) {
-                control(.searchGlyph) {
-                    Picker(SettingsSearchRow.searchGlyph.title, selection: Binding(
-                        get: { preferences.saved?.searchGlyph ?? saved.searchGlyph },
-                        set: { preferences.change(searchGlyph: $0) }
-                    )) {
-                        Text(PickerWords.text(.searchGlyphBird)).tag(SearchGlyph.bird)
-                        Text(PickerWords.text(.searchGlyphMagnifier)).tag(SearchGlyph.magnifier)
-                        Text(PickerWords.text(.searchGlyphNone)).tag(SearchGlyph.none)
-                    }
-                }
-            }
-            destination(.density) {
-                control(.density) {
-                    Picker(SettingsSearchRow.density.title, selection: Binding(
-                        get: { preferences.saved?.density ?? saved.density }, set: { preferences.change(density: $0) }
-                    )) {
-                        Text(PickerWords.text(.compact)).tag(Density.compact)
-                        Text(PickerWords.text(.comfortable)).tag(Density.comfortable)
-                    }
-                }
-            }
-            destination(.largerText) {
-                control(.largerText) {
-                    Toggle(SettingsSearchRow.largerText.title, isOn: Binding(
-                        get: { preferences.saved?.largerText ?? saved.largerText }, set: { preferences.change(largerText: $0) }
-                    ))
-                    .toggleStyle(.switch)
-                }
-            }
-        }
-    }
-}
-
-/// One setting a search found, with its pane; Return or a click goes there.
-private struct SearchResultRow: View {
-    let row: SettingsSearchRow
-    let highlighted: Bool
-    let reveal: () -> Void
-
-    var body: some View {
-        Button(action: reveal) { label }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(row.title))
-            .accessibilityValue(Text(row.pane.title))
-            .accessibilityAddTraits(highlighted ? .isSelected : [])
-            .listRowBackground(background)
-    }
-
-    private var ink: Color { highlighted ? Color(nsColor: .alternateSelectedControlTextColor) : .primary }
-
-    private var label: some View {
-        HStack(spacing: 8) {
-            PaneIcon(pane: row.pane)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(row.title)
-                if row.title != row.pane.title {
-                    Text(row.pane.title).font(.caption).opacity(0.7)
-                }
-            }
-        }
-        .foregroundStyle(ink)
-        .padding(.vertical, 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder private var background: some View {
-        if highlighted {
-            RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .selectedContentBackgroundColor)).padding(.horizontal, 10)
-        }
-    }
-}
-
-/// System Settings' pane icon: a white symbol on a coloured rounded square.
-private struct PaneIcon: View {
-    let pane: SettingsPane
-
-    var body: some View {
-        let style: (symbol: String, color: Color) = switch pane {
-        case .general: ("gearshape.fill", .gray)
-        case .appearance: ("circle.lefthalf.filled", .indigo)
-        case .library: ("books.vertical.fill", .orange)
-        }
-        Image(systemName: style.symbol)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 20, height: 20)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(style.color.gradient))
-            .accessibilityHidden(true)
     }
 }

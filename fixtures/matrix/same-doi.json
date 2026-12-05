@@ -1,0 +1,7 @@
+[
+  {"id": "copy-of-vale", "citation-key": "vale2024", "type": "article-journal",
+   "title": "Lanterns at the Edge of Maps", "author": [{"family": "Vale", "given": "Ada"}, {"family": "Øster", "given": "Åse"}],
+   "container-title": "Journal of Invented Studies", "issued": {"date-parts": [[2024]]}, "DOI": "10.0000/INVENTED.LANTERN"},
+  {"id": "keyless", "type": "book", "title": "A Keyless Book of Shores",
+   "author": [{"family": "Nil", "given": "Kai"}], "issued": {"date-parts": [[2011]]}}
+]

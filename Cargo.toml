@@ -1,9 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/ibis-core", "crates/ibis-os", "crates/ibis-cli", "crates/ibis-sources", "crates/ibis-csl", "crates/ibis-engine", "crates/ibis-native", "crates/ibis-native-ffi", "apps/desktop/src-tauri", "apps/desktop/src-tauri/macros", "fuzz"]
-# The desktop app needs system WebView libraries to build; plain `cargo test`
-# covers the core and command line tool. CI builds the app separately.
-# Fuzzing is opt-in too; its corpus test runs with `cargo test -p ibis-fuzz`.
+members = ["crates/ibis-core", "crates/ibis-os", "crates/ibis-cli", "crates/ibis-sources", "crates/ibis-csl", "crates/ibis-engine", "crates/ibis-native", "crates/ibis-native-ffi", "fuzz"]
+# Fuzzing is opt-in; its corpus test runs with `cargo test -p ibis-fuzz`.
 default-members = ["crates/ibis-core", "crates/ibis-os", "crates/ibis-cli", "crates/ibis-sources", "crates/ibis-csl", "crates/ibis-engine", "crates/ibis-native"]
 
 [workspace.package]
@@ -23,11 +21,18 @@ panic = "deny"
 unused_result_ok = "deny"
 expect_used = "warn"
 
+# Line tables keep file and line in backtraces at a fraction of full debug
+# information; dependencies carry none. Every local build shares this one
+# profile, so the gate and direct builds reuse each other's artifacts.
+[profile.dev]
+debug = "line-tables-only"
+
 # Debug builds run the native smoke and performance checks in CI. Optimizing
 # dependencies and the parse/index crate brings the 100k library path near
 # release speed while keeping debug assertions and overflow checks (#9).
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 [profile.dev.package.ibis-core]
 opt-level = 2

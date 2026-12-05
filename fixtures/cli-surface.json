@@ -1407,7 +1407,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "The manuscript: Markdown, Quarto, R Markdown, LaTeX or Typst; it is never changed",
+            "help": "The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument; it is never changed",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -3013,6 +3013,38 @@
             "short": "h",
             "shortAliases": [],
             "spelling": "--help",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "report": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Print the offline diagnostics report the Mac app copies, with no titles, keys or paths",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "report",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--report",
             "terminator": null,
             "trailingVarArg": false,
             "valueNames": []

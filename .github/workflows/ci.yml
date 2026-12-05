@@ -5,12 +5,15 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened]
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: "17 5 * * *"
     - cron: "43 5 * * 1" # Weekly full advisory check and one issue on failure.
   workflow_dispatch:
 
-# A newer push replaces a pull request's running check.
+# A newer pull request push replaces its superseded run.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -25,100 +28,84 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
-  # Which jobs this change can affect (scripts/ci-plan.mjs); anything uncertain,
-  # and every main, scheduled or manual run, selects the full suite.
+  # Path selection and qualification policy live in scripts/ci-plan.mjs.
   plan:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Plan the checks
-    runs-on: ubuntu-24.04
+    # The hosted test images: each is named once in this file, at its anchor.
+    runs-on: &linux ubuntu-26.04
     timeout-minutes: 5
     outputs:
       rust: ${{ steps.plan.outputs.rust }}
       workspace: ${{ steps.plan.outputs.workspace }}
-      pictures: ${{ steps.plan.outputs.pictures }}
       csl: ${{ steps.plan.outputs.csl }}
+      gtk: ${{ steps.plan.outputs.gtk }}
+      macos: ${{ steps.plan.outputs.macos }}
+      winui: ${{ steps.plan.outputs.winui }}
+      macos_runner: ${{ steps.runner.outputs.macos_runner }}
+      macos_image: ${{ steps.runner.outputs.macos_image }}
+      images: ${{ steps.plan.outputs.images }}
+      release: ${{ steps.plan.outputs.release }}
+      broad: ${{ steps.plan.outputs.broad }}
+      policy: ${{ steps.plan.outputs.policy }}
     steps:
+      - name: Choose the runners
+        id: runner
+        env:
+          RUNNERS: ${{ vars.RUNNERS || '{}' }}
+          MACOS: &macos xcode-27 # The macOS 27 image.
+        run: |
+          # GitHub expressions ignore case. Match the full Git ref here.
+          runner="\"$MACOS\""
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/heads/main|schedule:refs/heads/main|workflow_dispatch:refs/heads/main)
+              runner=$(node -e '
+                const configured = JSON.parse(process.env.RUNNERS)?.macos;
+                console.log(JSON.stringify(configured === false ? process.env.MACOS : configured ?? process.env.MACOS));
+              ')
+              ;;
+          esac
+          {
+            printf 'macos_runner=%s\n' "$runner"
+            printf 'macos_image=%s\n' "$MACOS"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2 # A pull request's merge commit and the base it merges into.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
 
       - name: Set up Node.js
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           package-manager-cache: false
-
-      - name: Set up pnpm for canvas input discovery
-        if: github.event_name == 'pull_request'
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-          cache: true
-          cache_dependency_path: apps/desktop/pnpm-lock.yaml
 
       - name: Choose the checks
         id: plan
         env:
           EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.before }}
+          LINUX: *linux
+          MACOS: *macos
+          WINDOWS: windows-2025
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           SELECTION: ${{ vars.CI_SELECTION }}
-          MACOS_RUNNER_OVERRIDE: ${{ github.event.pull_request.user.login != 'dependabot[bot]' && fromJSON(vars.RUNNERS || '{}')['macos-15'] && 'true' || '' }}
           # The runner's own stable Cargo reads the workspace without installing the pinned toolchain.
           RUSTUP_TOOLCHAIN: stable
         run: node scripts/ci-plan.mjs
 
-  interface:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    name: Build the web interface
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          package-manager-cache: false
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-          cache: true
-          cache_dependency_path: apps/desktop/pnpm-lock.yaml
-
-      - name: Build the web interface
-        working-directory: apps/desktop
-        run: |
-          pnpm install --frozen-lockfile
-          bash ../../scripts/check.sh build
-
-      - name: Share the web interface
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-web
-          path: apps/desktop/dist
-          if-no-files-found: error
-          retention-days: 1
-
   web:
+    needs: plan
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    name: Web interface
-    runs-on: ubuntu-24.04
+    name: Scripts and website
+    runs-on: *linux
     container:
       image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:51d31fdfacb0cff99a1a724152e34ae408d2bd4e7da310ff157450f49261cc59
       options: --init
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: apps/desktop
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,29 +118,7 @@ jobs:
           node-version: 26
           package-manager-cache: false
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-          cache: true
-          cache_dependency_path: apps/desktop/pnpm-lock.yaml
-
-      - name: Install web dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Choose Ubuntu package cache (web)
-        id: apt
-        working-directory: .
-        run: bash scripts/ci-ubuntu-deps.sh cache-key web >> "$GITHUB_OUTPUT"
-
-      - name: Cache Ubuntu package downloads (web)
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          path: /var/cache/apt/archives
-          key: apt-ubuntu-24.04-web-${{ steps.apt.outputs.key }}
-
       - name: Script tests
-        working-directory: .
         env:
           GIT_CONFIG_COUNT: 1
           GIT_CONFIG_KEY_0: safe.directory
@@ -162,70 +127,22 @@ jobs:
           bash scripts/ci-ubuntu-deps.sh web
           bash scripts/check.sh scripts
 
-      - name: Type check and test the interface
-        run: bash ../../scripts/check.sh interface
-
-  pictures:
-    needs: plan
-    if: needs.plan.outputs.pictures == 'true'
-    name: Picture gate
-    runs-on: ubuntu-24.04
-    container:
-      image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:51d31fdfacb0cff99a1a724152e34ae408d2bd4e7da310ff157450f49261cc59
-      options: --init
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          package-manager-cache: false
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-          cache: true
-          cache_dependency_path: apps/desktop/pnpm-lock.yaml
-
-      - name: Build and render the canvas in WebKit
-        run: |
-          pnpm -C apps/desktop install --frozen-lockfile
-          pnpm -C apps/desktop exec vite build --config vite.canvas.config.ts
-          node apps/desktop/gallery/canvas.mjs apps/desktop/dist-canvas picture-actual webkit
-
-      - name: Compare with the visual spec
-        run: node apps/desktop/gallery/check-pictures.mjs apps/desktop/gallery/baselines picture-actual picture-diffs
-
-      - name: Keep pictures and diffs of a failure
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pictures
-          path: |
-            picture-actual/*.png
-            picture-diffs/*.png
-          if-no-files-found: warn
-          retention-days: 14
-
   rust:
-    needs: [plan, interface]
-    if: needs.plan.outputs.rust == 'true'
-    name: Rust and desktop (${{ matrix.os }})
-    # RUNNERS can send macOS jobs to our own Mac. Dependabot PRs stay hosted.
-    runs-on: ${{ matrix.os == 'macos-15' && github.event.pull_request.user.login != 'dependabot[bot]' && fromJSON(vars.RUNNERS || '{}')['macos-15'] || matrix.os }}
+    needs: plan
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success'
+      && (needs.plan.outputs.rust == 'true' || needs.plan.outputs.macos == 'true') }}
+    name: ${{ needs.plan.outputs.rust == 'true' && 'Rust and native pickers' || 'Native Mac picker' }} (${{ matrix.os }})
+    # Only reviewed main runs may use the optional Mac runner.
+    runs-on: >-
+      ${{ matrix.os == needs.plan.outputs.macos_image && github.event_name != 'pull_request'
+      && fromJSON(needs.plan.outputs.macos_runner) || matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        # One job per system: every PR tests all three, and each system takes one
-        # runner with one shared build.
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        # Share the build on Mac when Rust is also selected.
+        os: ${{ fromJSON(needs.plan.outputs.images) }}
     defaults:
       run:
         # bash stops at the first failing command on every OS; PowerShell on
@@ -237,40 +154,34 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check Windows updater activation contracts
-        if: runner.os == 'Windows'
-        run: |
-          command -v pwsh
-          python -B scripts/update-e2e.py --self-test
-
-      - name: Test the Windows offline observer
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/check-offline.tests.ps1
-
       - name: Prepare Ubuntu package cache (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
         id: apt
         run: |
           sudo chown -R "$(id -u):$(id -g)" /var/cache/apt/archives
-          bash scripts/ci-ubuntu-deps.sh cache-key desktop >> "$GITHUB_OUTPUT"
+          { . /etc/os-release; echo "os=$ID-$VERSION_ID"; } >> "$GITHUB_OUTPUT"
+          bash scripts/ci-ubuntu-deps.sh cache-key brand >> "$GITHUB_OUTPUT"
 
-      - name: Cache Ubuntu package downloads (desktop)
-        if: runner.os == 'Linux'
+      - name: Cache Ubuntu package downloads (brand)
+        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: /var/cache/apt/archives
-          key: apt-ubuntu-24.04-desktop-${{ steps.apt.outputs.key }}
+          key: apt-${{ steps.apt.outputs.os }}-brand-${{ steps.apt.outputs.key }}
 
-      - name: Install system WebView libraries (Linux)
-        if: (runner.os == 'Linux')
+      - name: Install brand rendering tools (Linux)
+        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
         working-directory: .
         run: |
-          bash scripts/ci-ubuntu-deps.sh desktop
+          bash scripts/ci-ubuntu-deps.sh brand
           sudo chmod -R a+rX /var/cache/apt/archives
 
+      - name: Install GTK picker libraries (Linux)
+        if: runner.os == 'Linux' && needs.plan.outputs.gtk == 'true'
+        run: bash scripts/ci-ubuntu-deps.sh gtk
+
       - name: Check generated brand assets (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
         run: bash scripts/check.sh brand
 
       - name: Format
@@ -285,34 +196,20 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Download the web interface
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desktop-web
-          path: apps/desktop/dist
-
       # Compile every test target first so contract errors report early on every system.
       - name: Lint the workspace
-        if: needs.plan.outputs.workspace == 'true'
+        if: needs.plan.outputs.workspace == 'true' && (runner.os != 'macOS' || needs.plan.outputs.broad == 'true')
         run: bash scripts/check.sh lint
 
-      - name: Lint the app
-        run: bash scripts/check.sh lint-app
-
       - name: Test
-        if: needs.plan.outputs.workspace == 'true'
+        if: needs.plan.outputs.workspace == 'true' && (runner.os != 'macOS' || needs.plan.outputs.broad == 'true')
         run: bash scripts/check.sh test
-
-      - name: Test and build the app
-        id: native_build
-        working-directory: .
-        run: bash scripts/check.sh test-app
 
       # Installed only after cargo test: with Pandoc present, cargo test also runs the
       # syntax_contract consumer tests, which fail on Ubuntu's older Pandoc.
       - name: Install Pandoc
         if: runner.os == 'Linux' && needs.plan.outputs.workspace == 'true'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pandoc
+        run: bash scripts/ci-ubuntu-deps.sh pandoc
 
       - name: Compare rendering from BibTeX and from CSL export
         if: runner.os == 'Linux' && needs.plan.outputs.workspace == 'true'
@@ -323,34 +220,33 @@ jobs:
         if: runner.os == 'Linux'
         run: bash scripts/check.sh generated
 
+      - name: Check the GTK picker (Linux)
+        if: runner.os == 'Linux' && needs.plan.outputs.gtk == 'true'
+        run: bash scripts/check.sh gtk
+
       - name: Build and test the native Mac picker
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && needs.plan.outputs.macos == 'true'
+        run: bash scripts/check.sh macos
+
+      - name: Build the WinUI picker (Windows)
+        if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
+        run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
+
+      # Every shell reply the daemon tests capture decodes with the generated C# contract; the probe links the same client.
+      - name: Test the WinUI engine contract (Windows)
+        if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
         run: |
-          bash scripts/native-macos.sh build
-          bash scripts/native-macos.sh test
+          cargo test --locked -p ibis --test daemon shell_replies
+          dotnet run --project native/windows/ContractTests
+          dotnet build native/windows/Probe
 
       - name: Paste into Notepad (Windows)
-        if: runner.os == 'Windows'
-        run: cargo test -p ibis-desktop --locked one_ctrl_v_pastes_the_clipboard_into_the_app_in_front -- --ignored --nocapture
+        if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
+        run: cargo test -p ibis-native --locked one_ctrl_v_pastes_the_clipboard_into_the_app_in_front -- --ignored --nocapture
 
       - name: Test the scripts (macOS and Windows)
-        if: (runner.os == 'Windows' || runner.os == 'macOS')
+        if: (runner.os == 'Windows' || runner.os == 'macOS') && needs.plan.outputs.policy == 'true'
         run: bash scripts/check.sh scripts
-
-      - name: Exercise the native picker (Linux)
-        if: ${{ !cancelled() && steps.native_build.outcome == 'success' && runner.os == 'Linux' }}
-        run: |
-          /usr/bin/python3 scripts/check-offline.test.py
-          for tool in Xvfb xvfb-run xauth dbus-run-session; do command -v "$tool"; done
-          # Each layout owns a new server: an exited WM can leave root properties behind.
-          for layout in old new missing; do
-            IBIS_GTK_CONTROL_TEST=1 GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- /usr/bin/python3 scripts/update-gtk-probe.test.py --layout "$layout"
-          done
-          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- cargo test -p ibis-desktop --locked gtk_offer_return_declines_and_explicit_install_button_accepts -- --ignored --test-threads=1
-          xvfb-run -a -s '-screen 0 1280x800x24' cargo test -p ibis-desktop --locked x11_server_focus_stays_with_editor_during_keyboard_grab -- --ignored --nocapture
-          xvfb-run -a -s '-screen 0 1280x800x24' cargo test -p ibis-desktop --locked a_full_screen_active_window_is_detected_from_window_manager_hints -- --ignored --nocapture
-          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- /usr/bin/python3 scripts/smoke-native.py --app target/debug/ibis-desktop --output screenshots/smoke-Linux
-          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- /usr/bin/python3 scripts/smoke-native.py --app target/debug/ibis-desktop --output screenshots/preferences-Linux --first-run-preferences
 
       # Keep native smoke evidence even after a failure or timeout.
       - name: Keep screenshots and startup logs
@@ -362,61 +258,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # System WebKit rendering is part of daily/manual qualification.
-  webkit:
-    name: WebKit colours and shuffled tests (macOS)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
-    timeout-minutes: 35
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          package-manager-cache: false
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-          cache: true
-          cache_dependency_path: apps/desktop/pnpm-lock.yaml
-
-      - name: Build the design canvas
-        working-directory: apps/desktop
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build:canvas
-
-      - name: Check colours in the system's own WebKit
-        run: |
-          swiftc -O apps/desktop/gallery/webkit.swift -o "$RUNNER_TEMP/ibis-webkit"
-          "$RUNNER_TEMP/ibis-webkit" apps/desktop/dist-canvas webkit-pictures
-
-      - name: Keep the pictures of a failure
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: webkit-${{ github.sha }}
-          path: webkit-pictures/*
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Hunt for order-dependent desktop test failures
-        if: success() || failure()
-        timeout-minutes: 25
-        run: bash scripts/ci-flake-hunt.sh
-
   dependencies:
+    needs: plan
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Dependency policy and commit identities
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    runs-on: *linux
+    timeout-minutes: 15
     permissions:
       contents: read
       issues: write # Only the weekly main run reports advisory failures.
@@ -433,34 +280,47 @@ jobs:
           node-version: 26
           package-manager-cache: false
 
+      # The queue checks the commits main will hold, as a push to main does.
       - name: Public commit identities
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: bash scripts/check.sh identities
 
       - name: Validate workflow expressions
+        if: needs.plan.outputs.policy == 'true'
         uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
         with:
           args: -color -shellcheck= -pyflakes=
 
       - name: Licenses, bans and sources
+        if: needs.plan.outputs.policy == 'true'
         uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
         with:
           arguments: --all-features --locked
           command: check licenses bans sources
 
+      - name: GTK picker licenses, bans and sources
+        if: needs.plan.outputs.policy == 'true'
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          manifest-path: native/linux/Cargo.toml
+          arguments: --all-features --locked
+          command: check licenses bans sources
+
       - name: Decide whether advisories block
+        if: needs.plan.outputs.policy == 'true'
         id: advisory_policy
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           SCHEDULE: ${{ github.event.schedule }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: bash scripts/ci-advisories.sh policy >> "$GITHUB_OUTPUT"
 
       - name: RustSec advisories
+        if: needs.plan.outputs.policy == 'true'
         id: advisories
         timeout-minutes: 5 # A database outage must leave time to report the warning.
         continue-on-error: true # The next step warns or fails using the path policy.
@@ -469,23 +329,34 @@ jobs:
           arguments: --all-features --locked
           command: check advisories
 
+      - name: GTK picker RustSec advisories
+        if: needs.plan.outputs.policy == 'true'
+        id: linux_advisories
+        timeout-minutes: 5
+        continue-on-error: true # The same path policy applies to both workspaces.
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          manifest-path: native/linux/Cargo.toml
+          arguments: --all-features --locked
+          command: check advisories
+
       - name: Report advisory failure
-        if: ${{ !cancelled() && steps.advisories.outcome == 'failure' }}
+        if: ${{ !cancelled() && (steps.advisories.outcome == 'failure' || steps.linux_advisories.outcome == 'failure') }}
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           SCHEDULE: ${{ github.event.schedule }}
           REF: ${{ github.ref }}
-          OUTCOME: ${{ steps.advisories.outcome }}
+          OUTCOME: failure
           BLOCKING: ${{ steps.advisory_policy.outputs.blocking }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash scripts/ci-advisories.sh report
 
   release-checks:
     needs: plan
-    if: needs.plan.outputs.workspace == 'true'
+    if: needs.plan.outputs.release == 'true'
     name: Release checks (Linux)
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 30
     env:
       RUSTFLAGS: -D warnings
@@ -501,13 +372,6 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Check release advisories
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
-        with:
-          arguments: --all-features --locked
-          command: check advisories
-
       - name: Release-mode, minimum Rust and budgets
         run: bash scripts/ci-release-checks.sh
 
@@ -516,7 +380,7 @@ jobs:
   fuzz:
     name: Parser fuzzing (two minutes each)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     # Compilation and tool setup are outside the fuzzing budgets.
     timeout-minutes: 55
     steps:
@@ -579,73 +443,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  installed:
-    name: Installed journey (${{ matrix.os }})
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'macos-15' && 27 || 20 }}
-    outputs:
-      macos-budget: ${{ steps.install.outputs.macos-budget }}
-    permissions:
-      contents: read
-      attestations: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-24.04, packages: 'Ibis-Linux.AppImage Ibis-Linux.deb' }
-          - { os: macos-15, packages: Ibis-macOS-Apple-silicon.dmg }
-          - { os: windows-2025, packages: Ibis-Windows-setup.exe }
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Checkout qualification tools
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download and verify the published nightly
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PACKAGES: ${{ matrix.packages }}
-        run: |
-          sha=$(gh api "repos/$REPO/git/ref/tags/nightly" --jq .object.sha)
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          read -r -a installers <<< "$PACKAGES"
-          patterns=()
-          for installer in "${installers[@]}"; do
-            patterns+=(--pattern "$installer")
-          done
-          gh release download nightly --repo "$REPO" "${patterns[@]}" --dir dist
-          for installer in "${installers[@]}"; do
-            gh attestation verify "dist/$installer" --repo "$REPO" --source-ref refs/heads/main --source-digest "$sha" --signer-workflow "$REPO/.github/workflows/preview.yml"
-          done
-          echo "Installed journey uses nightly $sha" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Install, exercise and remove the packages
-        id: install
-        env:
-          IDENTIFIER: com.ibiscite.ibis.nightly
-          IBIS_INSTALLED_JOURNEY: '1'
-          IBIS_NIGHTLY_BUDGET: ${{ matrix.os == 'macos-15' && '1' || '0' }}
-        run: bash scripts/install-and-start.sh
-
-      - name: Keep journey evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: installed-journey-${{ matrix.os }}-${{ github.run_id }}
-          path: screenshots/*
-          if-no-files-found: warn
-          retention-days: 14
-
   conformance:
     needs: plan
     if: needs.plan.outputs.csl == 'true'
     name: CSL test suite
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 40
     steps:
       - name: Checkout
@@ -662,13 +464,15 @@ jobs:
       - name: Fetch the pinned CSL test suite and run it through the shipped formatter
         run: bash scripts/check.sh csl
 
-  # The required merge check and publication evidence; daily/manual runs add
-  # qualification. A fork's PR skips every job above, so its result fails.
+  # The required merge check and publication evidence; daily/manual runs add the
+  # WebKit and fuzzing checks of the same source. Installed packages are
+  # qualified apart (nightly.yml). A fork's PR skips every job above, so its
+  # result fails.
   result:
     name: CI result
     if: always()
-    needs: [plan, interface, rust, web, pictures, webkit, dependencies, release-checks, fuzz, installed, conformance]
-    runs-on: ubuntu-24.04
+    needs: [plan, rust, web, dependencies, release-checks, fuzz, conformance]
+    runs-on: *linux
     timeout-minutes: 5
     steps:
       # Only for scripts/ci-result.sh, read from the same commit as this workflow.
@@ -680,22 +484,27 @@ jobs:
 
       - name: Require every CI job to pass
         env:
-          RESULTS: ${{ needs.plan.result }} ${{ needs.interface.result }} ${{ needs.web.result }} ${{ needs.dependencies.result }}
+          RESULTS: ${{ needs.plan.result }} ${{ needs.web.result }} ${{ needs.dependencies.result }}
           # Each planned job as name:selected:result; see scripts/ci-result.sh.
-          SELECTED: rust:${{ needs.plan.outputs.rust }}:${{ needs.rust.result }} pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }} csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }} release:${{ needs.plan.outputs.workspace }}:${{ needs.release-checks.result }}
+          SELECTED: >-
+            rust:${{ fromJSON(needs.plan.outputs.rust) || fromJSON(needs.plan.outputs.macos) }}:${{ needs.rust.result }}
+            csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }}
+            release:${{ needs.plan.outputs.release }}:${{ needs.release-checks.result }}
           WORKSPACE: ${{ needs.plan.outputs.workspace }}
-          QUALIFICATION: ${{ needs.webkit.result }} ${{ needs.fuzz.result }} ${{ needs.installed.result }}
+          QUALIFICATION: ${{ needs.fuzz.result }}
           EVENT: ${{ github.event_name }}
         run: scripts/ci-result.sh
 
-  nightly-report:
-    name: Report nightly qualification
-    needs: [result, installed]
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+  daily-report:
+    name: Report daily checks
+    needs: result
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(fromJSON('["success", "failure"]'), needs.result.result))) && github.ref == 'refs/heads/main'
+    runs-on: *linux
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read # Whether a lost runner's retry will report instead.
+      checks: read
       issues: write
     steps:
       - name: Checkout
@@ -703,12 +512,13 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: scripts
-      - name: Update the qualification report
+      - name: Update the daily report
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           RESULT: ${{ needs.result.result }}
-          MACOS_BUDGET: ${{ needs.installed.outputs.macos-budget }}
+          TITLE: ${{ github.event_name == 'push' && 'CI failing on main' || 'Daily checks failing on main' }}
+          SUBJECT: Commit ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash scripts/ci-nightly-report.sh
+        run: bash scripts/ci-daily-report.sh

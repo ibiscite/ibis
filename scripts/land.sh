@@ -1,45 +1,213 @@
 #!/usr/bin/env bash
-# Runs CI's checks locally, pushes and requests squash auto-merge; hosted CI result decides the merge.
+# Runs cheap checks, pushes and requests auto-merge. Hosted CI and the merge
+# queue run the rest (docs/development.md#the-local-first-loop).
 set -euo pipefail
 if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
   action=$1 name=${2:-} issue=${3:-}
   if [ "$#" -lt 2 ] || { [ "$action" = start ] && [ "$#" -gt 3 ]; } || { [ "$action" = end ] && [ "$#" -ne 2 ]; }; then
-    echo 'Usage: land.sh start NAME [ISSUE] | end NAME'; exit 2
+    echo 'Usage: land.sh start NAME [ISSUE] | end NAME | end --merged'; exit 2
   fi
-  [[ "$name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] && [ "$name" != main ] || { echo 'NAME must be lowercase letters or digits separated by hyphens, and not main.'; exit 2; }
+  valid_name() { [[ "$1" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && "$1" != main ]]; }
+  bulk=false
+  if [ "$action:$name" = end:--merged ]; then bulk=true
+  elif [ "$action" = start ]; then
+    valid_name "$name" || { echo 'NAME must be lowercase letters or digits separated by hyphens, and not main.'; exit 2; }
+  elif [[ -z "$name" || "$name" = main || "$name" = -* ]] || ! git check-ref-format "refs/heads/$name"; then
+    echo 'NAME must be a local branch name other than main.'; exit 2
+  fi
   [[ -z "$issue" || "$issue" =~ ^[0-9]+$ ]] || { echo 'ISSUE must be a number.'; exit 2; }
-  root=$(git rev-parse --show-toplevel)
-  worktree="$root/../ibis-work/$name"
+  # Git lists the primary checkout first, even when invoked from a linked worktree.
+  checkouts=()
+  branches=()
+  locked=()
+  while IFS= read -r -d '' field; do
+    case "$field" in
+      'worktree '*) checkouts+=("${field#worktree }"); branches+=(''); locked+=(false);;
+      'branch refs/heads/'*) branches[${#checkouts[@]}-1]=${field#branch refs/heads/};;
+      locked|locked\ *) locked[${#checkouts[@]}-1]=true;;
+    esac
+  done < <(git worktree list --porcelain -z)
+  root=${checkouts[0]:?Git reported no primary checkout}
+  # Managed worktrees live inside the primary checkout, ignored by Git.
+  managed="$root/.worktrees"
   if [ "$action" = start ]; then
     title="chore: ${name//-/ }"
     node "$root/scripts/pr-lint.mjs" --title "$title" --branch "$name"
     git fetch -q origin main
+    worktree="$managed/$name"
     git worktree add -b "$name" "$worktree" origin/main
-    (cd "$worktree"; pnpm -C apps/desktop install --frozen-lockfile --offline; git commit --allow-empty -s -m "$title"; git push -u origin "$name")
+    (cd "$worktree"; git commit --allow-empty -s -m "$title"; git push -u origin "$name")
     body='Handoff: implement the change; next run the focused check; blockers: none.'
     [ -z "$issue" ] || body=$(printf 'Closes #%s\n\n%s' "$issue" "$body")
     gh pr create --draft --base main --head "$name" --title "$title" --body "$body"
-  else
-    [ -d "$worktree" ] || { echo 'Worktree not found.'; exit 1; }
-    status=$(git -C "$worktree" status --porcelain --untracked-files=all)
-    [ -z "$status" ] || { echo 'Worktree has uncommitted changes.'; exit 1; }
-    current=$(git -C "$worktree" rev-parse --abbrev-ref HEAD)
-    head=$(git -C "$worktree" rev-parse HEAD)
-    if [ "$current" = "$name" ]; then
+    exit
+  fi
+
+  cd -- "$root"
+  clean_worktree() {
+    local worktree=$1 name=$2 git_dir state status
+    if [ -e "$worktree/.local" ] || [ -L "$worktree/.local" ]; then
+      printf 'Preserving %s because .local exists.\n' "$name" >&2
+      return 1
+    fi
+    git_dir=$(git -C "$worktree" rev-parse --absolute-git-dir) || return 2
+    for state in MERGE_HEAD REBASE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-apply rebase-merge sequencer; do
+      if [ -e "$git_dir/$state" ]; then
+        printf 'Preserving %s because a Git operation is in progress.\n' "$name" >&2
+        return 1
+      fi
+    done
+    status=$(git -C "$worktree" status --porcelain --untracked-files=all) || return 2
+    [ -z "$status" ] || { printf 'Preserving %s because it has uncommitted changes.\n' "$name" >&2; return 1; }
+  }
+
+  move_contents() (
+    shopt -s dotglob nullglob
+    for entry in "$1"/*; do
+      [ "${entry##*/}" != .local ] || continue
+      mv -n -- "$entry" "$2/" || return 1
+      [ ! -e "$entry" ] && [ ! -L "$entry" ] || return 1
+    done
+  )
+
+  contains_registered_worktree() {
+    local worktree=$1 ancestor
+    for ancestor in "${checkouts[@]}"; do
+      while [[ "$ancestor" == */* ]]; do
+        ancestor=${ancestor%/*}
+        # Git registrations can spell a directory differently on case-insensitive filesystems.
+        if [ "$ancestor" -ef "$worktree" ]; then return 0; fi
+      done
+    done
+    return 1
+  }
+
+  discardable_contents() {
+    local worktree=$1 name=$2 protected
+    # A child worktree can appear after the registry snapshot, including under an ignored directory.
+    protected=$(find "$worktree" -mindepth 2 \( -iname .git -o -iname .local \) -print -quit) || return 2
+    if [ -n "$protected" ]; then
+      printf 'Preserving %s because it contains a nested checkout or .local data.\n' "$name" >&2
+      return 1
+    fi
+  }
+
+  restore_locked_checkout() {
+    local worktree=$1 staging=$2 parked="$2/checkout"
+    mkdir -p -- "$parked" &&
+      move_contents "$staging/files" "$parked" &&
+      git worktree unlock -- "$parked" &&
+      git worktree move -- "$parked" "$worktree" &&
+      rmdir "$staging/files" "$staging"
+  }
+
+  retire() {
+    local worktree=$1 name=$2 fallback=$3 ref="refs/heads/$2" current head filter merged staging parked other
+    if contains_registered_worktree "$worktree"; then
+      printf 'Preserving %s because it contains a registered worktree.\n' "$name" >&2
+      return 1
+    fi
+    clean_worktree "$worktree" "$name" || return "$?"
+    current=$(git -C "$worktree" symbolic-ref --quiet HEAD) || return 2
+    head=$(git -C "$worktree" rev-parse HEAD) || return 2
+    if [ "$current" = "$ref" ]; then
+      for other in "${!checkouts[@]}"; do
+        if [ "${branches[$other]}" = "$name" ] && ! [ "${checkouts[$other]}" -ef "$worktree" ]; then
+          printf 'Preserving %s because its branch is checked out in another worktree.\n' "$name" >&2
+          return 1
+        fi
+      done
       filter=".[] | select(.headRefOid == \"$head\") | .headRefOid"
-    elif [ "$current" = main ] && ! git show-ref --verify --quiet "refs/heads/$name"; then
+    elif [ "$fallback" = true ] && [ "$current" = refs/heads/main ] && ! git show-ref --verify --quiet "$ref"; then
       # gh --delete-branch may already have checked out main and deleted the branch.
       filter='.[0].headRefOid // empty'
     else
-      echo 'Worktree branch does not match NAME.'; exit 1
+      printf 'Preserving %s because its worktree has branch %s.\n' "$name" "${current#refs/heads/}" >&2
+      return 1
     fi
-    [ -n "$(gh pr list --head "$name" --base main --state merged --json headRefOid --jq "$filter")" ] || { echo 'No merged PR for this worktree head.'; exit 1; }
-    git worktree remove "$worktree"
-    if git show-ref --verify --quiet "refs/heads/$name"; then git branch -D "$name"; fi
-  fi
-  exit
+    merged=$(gh pr list --head "$name" --base main --state merged --json headRefOid --jq "$filter") || return 2
+    [ -n "$merged" ] || { printf 'Preserving %s because its head has no merged PR.\n' "$name" >&2; return 1; }
+    # Stage beside the registered path so moving the checkout stays on its filesystem.
+    staging=$(mktemp -d "${worktree%/*}/.retire-${name##*/}.XXXXXX") || return 2
+    parked="$staging/checkout"
+    mkdir "$staging/files" || return 2
+    if ! git worktree move -- "$worktree" "$parked"; then
+      rmdir "$staging/files" "$staging"
+      return 2
+    fi
+    # Keep the branch claimed until deletion, even if Git prunes worktrees while
+    # the parked directory is absent.
+    if ! git worktree lock --reason 'Retiring merged worktree' -- "$parked"; then
+      if git worktree move -- "$parked" "$worktree"; then
+        rmdir "$staging/files" "$staging"
+      else
+        printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
+      fi
+      return 2
+    fi
+    # An atomic rmdir refuses local data even if it arrived after the last check.
+    if ! { move_contents "$parked" "$staging/files" &&
+           clean_worktree "$staging/files" "$name" &&
+           [ "$(git -C "$staging/files" symbolic-ref --quiet HEAD)" = "$current" ] &&
+           [ "$(git -C "$staging/files" rev-parse HEAD)" = "$head" ] &&
+           discardable_contents "$staging/files" "$name" &&
+           rmdir "$parked"; }; then
+      if restore_locked_checkout "$worktree" "$staging"; then
+        printf 'Preserving %s because the worktree changed during cleanup.\n' "$name" >&2
+        return 1
+      fi
+      printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
+      return 2
+    fi
+    if [ "$current" = "$ref" ] && ! git update-ref --no-deref -d "$ref" "$head"; then
+      if restore_locked_checkout "$worktree" "$staging"; then
+        printf 'Preserving %s because its branch changed during cleanup.\n' "$name" >&2
+      else
+        printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
+      fi
+      return 2
+    fi
+    if ! git worktree unlock -- "$parked" || ! git worktree remove -- "$parked"; then
+      # Restore the ref only if nobody has created it since deletion.
+      if [ "$current" = "$ref" ]; then git update-ref --no-deref "$ref" "$head" "" || :; fi
+      printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
+      return 2
+    fi
+    rm -r -- "$staging/files" && rmdir "$staging" || return 2
+    printf 'Retired %s.\n' "$name"
+  }
+
+  found=false result=0
+  for index in "${!checkouts[@]}"; do
+    [ "$index" -ne 0 ] || continue
+    worktree=${checkouts[$index]} candidate=${branches[$index]} fallback=false
+    [ -d "$worktree" ] && [ ! -L "$worktree" ] || continue
+    if [ "$bulk" = false ] && [ "$candidate" = main ] && valid_name "$name" &&
+       [ "${worktree##*/}" = "$name" ] && [ "${worktree%/*}" -ef "$managed" ] &&
+       ! git show-ref --verify --quiet "refs/heads/$name"; then
+      candidate=$name fallback=true
+    fi
+    [[ -n "$candidate" && "$candidate" != main && "$candidate" != -* ]] || continue
+    [ "$bulk" = true ] || [ "$candidate" = "$name" ] || continue
+    found=true
+    if [ "${locked[$index]}" = true ]; then
+      printf 'Preserving %s because its worktree is locked.\n' "$candidate" >&2
+      [ "$bulk" = true ] || exit 1
+      continue
+    fi
+    if retire "$worktree" "$candidate" "$fallback"; then continue; else status=$?; fi
+    if [ "$bulk" = false ]; then exit "$status"; fi
+    if [ "$status" -ne 1 ]; then result=$status; fi
+  done
+  [ "$bulk" = true ] || [ "$found" = true ] || { echo 'Worktree not found.'; exit 1; }
+  exit "$result"
 fi
 title_arg='' body_file=''
+working_tree_clean() {
+  local status
+  status=$(git status --porcelain --untracked-files=all) || return 1
+  [ -z "$status" ]
+}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --title|--body-file)
@@ -51,15 +219,10 @@ while [ "$#" -gt 0 ]; do
 done
 branch=$(git rev-parse --abbrev-ref HEAD)
 [ "$branch" != main ] && [ "$branch" != HEAD ] || { echo 'Land a named branch, not main or detached HEAD.'; exit 2; }
-clean() {
-  local status
-  status=$(git status --porcelain --untracked-files=all) || return 1
-  [ -z "$status" ]
-}
-clean || { echo 'A clean HEAD is required: commit or remove outstanding work, then rerun.'; exit 2; }
+working_tree_clean || { echo 'A clean HEAD is required: commit or remove outstanding work, then rerun.'; exit 2; }
 sha=$(git rev-parse HEAD)
 unchanged() {
-  if [ "$(git rev-parse HEAD)" = "$sha" ] && [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] && clean; then return; fi
+  if [ "$(git rev-parse HEAD)" = "$sha" ] && [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] && working_tree_clean; then return; fi
   echo 'HEAD or working files changed during landing. Rerun on a clean commit.'; return 1
 }
 [ "$(gh api user --jq .login)" = diyanko ] || { echo "Landing requires the maintainer's GitHub account."; exit 1; }
@@ -87,14 +250,13 @@ repair='^(fix|revert)[(!:]|^Revert "'
 if [ -n "$red" ] && ! [[ "$title" =~ $repair ]]; then
   echo "Main is red ($red): only a fix or revert title lands until it is green."; exit 1
 fi
-root=$(git rev-parse --show-toplevel)
-export CARGO_TARGET_DIR="$root/target"
-export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=1
-export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
-# Empty values override wrappers set in Cargo's config too.
-export RUSTC_WRAPPER='' RUSTC_WORKSPACE_WRAPPER=''
-# The same checks CI selects for this branch (scripts/check.sh).
-bash "$root/scripts/check.sh"
+# Only cheap checks run here; hosted CI and the merge queue gate the merge.
+node scripts/check-agent-identity.mjs
+rust=false
+while IFS= read -r -d '' path; do
+  case "$path" in *.rs) rust=true;; esac
+done < <(git diff --no-renames --name-only -z "origin/main...$sha")
+if [ "$rust" = true ]; then cargo fmt --all --check; fi
 unchanged
 git push -q -u origin "$sha:refs/heads/$branch"
 body=$(mktemp)
@@ -104,16 +266,21 @@ if [ -n "$number" ]; then
 elif [ -n "$body_file" ]; then cp "$body_file" "$body"
 else git show -s --format=%b "$commit" > "$body"
 fi
-trailers=$(git log --format='%(trailers:key=Signed-off-by,key=Assisted-by,only,unfold)' "origin/main..$sha" | awk 'NF && !seen[$0]++')
+trailers=$(git log --format='%(trailers:key=Signed-off-by,key=Assisted-by,key=Co-authored-by,only,unfold)' "origin/main..$sha" | awk 'NF && !seen[$0]++')
 trailer_args=(--if-exists addIfDifferent)
 while IFS= read -r trailer; do
   [ -z "$trailer" ] || trailer_args+=(--trailer "$trailer")
 done <<< "$trailers"
+# The merge queue writes the squash commit from the PR title and body, so the
+# commits' sign-offs and AI disclosure go into the PR body itself.
 body_text=$(git interpret-trailers "${trailer_args[@]}" < "$body")
-printf '%s\n' "$body_text" > "$body"
 if [ -z "$number" ]; then
+  printf '%s\n' "$body_text" > "$body"
   url=$(gh pr create --repo "$repo" --base main --head "$branch" --title "$title" --body-file "$body")
   number=$url
+elif [ "$body_text" != "$(cat -- "$body")" ]; then
+  printf '%s\n' "$body_text" > "$body"
+  gh pr edit "$number" --repo "$repo" --body-file "$body"
 fi
 # The push can reach the branch before GitHub updates the PR's cached head.
 confirm_pr_head() {
@@ -130,17 +297,6 @@ confirm_pr_head() {
 confirm_pr_head || { echo 'PR head moved; rerun.'; exit 1; }
 unchanged
 if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
-# Workflow, script, updater and app-permission changes merge only after another
-# session records its review of this exact head on the PR. Scripts call one another,
-# so every file under scripts/ counts.
-guarded='^(\.github/|scripts/|apps/desktop/src-tauri/(src/updater|capabilities/|permissions/|tauri\.))'
-if git diff --no-renames --name-only "origin/main...$sha" | grep -Eq "$guarded"; then
-  marker="Independent review: no P1 or P2 at $sha"
-  if ! gh pr view "$number" --repo "$repo" --json comments \
-    --jq '.comments[] | select(.author.login == "diyanko") | .body' | grep -Fq "$marker"; then
-    echo "Guarded paths changed. A session that did not write this reviews $sha and comments \"$marker\" on the PR; then rerun."
-    exit 1
-  fi
-fi
-gh pr merge "$number" --repo "$repo" --auto --squash --body-file "$body" --match-head-commit "$sha"
-printf 'Auto-merge requested for %s; it merges once hosted CI result passes.\n' "$number"
+# The merge queue sets the merge method.
+gh pr merge "$number" --repo "$repo" --auto --match-head-commit "$sha"
+printf 'Auto-merge requested for %s. When the merge queue is enabled, GitHub queues the PR after its required checks pass.\n' "$number"

@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# The checks CI runs, by part, in one place: CI's jobs call these parts and a
-# machine runs the same ones before it pushes.
+# The checks CI runs, by part, in one place: CI's jobs call these parts, and an
+# Ubuntu machine can run CI's selection for a branch before it pushes.
 #   bash scripts/check.sh           the parts this branch can affect, as CI plans them
 #   bash scripts/check.sh all       every part
 #   bash scripts/check.sh PART...   named parts
-# CI alone runs the picture gate (pinned Linux WebKit), the other systems,
-# the native GUI tests, actionlint, cargo deny, the release checks and the
-# daily qualification; the ci:full label has no effect here.
+# Hosted CI covers the other systems, workflow validation, dependency policy
+# and release qualification.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 python=python3
@@ -37,22 +36,11 @@ part_scripts() {
   node --test --test-concurrency=2 scripts/*.test.mjs
   for test in scripts/test_*.py scripts/*.test.py; do "$python" -B "$test"; done
 }
-part_build() { (cd apps/desktop && pnpm exec vite build && node ../../scripts/picker-budget.mjs dist); }
-part_interface() {
-  (cd apps/desktop && pnpm typecheck && pnpm lint && pnpm test)
-  part_build
-}
 part_format() { cargo fmt --all --check; }
 part_brand() { "$python" brand/build.py --check; }
 # Warnings fail here as they do on CI (RUSTFLAGS there), without a rebuild.
 part_lint() { cargo clippy --all-targets --locked -- -D warnings; }
-part_lint_app() { cargo clippy -p ibis-desktop -p ibis-desktop-macros --all-targets --locked -- -D warnings; }
 part_test() { cargo test --locked; }
-part_test_app() {
-  cargo test -p ibis-desktop -p ibis-desktop-macros --locked
-  # Embed the built interface; a plain debug build uses localhost:5173.
-  cargo build -p ibis-desktop --locked --features tauri/custom-protocol
-}
 # Needs Pandoc: without it the comparisons would be skipped and still pass.
 part_fidelity() { IBIS_REQUIRE_PANDOC=1 cargo test -p ibis --test fidelity --locked; }
 part_generated() { node scripts/gen.mjs --check; }
@@ -61,29 +49,46 @@ part_csl() {
   cargo test --locked -p ibis-csl --lib conformance -- --ignored
 }
 
-ALL=(identities scripts interface format brand lint lint-app test test-app fidelity generated csl)
+gtk_available() {
+  [ "$(uname -s)" = Linux ] && pkg-config --exists 'gtk4 >= 4.14' 'libadwaita-1 >= 1.4'
+}
+part_gtk() {
+  # The picker's decoder test reads the shell replies this captures into target/shell-replies.
+  cargo test --locked -p ibis --test daemon shell_replies
+  CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}" LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- \
+    cargo test --locked --manifest-path native/linux/Cargo.toml -- --include-ignored
+}
+
+part_macos() {
+  bash scripts/native-macos.sh build
+  bash scripts/native-macos.sh test
+}
+
+ALL=(identities scripts format brand lint test fidelity generated csl)
+if gtk_available; then ALL+=(gtk); fi
+[ "$(uname -s)" != Darwin ] || ALL+=(macos)
 if [ "$#" -eq 0 ]; then
   plan=$(node scripts/ci-plan.mjs --local)
   echo "$plan"
-  parts=(identities scripts interface)
+  parts=(identities)
+  parts+=(scripts)
+  case "$plan" in "Full suite"*) [ "$(uname -s)" != Linux ] || parts+=(brand);; esac
   case "$plan" in *rust=true*) parts+=(format);; esac
-  case "$plan" in *rust=true*) [ "$(uname -s)" != Linux ] || parts+=(brand);; esac
   case "$plan" in *workspace=true*) parts+=(lint);; esac
-  case "$plan" in *rust=true*) parts+=(lint-app);; esac
   case "$plan" in *workspace=true*) parts+=(test);; esac
-  case "$plan" in *rust=true*) parts+=(test-app);; esac
   # Linux only, as on CI, where Pandoc is installed for it.
   case "$plan" in *workspace=true*) [ "$(uname -s)" != Linux ] || parts+=(fidelity);; esac
   case "$plan" in *rust=true*) parts+=(generated);; esac
   case "$plan" in *csl=true*) parts+=(csl);; esac
-  case "$plan" in *pictures=true*) echo "The picture gate runs on CI; render locally with: pnpm -C apps/desktop canvas";; esac
+  case "$plan" in *gtk=true*) if gtk_available; then parts+=(gtk); fi;; esac
+  case "$plan" in *macos=true*) [ "$(uname -s)" != Darwin ] || parts+=(macos);; esac
 elif [ "$*" = all ]; then
   parts=("${ALL[@]}")
 else
   parts=("$@")
 fi
 for part in "${parts[@]}"; do
-  declare -F "part_${part//-/_}" >/dev/null || { echo "Unknown part: $part (parts: build ${ALL[*]})"; exit 2; }
+  declare -F "part_${part//-/_}" >/dev/null || { echo "Unknown part: $part (parts: ${ALL[*]})"; exit 2; }
   printf '\n== %s\n' "$part"
   "part_${part//-/_}"
 done

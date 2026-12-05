@@ -4,14 +4,16 @@ use ibis_os::sync::MutexExt;
 use ibis_sources::adapter::{AdapterError, SourceAdapter};
 use ibis_sources::zotero_local::api::TransportError;
 use ibis_sources::zotero_source::{Library, LiveError, ZoteroError, ZoteroMode, ZoteroSource};
-use ibis_sources::{LoadedLibrary, SourceError, SourceWatch};
+use ibis_sources::{LoadedLibrary, SourceError, SourceRevision, SourceWatch};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
 };
 const MAX_FILES: usize = 64;
 const MAX_RELOAD_ATTEMPTS: usize = 3;
+
+type WatchResult = Result<(LoadedLibrary, SourceRevision), SourceError>;
 const MAX_WARNING_DETAILS: usize = 256;
 
 enum ZoteroRead {
@@ -73,7 +75,9 @@ struct Slot {
     generation: u64,
     path: PathBuf,
     loaded: Arc<LoadedLibrary>,
-    revision: Option<ibis_sources::SourceRevision>,
+    revision: SourceRevision,
+    /// This read can satisfy a later open from the parsed-file cache.
+    reusable: bool,
 }
 impl Registry {
     /// Where a file library was read from; other sources have no file.
@@ -173,19 +177,30 @@ pub(super) fn source_error(error: SourceError) -> EngineError {
     use ibis_core::contract::ErrorReason;
     super::error(match error {
         SourceError::Missing => return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::MissingFile),
-        SourceError::UnknownFormat => return EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat),
+        SourceError::TimedOut => {
+            return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FileReadTimeout);
+        }
+        SourceError::OnlineOnly => {
+            return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::OnlineOnlyFile);
+        }
+        SourceError::Changing => return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FileChanging),
+        SourceError::PermissionDenied => {
+            return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FilePermission);
+        }
+        // A folder, a file that is not text, or text that is not reference data
+        // is not a library Ibis reads, whatever its name says.
+        SourceError::UnknownFormat
+        | SourceError::NotRegular
+        | SourceError::Unreadable
+        | SourceError::Incomplete
+        | SourceError::InvalidData => return EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat),
         SourceError::CsvTemplate => return EngineError::because(ErrorCode::BadInput, ErrorReason::CsvTemplate),
         SourceError::AttachmentOutsideLibrary => {
             return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::AttachmentOutsideLibrary);
         }
         SourceError::Cancelled => ErrorCode::Cancelled,
         SourceError::TooLarge => ErrorCode::ResourceLimit,
-        SourceError::NotRegular | SourceError::Unreadable | SourceError::Incomplete | SourceError::InvalidData => {
-            ErrorCode::BadInput
-        }
-        SourceError::Unavailable | SourceError::Changing | SourceError::WatchUnavailable => {
-            ErrorCode::SourceUnavailable
-        }
+        SourceError::Unavailable | SourceError::WatchUnavailable => ErrorCode::SourceUnavailable,
     })
 }
 pub(super) fn info(loaded: &LoadedLibrary) -> LibraryInfo {
@@ -205,6 +220,7 @@ pub(super) fn info(loaded: &LoadedLibrary) -> LibraryInfo {
         duplicate_keys: loaded.duplicate_keys.clone(),
         damaged_keys: loaded.damaged_keys.clone(),
         cut_short: loaded.cut_short,
+        zotero_read: None,
     }
 }
 impl Engine {
@@ -383,15 +399,15 @@ impl Engine {
         cancel.check()?;
         let checked = {
             let registry = self.shared.sources.recover_lock();
-            revision.is_some()
-                && registry
+            revision.as_ref().is_some_and(|observed| {
+                registry
                     .slots
                     .values()
-                    .any(|slot| slot.path == path && slot.revision == revision)
-                && self.shared.file_checked(&library)?
+                    .any(|slot| slot.path == path && slot.reusable && slot.revision == *observed)
+            }) && self.shared.file_checked(&library)?
         };
         if !checked {
-            self.install_file(path, loaded, Some(observation), revision, cancel)?;
+            self.install_file(path, loaded, observation, revision, cancel)?;
         }
         drop(operation);
         Ok((source, library))
@@ -527,7 +543,8 @@ impl Engine {
                 generation,
                 path: prepared.path,
                 loaded: Arc::new(read.loaded),
-                revision: None,
+                revision: read.observation.revision(),
+                reusable: false,
             },
         );
         drop(state);
@@ -553,7 +570,7 @@ impl Engine {
         generation: u64,
     ) -> (
         mpsc::Sender<()>,
-        impl Fn(Result<LoadedLibrary, SourceError>) -> Option<Snapshot> + Send + Sync + 'static,
+        impl Fn(WatchResult) -> Option<Snapshot> + Send + Sync + 'static,
     ) {
         let (activation, accepted) = mpsc::channel();
         let accepted = Mutex::new(accepted);
@@ -573,8 +590,8 @@ impl Engine {
         &self,
         path: PathBuf,
         mut loaded: LoadedLibrary,
-        observation: Option<ibis_sources::SourceSnapshot>,
-        revision: Option<ibis_sources::SourceRevision>,
+        observation: ibis_sources::SourceSnapshot,
+        cached_revision: Option<SourceRevision>,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
         loaded.snapshot.reuse_unchanged(self.snapshot()?.as_ref());
@@ -600,8 +617,10 @@ impl Engine {
             weak.upgrade()
                 .and_then(|shared| shared.file_changed(id, generation, candidate))
         };
+        let reusable = cached_revision.is_some();
+        let revision = cached_revision.unwrap_or_else(|| observation.revision());
         let (watch, watch_warning) = if self.watch_files {
-            match self.watch(&path, observation, loaded.snapshot.clone(), callback) {
+            match self.watch(&path, Some(observation), loaded.snapshot.clone(), callback) {
                 Ok(watch) => (Some(watch), None),
                 Err(_) => (None, Some(WatchWarning::LiveRefreshOff)),
             }
@@ -631,6 +650,7 @@ impl Engine {
                 path,
                 loaded: Arc::new(loaded),
                 revision,
+                reusable,
             },
         );
         drop(registry);
@@ -649,7 +669,7 @@ impl Engine {
         path: &Path,
         observation: Option<ibis_sources::SourceSnapshot>,
         model: Snapshot,
-        callback: impl Fn(Result<LoadedLibrary, SourceError>) -> Option<Snapshot> + Send + Sync + 'static,
+        callback: impl Fn(WatchResult) -> Option<Snapshot> + Send + Sync + 'static,
     ) -> Result<SourceWatch, SourceError> {
         #[cfg(test)]
         if let Some(before_watch) = self.resources.before_watch.recover_lock().as_ref() {
@@ -660,6 +680,29 @@ impl Engine {
             return Err(SourceError::WatchUnavailable);
         }
         SourceWatch::with_library(path, observation, model, callback)
+    }
+
+    /// File watchers publish after a quiet interval. Check the actual source
+    /// before a picker writes, while holding the publication barrier that ties
+    /// these revisions to the in-memory citation snapshot.
+    pub(crate) fn lock_picker_delivery(
+        &self,
+        items: &[ItemRef],
+    ) -> Result<MutexGuard<'_, ()>, crate::citations::SessionError> {
+        // File publishers take the registry before taking publication.
+        let registry = self.shared.sources.recover_lock();
+        let publication = self.shared.publication.lock().map_err(|_| ErrorCode::Internal)?;
+        let files: Vec<_> = registry
+            .slots
+            .values()
+            .filter(|slot| items.iter().any(|item| item.library == slot.loaded.library))
+            .map(|slot| (slot.path.clone(), slot.revision.clone()))
+            .collect();
+        drop(registry);
+        if files.iter().any(|(path, revision)| !revision.is_current(path)) {
+            return Err(crate::citations::SessionError::SnapshotChanged);
+        }
+        Ok(publication)
     }
     /// Read and publish a named adapter approved by this engine.
     pub fn open_source(
@@ -934,6 +977,14 @@ impl Engine {
                     .map(|(loaded, library)| {
                         let mut info = info(loaded);
                         info.zotero = Some(library);
+                        info.zotero_read = target.mode().map(|mode| {
+                            use ibis_core::contract::diagnostics::ZoteroRead as Read;
+                            match mode {
+                                ZoteroMode::Live => Read::Live,
+                                ZoteroMode::Closed => Read::Closed,
+                                ZoteroMode::Cached { .. } => Read::Cached,
+                            }
+                        });
                         if let Some(ZoteroMode::Cached { read_at_ms }) = target.mode() {
                             let sharing = zotero_error(LiveError::NotAllowed.into());
                             info.refresh_error = Some(sharing.code);
@@ -1070,12 +1121,7 @@ impl Shared {
         Ok(true)
     }
 
-    fn file_changed(
-        &self,
-        id: u64,
-        generation: u64,
-        candidate: Result<LoadedLibrary, SourceError>,
-    ) -> Option<Snapshot> {
+    fn file_changed(&self, id: u64, generation: u64, candidate: WatchResult) -> Option<Snapshot> {
         let mut registry = self.sources.recover_lock();
         let slot = registry.slots.get(&id)?;
         if slot.generation != generation {
@@ -1092,7 +1138,7 @@ impl Shared {
                 }
                 None
             }
-            Ok(mut loaded) => {
+            Ok((mut loaded, revision)) => {
                 if let Ok(state) = self.state_view() {
                     loaded.snapshot.reuse_unchanged(state.index.snapshot());
                 }
@@ -1107,7 +1153,8 @@ impl Shared {
                         let installed = loaded.snapshot.clone();
                         let slot = registry.slots.get_mut(&id)?;
                         slot.loaded = Arc::new(loaded);
-                        slot.revision = None;
+                        slot.revision = revision;
+                        slot.reusable = false;
                         Some(installed)
                     }
                     Err(failure) => {
@@ -1149,6 +1196,63 @@ mod tests {
                 "recovery":{"action":"upgrade-ibis"},"focus":"recovery-action"
             })
         );
+    }
+
+    #[test]
+    fn a_library_read_that_ran_out_of_time_says_so_instead_of_asking_for_a_download() {
+        let failure = source_error(SourceError::TimedOut);
+        assert_eq!(failure.code, ErrorCode::SourceUnavailable);
+        assert_eq!(failure.reason, Some(ibis_core::contract::ErrorReason::FileReadTimeout));
+        for load in [
+            crate::library::LoadError::File(failure),
+            crate::library::LoadError::FileRefresh(failure),
+        ] {
+            assert_eq!(load.message_id(), "app-library-file-timed-out");
+            assert!(!load.to_string().contains("online-only"), "{load}");
+        }
+    }
+
+    #[test]
+    fn each_library_read_failure_has_its_own_words() {
+        use ibis_core::contract::ErrorReason;
+        for (failure, reason, id) in [
+            (
+                SourceError::OnlineOnly,
+                Some(ErrorReason::OnlineOnlyFile),
+                "app-library-file-online-only",
+            ),
+            (
+                SourceError::Changing,
+                Some(ErrorReason::FileChanging),
+                "app-library-file-changing",
+            ),
+            (
+                SourceError::PermissionDenied,
+                Some(ErrorReason::FilePermission),
+                "app-library-file-permission",
+            ),
+            (
+                SourceError::Missing,
+                Some(ErrorReason::MissingFile),
+                "app-library-file-moved",
+            ),
+            (SourceError::Unavailable, None, "app-library-file-unavailable"),
+        ] {
+            let engine = source_error(failure);
+            assert_eq!(engine.code, ErrorCode::SourceUnavailable, "{failure:?}");
+            assert_eq!(engine.reason, reason, "{failure:?}");
+            for load in [
+                crate::library::LoadError::File(engine),
+                crate::library::LoadError::FileRefresh(engine),
+            ] {
+                assert_eq!(load.message_id(), id, "{failure:?}");
+                assert_eq!(
+                    load.to_string().contains("download"),
+                    failure == SourceError::OnlineOnly,
+                    "{load}"
+                );
+            }
+        }
     }
 
     use super::*;
@@ -1463,7 +1567,7 @@ mod tests {
         let path = dir.path().join("synthetic.bib");
         let write = |title: &str| std::fs::write(&path, format!("@article{{demo,title={{{title}}}}}\n")).unwrap();
         write("Original");
-        let old = ibis_sources::load_file(&path).unwrap();
+        let (old, old_source) = ibis_sources::load_file_snapshot(&path, &|| false).unwrap();
         let engine = Engine::new().unwrap();
         let cancel = Cancellation::default();
         engine.open_file(&path, &cancel).unwrap();
@@ -1479,12 +1583,17 @@ mod tests {
         write("Replacement");
         engine.open_file(&path, &cancel).unwrap();
         let fresh = engine.snapshot().unwrap().fingerprints().clone();
-        assert!(engine.shared.file_changed(id, generation, Ok(old)).is_none());
+        assert!(
+            engine
+                .shared
+                .file_changed(id, generation, Ok((old, old_source.revision())))
+                .is_none()
+        );
         assert_eq!(engine.snapshot().unwrap().fingerprints(), &fresh);
-        let (generation, prior) = {
+        let (generation, prior, revision) = {
             let registry = engine.shared.sources.recover_lock();
             let slot = registry.slots.get(&id).unwrap();
-            (slot.generation, slot.loaded.clone())
+            (slot.generation, slot.loaded.clone(), slot.revision.clone())
         };
         let mut same = (*prior).clone();
         same.warnings = vec![
@@ -1499,7 +1608,12 @@ mod tests {
             MAX_WARNING_DETAILS + 1
         ];
         let prepared_index = engine.state().unwrap().index.clone();
-        assert!(engine.shared.file_changed(id, generation, Ok(same)).is_some());
+        assert!(
+            engine
+                .shared
+                .file_changed(id, generation, Ok((same, revision)))
+                .is_some()
+        );
         assert!(Arc::ptr_eq(&prepared_index, &engine.state().unwrap().index));
         let libraries = engine.libraries().unwrap();
         assert_eq!(libraries.libraries[0].warnings.len(), MAX_WARNING_DETAILS);

@@ -1,12 +1,57 @@
 # First run and choice screens
 
-## Native Mac first run (planned)
+## Welcome window
 
-On first launch with no detected library, offer one practice citation using
-clearly labelled Sample References. The exercise delivers to a line in Ibis.
-**Use Your Own Library** is available from the start and becomes the next
-action after the sample citation. A later paste into a writing app follows
-that app's permission flow. [Native onboarding](https://github.com/ibiscite/ibis/issues/2136).
+On first run, when no library is saved yet, every shell opens the Welcome
+window instead of the picker (the maintainer, 2026-12-04, choice A; decision
+[0071](../decisions/0071-native-consolidation.md) point 3). The Mac draws it
+now; Windows and Linux render the same engine steps next. Help › **Welcome to
+Ibis** opens it again at its first step. A library file given at launch is a
+library, so it does not welcome.
+
+The engine declares the steps in `onboarding` beside the Settings panes, so
+every shell shows the same four in the same order, each a title, a line and
+Settings rows drawn by the Settings renderers. A row's status and fix come
+from the engine there as in Settings, and a step whose rows a system cannot
+offer keeps its words.
+
+1. **Where do your references live?** The library row: choose Zotero or a file,
+   or see the saved library's status and its one fix.
+2. **Let Ibis paste for you.** On the Mac, the paste switch and paste access:
+   **Open System Settings** opens the guide, and nothing asks macOS by
+   appearing. Off, or not yet allowed, Ibis copies and you press ⌘V. On Windows
+   and Linux the step explains copying with Ctrl+V.
+3. **Open Ibis from any app.** The shortcut row, which records a new shortcut
+   on the Mac.
+4. **Try it.** **Open Ibis** ends the welcome and opens the picker over the app
+   the person returns to. With no library yet, the picker offers its practice
+   with sample references.
+
+Continue and Back move between steps, Done or Escape closes the window, and a
+dot row with "Step 2 of 4" shows the place.
+
+## The picker's first opening
+
+With no library chosen, the picker itself still starts with the library
+choices below. Return starts **Try Sample References**. Type `lantern`, use the
+arrow keys to select a result, and press Return to confirm the citation in
+Ibis. **Use Your Own Library** or ⇧⌘O opens the library chooser from any step.
+Cancel returns to the library choices. Escape closes the picker and ends the
+exercise. A later paste into a writing app follows that app's permission flow.
+[Native onboarding](https://github.com/ibiscite/ibis/issues/2136).
+
+Beyond the Welcome window, each step comes when it is needed: paste permission
+at the first real paste (the helper card on the Mac, the RemoteDesktop prompt
+on GNOME and Plasma, nothing on Windows); Open at Login offered once after the
+third citation ([#2285](https://github.com/ibiscite/ibis/issues/2285)). Windows
+and Linux follow the same order.
+
+After the third successful real paste or intentional copy, the Mac picker
+shows **Open Ibis at login?** when the engine's notice line is available.
+**Turn On** uses the same login item as Settings. Either answer retires the
+offer on this Mac. The search field keeps focus and Return keeps its delivery
+action. The offer follows the engine's one-opening cooldown and waits while
+Open at login is enabled or pending approval.
 
 ## Library choices
 
@@ -34,3 +79,4 @@ that app's permission flow. [Native onboarding](https://github.com/ibiscite/ibis
 
 - Setup finishes itself: Ibis never asks "What do you write in?"; with Zotero closed Ibis reads the library anyway. A screen waiting on Zotero says where the fix is and asks Zotero every two seconds while it is shown, never while the picker is hidden, so it carries on by itself as soon as Zotero answers. This also recovers a requested Zotero library while earlier file references remain searchable; success saves the Zotero choice. With several profiles the closed path asks once, by the profile's name, and only a closed read that used it remembers the answer; a saved profile that is gone or unreadable asks again and never reads another. With references on screen the choice stays out of the way: the bar's library status offers **Choose Zotero Profile…**, and the library menu lists the profiles whenever there are several and Zotero is not running, so a mistaken choice can be changed. A running Zotero answers for the profile it opened, so it offers no choice.
 - **Try Sample References** loads three invented references (lantern gardens, clockwork clouds, the invented sea) for this run only, marked by the bar's library status "Sample references"; every desktop sample citation ends with ` [Sample]`. The website demo and help screenshots use the same set without the suffix. The practice task is identical on every surface: Search for “lantern”, choose the lantern gardens reference, then press Enter. **Use Your Own Library** ends a sample session: alone, it is a choice screen under the samples' title; with results listed it steps aside to one row after them, on the list's columns (`ChoiceList`'s `compact`), so the results keep the room at every size.
+- Native practice opens the same invented records for one picker connection. Return sends the marked citation to the practice line inside Ibis. The engine issues no delivery ticket and leaves the clipboard, saved library, recent citations, and saved draft alone. **Use Your Own Library** stays available throughout. When Ibis detects Zotero, it offers the library and waits for the person to choose it.

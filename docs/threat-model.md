@@ -7,7 +7,13 @@ endpoints, updates and extensions. Report a gap through [SECURITY.md](../SECURIT
 ## What is protected
 
 - The person's library, documents and clipboard: Ibis reads libraries and
-  writes only a citation where the person asked, or a file they chose.
+  writes only a citation where the person asked, or a file they chose. With
+  the Mac's restore setting on, a paste holds the earlier clipboard in memory
+  for about a second to give it back, never logged or sent, and only where
+  macOS lets Ibis read it without asking. A clipboard marked concealed,
+  transient or auto-generated (a password, for example) is never read or
+  restored, so a password manager can still clear it. The read has a 50 ms budget and a
+  64 MB limit, so a slow or hung source app cannot hold up the paste.
 - Their computer: no input may run code, read files outside what the person
   chose, hang the app or exhaust its memory.
 - Trust in the citation itself: what is pasted is what the picker showed, from
@@ -92,7 +98,7 @@ listens on a same-user local socket and never on the network. The CLI and
 each `ibis mcp` session connect to it when it is available and start it on
 demand; without it every command runs in its own process. Each installed
 Ibis has its own instance, named by a hash of the configuration directory and
-the program's folder (an AppImage's image file), with the same checks. On Linux
+the program's folder, with the same checks. On Linux
 and macOS the socket sits in a directory of mode `0700` that the person owns,
 and each end checks the other's user ID (`SO_PEERCRED`, `getpeereid`). On
 Windows it is a named pipe created as the first instance, refusing remote
@@ -128,7 +134,7 @@ guards against mistakes, not against a program running as the person. Tests:
 
 The **editor endpoint** (decision 0008) is the one TCP socket: off
 until switched on in Settings, it binds a TCP port on 127.0.0.1 only
-(`apps/desktop/src-tauri/src/editor_endpoint.rs`) so an editor can ask for a
+(planned in #2375) so an editor can ask for a
 citation, as Better BibTeX's Cite as You Write does. Any program on the
 computer, or a web page through the browser, can send it bytes, so
 `ibis_engine::cayw::parse` treats every request head as untrusted: a random
@@ -150,14 +156,12 @@ last good snapshot.
 
 ## Updates
 
-Update packages are signed with a key built into the app, separate for Ibis and
-Ibis Nightly, and checks read an HTTPS feed from GitHub
-([decision 0019](decisions/0019-updates.md)). Publishing refuses a feed signed
-by any other key (`scripts/update-feed.test.mjs`), and release packages carry
-build provenance attestations, verified before publishing and verifiable by
-anyone ([RELEASING.md](../RELEASING.md), which also covers the keys). The
-daily installed-update qualification (`scripts/update-e2e.py`) updates one
-nightly to the next.
+The Mac Nightly verifies its Sparkle appcast and archive against its embedded
+public key. Published packages carry build provenance attestations, verified before publishing and verifiable by
+anyone ([RELEASING.md](../RELEASING.md), which also covers the keys).
+`scripts/mac-update-e2e.sh` has Sparkle update an
+installed native Mac build to the next over loopback HTTPS on a discarded
+GitHub-hosted runner.
 
 ## Extensions
 
@@ -174,6 +178,6 @@ code to the app.
 `cargo test -p ibis-fuzz` runs every target's seed corpus. Every night CI runs
 it, then fuzzes each target for two minutes, keeping the
 grown corpus in its cache between nights; a crash or a slow input fails the run,
-keeps the input as an artifact and updates the nightly qualification issue. A
+keeps the input as an artifact and updates the daily checks issue. A
 new reader is added to the table above and to `ibis_fuzz::TARGETS` in the same
 change; the seed test fails for a target without its file or seeds.

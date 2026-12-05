@@ -6,8 +6,8 @@
 //! both name a library the same way across runs. Without a key file (a test, a
 //! read-only home) ids hold for this process only; they are never guessable, and
 //! an old id then finds nothing rather than something else.
-use crate::LibraryKind;
 use ibis_core::contract::LibraryId;
+use ibis_core::contract::LibraryKind;
 use ibis_os::atomic_file::AtomicFile;
 use std::{
     io::{self, Read},
@@ -25,8 +25,7 @@ type Key = [u8; KEY_BYTES];
 static FILE: OnceLock<(PathBuf, bool)> = OnceLock::new();
 static KEY: OnceLock<(Key, bool)> = OnceLock::new();
 
-/// The folder apps keep their settings in: the same place as Tauri's
-/// `app_config_dir`, from the environment so a test or a person can move it.
+/// The settings root for the current platform, with an explicit override.
 pub fn config_dir() -> Option<PathBuf> {
     let var = |name: &str| {
         std::env::var_os(name)

@@ -2,8 +2,7 @@
 use ibis_core::contract::*;
 use ibis_engine::settings::{Settings, writings};
 use ibis_engine::{
-    Cancellation, Engine, KeyCheck, LibraryKind, ProjectAssessmentState as Assessment, SourceCapability,
-    request::KeyCitationRequest,
+    Cancellation, Engine, KeyCheck, ProjectAssessmentState as Assessment, SourceCapability, request::KeyCitationRequest,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -145,8 +144,7 @@ fn one_explicit_writing_controls_output_and_checks_its_bibliography() {
     assert_eq!(evidence.checked_at_ms, None);
 }
 
-#[test]
-fn a_writing_doi_conflict_never_returns_copyable_key_output() {
+fn engine_with_doi() -> Engine {
     let engine = engine();
     let snapshot = engine.snapshot().unwrap();
     let LibraryObject::Record(mut record) = snapshot.objects()[0].object.clone() else {
@@ -161,6 +159,61 @@ fn a_writing_doi_conflict_never_returns_copyable_key_output() {
             Snapshot::new(vec![LibraryObject::Record(record)]).unwrap(),
         ))
         .unwrap();
+    engine
+}
+
+#[test]
+fn the_same_picker_receipt_rechecks_a_changed_project_before_delivery() {
+    use ibis_engine::ProjectRead;
+    use ibis_engine::app_context::project::{Current, preview_project};
+    use ibis_engine::citations::SessionId;
+
+    let engine = engine_with_doi();
+    let snapshot = engine.snapshot().unwrap();
+    let record = &snapshot.objects()[0];
+    let draft = serde_json::from_value(json!({
+        "items": [{"id": record.object.id(), "cite": record.fingerprints.cite}],
+        "output": {"kind": "preset", "name": "pandoc"}
+    }))
+    .unwrap();
+    let preview = engine
+        .citations()
+        .preview(SessionId::PICKER, draft, Cancellation::default())
+        .unwrap()
+        .run()
+        .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("paper.bib");
+    let assess = |doi, hash: &str| {
+        std::fs::write(
+            &path,
+            format!("@book{{vale2024,title={{Invented Atlas}},doi={{{doi}}}}}"),
+        )
+        .unwrap();
+        let read = ProjectRead::read(&path, None);
+        let project = Current {
+            generation: 1,
+            name: read.name(),
+            read,
+        };
+        preview_project(&engine, &preview.ticket, hash, Some(&project))
+    };
+    assert!(
+        assess("10.1000/intended", &preview.content_hash)
+            .unwrap()
+            .delivery_warnings()
+            .unwrap()
+            .is_empty()
+    );
+    let changed = assess("10.1000/other", &preview.content_hash).unwrap();
+    assert_eq!(changed.warnings[0].item, Some(0));
+    assert_eq!(changed.delivery_warnings().unwrap_err(), ["vale2024"]);
+    assert!(assess("10.1000/intended", "wrong receipt").is_err());
+}
+
+#[test]
+fn a_writing_doi_conflict_never_returns_copyable_key_output() {
+    let engine = engine_with_doi();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("refs.bib");
     std::fs::write(&path, "@book{vale2024,title={Other work},doi={10.1000/other}}\n").unwrap();

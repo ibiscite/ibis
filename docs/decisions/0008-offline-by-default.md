@@ -41,6 +41,12 @@ at any time. A check sends GitHub the IP address and app version, nothing from
 the library. Downloads and installation keep their own agreement. Whether the
 default stays on at 1.0 is decided then.
 
+Update checks for native Mac Nightly (maintainer, 2026-11-30, decision 0071):
+Sparkle checks its signed HTTPS appcast and downloads verified updates from
+the rolling GitHub release automatically. The requests carry the IP address
+and standard client headers, including app and Sparkle versions. The optional
+Sparkle system profile is off. Library and citation data stay on this computer.
+
 "References cited since opening" holds record identities in memory, cleared by
 quitting or a reset. It leaves memory only through an explicit copy or saved file,
 with no network use.

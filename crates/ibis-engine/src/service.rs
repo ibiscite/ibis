@@ -5,12 +5,13 @@ use ibis_core::{
     contract::*,
     search::{MatchField, SnapshotIndex},
 };
+use ibis_csl::CitationRepresentations;
 pub use ibis_csl::{
     LocaleEntry as LocaleInfo, Release as UpstreamRelease, StyleEntry as StyleInfo, StylePage as StylesResult,
 };
 use ibis_os::sync::MutexExt;
 pub use ibis_sources::FileLoads;
-pub use ibis_sources::{LibraryKind, SourceCapability, SourceWarning, WarningCause, WarningCode};
+pub use ibis_sources::{SourceCapability, SourceWarning, WarningCause, WarningCode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -39,10 +40,12 @@ mod document;
 mod project;
 mod reading;
 mod share;
+mod shorthand;
 pub use document::{
-    CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Finding, FormatIssue,
-    FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, Problem as DocumentProblem,
-    Read as DocumentRead, Which,
+    CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Field, FieldCite, FieldEdit,
+    FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
+    FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField, KeptReason, ManuscriptKind,
+    Problem as DocumentProblem, Read as DocumentRead, Which,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
@@ -93,6 +96,10 @@ pub struct LibraryInfo {
     #[serde(skip)]
     #[schemars(skip)]
     pub cut_short: bool,
+    /// How Zotero was read, set when the read was published; diagnostics only.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub zotero_read: Option<ibis_core::contract::diagnostics::ZoteroRead>,
 }
 impl LibraryInfo {
     fn clean(id: LibraryId, kind: LibraryKind, capabilities: &[SourceCapability], revision: Fingerprint) -> Self {
@@ -112,6 +119,7 @@ impl LibraryInfo {
             duplicate_keys: Default::default(),
             damaged_keys: Default::default(),
             cut_short: false,
+            zotero_read: None,
         }
     }
 }
@@ -216,6 +224,7 @@ pub enum Reply {
     Read(health::Checked<ReadResult>),
     FindIn(health::Checked<FindInResult>),
     Share(health::Checked<ShareResult>),
+    Fields(FieldsResult),
     Styles(StylesResult),
     Outputs(crate::outputs::OutputsResult),
     Schema(Vec<answers::MethodSchema>),
@@ -523,6 +532,25 @@ impl Engine {
     pub fn zotero_read_closed(&self) -> bool {
         self.resources.read_closed()
     }
+    /// The libraries, by name, whose references answer to this key.
+    pub fn key_sources(&self, key: &str) -> Result<Vec<String>, EngineError> {
+        let state = self.state()?;
+        let sources = self.shared.sources.recover_lock();
+        let mut names = Vec::new();
+        for item in state.index.snapshot().objects() {
+            if let LibraryObject::Record(record) = &item.object
+                && record.answers_to(key)
+                && let Some(info) = state.libraries.get(&record.id.library)
+            {
+                let name = library_name(info, sources.file_path(&record.id.library).as_deref());
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
     pub fn libraries(&self) -> Result<LibrariesResult, EngineError> {
         Ok(self.libraries_checked()?.value)
     }
@@ -577,49 +605,15 @@ impl Engine {
         // Exact lists win before reading what is typed around the search
         // (`see vale 417`) or closest-match search.
         let interpret = request.interpret_locator && pasted.is_none();
-        let read = interpret
-            .then(|| ibis_core::shorthand::read_with_labels(&request.query, locator_labels))
-            .flatten();
-        let media = (interpret && read.as_ref().is_none_or(|read| read.locator.is_none()))
-            .then(|| ibis_core::shorthand::read_media(&request.query))
-            .flatten();
-        // The words win when, as typed, they match the library whole: a title's
-        // number never silently becomes a page, nor its opening "See" a signal.
-        let asked_for_page = read
-            .as_ref()
-            .and_then(|read| read.locator.as_ref())
-            .is_some_and(|locator| {
-                request
-                    .query
-                    .trim_end()
-                    .strip_suffix(locator.typed.as_str())
-                    .is_some_and(|before| before.trim_end().ends_with(','))
-            });
-        let literal_match = (read.is_some() || media.is_some())
-            && !asked_for_page
-            && state
-                .index
-                .search(&request.query, 1, request.libraries.as_deref(), &|| {
-                    cancel.is_cancelled()
-                })
-                .ok_or_else(|| error(ErrorCode::Cancelled))?
-                .iter()
-                .any(|hit| !hit.partial && !hit.typo);
-        let kept_words = literal_match && read.is_some();
-        let mut shorthand = read.filter(|_| !literal_match);
-        let mut media_hits = None;
-        if let Some(media) = media.filter(|_| !literal_match) {
-            let (hits, total) = state
-                .index
-                .search_media(&media.search, request.limit, request.libraries.as_deref(), &|| {
-                    cancel.is_cancelled()
-                })
-                .ok_or_else(|| error(ErrorCode::Cancelled))?;
-            if hits.first().is_some_and(|hit| !hit.partial && !hit.typo) {
-                shorthand = Some(media);
-                media_hits = Some((hits, total));
-            }
-        }
+        let shorthand::Reading {
+            shorthand,
+            media_hits,
+            kept_words,
+        } = if interpret {
+            shorthand::read(&state, request, locator_labels, cancel)?
+        } else {
+            shorthand::Reading::default()
+        };
         let query = shorthand
             .as_ref()
             .map_or(request.query.as_str(), |read| read.search.as_str());
@@ -911,13 +905,20 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<CitationResult, EngineError> {
         let resolved = crate::outputs::resolve_request(request)?;
-        self.cite_resolved(context, &resolved, CitableFields::new, cancel)
+        self.cite_resolved(
+            context,
+            &resolved,
+            CitableFields::new,
+            CitationRepresentations::Clipboard,
+            cancel,
+        )
     }
     fn cite_resolved(
         &self,
         context: &receipt::CitationContext,
         resolved: &crate::outputs::ResolvedRequest,
         project_fields: FieldProjection,
+        representations: CitationRepresentations,
         cancel: &Cancellation,
     ) -> Result<CitationResult, EngineError> {
         let request = &resolved.request;
@@ -960,6 +961,7 @@ impl Engine {
                 cancel,
                 resolved.formatted.as_ref().ok_or_else(|| error(ErrorCode::Internal))?,
                 project_fields,
+                representations,
             )?,
             OutputSpec::Preset { .. } => return Err(error(ErrorCode::Internal)),
         };
@@ -975,7 +977,9 @@ impl Engine {
         }) {
             return Err(key_error(CitationError::UnsupportedTimestamp));
         }
-        receipt::attach(&mut result, request, context)?;
+        if representations == CitationRepresentations::Clipboard {
+            receipt::attach(&mut result, request, context)?;
+        }
         ensure_budget(&result)?;
         Ok(result)
     }
@@ -1178,6 +1182,32 @@ fn ensure_budget(value: &impl Serialize) -> Result<(), EngineError> {
         .map(|_| ())
         .map_err(|_| error(ErrorCode::ResourceLimit))
 }
+/// A library's file name, or its kind when it has none worth showing.
+fn library_name(info: &LibraryInfo, path: Option<&std::path::Path>) -> String {
+    if let Some(ZoteroLibrary::Group(id)) = info.zotero {
+        return format!("Zotero group {id}");
+    }
+    let name: String = path
+        .and_then(std::path::Path::file_name)
+        .map(|name| name.to_string_lossy())
+        .unwrap_or_default()
+        .chars()
+        .filter(|&ch| !ibis_core::model::is_hidden(ch) && !ch.is_control())
+        .take(120)
+        .collect();
+    if !name.trim().is_empty() {
+        return name;
+    }
+    match info.kind {
+        LibraryKind::File => "Bibliography file",
+        LibraryKind::Zotero => "Zotero",
+        LibraryKind::Snapshot => "Library",
+        LibraryKind::Adapter => "Reference manager",
+        LibraryKind::Folder => "PDF folder",
+    }
+    .to_owned()
+}
+
 fn select<'a>(
     snapshot: &'a Snapshot,
     libraries: &BTreeMap<LibraryId, LibraryInfo>,
@@ -1209,7 +1239,14 @@ fn select<'a>(
                     error(ErrorCode::NotFound)
                 }
             })?;
-            if matches.next().is_some() {
+            // Copies of one work in several libraries resolve to the first; only
+            // different works make the key ambiguous.
+            let LibraryObject::Record(first) = &found.object else {
+                unreachable!("only records answer to keys")
+            };
+            if matches
+                .any(|other| !matches!(&other.object, LibraryObject::Record(other) if first.same_work_as(other, key)))
+            {
                 return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
             }
             Ok(found)

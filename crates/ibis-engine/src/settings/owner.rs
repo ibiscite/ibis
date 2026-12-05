@@ -6,10 +6,11 @@ use std::collections::BTreeSet;
 #[cfg(test)]
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{Loaded, Settings, SettingsError};
 use crate::settings;
@@ -81,6 +82,7 @@ struct Commit {
     bytes: Vec<u8>,
 }
 thread_local! { static COMMITTED: RefCell<Option<Vec<Commit>>> = const { RefCell::new(None) }; }
+thread_local! { static WRITING: RefCell<Option<Arc<AtomicU64>>> = const { RefCell::new(None) }; }
 pub(super) fn committed(before: settings::Snapshot, bytes: Vec<u8>) {
     COMMITTED.with(|slot| {
         if let Some(written) = slot.borrow_mut().as_mut() {
@@ -88,16 +90,39 @@ pub(super) fn committed(before: settings::Snapshot, bytes: Vec<u8>) {
         }
     });
 }
-fn tracking<T>(work: impl FnOnce() -> T) -> (T, Vec<Commit>) {
-    struct Restore(Option<Vec<Commit>>);
+/// A durable write in this turn. Turns waiting behind it keep waiting while it
+/// runs, however slow the disk is: the write is progress, not a stall.
+pub(super) fn writing<T>(write: impl FnOnce() -> T) -> T {
+    struct Done(Option<Arc<AtomicU64>>);
+    impl Drop for Done {
+        fn drop(&mut self) {
+            if let Some(writes) = &self.0 {
+                writes.fetch_add(1, Ordering::Release);
+            }
+        }
+    }
+    let done = Done(WRITING.with(|slot| slot.borrow().clone()));
+    if let Some(writes) = &done.0 {
+        writes.fetch_add(1, Ordering::Release);
+    }
+    write()
+}
+fn tracking<T>(writes: &Arc<AtomicU64>, work: impl FnOnce() -> T) -> (T, Vec<Commit>) {
+    struct Restore(Option<Vec<Commit>>, Option<Arc<AtomicU64>>);
     impl Drop for Restore {
         fn drop(&mut self) {
             COMMITTED.with(|slot| {
                 slot.replace(self.0.take());
             });
+            WRITING.with(|slot| {
+                slot.replace(self.1.take());
+            });
         }
     }
-    let restore = Restore(COMMITTED.with(|slot| slot.replace(Some(Vec::new()))));
+    let restore = Restore(
+        COMMITTED.with(|slot| slot.replace(Some(Vec::new()))),
+        WRITING.with(|slot| slot.replace(Some(Arc::clone(writes)))),
+    );
     let result = work();
     let written = COMMITTED.with(|slot| slot.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default());
     drop(restore);
@@ -110,6 +135,8 @@ pub struct Owner {
     jobs: Arc<Mutex<Queue>>,
     worker: Mutex<Option<JoinHandle<()>>>,
     watch: Arc<Mutex<WatchState>>,
+    /// Durable writes' starts and ends, so odd while one runs; see [`writing`].
+    writes: Arc<AtomicU64>,
 }
 
 /// Dropping this guard or closing its owner stops native watching.
@@ -134,11 +161,100 @@ fn watch_edits(mut receive: impl FnMut(Option<Duration>) -> bool, mut changed: i
     }
 }
 
+/// A queued turn's start, waited for within the limits; see [`Owner::in_turn`].
+struct Turn {
+    start: Receiver<()>,
+    writes: Arc<AtomicU64>,
+    queued_at: Instant,
+    seen: u64,
+}
+impl Turn {
+    /// Call right after queueing: the limits count from here.
+    fn queued(start: Receiver<()>, writes: &Arc<AtomicU64>) -> Self {
+        Turn {
+            start,
+            writes: Arc::clone(writes),
+            queued_at: Instant::now(),
+            seen: writes.load(Ordering::Acquire),
+        }
+    }
+    /// Wait until the turn starts. One that has not started within
+    /// [`TURN_LIMIT`], as behind a read that stopped responding, fails. It
+    /// still waits while a turn before it is writing to a slow disk or finished
+    /// a write since the last check, up to [`WAIT_LIMIT`] from queueing in all.
+    fn started(&mut self) -> Result<(), SettingsError> {
+        loop {
+            let left = WAIT_LIMIT.saturating_sub(self.queued_at.elapsed());
+            match self.start.recv_timeout(TURN_LIMIT.min(left)) {
+                Ok(()) => return Ok(()),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let writes = self.writes.load(Ordering::Acquire);
+                    if self.queued_at.elapsed() >= WAIT_LIMIT || (writes.is_multiple_of(2) && writes == self.seen) {
+                        return Err(busy());
+                    }
+                    self.seen = writes;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(closed()),
+            }
+        }
+    }
+}
+
+const QUEUED: u8 = 0;
+const STARTED: u8 = 1;
+const ABANDONED: u8 = 2;
+
 #[must_use = "a change's outcome says whether it was saved"]
-pub struct Pending<T>(Receiver<T>);
+pub struct Pending<T> {
+    outcome: Receiver<T>,
+    turn: Turn,
+    claim: Arc<AtomicU8>,
+}
+/// What [`Pending::wait`] learned within the limit.
+#[must_use = "a change still running has not been saved yet"]
+pub enum Waited<T> {
+    /// The change ran to the end; `T` says whether it was saved.
+    Done(T),
+    /// Nothing more comes of the change: settings are closing or its turn did
+    /// not start within the limits every settings turn has, so it never runs,
+    /// or it stopped without an outcome. Nothing it would write lands later.
+    NoOutcome,
+    /// The change is still running at the limit, as a write to a disk that
+    /// stopped answering is. It still saves or fails on its own; wait on it
+    /// again to learn which.
+    Running(Pending<T>),
+}
 impl<T> Pending<T> {
-    pub fn wait(self) -> Option<T> {
-        self.0.recv().ok()
+    /// The change's outcome, within [`WAIT_LIMIT`] from queueing in all, so a
+    /// caller always gets an answer even when the change's own write stalls.
+    /// A change refused before its turn starts never runs. Once started, it
+    /// runs to the end whether or not anyone waits, so a later wait can still
+    /// learn how it ended; after the limit a wait only looks and answers at
+    /// once.
+    pub fn wait(mut self) -> Waited<T> {
+        if self.claim.load(Ordering::Acquire) == QUEUED
+            && self.turn.started().is_err()
+            && self
+                .claim
+                .compare_exchange(QUEUED, ABANDONED, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
+            return Waited::NoOutcome;
+        }
+        let left = WAIT_LIMIT.saturating_sub(self.turn.queued_at.elapsed());
+        let outcome = if left.is_zero() {
+            self.outcome.try_recv().map_err(|error| match error {
+                mpsc::TryRecvError::Empty => mpsc::RecvTimeoutError::Timeout,
+                mpsc::TryRecvError::Disconnected => mpsc::RecvTimeoutError::Disconnected,
+            })
+        } else {
+            self.outcome.recv_timeout(left)
+        };
+        match outcome {
+            Ok(outcome) => Waited::Done(outcome),
+            Err(mpsc::RecvTimeoutError::Timeout) => Waited::Running(self),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Waited::NoOutcome,
+        }
     }
 }
 
@@ -247,6 +363,7 @@ impl Owner {
             })),
             worker: Mutex::new(worker),
             watch,
+            writes: Arc::default(),
         }
     }
 
@@ -350,10 +467,22 @@ impl Owner {
         U: Send + 'static,
     {
         let (reply, outcome) = mpsc::channel();
+        let (start, turn) = mpsc::channel::<()>();
+        let claim = Arc::new(AtomicU8::new(QUEUED));
+        let claimed = Arc::clone(&claim);
+        let writes = Arc::clone(&self.writes);
         let receipt = enqueue(
             &self.jobs,
             Box::new(move |path, receipt| {
-                let (result, written) = tracking(|| settings::transaction(path, change));
+                // A waiter that gave up first owns the outcome: run nothing.
+                if claimed
+                    .compare_exchange(QUEUED, STARTED, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err()
+                {
+                    return Completion::default();
+                }
+                let _ = start.send(());
+                let (result, written) = tracking(&writes, || settings::transaction(path, change));
                 Completion {
                     written,
                     publish: Some(Box::new(move || {
@@ -365,7 +494,8 @@ impl Owner {
                 }
             }),
         );
-        (receipt, Pending(outcome))
+        let turn = Turn::queued(turn, &self.writes);
+        (receipt, Pending { outcome, turn, claim })
     }
     pub fn change<T, E: From<SettingsError>>(
         &self,
@@ -403,9 +533,10 @@ impl Owner {
         })
     }
 
-    /// Run `work` in its own turn. One that has not started within
-    /// [`TURN_LIMIT`], as behind a read that stopped responding, fails instead:
-    /// its work never runs, so nothing it would have written lands later.
+    /// Run `work` in its own turn. One that does not start within the limits
+    /// of [`Turn::started`] fails instead: its work never runs, so nothing it
+    /// would have written lands later, and a write that never returns cannot
+    /// hold later turns forever.
     fn in_turn<T>(&self, work: impl FnOnce(Result<&Path, SettingsError>) -> T) -> T {
         let (start, turn) = mpsc::channel::<()>();
         let (finished, done) = mpsc::channel::<Vec<Commit>>();
@@ -427,13 +558,10 @@ impl Owner {
         if queued.is_none() {
             return work(Err(closed()));
         }
-        if let Err(waited) = turn.recv_timeout(TURN_LIMIT) {
-            return work(Err(match waited {
-                mpsc::RecvTimeoutError::Timeout => busy(),
-                mpsc::RecvTimeoutError::Disconnected => closed(),
-            }));
+        if let Err(error) = Turn::queued(turn, &self.writes).started() {
+            return work(Err(error));
         }
-        let (result, written) = tracking(|| work(Ok(&self.path)));
+        let (result, written) = tracking(&self.writes, || work(Ok(&self.path)));
         let _ = finished.send(written);
         let _ = completion.recv();
         result
@@ -462,9 +590,18 @@ impl Drop for Owner {
 fn closed() -> SettingsError {
     SettingsError::Unreadable(std::io::Error::other("settings are closing"))
 }
-/// How long a turn may wait for the ones before it. Settings work takes
-/// milliseconds; this only ends a wait that would otherwise never end.
+/// How long a turn may wait for the ones before it while none is writing.
+/// Settings reads take milliseconds; this only ends a wait that would
+/// otherwise never end. A flush to a busy disk can take many seconds.
 const TURN_LIMIT: Duration = Duration::from_secs(3);
+/// How long a turn may wait in all, even behind a write that keeps running,
+/// as one to a network folder that stopped answering does.
+const WAIT_LIMIT: Duration = if cfg!(test) {
+    Duration::from_secs(6)
+} else {
+    RELEASE_WAIT_LIMIT
+};
+const RELEASE_WAIT_LIMIT: Duration = Duration::from_secs(30);
 fn busy() -> SettingsError {
     SettingsError::Unreadable(std::io::Error::new(
         std::io::ErrorKind::TimedOut,
@@ -511,10 +648,32 @@ fn rebind(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_core::contract::settings::Density;
     use std::sync::Arc;
     use std::time::Duration;
 
     const CHANNEL_LIMIT: Duration = Duration::from_secs(5);
+
+    /// Hold a turn in a durable write for `delay`, as a flush to a busy disk
+    /// does, without a real save: that would hold every owner's writer lock.
+    fn hold_write(owner: &Arc<Owner>, delay: Duration) -> std::thread::JoinHandle<Option<()>> {
+        let (started, starting) = mpsc::channel();
+        let holder = std::thread::spawn({
+            let owner = Arc::clone(owner);
+            move || {
+                owner.read_with(|_| {
+                    writing(|| {
+                        let _ = started.send(());
+                        std::thread::sleep(delay);
+                    });
+                })
+            }
+        });
+        starting
+            .recv_timeout(CHANNEL_LIMIT)
+            .unwrap_or_else(|error| panic!("the write never started: {error}"));
+        holder
+    }
 
     fn owner() -> (tempfile::TempDir, Owner) {
         let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("temporary folder: {error}"));
@@ -522,11 +681,19 @@ mod tests {
         (directory, owner)
     }
 
-    fn density(owner: &Owner, density: settings::Density) -> Result<(Settings, ()), SettingsError> {
+    fn density(owner: &Owner, density: Density) -> Result<(Settings, ()), SettingsError> {
         owner.change(move |s| {
             s.portable.density = Some(density);
             Ok(())
         })
+    }
+
+    /// A change's outcome, or `None` when nothing came of it within the limit.
+    fn done<T>(pending: Pending<T>) -> Option<T> {
+        match pending.wait() {
+            Waited::Done(outcome) => Some(outcome),
+            Waited::NoOutcome | Waited::Running(_) => None,
+        }
     }
 
     /// The next edit the watch reports, within a bound so a lost event fails.
@@ -544,9 +711,113 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_behind_a_slow_save_waits_for_it_and_lands() {
+        let (directory, owner) = owner();
+        let owner = Arc::new(owner);
+        // A save marks its durable writes, so turns behind it can see them.
+        density(&owner, settings::Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
+        let writes = owner.writes.load(Ordering::Acquire);
+        assert!(writes > 0 && writes.is_multiple_of(2), "{writes}");
+
+        // A choice made behind a write that outlasts the turn limit waits, then lands.
+        let holder = hold_write(&owner, TURN_LIMIT + Duration::from_secs(1));
+        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        assert!(
+            holder.join().is_ok_and(|held| held.is_some()),
+            "the write's turn failed"
+        );
+        let saved = settings::load(&directory.path().join("settings.json"));
+        assert_eq!(saved.settings.portable.density, Some(settings::Density::Compact));
+    }
+
+    #[test]
+    fn a_choice_behind_a_write_that_never_returns_fails_in_bounded_time() {
+        let (directory, owner) = owner();
+        let owner = Arc::new(owner);
+        // A write that outlasts every limit, as on a stuck network folder.
+        let holder = hold_write(&owner, WAIT_LIMIT + Duration::from_secs(3));
+        let waited = Instant::now();
+        let refused = density(&owner, settings::Density::Compact);
+        let waited = waited.elapsed();
+        assert!(refused.is_err(), "the choice ran behind a write that never returned");
+        assert!(waited < WAIT_LIMIT + Duration::from_secs(2), "waited {waited:?}");
+        assert!(holder.join().is_ok());
+        // The refused choice never lands later.
+        let saved = settings::load(&directory.path().join("settings.json"));
+        assert_eq!(saved.settings.portable.density, None);
+    }
+
+    #[test]
+    fn a_submitted_choice_behind_a_write_that_never_returns_fails_in_bounded_time() {
+        let (directory, owner) = owner();
+        let owner = Arc::new(owner);
+        let holder = hold_write(&owner, WAIT_LIMIT + Duration::from_secs(3));
+        let waited = Instant::now();
+        let pending = owner.submit(|s: &mut Settings| -> Result<(), SettingsError> {
+            s.portable.density = Some(Density::Compact);
+            Ok(())
+        });
+        let refused = matches!(pending.wait(), Waited::NoOutcome);
+        let waited = waited.elapsed();
+        assert!(refused, "the choice ran behind a write that never returned");
+        assert!(waited < WAIT_LIMIT + Duration::from_secs(2), "waited {waited:?}");
+        assert!(holder.join().is_ok());
+        // Once the queue has passed the refused choice, it has still not landed.
+        assert_eq!(owner.read().settings.portable.density, None);
+        let saved = settings::load(&directory.path().join("settings.json"));
+        assert_eq!(saved.settings.portable.density, None);
+    }
+
+    #[test]
+    fn a_save_still_running_at_the_limit_answers_and_can_be_asked_again() {
+        let (directory, owner) = owner();
+        // Hold the save's turn after its write, as a flush that stopped
+        // answering would. A stall inside the write itself would hold the
+        // process's writer lock and stall other tests' saves too.
+        let (release, held) = mpsc::channel::<()>();
+        let waited = Instant::now();
+        let (_, pending) = owner.submit_with_receipt(
+            |s: &mut Settings| -> Result<(), SettingsError> {
+                s.portable.density = Some(Density::Compact);
+                Ok(())
+            },
+            move |_, saved| {
+                let _ = held.recv();
+                saved
+            },
+        );
+        let Waited::Running(pending) = pending.wait() else {
+            panic!("the save answered as finished while it was still running");
+        };
+        let waited = waited.elapsed();
+        assert!(
+            waited >= WAIT_LIMIT && waited < WAIT_LIMIT + Duration::from_secs(2),
+            "waited {waited:?}"
+        );
+        // Past the limit, asking again answers at once.
+        let asked = Instant::now();
+        let Waited::Running(pending) = pending.wait() else {
+            panic!("the save answered as finished while it was still running");
+        };
+        assert!(asked.elapsed() < Duration::from_secs(1), "waited {:?}", asked.elapsed());
+
+        let _ = release.send(());
+        // A read runs only once the save's whole turn has finished.
+        assert_eq!(owner.read().settings.portable.density, Some(Density::Compact));
+        assert!(matches!(pending.wait(), Waited::Done(Ok(_))), "the saved outcome");
+        let saved = settings::load(&directory.path().join("settings.json"));
+        assert_eq!(saved.settings.portable.density, Some(Density::Compact));
+    }
+
+    #[test]
+    fn a_release_wait_ends_after_thirty_seconds() {
+        assert_eq!(RELEASE_WAIT_LIMIT, Duration::from_secs(30));
+    }
+
+    #[test]
     fn a_choice_behind_a_stalled_read_fails_in_bounded_time_and_never_lands_later() {
         let (directory, owner) = owner();
-        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
         let owner = Arc::new(owner);
         // A read that stops responding holds its turn.
         let (release, released) = mpsc::channel::<()>();
@@ -569,7 +840,7 @@ mod tests {
         std::thread::spawn({
             let owner = Arc::clone(&owner);
             move || {
-                let _ = answer.send(density(&owner, settings::Density::Comfortable).is_err());
+                let _ = answer.send(density(&owner, Density::Comfortable).is_err());
             }
         });
         let refused = answered.recv_timeout(CHANNEL_LIMIT);
@@ -579,21 +850,18 @@ mod tests {
 
         // Released, the old turn lets later work run, and the refused choice
         // never lands over what is saved now.
-        assert_eq!(owner.read().settings.portable.density, Some(settings::Density::Compact));
+        assert_eq!(owner.read().settings.portable.density, Some(Density::Compact));
         let saved = settings::load(&directory.path().join("settings.json"));
-        assert_eq!(saved.settings.portable.density, Some(settings::Density::Compact));
-        density(&owner, settings::Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(
-            owner.read().settings.portable.density,
-            Some(settings::Density::Comfortable)
-        );
+        assert_eq!(saved.settings.portable.density, Some(Density::Compact));
+        density(&owner, Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(owner.read().settings.portable.density, Some(Density::Comfortable));
     }
 
     #[test]
     fn an_unreadable_edit_is_reported_and_the_file_is_never_written() {
         let (directory, owner) = owner();
         let path = directory.path().join("settings.json");
-        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
         let (sender, edits) = mpsc::channel();
         let _watching = owner
             .watch(move |_, loaded| {
@@ -601,18 +869,15 @@ mod tests {
             })
             .unwrap_or_else(|| panic!("the temporary folder can be watched"));
         // Finish the opening comparison before simulating an editor's save.
-        assert_eq!(
-            owner.submit(|_| Ok::<_, SettingsError>(())).wait().map(|_| ()),
-            Some(())
-        );
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         replace(&path, b"{ invented half-typed");
         assert!(next(&edits).problem.is_some());
-        assert!(density(&owner, settings::Density::Comfortable).is_err());
+        assert!(density(&owner, Density::Comfortable).is_err());
         assert_eq!(std::fs::read(&path).unwrap_or_default(), b"{ invented half-typed");
         // Fixing the file is reported too, and changes work again.
         let fixed = Settings {
             portable: crate::settings::Portable {
-                density: Some(settings::Density::Comfortable),
+                density: Some(Density::Comfortable),
                 ..Default::default()
             },
             ..Default::default()
@@ -620,19 +885,19 @@ mod tests {
         replace(&path, &serde_json::to_vec(&fixed).unwrap_or_default());
         let reported = next(&edits);
         assert!(reported.problem.is_none());
-        assert_eq!(reported.settings.portable.density, Some(settings::Density::Comfortable));
+        assert_eq!(reported.settings.portable.density, Some(Density::Comfortable));
         owner.close();
     }
 
     #[test]
     fn a_malformed_file_with_a_good_backup_is_reported_and_kept() {
         let (directory, owner) = owner();
-        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
-        density(&owner, settings::Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
+        density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        density(&owner, Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
         let path = directory.path().join("settings.json");
         std::fs::write(&path, b"{ editing").unwrap_or_else(|error| panic!("{error}"));
         assert!(owner.read().from_backup);
-        assert!(density(&owner, settings::Density::Compact).is_err());
+        assert!(density(&owner, Density::Compact).is_err());
         assert_eq!(std::fs::read(&path).unwrap_or_default(), b"{ editing");
     }
 
@@ -672,15 +937,15 @@ mod tests {
         }
         assert!(views.contains(&Some(true)), "the outside edit: {views:?}");
         owner.close();
-        let _ = density(&owner, settings::Density::Compact);
+        let _ = density(&owner, Density::Compact);
         assert!(published.try_recv().is_err(), "a closed owner publishes nothing");
     }
 
     #[test]
     fn an_outside_edit_during_a_save_is_never_overwritten() {
-        for outside in [br#"{"larger_text":true}"#.as_slice(), b"{ still editing"] {
+        for outside in [br#"{"text_size":"larger"}"#.as_slice(), b"{ still editing"] {
             let (directory, owner) = owner();
-            density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+            density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
             let path = directory.path().join("settings.json");
             let saved: Result<(Settings, ()), SettingsError> = owner.change(|settings| {
                 std::fs::write(&path, outside).unwrap_or_else(|error| panic!("{error}"));
@@ -712,21 +977,21 @@ mod tests {
                 let _ = sender.send(loaded);
             })
             .unwrap_or_else(|| panic!("watch"));
-        assert_eq!(
-            owner.submit(|_| Ok::<_, SettingsError>(())).wait().map(|_| ()),
-            Some(())
-        );
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         // Replacing the inode must keep observing this filename.
-        replace(&first, br#"{"larger_text":true}"#);
-        assert_eq!(next(&edits).settings.portable.larger_text, Some(true));
+        replace(&first, br#"{"text_size":"larger"}"#);
+        assert_eq!(
+            next(&edits).settings.portable.text_size,
+            Some(ibis_core::contract::settings::TextSize::Larger)
+        );
         let replacement = directory.path().join("replacement");
         std::os::unix::fs::symlink(&second, &replacement).unwrap_or_else(|error| panic!("{error}"));
         std::fs::rename(&replacement, &path).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(next(&edits).settings.portable.larger_text, None);
+        assert_eq!(next(&edits).settings.portable.text_size, None);
         replace(&second, br#"{"menu_bar":false}"#);
         assert_eq!(next(&edits).settings.portable.menu_bar, Some(false));
         owner.close();
-        assert!(density(&owner, settings::Density::Compact).is_err());
+        assert!(density(&owner, Density::Compact).is_err());
     }
 
     #[test]
@@ -737,7 +1002,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("{error}"));
         let before = std::fs::read(&path).unwrap_or_default();
         assert!(matches!(
-            density(&owner, settings::Density::Comfortable),
+            density(&owner, Density::Comfortable),
             Err(SettingsError::NewerVersion(99))
         ));
         assert_eq!(
@@ -746,23 +1011,20 @@ mod tests {
             "a newer file is left as it is"
         );
         std::fs::remove_file(&path).unwrap_or_else(|error| panic!("{error}"));
-        assert!(
-            density(&owner, settings::Density::Compact).is_ok(),
-            "the owner keeps working"
-        );
+        assert!(density(&owner, Density::Compact).is_ok(), "the owner keeps working");
     }
 
     #[test]
     fn the_view_answers_while_a_change_is_held_and_shows_each_save() {
         let (_directory, owner) = owner();
-        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(owner.view().settings.portable.density, Some(settings::Density::Compact));
+        density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Compact));
         let (started, running) = mpsc::channel();
         let (release, held) = mpsc::channel::<()>();
         let slow = owner.submit(move |s: &mut Settings| -> Result<(), SettingsError> {
             let _ = started.send(());
             let _ = held.recv_timeout(CHANNEL_LIMIT);
-            s.portable.density = Some(settings::Density::Comfortable);
+            s.portable.density = Some(Density::Comfortable);
             Ok(())
         });
         running
@@ -770,15 +1032,12 @@ mod tests {
             .unwrap_or_else(|error| panic!("the slow change starts: {error}"));
         assert_eq!(
             owner.view().settings.portable.density,
-            Some(settings::Density::Compact),
+            Some(Density::Compact),
             "a held write never blocks the view"
         );
         let _ = release.send(());
-        assert!(slow.wait().is_some_and(|saved| saved.is_ok()));
-        assert_eq!(
-            owner.view().settings.portable.density,
-            Some(settings::Density::Comfortable)
-        );
+        assert!(done(slow).is_some_and(|saved| saved.is_ok()));
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
     }
 
     #[test]
@@ -789,7 +1048,7 @@ mod tests {
             earlier_held
                 .recv_timeout(CHANNEL_LIMIT)
                 .unwrap_or_else(|error| panic!("the test releases the earlier choice: {error}"));
-            s.portable.density = Some(settings::Density::Compact);
+            s.portable.density = Some(Density::Compact);
             Ok(())
         });
         std::thread::scope(|scope| {
@@ -808,7 +1067,7 @@ mod tests {
                         turn_held
                             .recv_timeout(CHANNEL_LIMIT)
                             .unwrap_or_else(|error| panic!("the test releases the turn: {error}"));
-                        s.portable.density = Some(settings::Density::Comfortable);
+                        s.portable.density = Some(Density::Comfortable);
                         Ok::<_, SettingsError>(())
                     })
                     .unwrap_or_else(|error| panic!("{error}"));
@@ -826,34 +1085,34 @@ mod tests {
                 .unwrap_or_else(|error| panic!("the turn is held: {error}"));
             assert_eq!(
                 turn.join().unwrap_or_else(|_| panic!("the turn panicked")),
-                (Some(settings::Density::Compact), Some(settings::Density::Comfortable))
+                (Some(Density::Compact), Some(Density::Comfortable))
             );
             assert_eq!(
-                later.wait().and_then(Result::ok).and_then(|(_, density)| density),
-                Some(settings::Density::Comfortable)
+                done(later).and_then(Result::ok).and_then(|(_, density)| density),
+                Some(Density::Comfortable)
             );
         });
-        assert!(earlier.wait().is_some_and(|saved| saved.is_ok()));
+        assert!(done(earlier).is_some_and(|saved| saved.is_ok()));
         // A turn that panics releases the queue.
         let unwound = std::panic::catch_unwind(AssertUnwindSafe(|| owner.in_turn(|_| panic!("a broken change"))));
         assert!(unwound.is_err());
-        assert!(density(&owner, settings::Density::Compact).is_ok());
+        assert!(density(&owner, Density::Compact).is_ok());
     }
 
     #[test]
     fn closing_finishes_what_was_asked_and_refuses_the_rest() {
         let (directory, owner) = owner();
         let pending = owner.submit(|s: &mut Settings| -> Result<(), SettingsError> {
-            s.portable.density = Some(settings::Density::Compact);
+            s.portable.density = Some(Density::Compact);
             Ok(())
         });
         owner.close();
         assert!(
-            pending.wait().is_some_and(|saved| saved.is_ok()),
+            done(pending).is_some_and(|saved| saved.is_ok()),
             "asked before closing, so saved"
         );
         assert!(
-            density(&owner, settings::Density::Comfortable).is_err(),
+            density(&owner, Density::Comfortable).is_err(),
             "asked after closing, so refused"
         );
         assert_eq!(
@@ -862,7 +1121,7 @@ mod tests {
                 .settings
                 .portable
                 .density,
-            Some(settings::Density::Compact)
+            Some(Density::Compact)
         );
     }
 }

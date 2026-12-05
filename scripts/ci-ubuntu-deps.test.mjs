@@ -28,6 +28,7 @@ function fixture(t) {
     sudo: 'exec "$@"',
     timeout: 'printf "timeout %s\n" "$1" >> "$APT_LOG"\nshift\nexec "$@"',
     python3: 'exit "$YAML_STATUS"',
+    sleep: 'printf "sleep %s\n" "$1" >> "$APT_LOG"',
     sha256sum: `exec "$NODE_FOR_TEST" -e 'const { createHash } = require("node:crypto"); const { readFileSync } = require("node:fs"); console.log(createHash("sha256").update(readFileSync(0)).digest("hex") + "  -");'`,
     "apt-get": `printf '%s\\n' "$*" >> "$APT_LOG"
 previous=''
@@ -54,27 +55,29 @@ if [[ " $* " == *" $FAIL_APT "* ]]; then exit 42; fi`,
 
 const posix = { skip: process.platform === "win32" };
 
-test("desktop CI keeps the runner's mirrors and security pocket and stops after a failed index refresh", posix, (t) => {
+test("brand CI keeps the runner's mirrors and security pocket and stops after a failed index refresh", posix, (t) => {
   const run = fixture(t);
-  const ready = run("desktop");
+  const ready = run("brand");
   assert.equal(ready.status, 0, ready.stderr);
   assert.equal(ready.used, ubuntuSources);
   assert.equal(ready.sources, ubuntuSources, "the runner's own file is untouched");
   assert.deepEqual(ready.calls.filter((line) => line.startsWith("timeout ")), ["timeout 15m", "timeout 15m"]);
   assert.match(ready.calls[1], /-o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any update$/);
-  assert.match(ready.calls[3], / install -y --no-install-recommends libwebkit2gtk-4\.1-dev\b/);
-  const failed = run("desktop", { failure: "update" });
+  assert.match(ready.calls[3], / install -y --no-install-recommends librsvg2-bin\b/);
+  const failed = run("brand", { failure: "update" });
   assert.equal(failed.status, 75, failed.stderr);
-  assert.equal(failed.calls.length, 2, "no install after a failed update");
+  // One retry after a pause, and no install after a failed update.
+  assert.deepEqual(failed.calls.map((line) => line.split(" ").at(-1)), ["15m", "update", "60", "15m", "update"]);
+  assert.match(failed.stderr, /warning title=Infrastructure::Ubuntu mirror\/index refresh failed\. Retrying/);
 });
 
 test("mixed security suites remain enabled and provisioning failures are infrastructure", posix, (t) => {
   const run = fixture(t);
   const mixed = ubuntuSources.replace("Suites: noble noble-updates noble-backports", "Suites: noble noble-security noble-updates");
-  const result = run("desktop", { contents: mixed });
+  const result = run("brand", { contents: mixed });
   assert.equal(result.status, 0);
   assert.equal(result.used, mixed);
-  const failed = run("desktop", { failure: "install" });
+  const failed = run("brand", { failure: "install" });
   assert.equal(failed.status, 75);
   assert.match(failed.stderr, /Infrastructure.*provisioning/);
 });
@@ -94,7 +97,7 @@ test("web CI installs PyYAML from the Azure Ubuntu archive with the same suites 
 
 test("cache keys hash exactly the installed package list without touching apt or needing sources", posix, (t) => {
   const run = fixture(t);
-  for (const profile of ["desktop", "web"]) {
+  for (const profile of ["brand", "gtk", "pandoc", "web", "installed"]) {
     const installed = run(profile);
     const packages = installed.calls.at(-1).split("--no-install-recommends ")[1].split(" ");
     const key = run(["cache-key", profile]);
@@ -107,7 +110,7 @@ test("cache keys hash exactly the installed package list without touching apt or
 
 test("apt retains downloads for the cache even in images with cleanup hooks", posix, (t) => {
   const run = fixture(t);
-  for (const profile of ["desktop", "web"]) {
+  for (const profile of ["brand", "gtk", "pandoc", "web", "installed"]) {
     const result = run(profile);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.config, /^#clear DPkg::Post-Invoke;$/m);

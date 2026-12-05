@@ -194,7 +194,7 @@ fn summary_reply(
             Some(lines.join("\n"))
         }
         // `ibis share` writes its own report, naming the keys it was given.
-        Reply::Citation(_) | Reply::Schema(_) | Reply::Share(_) => None,
+        Reply::Citation(_) | Reply::Schema(_) | Reply::Share(_) | Reply::Fields(_) => None,
     }
 }
 
@@ -477,6 +477,7 @@ fn check_finding(finding: &Finding) -> String {
         DocumentProblem::QuoteOnOtherPage => cli("cli-check-quote-on-other-page", &[("pages", &pages)]),
         DocumentProblem::QuotePageUnknown => cli("cli-check-quote-page-unknown", &[]),
         DocumentProblem::QuoteUnchecked => cli("cli-check-quote-unchecked", &[]),
+        DocumentProblem::QuoteWithoutLocator => cli("cli-check-quote-without-locator", &[]),
     };
     let place = finding
         .place
@@ -512,7 +513,7 @@ fn library_name(library: &LibraryInfo, names: &BTreeMap<String, String>) -> Stri
     let id = library.id.as_str();
     field(&names.get(id).cloned().unwrap_or_else(|| match library.zotero {
         Some(ibis_core::zotero::Library::Group(group)) => format!("Zotero group {group}"),
-        _ if library.kind == ibis_engine::LibraryKind::Zotero => "Zotero".into(),
+        _ if library.kind == ibis_core::contract::LibraryKind::Zotero => "Zotero".into(),
         _ => id.into(),
     }))
 }
@@ -668,7 +669,7 @@ pub(super) fn search_notes(
                 .ok()
                 .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
                 .map(|time| {
-                    time.to_zoned(jiff::tz::TimeZone::system())
+                    time.to_zoned_datetime(jiff::tz::TimeZone::system())
                         .strftime("%-I:%M %p")
                         .to_string()
                 });
@@ -960,6 +961,7 @@ pub(super) fn key_failure(
     error: EngineError,
     libraries_open: bool,
     warnings: &[ibis_engine::SourceWarning],
+    libraries: &[String],
 ) -> String {
     let shown = field(&key.chars().take(80).collect::<String>());
     let lines: Vec<usize> = warnings.iter().filter_map(|warning| warning.line).collect();
@@ -988,6 +990,13 @@ pub(super) fn key_failure(
             "cli-key-library-incomplete",
             &[("key", &shown), ("reason", &reason_sentence(reason))],
         ),
+        (_, Some(ErrorReason::AmbiguousKey)) if libraries.len() > 1 => {
+            let names: Vec<_> = libraries.iter().map(|name| field(name)).collect();
+            cli(
+                "cli-key-ambiguous-libraries",
+                &[("key", &shown), ("libraries", &names.join(", "))],
+            )
+        }
         (_, Some(ErrorReason::AmbiguousKey)) => cli("cli-key-ambiguous", &[("key", &shown)]),
         (ErrorCode::NotFound, _) if !libraries_open => cli("cli-key-without-library", &[("key", &shown)]),
         (ErrorCode::NotFound, _) => cli("cli-key-not-found-search", &[("key", &shown)]),
@@ -1006,7 +1015,7 @@ pub(super) fn reason_sentence(reason: ErrorReason) -> String {
 fn test_library(id: &str, objects: usize) -> LibraryInfo {
     LibraryInfo {
         id: LibraryId::new(id).unwrap(),
-        kind: ibis_engine::LibraryKind::Zotero,
+        kind: ibis_core::contract::LibraryKind::Zotero,
         capabilities: vec![],
         revision: ibis_core::contract::Fingerprint::of_bytes(id.as_bytes()),
         objects,
@@ -1020,6 +1029,7 @@ fn test_library(id: &str, objects: usize) -> LibraryInfo {
         duplicate_keys: Default::default(),
         damaged_keys: Default::default(),
         cut_short: false,
+        zotero_read: None,
     }
 }
 #[cfg(test)]

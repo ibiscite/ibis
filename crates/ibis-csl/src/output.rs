@@ -1,4 +1,7 @@
-use crate::{FormatError, input::Prepared};
+use crate::{
+    FormatError,
+    input::{Prepared, RenderKind},
+};
 use ibis_core::citable::PublicUrl;
 use ibis_core::contract::*;
 use serde::Deserialize;
@@ -11,7 +14,7 @@ enum Outputs {
     Rendered {
         text: String,
         html: String,
-        rtf: String,
+        rtf: Option<String>,
         // Preserve processor text before the adapter folds bibliography line breaks.
         text_parts: Option<Vec<String>>,
         coverage: Vec<usize>,
@@ -175,7 +178,7 @@ pub enum DocumentAnswer {
 }
 
 pub(crate) fn refused_formatted(input: &Prepared, error: CitationError) -> Formatted {
-    if input.document {
+    if input.kind == RenderKind::Document {
         Formatted::Document(DocumentAnswer::Refused(
             input
                 .outcomes
@@ -372,7 +375,13 @@ pub(crate) fn result(
     if candidates == 0 || coverage != (0..candidates).collect::<Vec<_>>() {
         return Ok(refused(input, CitationError::UnsupportedForm));
     }
-    if text.trim().is_empty() || [&text, &html, &rtf].into_iter().any(|text| unsupported_controls(text)) {
+    if rtf.is_some() != input.kind.includes_rtf()
+        || text.trim().is_empty()
+        || [Some(text.as_str()), Some(html.as_str()), rtf.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(unsupported_controls)
+    {
         return Err(FormatError::Runtime);
     }
     let presentation = if let Some(parts) = &text_parts {
@@ -481,13 +490,13 @@ pub(crate) fn result(
     }
     // The layout goes around the checked output, never into what was checked.
     let (html, rtf) = match &layout {
-        Some(layout) => (layout.html(&html), layout.rtf(&rtf)),
+        Some(layout) => (layout.html(&html), rtf.map(|rtf| layout.rtf(&rtf))),
         None => (html, rtf),
     };
     Ok(CitationResult::new(
         text,
         Some(html),
-        Some(rtf),
+        rtf,
         DisplayTree { nodes },
         input.outcomes.clone(),
         losses,

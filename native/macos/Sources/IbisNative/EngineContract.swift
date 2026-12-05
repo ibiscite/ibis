@@ -6,46 +6,111 @@ protocol PickerRPC {
     associatedtype Reply: Decodable
 }
 
-enum PickerCapturePolicyMethod: PickerRPC {
+/// A method that only reads, or opens again: safe to send again after a reconnect.
+protocol ReconnectableRPC: PickerRPC {}
+
+/// The paste policy for an app, read before the system captures it.
+enum PickerCapturePolicyMethod: ReconnectableRPC {
     static let name = "picker/capture-policy"
     typealias Parameters = PickerCapturePolicyRequest
     typealias Reply = PasteChoice
 }
 
-enum PickerOpenMethod: PickerRPC {
+/// Open the picker for a destination, or open it again after a reconnect.
+enum PickerOpenMethod: ReconnectableRPC {
     static let name = "picker/open"
     typealias Parameters = PickerOpenRequest
     typealias Reply = PickerOpenResult
 }
 
+/// Open the practice, apart from any library.
+enum PickerPracticeOpenMethod: ReconnectableRPC {
+    static let name = "picker/practice-open"
+    typealias Parameters = PickerPracticeOpenRequest
+    typealias Reply = PickerPracticeResult
+}
+
+/// The practice's typing, moves and completion.
+enum PickerPracticeMethod: PickerRPC {
+    static let name = "picker/practice"
+    typealias Parameters = PickerPracticeRequest
+    typealias Reply = PickerPracticeResult
+}
+
+/// One intent to the picker session.
 enum PickerActMethod: PickerRPC {
     static let name = "picker/act"
     typealias Parameters = PickerIntent
     typealias Reply = PickerState
 }
 
-enum PickerFormatMethod: PickerRPC {
+/// The session again, with the format scope its destination has now.
+enum PickerFormatMethod: ReconnectableRPC {
     static let name = "picker/format"
+    typealias Parameters = PickerFormatRequest
+    typealias Reply = PickerState
+}
+
+/// Remember or forget the format for the captured destination.
+enum PickerChangeFormatMethod: PickerRPC {
+    static let name = "picker/change-format"
     typealias Parameters = PickerChangeFormatRequest
     typealias Reply = PickerState
 }
 
-enum PickerFormsMethod: PickerRPC {
+/// The citation forms of one reference in a preview.
+enum PickerFormsMethod: ReconnectableRPC {
     static let name = "picker/forms"
     typealias Parameters = PickerFormsRequest
     typealias Reply = FormDetails
 }
 
+/// Copy or paste the previewed citation; held open until the shell's native write ends.
 enum PickerDeliverMethod: PickerRPC {
     static let name = "picker/deliver"
     typealias Parameters = PickerDeliverRequest
     typealias Reply = PickerDeliverResult
 }
 
-enum SettingsMethod: PickerRPC {
-    static let name = "settings"
-    typealias Parameters = SettingsRequest
+/// The settings, or the libraries Ibis can find.
+enum SettingsReadMethod: ReconnectableRPC {
+    static let name = "settings/read"
+    typealias Parameters = SettingsReadRequest
     typealias Reply = SettingsResult
+}
+
+/// Change one setting or the library.
+enum SettingsChangeMethod: PickerRPC {
+    static let name = "settings/change"
+    typealias Parameters = SettingsChangeRequest
+    typealias Reply = SettingsResult
+}
+
+/// Settings rows matching typed words, ranked the same on every system.
+enum SettingsSearchMethod: ReconnectableRPC {
+    static let name = "settings/search"
+    typealias Parameters = SettingsSearchRequest
+    typealias Reply = SettingsSearchResult
+}
+
+/// The settings file, made if missing, and a note when Ibis cannot use it.
+enum SettingsFileMethod: ReconnectableRPC {
+    static let name = "settings/file"
+    typealias Parameters = SettingsFileRequest
+    typealias Reply = SettingsFile
+}
+
+/// The diagnostics report, with the shell's own facts.
+enum DiagnosticsReportMethod: ReconnectableRPC {
+    static let name = "diagnostics/report"
+    typealias Parameters = DiagnosticsRequest
+    typealias Reply = DiagnosticsReport
+}
+
+enum AnsweringEngine: String, Codable, Hashable, Sendable {
+    case daemon = "daemon"
+    case `private` = "private"
+    case inProcess = "in-process"
 }
 
 enum AppPaste: String, Codable, Hashable, Sendable {
@@ -59,6 +124,55 @@ enum Appearance: String, Codable, Hashable, Sendable {
     case dark = "dark"
 }
 
+struct BuildIdentity: Codable, Hashable, Sendable {
+    let contract: UInt64
+    let platform: DiagnosticToken
+    let version: DiagnosticToken
+}
+
+enum CheckName: String, Codable, Hashable, Sendable {
+    case settings = "settings"
+    case libraryIds = "library-ids"
+    case libraries = "libraries"
+    case sourceAdapters = "source-adapters"
+}
+
+enum CheckStatus: String, Codable, Hashable, Sendable {
+    case ok = "ok"
+    case findings = "findings"
+    case failed = "failed"
+    case notChecked = "not-checked"
+}
+
+enum CitationError: String, Codable, Hashable, Sendable {
+    case emptySelection = "empty-selection"
+    case tooManyItems = "too-many-items"
+    case tooManyKeys = "too-many-keys"
+    case tooManyRecords = "too-many-records"
+    case tooManyRecordItems = "too-many-record-items"
+    case invalidTooManyItems = "invalid-too-many-items"
+    case invalidLocator = "invalid-locator"
+    case invalidRichText = "invalid-rich-text"
+    case outputTooLarge = "output-too-large"
+    case unsupportedForm = "unsupported-form"
+    case missingItem = "missing-item"
+    case changedItem = "changed-item"
+    case missingKey = "missing-key"
+    case missingDetails = "missing-details"
+    case missingDoi = "missing-doi"
+    case ambiguousKey = "ambiguous-key"
+    case conflictingKey = "conflicting-key"
+    case invalidKey = "invalid-key"
+    case unsupportedOutput = "unsupported-output"
+    case unsupportedTimestamp = "unsupported-timestamp"
+    case invalidLocale = "invalid-locale"
+    case cancelled = "cancelled"
+    case formatterUnavailable = "formatter-unavailable"
+    case annotationMismatch = "annotation-mismatch"
+    case notCitable = "not-citable"
+    case notFromZotero = "not-from-zotero"
+}
+
 enum CitationForm: String, Codable, Hashable, Sendable {
     case normal = "normal"
     case narrative = "narrative"
@@ -68,11 +182,64 @@ enum CitationForm: String, Codable, Hashable, Sendable {
     case bibliographyOnly = "bibliography-only"
 }
 
+struct DeliveryFact: Codable, Hashable, Sendable {
+    let app: DiagnosticToken
+    let appVersion: DiagnosticToken?
+    let outcome: DeliveryOutcome
+
+    enum CodingKeys: String, CodingKey {
+        case app = "app"
+        case appVersion = "app_version"
+        case outcome = "outcome"
+    }
+}
+
 typealias DeliveryId = String
 
+enum DeliveryOutcome: String, Codable, Hashable, Sendable {
+    case pasted = "pasted"
+    case copied = "copied"
+    case pasteOff = "paste-off"
+    case noTarget = "no-target"
+    case copyOnly = "copy-only"
+    case targetChanged = "target-changed"
+    case secureField = "secure-field"
+    case secureInput = "secure-input"
+    case pasteUnavailable = "paste-unavailable"
+    case noPermission = "no-permission"
+    case accessibilityRequired = "accessibility-required"
+    case selectionNotShown = "selection-not-shown"
+    case clipboardChanged = "clipboard-changed"
+    case failed = "failed"
+}
+
 enum Density: String, Codable, Hashable, Sendable {
-    case compact = "compact"
     case comfortable = "comfortable"
+    case compact = "compact"
+}
+
+struct DiagnosticCheck: Codable, Hashable, Sendable {
+    let check: CheckName
+    let code: DiagnosticToken
+    let status: CheckStatus
+}
+
+typealias DiagnosticMethod = String
+
+typealias DiagnosticToken = String
+
+struct DiagnosticsReport: Codable, Hashable, Sendable {
+    let build: BuildIdentity
+    let checks: [DiagnosticCheck]
+    let engine: AnsweringEngine
+    let problems: [ProblemNote]
+    let shell: ShellFacts?
+    let sources: [SourceDiagnostic]
+    let text: String
+}
+
+struct DiagnosticsRequest: Codable, Hashable, Sendable {
+    let shell: ShellFacts?
 }
 
 struct DisplayBlock: Codable, Hashable, Sendable {
@@ -117,6 +284,59 @@ struct DisplayTree: Codable, Hashable, Sendable {
     let nodes: [DisplayNode]
 }
 
+enum ErrorCode: String, Codable, Hashable, Sendable {
+    case usage = "usage"
+    case badInput = "bad-input"
+    case notFound = "not-found"
+    case sourceUnavailable = "source-unavailable"
+    case resourceLimit = "resource-limit"
+    case newerFormat = "newer-format"
+    case `internal` = "internal"
+    case cancelled = "cancelled"
+}
+
+enum ErrorReason: String, Codable, Hashable, Sendable {
+    case strictCitation = "strict-citation"
+    case unknownStyle = "unknown-style"
+    case unknownOutput = "unknown-output"
+    case unknownLocale = "unknown-locale"
+    case duplicateKey = "duplicate-key"
+    case damagedEntry = "damaged-entry"
+    case ambiguousKey = "ambiguous-key"
+    case missingKey = "missing-key"
+    case missingFile = "missing-file"
+    case fileReadTimeout = "file-read-timeout"
+    case onlineOnlyFile = "online-only-file"
+    case fileChanging = "file-changing"
+    case filePermission = "file-permission"
+    case appMissing = "app-missing"
+    case notIbis = "not-ibis"
+    case noAnswer = "no-answer"
+    case settingsReadTimeout = "settings-read-timeout"
+    case noLibraryChosen = "no-library-chosen"
+    case zoteroSharingOff = "zotero-sharing-off"
+    case zoteroProfileNeeded = "zotero-profile-needed"
+    case zoteroNeedsOpening = "zotero-needs-opening"
+    case zoteroNotFound = "zotero-not-found"
+    case zoteroNoSpace = "zotero-no-space"
+    case csvTemplate = "csv-template"
+    case libraryCutShort = "library-cut-short"
+    case unknownFormat = "unknown-format"
+    case duplicateRecord = "duplicate-record"
+    case rejectedRecord = "rejected-record"
+    case noAttachmentText = "no-attachment-text"
+    case attachmentOutsideLibrary = "attachment-outside-library"
+    case noSuchPages = "no-such-pages"
+    case destinationExists = "destination-exists"
+    case destinationUnwritable = "destination-unwritable"
+    case sourceNotFound = "source-not-found"
+    case sourceManagerClosed = "source-manager-closed"
+    case sourceLibraryNeeded = "source-library-needed"
+    case sourceLibraryNotFound = "source-library-not-found"
+    case sourcePermission = "source-permission"
+    case sourceFailed = "source-failed"
+}
+
 struct FormDetails: Codable, Hashable, Sendable {
     let currentForm: CitationForm?
     let forms: [FormOption]
@@ -155,8 +375,6 @@ struct ItemRef: Codable, Hashable, Sendable {
 
 enum Language: String, Codable, Hashable, Sendable {
     case enUS = "en-US"
-    case de = "de"
-    case ar = "ar"
 }
 
 typealias LibraryId = String
@@ -206,9 +424,58 @@ enum LocatorTerm: String, Codable, Hashable, Sendable {
     case volume = "volume"
 }
 
+enum NoticeFeedback: String, Codable, Hashable, Sendable {
+    case shown = "shown"
+    case answered = "answered"
+    case dismissed = "dismissed"
+}
+
+enum NoticePrompt: String, Codable, Hashable, Sendable {
+    case openAtLogin = "open-at-login"
+    case restartToUpdate = "restart-to-update"
+    case shorthandTip = "shorthand-tip"
+}
+
 struct PasteChoice: Codable, Hashable, Sendable {
     let enabled: Bool
     let preference: AppPaste?
+}
+
+struct PickerAction: Codable, Hashable, Sendable {
+    let enabled: Bool
+    let group: String?
+    let id: PickerActionId
+    let keys: [String]
+    let label: String
+    let refusal: PickerStatus?
+}
+
+enum PickerActionId: String, Codable, Hashable, Sendable {
+    case respondToNotice = "respond-to-notice"
+    case dismissNotice = "dismiss-notice"
+    case toggle = "toggle"
+    case page = "page"
+    case peek = "peek"
+    case format = "format"
+    case keepOrder = "keep-order"
+    case undo = "undo"
+    case startOver = "start-over"
+    case library = "library"
+    case openSource = "open-source"
+    case locateLibrary = "locate-library"
+    case chooseLibrary = "choose-library"
+    case reload = "reload"
+    case largerText = "larger-text"
+    case smallerText = "smaller-text"
+    case resetTextSize = "reset-text-size"
+    case settings = "settings"
+    case actions = "actions"
+    case copy = "copy"
+    case deliver = "deliver"
+    case clearSearch = "clear-search"
+    case practice = "practice"
+    case focusFooter = "focus-footer"
+    case allowPaste = "allow-paste"
 }
 
 struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
@@ -216,10 +483,28 @@ struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
     let identity: String?
 }
 
-struct PickerChangeFormatRequest: Codable, Hashable, Sendable {
-    let expected: PickerFormatScope?
-    let forget: Bool?
-    let remember: String?
+enum PickerChangeFormatRequest: Encodable, Hashable, Sendable {
+    case remember(expected: PickerFormatScope, format: String)
+    case forget(expected: PickerFormatScope)
+
+    private enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case expected = "expected"
+        case format = "format"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .remember(expected, format):
+            try container.encode("remember", forKey: .action)
+            try container.encode(expected, forKey: .expected)
+            try container.encode(format, forKey: .format)
+        case let .forget(expected):
+            try container.encode("forget", forKey: .action)
+            try container.encode(expected, forKey: .expected)
+        }
+    }
 }
 
 struct PickerDeliverRequest: Codable, Hashable, Sendable {
@@ -237,10 +522,19 @@ struct PickerDeliverRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerDeliverResult: Codable, Hashable, Sendable {
+    let giveBack: Bool
     let html: String?
     let paste: Bool
     let rtf: String?
     let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case giveBack = "give_back"
+        case html = "html"
+        case paste = "paste"
+        case rtf = "rtf"
+        case text = "text"
+    }
 }
 
 struct PickerDetails: Codable, Hashable, Sendable {
@@ -248,6 +542,34 @@ struct PickerDetails: Codable, Hashable, Sendable {
     let locator: Locator?
     let prefix: String?
     let suffix: String?
+}
+
+struct PickerEmpty: Codable, Hashable, Sendable {
+    let detail: String?
+    let kind: PickerEmptyKind
+    let primary: PickerAction?
+    let returnRunsPrimary: Bool
+    let secondary: PickerAction?
+    let title: String
+
+    enum CodingKeys: String, CodingKey {
+        case detail = "detail"
+        case kind = "kind"
+        case primary = "primary"
+        case returnRunsPrimary = "return_runs_primary"
+        case secondary = "secondary"
+        case title = "title"
+    }
+}
+
+enum PickerEmptyKind: String, Codable, Hashable, Sendable {
+    case newLibrary = "new-library"
+    case noMatches = "no-matches"
+    case choose = "choose"
+    case practiceOffer = "practice-offer"
+    case practiceSearch = "practice-search"
+    case missing = "missing"
+    case unreadable = "unreadable"
 }
 
 struct PickerEntry: Codable, Hashable, Sendable {
@@ -265,6 +587,8 @@ enum PickerFix: String, Codable, Hashable, Sendable {
     case chooseFormat = "choose-format"
     case editLocator = "edit-locator"
     case editCitation = "edit-citation"
+    case openZotero = "open-zotero"
+    case allowPaste = "allow-paste"
 }
 
 struct PickerForm: Codable, Hashable, Sendable {
@@ -273,17 +597,13 @@ struct PickerForm: Codable, Hashable, Sendable {
 }
 
 struct PickerFormat: Codable, Hashable, Sendable {
-    let canKeepOrder: Bool
     let forms: [CitationForm]
+    let group: String
     let id: String
     let name: String
+}
 
-    enum CodingKeys: String, CodingKey {
-        case canKeepOrder = "can_keep_order"
-        case forms = "forms"
-        case id = "id"
-        case name = "name"
-    }
+struct PickerFormatRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerFormatScope: Codable, Hashable, Sendable {
@@ -331,6 +651,9 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case useFormat(id: String?)
     case undo
     case clearSearch
+    case noticeContext(completedDeliveries: UInt64?, offers: [NoticePrompt], tip: Bool)
+    case presentation(presentation: PickerPresentation)
+    case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
     case dismiss
     case startOver
 
@@ -342,6 +665,13 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case details = "details"
         case on = "on"
         case id = "id"
+        case completedDeliveries = "completed_deliveries"
+        case offers = "offers"
+        case tip = "tip"
+        case presentation = "presentation"
+        case feedback = "feedback"
+        case opening = "opening"
+        case prompt = "prompt"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -382,6 +712,19 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("undo", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
+        case let .noticeContext(completedDeliveries, offers, tip):
+            try container.encode("notice-context", forKey: .intent)
+            try container.encodeIfPresent(completedDeliveries, forKey: .completedDeliveries)
+            try container.encode(offers, forKey: .offers)
+            try container.encode(tip, forKey: .tip)
+        case let .presentation(presentation):
+            try container.encode("presentation", forKey: .intent)
+            try container.encode(presentation, forKey: .presentation)
+        case let .noticeFeedback(feedback, opening, prompt):
+            try container.encode("notice-feedback", forKey: .intent)
+            try container.encode(feedback, forKey: .feedback)
+            try container.encode(opening, forKey: .opening)
+            try container.encode(prompt, forKey: .prompt)
         case .dismiss:
             try container.encode("dismiss", forKey: .intent)
         case .startOver:
@@ -415,6 +758,63 @@ struct PickerLocator: Codable, Hashable, Sendable {
     }
 }
 
+struct PickerNotice: Codable, Hashable, Sendable {
+    let action: PickerNoticeAction?
+    let actionLabel: String?
+    let command: PickerActionId?
+    let dismissible: Bool
+    let kind: PickerNoticeKind
+    let opening: UInt64
+    let prompt: NoticePrompt?
+    let status: PickerStatus?
+    let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case actionLabel = "action_label"
+        case command = "command"
+        case dismissible = "dismissible"
+        case kind = "kind"
+        case opening = "opening"
+        case prompt = "prompt"
+        case status = "status"
+        case text = "text"
+    }
+}
+
+enum PickerNoticeAction: String, Codable, Hashable, Sendable {
+    case fix = "fix"
+    case undo = "undo"
+    case respond = "respond"
+}
+
+enum PickerNoticeCopyReason: String, Codable, Hashable, Sendable {
+    case pasteOff = "paste-off"
+    case noTarget = "no-target"
+    case copyOnly = "copy-only"
+    case targetChanged = "target-changed"
+    case secureField = "secure-field"
+    case secureInput = "secure-input"
+    case noPermission = "no-permission"
+    case accessibilityRequired = "accessibility-required"
+    case selectionNotShown = "selection-not-shown"
+    case unavailable = "unavailable"
+}
+
+enum PickerNoticeKind: String, Codable, Hashable, Sendable {
+    case problem = "problem"
+    case removal = "removal"
+    case copy = "copy"
+    case resumedDraft = "resumed-draft"
+    case offer = "offer"
+    case tip = "tip"
+}
+
+enum PickerNoticeSurface: String, Codable, Hashable, Sendable {
+    case delivery = "delivery"
+    case copyOnlyStatus = "copy-only-status"
+}
+
 struct PickerOpenRequest: Codable, Hashable, Sendable {
     let app: String?
     let file: String?
@@ -427,33 +827,95 @@ struct PickerOpenRequest: Codable, Hashable, Sendable {
 
 struct PickerOpenResult: Codable, Hashable, Sendable {
     let appearance: Appearance
+    let copyConfirmation: String
     let density: Density
     let formatScope: PickerFormatScope
     let formats: [PickerFormat]
     let forms: [PickerForm]
-    let largerText: Bool
-    let library: PickerLibrary?
+    let libraries: [PickerLibrary]
     let libraryExtensions: [String]
     let locators: [PickerLocator]
     let pasteEnabled: Bool
-    let searchGlyph: SearchGlyph
     let state: PickerState
     let status: [PickerStatus]
+    let textSize: TextSize
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
+        case copyConfirmation = "copy_confirmation"
         case density = "density"
         case formatScope = "format_scope"
         case formats = "formats"
         case forms = "forms"
-        case largerText = "larger_text"
-        case library = "library"
+        case libraries = "libraries"
         case libraryExtensions = "library_extensions"
         case locators = "locators"
         case pasteEnabled = "paste_enabled"
-        case searchGlyph = "search_glyph"
         case state = "state"
         case status = "status"
+        case textSize = "text_size"
+    }
+}
+
+struct PickerPracticeOpenRequest: Codable, Hashable, Sendable {
+    let language: Language
+}
+
+struct PickerPracticePreview: Codable, Hashable, Sendable {
+    let display: DisplayTree
+    let text: String
+}
+
+enum PickerPracticeRequest: Encodable, Hashable, Sendable {
+    case type(query: String)
+    case move(step: Int64)
+    case highlight(item: ItemRef)
+    case complete
+
+    private enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case query = "query"
+        case step = "step"
+        case item = "item"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .type(query):
+            try container.encode("type", forKey: .action)
+            try container.encode(query, forKey: .query)
+        case let .move(step):
+            try container.encode("move", forKey: .action)
+            try container.encode(step, forKey: .step)
+        case let .highlight(item):
+            try container.encode("highlight", forKey: .action)
+            try container.encode(item, forKey: .item)
+        case .complete:
+            try container.encode("complete", forKey: .action)
+        }
+    }
+}
+
+struct PickerPracticeResult: Codable, Hashable, Sendable {
+    let completed: String?
+    let preview: PickerPracticePreview?
+    let state: PickerState
+}
+
+struct PickerPresentation: Codable, Hashable, Sendable {
+    let copy: PickerNoticeCopyReason?
+    let hasPreviousZotero: Bool?
+    let noticeSurface: PickerNoticeSurface?
+    let targetName: String?
+    let zoteroPresence: ZoteroPresence?
+
+    enum CodingKeys: String, CodingKey {
+        case copy = "copy"
+        case hasPreviousZotero = "has_previous_zotero"
+        case noticeSurface = "notice_surface"
+        case targetName = "target_name"
+        case zoteroPresence = "zotero_presence"
     }
 }
 
@@ -475,12 +937,35 @@ struct PickerPreviewResult: Codable, Hashable, Sendable {
     }
 }
 
+enum PickerProblemKind: String, Codable, Hashable, Sendable {
+    case noLibrary = "no-library"
+    case libraryMissing = "library-missing"
+    case libraryUnreadable = "library-unreadable"
+    case libraryRefreshFailed = "library-refresh-failed"
+    case libraryWarnings = "library-warnings"
+    case unmatchedReference = "unmatched-reference"
+    case projectBibliographyRequired = "project-bibliography-required"
+    case formatUnavailable = "format-unavailable"
+    case invalidLocator = "invalid-locator"
+    case invalidCitation = "invalid-citation"
+    case noSelection = "no-selection"
+    case orderUnavailable = "order-unavailable"
+    case nothingToUndo = "nothing-to-undo"
+    case noDraft = "no-draft"
+    case noMissingFile = "no-missing-file"
+    case textSizeLimit = "text-size-limit"
+    case noSearch = "no-search"
+    case noNotice = "no-notice"
+    case pasteNotAllowed = "paste-not-allowed"
+}
+
 struct PickerRow: Codable, Hashable, Sendable {
     let authorCount: UInt64
     let authors: [String]
     let bylines: [String]
     let citationKey: String?
     let cite: String
+    let dateText: String?
     let firstAuthor: String?
     let fullByline: String
     let id: ItemRef
@@ -489,7 +974,7 @@ struct PickerRow: Codable, Hashable, Sendable {
     let kind: PickerRowKind
     let kindLabel: String
     let matchReasons: [String]
-    let title: String?
+    let title: String
     let year: String?
 
     enum CodingKeys: String, CodingKey {
@@ -498,6 +983,7 @@ struct PickerRow: Codable, Hashable, Sendable {
         case bylines = "bylines"
         case citationKey = "citation_key"
         case cite = "cite"
+        case dateText = "date_text"
         case firstAuthor = "first_author"
         case fullByline = "full_byline"
         case id = "id"
@@ -521,6 +1007,36 @@ enum PickerRowKind: String, Codable, Hashable, Sendable {
     case other = "other"
 }
 
+struct PickerScreen: Codable, Hashable, Sendable {
+    let actions: [PickerAction]
+    let barShortTitle: String
+    let barTitle: String
+    let copyShortTitle: String
+    let empty: PickerEmpty?
+    let formatAccessibilityLabel: String
+    let formatContext: String?
+    let formatName: String
+    let formatOwner: String?
+    let paste: Bool
+    let rememberedFormatOwner: String?
+    let searchPrompt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case actions = "actions"
+        case barShortTitle = "bar_short_title"
+        case barTitle = "bar_title"
+        case copyShortTitle = "copy_short_title"
+        case empty = "empty"
+        case formatAccessibilityLabel = "format_accessibility_label"
+        case formatContext = "format_context"
+        case formatName = "format_name"
+        case formatOwner = "format_owner"
+        case paste = "paste"
+        case rememberedFormatOwner = "remembered_format_owner"
+        case searchPrompt = "search_prompt"
+    }
+}
+
 struct PickerSection: Codable, Hashable, Sendable {
     let kind: PickerSectionKind
     let rows: [PickerRow]
@@ -538,6 +1054,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let canKeepOrder: Bool
     let canUndo: Bool
     let citation: [PickerEntry]
+    let citationDecided: Bool
     let countLabel: String?
     let format: String?
     let formatHeld: Bool
@@ -545,11 +1062,13 @@ struct PickerState: Codable, Hashable, Sendable {
     let forms: [CitationForm]
     let highlight: ItemRef?
     let keepOrder: Bool
+    let notice: PickerNotice?
     let preview: PickerPreviewResult?
     let query: String
     let readsAs: String?
     let resumed: String?
     let revision: UInt64
+    let screen: PickerScreen
     let sections: [PickerSection]
     let status: [PickerStatus]
 
@@ -557,6 +1076,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case canKeepOrder = "can_keep_order"
         case canUndo = "can_undo"
         case citation = "citation"
+        case citationDecided = "citation_decided"
         case countLabel = "count_label"
         case format = "format"
         case formatHeld = "format_held"
@@ -564,20 +1084,24 @@ struct PickerState: Codable, Hashable, Sendable {
         case forms = "forms"
         case highlight = "highlight"
         case keepOrder = "keep_order"
+        case notice = "notice"
         case preview = "preview"
         case query = "query"
         case readsAs = "reads_as"
         case resumed = "resumed"
         case revision = "revision"
+        case screen = "screen"
         case sections = "sections"
         case status = "status"
     }
 }
 
 struct PickerStatus: Codable, Hashable, Sendable {
+    let cause: PickerProblemKind
     let fix: PickerFix?
     let item: ItemRef?
     let kind: PickerStatusKind
+    let subject: String?
     let text: String
 }
 
@@ -591,6 +1115,40 @@ struct PickerWarning: Codable, Hashable, Sendable {
     let text: String
 }
 
+enum PreferenceValue: Codable, Hashable, Sendable {
+    case boolean(Bool)
+    case string(String)
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(Bool.self) { self = .boolean(value); return }
+        self = .string(try container.decode(String.self))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case let .boolean(value): try container.encode(value)
+        case let .string(value): try container.encode(value)
+        }
+    }
+}
+
+enum PreviousNightlyZotero: String, Codable, Hashable, Sendable {
+    case available = "available"
+    case unreadable = "unreadable"
+}
+
+struct ProblemCode: Codable, Hashable, Sendable {
+    let code: ErrorCode
+    let reason: ErrorReason?
+}
+
+struct ProblemNote: Codable, Hashable, Sendable {
+    let code: DiagnosticToken
+    let method: DiagnosticMethod
+}
+
 typealias RecordId = String
 
 enum Script: String, Codable, Hashable, Sendable {
@@ -599,63 +1157,351 @@ enum Script: String, Codable, Hashable, Sendable {
     case superscript = "superscript"
 }
 
-enum SearchGlyph: String, Codable, Hashable, Sendable {
-    case bird = "bird"
-    case magnifier = "magnifier"
-    case none = "none"
+enum SettingsChangeRequest: Encodable, Hashable, Sendable {
+    case set(key: SettingsPreference, value: PreferenceValue)
+    case setShortcut(binding: String?)
+    case setKey(binding: String?, command: PickerActionId)
+    case chooseFile(file: String)
+    case chooseZotero
+    case restoreNightly
+    case resetAll
+
+    private enum CodingKeys: String, CodingKey {
+        case operation = "operation"
+        case key = "key"
+        case value = "value"
+        case binding = "binding"
+        case command = "command"
+        case file = "file"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .set(key, value):
+            try container.encode("set", forKey: .operation)
+            try container.encode(key, forKey: .key)
+            try container.encode(value, forKey: .value)
+        case let .setShortcut(binding):
+            try container.encode("set-shortcut", forKey: .operation)
+            try container.encodeIfPresent(binding, forKey: .binding)
+        case let .setKey(binding, command):
+            try container.encode("set-key", forKey: .operation)
+            try container.encodeIfPresent(binding, forKey: .binding)
+            try container.encode(command, forKey: .command)
+        case let .chooseFile(file):
+            try container.encode("choose-file", forKey: .operation)
+            try container.encode(file, forKey: .file)
+        case .chooseZotero:
+            try container.encode("choose-zotero", forKey: .operation)
+        case .restoreNightly:
+            try container.encode("restore-nightly", forKey: .operation)
+        case .resetAll:
+            try container.encode("reset-all", forKey: .operation)
+        }
+    }
+}
+
+struct SettingsFile: Codable, Hashable, Sendable {
+    let note: String?
+    let path: String
+}
+
+struct SettingsFileRequest: Codable, Hashable, Sendable {
+}
+
+struct SettingsFix: Codable, Hashable, Sendable {
+    let id: PickerFix
+    let label: String
+}
+
+struct SettingsHit: Codable, Hashable, Sendable {
+    let page: SettingsPageId
+    let row: SettingsRowId
+}
+
+struct SettingsKey: Codable, Hashable, Sendable {
+    let command: PickerActionId
+    let custom: Bool
+    let keys: [String]
 }
 
 struct SettingsLibrary: Codable, Hashable, Sendable {
     let file: String?
+    let fix: SettingsFix?
     let missing: Bool
     let name: String
+    let status: String
 }
 
-struct SettingsRequest: Codable, Hashable, Sendable {
-    let appearance: Appearance?
-    let density: Density?
-    let largerText: Bool?
-    let libraryFile: String?
-    let paste: Bool?
-    let searchGlyph: SearchGlyph?
-    let shortcut: ShortcutSetting?
+enum SettingsPageId: String, Codable, Hashable, Sendable {
+    case general = "general"
+    case libraries = "libraries"
+    case citations = "citations"
+    case shortcuts = "shortcuts"
+    case permissions = "permissions"
+    case ai = "ai"
+    case updates = "updates"
+    case appearance = "appearance"
+    case advanced = "advanced"
+}
+
+enum SettingsPreference: String, Codable, Hashable, Sendable {
+    case appearance = "appearance"
+    case density = "density"
+    case textSize = "text_size"
+    case rowAuthors = "row_authors"
+    case rowYear = "row_year"
+    case rowVenue = "row_venue"
+    case paste = "paste"
+    case giveBackClipboard = "give_back_clipboard"
+}
+
+struct SettingsPreferences: Codable, Hashable, Sendable {
+    let appearance: Appearance
+    let density: Density
+    let giveBackClipboard: Bool
+    let paste: Bool
+    let rowAuthors: Bool
+    let rowVenue: Bool
+    let rowYear: Bool
+    let textSize: TextSize
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
         case density = "density"
-        case largerText = "larger_text"
-        case libraryFile = "library_file"
+        case giveBackClipboard = "give_back_clipboard"
         case paste = "paste"
-        case searchGlyph = "search_glyph"
-        case shortcut = "shortcut"
+        case rowAuthors = "row_authors"
+        case rowVenue = "row_venue"
+        case rowYear = "row_year"
+        case textSize = "text_size"
+    }
+}
+
+enum SettingsReadRequest: Encodable, Hashable, Sendable {
+    case read
+    case discover
+
+    private enum CodingKeys: String, CodingKey {
+        case operation = "operation"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .read:
+            try container.encode("read", forKey: .operation)
+        case .discover:
+            try container.encode("discover", forKey: .operation)
+        }
     }
 }
 
 struct SettingsResult: Codable, Hashable, Sendable {
-    let appearance: Appearance
-    let density: Density
-    let largerText: Bool
-    let library: SettingsLibrary?
+    let file: SettingsFile
+    let keyRefusal: String?
+    let keys: [SettingsKey]
+    let libraries: [SettingsLibrary]
     let libraryExtensions: [String]
-    let paste: Bool
-    let searchGlyph: SearchGlyph
+    let preferences: SettingsPreferences
+    let previousNightlyZotero: PreviousNightlyZotero?
     let shortcut: String?
     let version: String
+    let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
-        case appearance = "appearance"
-        case density = "density"
-        case largerText = "larger_text"
-        case library = "library"
+        case file = "file"
+        case keyRefusal = "key_refusal"
+        case keys = "keys"
+        case libraries = "libraries"
         case libraryExtensions = "library_extensions"
-        case paste = "paste"
-        case searchGlyph = "search_glyph"
+        case preferences = "preferences"
+        case previousNightlyZotero = "previous_nightly_zotero"
         case shortcut = "shortcut"
         case version = "version"
+        case zoteroPresence = "zotero_presence"
     }
 }
 
-struct ShortcutSetting: Codable, Hashable, Sendable {
-    let binding: String?
+enum SettingsRowId: String, Codable, Hashable, Sendable {
+    case shortcut = "shortcut"
+    case paste = "paste"
+    case giveBackClipboard = "give-back-clipboard"
+    case pasteAccess = "paste-access"
+    case loginItem = "login-item"
+    case library = "library"
+    case updates = "updates"
+    case automaticUpdates = "automatic-updates"
+    case appearance = "appearance"
+    case density = "density"
+    case textSize = "text-size"
+    case rowAuthors = "row-authors"
+    case rowYear = "row-year"
+    case rowVenue = "row-venue"
+    case settingsFile = "settings-file"
+    case resetSettings = "reset-settings"
+    case openPicker = "open-picker"
+    case keyPage = "key-page"
+    case keyPeek = "key-peek"
+    case keyFormat = "key-format"
+    case keyKeepOrder = "key-keep-order"
+    case keyUndo = "key-undo"
+    case keyStartOver = "key-start-over"
+    case keyClearSearch = "key-clear-search"
+    case keyRespondToNotice = "key-respond-to-notice"
+    case keyDismissNotice = "key-dismiss-notice"
+    case keyLibrary = "key-library"
+    case keyOpenSource = "key-open-source"
+    case keyLocateLibrary = "key-locate-library"
+    case keyChooseLibrary = "key-choose-library"
+    case keyReload = "key-reload"
+    case keyLargerText = "key-larger-text"
+    case keySmallerText = "key-smaller-text"
+    case keyResetTextSize = "key-reset-text-size"
+    case keySettings = "key-settings"
+    case keyActions = "key-actions"
+    case keyCopy = "key-copy"
+    case keyPractice = "key-practice"
+}
+
+struct SettingsSearchRequest: Codable, Hashable, Sendable {
+    let query: String
+}
+
+struct SettingsSearchResult: Codable, Hashable, Sendable {
+    let hits: [SettingsHit]
+}
+
+struct ShellError: Codable, Hashable, Sendable {
+    let citationError: CitationError?
+    let code: ErrorCode
+    let reason: ErrorReason?
+    let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case citationError = "citation_error"
+        case code = "code"
+        case reason = "reason"
+        case text = "text"
+    }
+}
+
+struct ShellFacts: Codable, Hashable, Sendable {
+    let appBuild: DiagnosticToken
+    let appVersion: DiagnosticToken
+    let deliveries: [DeliveryFact]?
+    let lastConnectionError: DiagnosticToken?
+    let osVersion: DiagnosticToken
+    let pastePermission: Bool?
+    let secureInput: Bool?
+    let shortcutRegistered: Bool?
+    let system: ShellSystem
+    let updates: UpdateFacts?
+
+    enum CodingKeys: String, CodingKey {
+        case appBuild = "app_build"
+        case appVersion = "app_version"
+        case deliveries = "deliveries"
+        case lastConnectionError = "last_connection_error"
+        case osVersion = "os_version"
+        case pastePermission = "paste_permission"
+        case secureInput = "secure_input"
+        case shortcutRegistered = "shortcut_registered"
+        case system = "system"
+        case updates = "updates"
+    }
+}
+
+enum ShellSystem: String, Codable, Hashable, Sendable {
+    case macos = "macos"
+    case windows = "windows"
+    case linux = "linux"
+}
+
+struct SourceDiagnostic: Codable, Hashable, Sendable {
+    let kind: LibraryKind
+    let references: UInt64
+    let refreshError: ProblemCode?
+    let status: CheckStatus
+    let unread: DiagnosticToken?
+    let updatedAtMs: UInt64?
+    let warnings: [WarningCount]
+    let zoteroRead: ZoteroRead?
+
+    enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case references = "references"
+        case refreshError = "refresh_error"
+        case status = "status"
+        case unread = "unread"
+        case updatedAtMs = "updated_at_ms"
+        case warnings = "warnings"
+        case zoteroRead = "zotero_read"
+    }
+}
+
+enum TextSize: String, Codable, Hashable, Sendable {
+    case smaller = "smaller"
+    case `default` = "default"
+    case larger = "larger"
+}
+
+struct UpdateFacts: Codable, Hashable, Sendable {
+    let lastFailure: UpdateFailure?
+    let lastGrantCheck: UpdateGrantCheck?
+    let staged: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case lastFailure = "last_failure"
+        case lastGrantCheck = "last_grant_check"
+        case staged = "staged"
+    }
+}
+
+struct UpdateFailure: Codable, Hashable, Sendable {
+    let atMs: UInt64
+    let code: Int64
+    let domain: DiagnosticToken
+
+    enum CodingKeys: String, CodingKey {
+        case atMs = "at_ms"
+        case code = "code"
+        case domain = "domain"
+    }
+}
+
+struct UpdateGrantCheck: Codable, Hashable, Sendable {
+    let after: Bool
+    let atMs: UInt64
+    let before: Bool?
+    let fromBuild: DiagnosticToken
+    let toBuild: DiagnosticToken
+
+    enum CodingKeys: String, CodingKey {
+        case after = "after"
+        case atMs = "at_ms"
+        case before = "before"
+        case fromBuild = "from_build"
+        case toBuild = "to_build"
+    }
+}
+
+struct WarningCount: Codable, Hashable, Sendable {
+    let code: DiagnosticToken
+    let count: UInt64
+}
+
+enum ZoteroPresence: String, Codable, Hashable, Sendable {
+    case available = "available"
+    case accessOff = "access_off"
+    case absent = "absent"
+    case closed = "closed"
+}
+
+enum ZoteroRead: String, Codable, Hashable, Sendable {
+    case live = "live"
+    case closed = "closed"
+    case cached = "cached"
 }
 

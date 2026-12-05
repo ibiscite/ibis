@@ -5,7 +5,7 @@
 
 use ibis_core::contract::{LibraryObject, Record};
 pub use ibis_core::model::strip_markup;
-use ibis_sources::{LoadedLibrary, SourceWarning, WarningCode};
+use ibis_sources::{LoadedLibrary, WarningCode};
 use serde_json::Value;
 
 /// Load BibTeX text from a temporary `.bib` file with the tolerant initial read.
@@ -90,10 +90,6 @@ pub fn date_parts(loaded: &LoadedLibrary, key: &str, field: &str) -> Value {
         .and_then(|date| date.get("date-parts"))
         .cloned()
         .unwrap_or(Value::Null)
-}
-
-pub fn with_code(loaded: &LoadedLibrary, code: WarningCode) -> Vec<&SourceWarning> {
-    loaded.warnings.iter().filter(|warning| warning.code == code).collect()
 }
 
 pub fn all_field(loaded: &LoadedLibrary) -> bool {

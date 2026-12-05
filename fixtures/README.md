@@ -23,11 +23,13 @@ node scripts/gen.mjs
 | Folder | Contents |
 | --- | --- |
 | `bibtex/` | `.bib` files: real-world quirks, damaged files, empty file |
+| `matrix/` | Invented libraries for the setup matrix (`crates/ibis-cli/tests/setup_matrix.rs`): BibTeX with `@string`, crossref and missing fields; biblatex with `@xdata`; a BibDesk save; CSL-JSON sharing a DOI with the BibTeX |
 | `ris/`, `csv/` | RIS exports and the CSV template: a good file, damaged records with known lines, an empty file, a header missing `title` |
 | `updates/` | A synthetic package with unversioned, Stable and Nightly signatures from CLI 2.12.3, a forged trusted comment, and an unrelated public key; throwaway private keys were discarded |
 | `zotero/quick-copy/` | Zotero's own Quick Copy output for every invented mapping item in each curated style, and each style's listed differences from Ibis; see its README |
 | `latex/` | What LaTeX, biblatex and Biber say about Ibis's BibTeX for every invented mapping item, in two styles; see its README |
 | `reference-set/` | An invented reference set in the canonical layout, read back by Ibis unchanged; see its README |
+| `shell-wire/` | Hand-written shell turns, the shell and engine frames in wire order: the refusals and the held delivery (grant, acknowledgement, next turn) the native shells rely on. Engine frames name only the members that matter; a `$name` string is an alias bound where it first appears, within that file only, so a ticket stays the engine's own. `crates/ibis-cli/tests/daemon.rs` replays each on a private engine. The full transcript of every shell method is captured into `target/shell-replies` on each run and never committed |
 | `zotero/` | Synthetic Zotero local-API item envelopes (`key`, `links`, `data`, `csljson`); database snapshots for Zotero 7–10, including trashed parents and children, are still planned |
 
 `locators.json` is the trailing-locator fixture set for `ibis_core::locator`,

@@ -9,20 +9,13 @@ node_modules/
 # Local maintainer notes (never committed)
 /.local/
 
-# Desktop app
-/apps/desktop/node_modules/
-/apps/desktop/dist/
-/apps/desktop/dist-canvas/
-/apps/desktop/src-tauri/gen/
-
 # Agent worktrees
 /.claude/worktrees/
+/.worktrees/
 __pycache__/
 
 # Public website build output
 /website/dist/
 
-# Matching CLI staged by release builds, never committed.
-/apps/desktop/src-tauri/binaries/
-# Notices staged by release builds (scripts/third-party-notices.py).
-/apps/desktop/src-tauri/notices/
+# The Tauri app was removed (#2581); its generated files must not come back.
+/apps/
