@@ -84,7 +84,8 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
         stdout,
         "5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
          5:49\tghost\tNo open library has this key\n\
-         Citations read: 4. Keys: 3. Problems: 2.\n"
+         Citations read: 4. Keys: 3. Problems: 2.\n\
+         Read Pandoc citation markers such as [@key, p. 12].\n"
     );
 
     let (status, stdout, stderr) = project.run(&["check", "draft.md", "--quotes"]);
@@ -95,7 +96,8 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
          5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
          5:31\tokafor2018\tThe cited reference has no attachment whose text could be read\n\
          5:49\tghost\tNo open library has this key\n\
-         Citations read: 4. Keys: 3. Problems: 4.\n"
+         Citations read: 4. Keys: 3. Problems: 4.\n\
+         Read Pandoc citation markers such as [@key, p. 12].\n"
     );
     // The manuscript's text and the attachment's never reach the report.
     assert!(!stdout.contains("door") && !stdout.contains("Invented page"));
@@ -123,7 +125,10 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
     let (status, stdout, stderr) = project.run(&["check", "clean.md", "--quotes"]);
     assert_eq!(
         (status, stdout.as_str()),
-        (0, "Citations read: 2. Keys: 2. Problems: 0.\n"),
+        (
+            0,
+            "Citations read: 2. Keys: 2. Problems: 0.\nRead Pandoc citation markers such as [@key, p. 12].\n"
+        ),
         "{stderr}"
     );
 }
@@ -138,7 +143,10 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
     let (status, stdout, stderr) = project.run(&["check", "draft.md", "--set", "references.json"]);
     assert_eq!(
         (status, stdout.as_str()),
-        (0, "Citations read: 2. Keys: 2. Problems: 0.\n"),
+        (
+            0,
+            "Citations read: 2. Keys: 2. Problems: 0.\nRead Pandoc citation markers such as [@key, p. 12].\n"
+        ),
         "{stderr}"
     );
 
@@ -149,7 +157,8 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
     assert_eq!(
         stdout,
         "1:21\tokafor2018\tThe record changed since the reference set was written\n\
-         Citations read: 2. Keys: 2. Problems: 1.\n"
+         Citations read: 2. Keys: 2. Problems: 1.\n\
+         Read Pandoc citation markers such as [@key, p. 12].\n"
     );
 
     let (status, stdout, _) = project.run(&["check", "draft.md", "--set", "missing.json"]);
@@ -174,7 +183,10 @@ fn a_following_page_or_typst_supplement_is_read_and_nocite_is_named() {
     let (status, stdout, stderr) = project.run(&["check", "draft.md", "--quotes"]);
     assert_eq!(
         (status, stdout.as_str()),
-        (0, "Citations read: 1. Keys: 1. Problems: 0.\n"),
+        (
+            0,
+            "Citations read: 1. Keys: 1. Problems: 0.\nRead Pandoc citation markers such as [@key, p. 12].\n"
+        ),
         "{stderr}"
     );
     project.write("draft.typ", "Lee finds \"a brass lantern\" @atlas2026[p. 1].\n");
@@ -187,7 +199,9 @@ fn a_following_page_or_typst_supplement_is_read_and_nocite_is_named() {
         (status, stdout.as_str()),
         (
             0,
-            "Citations read: 1. Keys: 1. Problems: 0.\n\\nocite{*} cites the whole bibliography; only the keys cited by name were checked.\n"
+            "Citations read: 1. Keys: 1. Problems: 0.\n\
+             Read LaTeX citation commands such as \\cite.\n\
+             \\nocite{*} cites the whole bibliography; only the keys cited by name were checked.\n"
         )
     );
 }

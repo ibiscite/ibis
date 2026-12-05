@@ -1350,6 +1350,16 @@
           "const": "destination-unwritable"
         },
         {
+          "description": "A manuscript could not supply a complete list of resolved citation keys.",
+          "type": "string",
+          "const": "document-citations"
+        },
+        {
+          "description": "No supported citation markers with keys were found in the manuscript.",
+          "type": "string",
+          "const": "no-document-citations"
+        },
+        {
           "description": "No built-in or explicitly configured adapter could be started.",
           "type": "string",
           "const": "source-not-found"

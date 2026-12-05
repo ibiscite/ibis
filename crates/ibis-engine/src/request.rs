@@ -208,9 +208,13 @@ pub struct FindInRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShareRequest {
-    /// The references, in order; a repeated one is packed once.
+    /// The references, in order; a repeated one is packed once. Omit with `document`.
+    #[serde(default)]
     #[schemars(length(min = 1, max = 1000))]
     pub items: Vec<ItemSelector>,
+    /// An absolute manuscript path. Use the keys it cites, in first-citation order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<PathBuf>,
     /// The CSL style the reading list is written in; omitted, APA.
     #[serde(default)]
     pub style: Option<String>,

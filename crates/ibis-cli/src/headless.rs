@@ -664,7 +664,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         Method::Libraries if params["action"] == "open-file" => &["path"],
         Method::Project => &["path"],
         Method::Check => &["document", "set"],
-        Method::Share => &["destination"],
+        Method::Share => &["destination", "document"],
         _ => return Ok(()),
     };
     for &field in fields {

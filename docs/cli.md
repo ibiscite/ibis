@@ -270,6 +270,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `KEY…` | Citation keys of the references, in order |
 | `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
+| `--document MANUSCRIPT` | Share the references cited in this manuscript |
 | `--to PATH` | Write the pack here, a new zip file or with --folder a new folder; nothing there is replaced |
 | `--pdfs` | Add PDFs from the library folder or Zotero storage. Attached PDFs are copied as they are, including anything inside them. |
 | `--folder` | Write a plain folder instead of a zip file |
@@ -607,14 +608,14 @@ ibis check thesis.tex --set references.json --quotes
 `check` reads a Markdown, Quarto, R Markdown, LaTeX or Typst manuscript, or
 a Word or OpenDocument file with Pandoc markers such as `[@key, p. 4]` in its
 body, and never changes it. It prints one line per problem, at its line and
-column (a Word file's line is the body paragraph), and then how many
-citations, keys and problems it read. Problems are keys no open library holds
+column (a Word file's line is the body paragraph), followed by the counts
+and the kind of citation markers it read. Problems are keys no open library holds
 or holds twice, damaged citations, old keys a library has renamed, and
 quotations cited with no page or other locator. With `--set`, it also names keys the [reference set](reference-set.md)
 lacks or holds twice, and records that changed since the set was written. With
 `--quotes`, it looks for each quotation just before a citation in the cited
-reference's PDF text, on the cited page. Exit 0 means nothing to fix and 1
-means findings, so it can gate a build. A manuscript read only in part never
+reference's PDF text, on the cited page. Exit 0 means no problems in the markers
+read. Exit 1 means findings. A manuscript read only in part never
 passes. `--json` gives each finding's `problem`, `place` and `key`. The report
 holds keys and page numbers, never the manuscript's or the source's text.
 
@@ -728,15 +729,28 @@ is named and do not need this choice.
 ibis share vale2024lanterns fen2023clouds --pdfs
 ibis share vale2024lanterns fen2023clouds --pdfs --to "Reading pack.zip"
 ibis share --keys-from keys.txt --style ieee --folder --to pack
+ibis check paper.qmd --file library.bib
+ibis share --document paper.qmd --file library.bib --folder --to pack
 ```
 
 `share` makes one pack to send someone ([#1953](https://github.com/ibiscite/ibis/issues/1953)).
-It includes `Reading list.html` for a browser and `Reading list.md` for
-Markdown editors. Both use APA unless `--style` names another style and
-link each reference to its DOI or address when available. Import the
-references into a manager using `References.bib` or `References.ris`. RIS
-includes supported references without citation keys. Both reading lists flag
-entries omitted from RIS. Ibis omits an entry when RIS would change its
+Use `Reading list.txt` to paste plain text, `Reading list.md` for Markdown
+with links, or `Reading list.html` for a browser. The lists use APA unless you
+choose another `--style`. Entries in plain text and Markdown end with the
+DOI link or, when there is no DOI, the public URL if available.
+
+Give `share` keys, `--keys-from`, or `--document`. With `--document`, Ibis
+uses the same citation markers as `check` and packs each cited reference once.
+If Ibis cannot read or resolve the keys, run `check` and fix the findings before
+sharing. For LaTeX's `\nocite{*}`, give the keys you want to share.
+
+Give coauthors `References.bib` with the manuscript. Set
+`bibliography: pack/References.bib` in Quarto or run
+`pandoc --citeproc --bibliography=pack/References.bib paper.md -o paper.html`.
+Coauthors only need Quarto or Pandoc to build. To import into a reference
+manager, use `References.bib` or `References.ris`. RIS includes supported
+references without citation keys. HTML and Markdown flag entries omitted
+from RIS. Ibis omits an entry when RIS would change its
 reference type or split a contributor’s name. Add `--pdfs` to include a
 folder of PDFs with names like `Aster 2026 - Title.pdf`. Names suit macOS, Windows and Linux; two
 names one of them would take for the same get ` (2)`, ` (3)` in order. A
@@ -762,9 +776,10 @@ reference the style cannot write, one without a usable citation key for
 BibTeX, one that could not be safely exported to RIS, or one whose PDFs cannot be added
 is named on stderr with exit status 1. The `--json` result gives their
 zero-based positions in the selection in `not_in_list`, `not_in_bibtex`,
-`not_in_ris` and `without_pdf`. The result lists files inside the pack.
+`not_in_ris` and `without_pdf`. When sharing a manuscript, these positions
+refer to `document_keys`. The result lists files inside the pack.
 `ibis call share` and JSON-RPC take the same request, with an absolute
-`destination`; MCP has no share tool.
+`destination` and, if used, `document`. MCP has no share tool.
 
 ### Projects
 

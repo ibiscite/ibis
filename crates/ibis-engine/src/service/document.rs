@@ -258,8 +258,8 @@ fn key_problem(failure: &EngineError) -> Problem {
 }
 
 /// A manuscript's citations, and which of its keys the libraries hold.
-struct Scanned {
-    state: Arc<State>,
+pub(super) struct Scanned {
+    pub(super) state: Arc<State>,
     kind: ManuscriptKind,
     manuscript: Manuscript,
     /// Each different key, in first-citation order, with the key its record
@@ -268,9 +268,9 @@ struct Scanned {
     findings: Vec<Finding>,
 }
 
-struct ResolvedKey {
-    current: String,
-    item: ItemRef,
+pub(super) struct ResolvedKey {
+    pub(super) current: String,
+    pub(super) item: ItemRef,
     cite: Fingerprint,
 }
 
@@ -286,7 +286,7 @@ impl Scanned {
         }
     }
     /// Each resolved record once, in the order the manuscript cited it.
-    fn found(&self) -> Vec<&ResolvedKey> {
+    pub(super) fn found(&self) -> Vec<&ResolvedKey> {
         let mut seen = HashSet::new();
         self.keys
             .iter()
@@ -532,6 +532,29 @@ impl Engine {
             }),
         };
         self.checked(scanned, set, request.quotes, cancel)
+    }
+
+    /// Resolve the named citations for a pack, retaining the library snapshot
+    /// they were checked against.
+    pub(super) fn share_manuscript(&self, document: &Path, cancel: &Cancellation) -> Result<Scanned, EngineError> {
+        let unresolved = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
+        let scanned = self.scan_manuscript(document, cancel)?.map_err(|_| unresolved())?;
+        if !scanned.manuscript.complete()
+            || scanned.manuscript.cites_everything
+            || scanned
+                .findings
+                .iter()
+                .any(|finding| finding.problem != Problem::QuoteWithoutLocator)
+        {
+            return Err(unresolved());
+        }
+        if scanned.keys.is_empty() {
+            return Err(EngineError::because(
+                ErrorCode::BadInput,
+                ErrorReason::NoDocumentCitations,
+            ));
+        }
+        Ok(scanned)
     }
 
     /// Check the manuscript at `document` against a reference set's records,
