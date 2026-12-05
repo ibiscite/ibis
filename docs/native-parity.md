@@ -14,7 +14,7 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | Turn off automatic Nightly update checks. | Dropped. Decision 0071 makes Mac Nightly updates automatic. | Open | Open |
 | Find the version, release notes, source, licences and problem-report link. | Open. The menu opens About. The complete set of links still needs an equivalent. | Open. Settings shows the engine version. | Open |
 | Open the Share an Idea form in your browser. | Open | Open | Open |
-| Open Ibis at login and keep the shortcut ready. | [Kept](../native/macos/Sources/IbisNative/Settings/LoginItem.swift) | Open | Open |
+| Open Ibis at login and keep the shortcut ready. | [Kept](../native/macos/Sources/IbisNative/Settings/LoginItem.swift) | [Kept](../native/windows/IbisPicker/WindowsLoginItem.cs) | Open |
 | Open Ibis from the application launcher. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | [Kept](../native/windows/IbisPicker/App.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Open the picker or Settings, or quit from the menu bar or tray while the picker is hidden. | [Kept](../native/macos/Sources/IbisNative/App/StatusItemMenu.swift) | Open. The development picker has no tray menu. | Open. Settings and Quit are available when the GTK picker is visible. |
 | Show or hide the Ibis icon in the macOS menu bar. | Open | Dropped. This setting applies to macOS. | Dropped. This setting applies to macOS. |

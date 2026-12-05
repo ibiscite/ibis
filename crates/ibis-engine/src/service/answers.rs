@@ -2,8 +2,8 @@
 //! written by hand, routed by the table.
 use super::{
     Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FieldsRequest, FieldsResult,
-    FindInResult, LibrariesResult, OutlineResult, ProjectResult, ReadResult, Reply, SearchResult, ShareResult,
-    StylesResult, ZoteroLinkResult, error, health,
+    FindInResult, LibrariesResult, OutlineResult, ProjectResult, QuoteResult, ReadResult, Reply, SearchResult,
+    ShareResult, StylesResult, ZoteroLinkResult, error, health,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -148,6 +148,19 @@ pub(crate) fn read(engine: &Engine, request: ReadRequest, cancel: &Cancellation)
 
 pub(crate) fn find_in(engine: &Engine, request: FindInRequest, cancel: &Cancellation) -> Checked<FindInResult> {
     checked(engine.find_in(&request, cancel)?, ExitCode::Ok)
+}
+
+pub(crate) fn quote(engine: &Engine, request: QuoteRequest, cancel: &Cancellation) -> Checked<QuoteResult> {
+    let mut result = checked(engine.quote(&request, cancel)?, ExitCode::Ok)?;
+    result.text = Some(
+        result
+            .data
+            .value
+            .text
+            .clone()
+            .unwrap_or_else(|| format!("“{}”", result.data.value.quote)),
+    );
+    Ok(result)
 }
 
 pub(crate) fn share(engine: &Engine, request: ShareRequest, cancel: &Cancellation) -> Checked<ShareResult> {

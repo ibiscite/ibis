@@ -959,6 +959,9 @@ fn every_action_carries_this_systems_keys_and_a_custom_key_comes_first() {
     for id in [Peek, Actions, ResetTextSize] {
         assert_eq!(keys(&state, id), defaults(id), "{id:?}");
     }
+    if cfg!(windows) {
+        assert_eq!(keys(&state, PickerActionId::Copy), ["Control+Shift+c", "Alt+Return"]);
+    }
     let custom = std::collections::BTreeMap::from([(Peek, "F8".to_owned())]);
     picker.set_choices(
         &engine,

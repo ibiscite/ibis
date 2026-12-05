@@ -1,5 +1,10 @@
-﻿# Read only the given Ibis window and report the sample picker fields.
-param([Parameter(Mandatory)][long]$Handle, [Parameter(Mandatory)][int]$Owner, [switch]$Settings)
+﻿# Drive the given Ibis window and report the sample picker fields.
+param(
+    [Parameter(Mandatory)][long]$Handle,
+    [Parameter(Mandatory)][int]$Owner,
+    [ValidateSet('Shortcuts', 'Libraries', 'Appearance')][string]$SettingsPage,
+    [switch]$ChooseApa
+)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 try {
@@ -12,14 +17,51 @@ try {
         $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
         $root.FindFirst($descendants, $condition)
     }
+    function Find-Id($id) {
+        $condition = [System.Windows.Automation.PropertyCondition]::new($a::AutomationIdProperty, $id)
+        $root.FindFirst($descendants, $condition)
+    }
 
-    if ($Settings) {
-        $shortcut = Find-Named 'Open Ibis'
-        $library = Find-Named 'Choose Library…'
-        @{ settings = $root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings' -and
-            $shortcut -and $library -and
-            $library.Current.ControlType.ProgrammaticName -ceq 'ControlType.Button' } |
-            ConvertTo-Json -Compress
+    if ($ChooseApa) {
+        $chosen = $false
+        if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
+            -not $root.Current.IsOffscreen) {
+            $apa = Find-Named 'APA'
+            if ($apa) {
+                $apa.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+                (Find-Named 'Search library').SetFocus()
+                $chosen = $true
+            } else {
+                $format = Find-Id 'FormatChooser'
+                if ($format -and $format.Current.IsEnabled) {
+                    $menu = $format.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+                    if ($menu.Current.ExpandCollapseState -eq 'Collapsed') { $menu.Expand() }
+                }
+            }
+        }
+        @{ chosen = $chosen } | ConvertTo-Json -Compress
+        exit
+    }
+
+    if ($SettingsPage) {
+        $found = $false
+        if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings') {
+            $label = switch ($SettingsPage) {
+                'Shortcuts' { 'Open Ibis' }
+                'Libraries' { 'Replace Library' + [char]0x2026 }
+                'Appearance' { 'Show authors' }
+            }
+            $control = Find-Named $label
+            $found = $control -and -not $control.Current.IsOffscreen
+            if (-not $found) {
+                $page = Find-Named $SettingsPage
+                $selection = $null
+                if ($page -and $page.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
+                    $selection.Select()
+                }
+            }
+        }
+        @{ settings = $found } | ConvertTo-Json -Compress
         exit
     }
 
@@ -46,7 +88,7 @@ try {
     # Any other owned control reports only its AutomationId and control type.
     if ($ownsFocus) {
         $evidence.focus = 'other'
-        $known = @('Search', 'ScreenSearchButton', 'OpenSettingsButton', 'Results', 'FormatChooser', 'CopyCitation')
+        $known = @('Search', 'ActionsButton', 'ScreenSearchButton', 'OpenSettingsButton', 'Results', 'FormatChooser', 'CopyCitation')
         $ancestor = $focused
         $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
         for ($depth = 0; $ancestor -and $depth -lt 20; $depth++) {
@@ -82,8 +124,7 @@ try {
 
     $preview = Find-Named 'Citation preview'
     if (-not $preview) {
-        $condition = [System.Windows.Automation.PropertyCondition]::new($a::AutomationIdProperty, 'Preview')
-        $preview = $root.FindFirst($descendants, $condition)
+        $preview = Find-Id 'Preview'
     }
     if ($preview -and -not $preview.Current.IsOffscreen) {
         $text = $null

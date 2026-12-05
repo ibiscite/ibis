@@ -123,10 +123,14 @@ reason-rejected-record = A record sent with the request is not valid CSL-JSON, s
 reason-no-attachment-text = Ibis cannot read this attachment’s text: Zotero has not indexed it, it is a link, or its file is missing, damaged or one Ibis cannot read.
     .cli = Run ibis outline on its reference to see which; in Zotero, Reindex Item adds the text.
     .agent = Tell the user; they can add the text in Zotero with Reindex Item. Do not guess what it says.
+reason-no-pdf-text = This PDF has no text to search; it may be a scan that needs OCR.
 reason-attachment-outside-library = This attachment file is outside the library’s folder. You can allow it in Settings › AI Apps › Attachment text.
 reason-no-such-pages = This attachment has no text for those pages, or where its pages begin is not known.
     .cli = Run ibis outline on its reference to see which pages have text, or read without --pages.
     .agent = Use the pages outline gives, or read with offset instead when its pages are not known.
+reason-quote-not-found = Those words weren’t found together on a PDF page. Check the wording or search the PDF for a shorter phrase.
+reason-quote-needs-pdf = Choose a PDF attachment to quote from.
+reason-quote-multiple-pages = These words appear on more than one PDF page. Choose a PDF page or give more of the quotation.
 reason-destination-exists = Something is already there with that name. Choose another name or place; Ibis never replaces it.
 reason-destination-unwritable = Ibis could not write there. Choose a folder that exists and that you can write to, with room left on its disk.
 reason-document-citations = Ibis could not read and resolve all the citation keys. Run ibis check on the manuscript for details.
@@ -584,7 +588,7 @@ settings-about-description = The version, updates and where Ibis comes from.
 general-login-label =
     { $platform ->
         [macos] Open at login
-        [windows] Start when you sign in
+        [windows] Start Ibis when you sign in
        *[linux] Start on login
     }
 general-login-description = Keeps the shortcut ready after a restart.
@@ -787,6 +791,11 @@ settings-forget-failed = Ibis could not forget the app’s format; the saved cho
 settings-open-failed = Ibis could not open the settings file.
 settings-choice-failed = Ibis could not save this choice; the saved value is shown.
 settings-startup-words = startup launch restart login
+settings-windows-startup-disabled-by-user = Ibis is turned off in Windows. Turn it on in Settings > Apps > Startup.
+settings-windows-startup-disabled-by-policy = Windows policy prevents Ibis from starting when you sign in.
+settings-windows-startup-enabled-by-policy = Windows policy keeps Ibis on at sign-in.
+settings-windows-startup-read-failed = Ibis could not read the Windows startup setting.
+settings-windows-startup-change-failed = Windows did not change whether Ibis starts when you sign in.
 settings-paste-words = paste copy clipboard Enter
 settings-appearance-words = dark mode light theme system
 look-appearance = Appearance
@@ -2130,6 +2139,9 @@ cli-read-printed-page = [file page { $page }, printed page { $label }]
 cli-read-more = More text: { $command }
 cli-find-in-none = No passage holds those words.
 cli-find-in-more = The first { $count } passages; add words to narrow it.
+quote-found-printed-page = Found on PDF page { $page }, printed page { $label }.
+quote-found-unknown-page = Found on PDF page { $page }. Check the printed page before citing.
+quote-found-supplied-page = Found on PDF page { $page }. Printed page unknown. Citing page { $label } as supplied.
 cli-entry-no-original = This reference has no original BibTeX entry here: only a .bib library keeps one, and Zotero, CSL-JSON, RIS and CSV libraries don’t. To write an entry from its fields, run ibis cite KEY --format bibtex, or export it from your reference manager in your project’s dialect, keeping its key.
 cli-entry-changed = The library file changed or could not be read. Reload it and try again.
 cli-entry-repeated = The library file repeats this key, so Ibis cannot tell which entry to give.

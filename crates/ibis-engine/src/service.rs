@@ -250,6 +250,7 @@ pub enum Reply {
     Outline(health::Checked<OutlineResult>),
     Read(health::Checked<ReadResult>),
     FindIn(health::Checked<FindInResult>),
+    Quote(health::Checked<QuoteResult>),
     Share(health::Checked<ShareResult>),
     Fields(FieldsResult),
     Styles(StylesResult),

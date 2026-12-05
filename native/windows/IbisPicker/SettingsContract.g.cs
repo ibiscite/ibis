@@ -22,7 +22,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates, SettingsFile }
+internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, Updates, SettingsFile }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -64,6 +64,49 @@ internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, s
 
 internal static partial class SettingsDeclaration {
     internal static readonly SettingsPage[] Pages = [
+        new SettingsPage(
+            [
+                new SettingsGroup(
+                    null,
+                    "delivery",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.Paste),
+                            SettingsCapability.NativePaste,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "general-paste-description",
+                            "general-paste-description",
+                            SettingsRowId.Paste,
+                            "general-paste-label",
+                            ["settings-paste-words"]
+                        )
+                    ],
+                    "general-paste-title"
+                ),
+                new SettingsGroup(
+                    null,
+                    "startup",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.LoginItem),
+                            SettingsCapability.LoginItem,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "general-login-description",
+                            "general-login-description",
+                            SettingsRowId.LoginItem,
+                            "general-login-label",
+                            ["settings-startup-words"]
+                        )
+                    ],
+                    "settings-startup"
+                )
+            ],
+            SettingsPageId.General,
+            "Setting",
+            "settings-general"
+        ),
         new SettingsPage(
             [
                 new SettingsGroup(
@@ -454,7 +497,19 @@ internal static partial class SettingsDeclaration {
             new OnboardingStep(
                 OnboardingStepId.Paste,
                 "onboarding-paste-line",
-                [],
+                [
+                    new SettingsRow(
+                        new SettingsBinding.Preference(SettingsPreference.Paste),
+                        SettingsCapability.NativePaste,
+                        new SettingsControl.Toggle(true),
+                        null,
+                        "general-paste-description",
+                        "general-paste-description",
+                        SettingsRowId.Paste,
+                        "general-paste-label",
+                        ["settings-paste-words"]
+                    )
+                ],
                 "onboarding-paste-title"
             ),
             new OnboardingStep(
@@ -502,6 +557,11 @@ internal static partial class SettingsDeclaration {
             ["app-tray-settings"] = "Settings…",
             ["general-density-comfortable"] = "Comfortable",
             ["general-density-compact"] = "Compact",
+            ["general-login-description"] = "Keeps the shortcut ready after a restart.",
+            ["general-login-label"] = "Start Ibis when you sign in",
+            ["general-paste-description"] = "Otherwise Ibis copies and you press Ctrl+V.",
+            ["general-paste-label"] = "Paste into the app you came from",
+            ["general-paste-title"] = "Pasting",
             ["general-rows-description"] = "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
             ["onboarding-back"] = "Back",
             ["onboarding-done"] = "Done",
@@ -543,11 +603,13 @@ internal static partial class SettingsDeclaration {
             ["picker-reload-library"] = "Reload Library",
             ["picker-undo"] = "Undo",
             ["settings-density-words"] = "rows spacing compact comfortable list size",
+            ["settings-general"] = "General",
             ["settings-key-help"] = "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             ["settings-key-line"] = "Works while the picker is open.",
             ["settings-key-notice-action"] = "Notice Action",
             ["settings-key-words"] = "shortcut key keyboard hotkey accelerator binding",
             ["settings-look"] = "Appearance",
+            ["settings-paste-words"] = "paste copy clipboard Enter",
             ["settings-picker-keys"] = "In the picker",
             ["settings-row-authors"] = "Show authors",
             ["settings-row-authors-line"] = "Each result names who wrote it under its title.",
@@ -560,6 +622,8 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcut-edge-line"] = "Ctrl+Shift+Y also opens Edge Collections; change it here if you use them.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
             ["settings-shortcuts"] = "Shortcuts",
+            ["settings-startup"] = "Startup",
+            ["settings-startup-words"] = "startup launch restart login",
             ["setup-samples"] = "Try Sample References",
             ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             ["setup-sources-title"] = "Where do your references live?",
@@ -568,9 +632,32 @@ internal static partial class SettingsDeclaration {
             ["choose"] = "Choose Library…",
             ["settings"] = "Settings…",
             ["quit"] = "Quit Ibis",
+            ["settingsSearch"] = "Search Settings",
+            ["settingsNoResults"] = "No settings match ‘{IBIS_VALUE}’",
+            ["chooseLibraryFile"] = "Choose a Library File…",
+            ["openLibrary"] = "Open Library",
+            ["findLibrary"] = "Find {IBIS_VALUE}…",
+            ["useZotero"] = "Use Zotero",
+            ["usePreviousZotero"] = "Use Zotero from Previous Nightly",
+            ["noLibrarySelected"] = "No library chosen",
+            ["chooseHint"] = "Choose Zotero or a library file to search.",
+            ["settingsReplaceLibrary"] = "Replace Library…",
+            ["missingShortcut"] = "The Ibis shortcut is unavailable.",
+            ["tryAgain"] = "Try Again",
+            ["disconnected"] = "The Ibis engine stopped. Try again.",
+            ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
+            ["settingsSaveFailed"] = "Ibis could not save this choice; the saved value is shown.",
+            ["startupDisabledByUser"] = "Ibis is turned off in Windows. Turn it on in Settings > Apps > Startup.",
+            ["startupDisabledByPolicy"] = "Windows policy prevents Ibis from starting when you sign in.",
+            ["startupEnabledByPolicy"] = "Windows policy keeps Ibis on at sign-in.",
+            ["startupReadFailed"] = "Ibis could not read the Windows startup setting.",
+            ["startupChangeFailed"] = "Windows did not change whether Ibis starts when you sign in.",
+            ["recordShortcut"] = "Type a shortcut…",
+            ["shortcutNotAssigned"] = "Not assigned",
             ["paste"] = "Paste into {IBIS_VALUE}",
             ["copied"] = "Copied. Press ⌘V to paste.",
             ["copiedWithReason"] = "Copied. {IBIS_VALUE} Press ⌘V to paste.",
+            ["copiedElevatedApp"] = "Copied. {IBIS_VALUE} runs as administrator; press Ctrl+V there.",
             ["copiedClipboardChanged"] = "Copied. The clipboard changed since. Copy the citation again.",
             ["pasteOff"] = "Pasting is off in Settings.",
             ["pasteNoTarget"] = "There’s no app to paste into.",

@@ -554,6 +554,18 @@ fn command() -> Command {
                         .required(true)
                         .help("The words to find, ignoring case; quote several words"),
                 ),
+            Method::Quote => subcommand
+                .about("Find and quote words from a PDF with their page citation")
+                .after_help("Example:\n  ibis quote ATTACHMENT \"brass lantern\" --page 417")
+                .arg(attachment_arg())
+                .arg(Arg::new("quote").value_name("WORDS").required(true).help("The exact words to quote"))
+                .arg(Arg::new("pdf-page").long("pdf-page").value_name("N")
+                    .value_parser(clap::value_parser!(u32).range(1..))
+                    .help("Choose a physical PDF page when the words appear on several pages"))
+                .arg(Arg::new("page").long("page").value_name("LABEL")
+                    .help("The printed page to cite when the PDF does not give one"))
+                .arg(Arg::new("style").long("style").value_name("STYLE")
+                    .help("The CSL citation style (default: APA)")),
             Method::Share => subcommand
                 .about("Make a pack of references to send: a reading list, BibTeX, RIS and optional PDFs")
                 .after_help(
@@ -1016,13 +1028,15 @@ fn reads_attachment_text(matches: &ArgMatches) -> bool {
     let quotes = |params: Option<&String>| {
         params.is_none_or(|params| serde_json::from_str::<Value>(params).is_ok_and(|params| params["quotes"] == true))
     };
-    matches!(matches.subcommand_name(), Some("outline" | "read" | "find-in"))
-        || matches
-            .subcommand_matches("check")
-            .is_some_and(|check| check.get_flag("quotes"))
+    matches!(
+        matches.subcommand_name(),
+        Some("outline" | "read" | "find-in" | "quote")
+    ) || matches
+        .subcommand_matches("check")
+        .is_some_and(|check| check.get_flag("quotes"))
         || matches.subcommand_matches("call").is_some_and(|call| {
             match call.get_one::<String>("method").map(String::as_str) {
-                Some("outline" | "read" | "find-in") => true,
+                Some("outline" | "read" | "find-in" | "quote") => true,
                 // Parameters on stdin are read later; allow for quotations.
                 Some("check") => quotes(call.get_one::<String>("params")),
                 _ => false,
@@ -1588,11 +1602,11 @@ fn open_libraries(
         .and_then(|call| call.get_one::<String>("method"));
     let reads_app = matches!(
         name,
-        "search" | "show" | "cite" | "entry" | "libraries" | "outline" | "read" | "find-in" | "share"
+        "search" | "show" | "cite" | "entry" | "libraries" | "outline" | "read" | "find-in" | "quote" | "share"
     ) || called.is_some_and(|called| {
         matches!(
             called.as_str(),
-            "search" | "show" | "cite" | "outline" | "read" | "find-in" | "share"
+            "search" | "show" | "cite" | "outline" | "read" | "find-in" | "quote" | "share"
         )
     });
     let app = if asked || (defaults == Defaults::App && !named && reads_app) {
@@ -2229,6 +2243,13 @@ fn run_method<R: BufRead>(
                 None,
             ));
         }
+        Method::Quote => json!({
+            "attachment": args.get_one::<String>("attachment"),
+            "quote": args.get_one::<String>("quote"),
+            "pdf_page": args.get_one::<u32>("pdf-page"),
+            "page": args.get_one::<String>("page"),
+            "style": args.get_one::<String>("style"),
+        }),
         Method::Styles => {
             let words: Vec<&str> = args
                 .get_many::<String>("query")
@@ -2298,6 +2319,7 @@ fn run_method<R: BufRead>(
                 cli("cli-search-words-too-long", &[])
             }
             ErrorCode::BadInput if method == Method::Styles => cli("cli-styles-limit", &[]),
+            ErrorCode::NotFound if method == Method::Quote => cli("cli-attachment-not-found", &[]),
             code => human::code_sentence(code),
         },
     )?;
@@ -2309,6 +2331,7 @@ fn run_method<R: BufRead>(
         None,
     ))
 }
+
 /// What a canonical CitationRequest asked for, so its findings read as sentences.
 fn request_citing(request: &CitationRequest) -> human::Citing {
     human::Citing {
@@ -2564,6 +2587,11 @@ fn emit(
         if !json {
             for note in presentation.notes {
                 say(note);
+            }
+            if let Ok(result) = &result
+                && let Response::Engine(Reply::Quote(quote)) = &result.data
+            {
+                say(&quote.value.notice);
             }
         }
         if !json && let (Ok(result), Some(citing)) = (&result, citing) {

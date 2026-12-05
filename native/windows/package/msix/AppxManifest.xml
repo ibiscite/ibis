@@ -3,10 +3,11 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
   xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap5 desktop4 virtualization rescap">
+  IgnorableNamespaces="uap uap5 uap10 desktop4 virtualization rescap">
   <Identity Name="{{name}}" Publisher="{{publisher}}" Version="{{version}}" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>{{product}}</DisplayName>
@@ -31,6 +32,12 @@
       <uap:VisualElements DisplayName="{{product}}" Description="{{description}}"
         BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <uap5:Extension Category="windows.startupTask" Executable="IbisPicker.exe"
+          EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--startup">
+          <uap5:StartupTask TaskId="Ibis" Enabled="false" DisplayName="{{product}}" />
+        </uap5:Extension>
+      </Extensions>
     </Application>
     <Application Id="Command" Executable="ibis.exe" EntryPoint="Windows.FullTrustApplication"
       desktop4:SupportsMultipleInstances="true">

@@ -321,6 +321,16 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `ATTACHMENT` | The attachment's id, as ibis outline prints it |
 | `WORDS` | The words to find, ignoring case; quote several words |
 
+**`ibis quote`**: Find and quote words from a PDF with their page citation
+
+| Option | Does |
+| --- | --- |
+| `ATTACHMENT` | The attachment's id, as ibis outline prints it |
+| `WORDS` | The exact words to quote |
+| `--pdf-page N` | Choose a physical PDF page when the words appear on several pages |
+| `--page LABEL` | The printed page to cite when the PDF does not give one |
+| `--style STYLE` | The CSL citation style (default: APA) |
+
 **`ibis share`**: Make a pack of references to send: a reading list, BibTeX, RIS and optional PDFs
 
 | Option | Does |
@@ -635,11 +645,11 @@ answers `cancelled` without affecting the next request.
 
 ### Citations in Word and LibreOffice
 
-Word and LibreOffice documents keep citations in Zotero's own format: each
-citation a field (a reference mark in LibreOffice) holding the CSL citation JSON
-and its reference data, the bibliography a field of its own, and the style in
-the document's `ZOTERO_PREF_` properties. A document Zotero made refreshes in
-Ibis, and one Ibis made refreshes in Zotero.
+Word and LibreOffice documents keep citations in Zotero's own format. Each
+citation is a Word field or a LibreOffice reference mark holding the CSL citation
+JSON and its reference data. The bibliography is a Word field or LibreOffice
+text section, and the style is stored in the document's `ZOTERO_PREF_` properties.
+A document Zotero made refreshes in Ibis, and one Ibis made refreshes in Zotero.
 
 The `fields` method (`ibis call fields --stdin` or RPC) is what a client calls.
 It takes the document's preferences and its Zotero fields in document order,
@@ -652,8 +662,9 @@ not to update, is kept as it is and named. `notes` says that the style writes
 footnotes, where a client puts a new citation. `ibis schema fields` lists the
 fields.
 
-[`plugins/word`](../plugins/word/README.md) has two clients: one that drives
-Word for Mac through Apple Events, as Zotero does, and an Office add-in.
+The [Word runners and Office add-in](../plugins/word/README.md) drive Word through
+Apple Events, COM or Office.js. The [LibreOffice Writer runner](../plugins/libreoffice/README.md)
+opens and saves an `.odt` in headless Writer through UNO using a temporary profile.
 
 ### Checking a manuscript
 
@@ -719,6 +730,7 @@ The check covers only the file you name.
 ibis outline vale2024lanterns --zotero
 ibis read ATTACHMENT --pages 3-5 --zotero
 ibis find-in ATTACHMENT "brass lantern" --zotero
+ibis quote ATTACHMENT "brass lantern" --zotero
 ```
 
 `outline` lists a reference's attachments: an id for each, its title and
@@ -726,6 +738,19 @@ type, and whether Ibis can read its text. `read` prints at most five pages or
 32 KiB, each page marked; `next` in `--json` (or the last line) says how to
 go on. `find-in` prints at most ten passages of about 400 characters that
 hold the words, ignoring case and line breaks, with their pages.
+
+`quote` finds the exact words together on one PDF page and prints them in
+quotation marks followed by the citation. It keeps the PDF's wording and
+case, joins wrapped lines and words split by line-end hyphens, and expands
+ligatures. APA is the default. Use `--style` to choose another CSL style.
+If the words occur on several pages, pass `--pdf-page` to pick one. From a
+`find-in --json` match, use its `quote` and `pdf_page`.
+
+The page notice goes to stderr. If the printed page is unknown, stdout
+contains the quotation alone. Check the printed page and pass it with
+`--page LABEL` to add the citation. In `--json`, `text` holds the combined
+quote and citation when ready, and `cite_page` reports the PDF's own
+verified printed label, if it gave one.
 
 CLI and MCP attachment text tools refuse files whose resolved path is outside the `.bib` library’s folder or Zotero’s storage folder unless **Allow attachment text outside the library’s folder** is enabled in **Settings › AI Apps › Attachment text** (`attachment_text_outside_library`, device-only and off by default).
 
@@ -751,7 +776,8 @@ storage folder, or at a linked file's full path; while Zotero runs, only in
 the data directory Ibis finds on this computer. A linked file relative to
 Zotero's base folder is not read. `outline` says why a file's text is
 not read: `missing`, `not-local`, `not-pdf`, `damaged`, `too-large` or
-`timed-out`. Text without known pages is read by `--offset` and has no page
+`timed-out`. `no-text` means the PDF has no searchable text and may be a scan
+that needs OCR. Text without known pages is read by `--offset` and has no page
 numbers.
 
 `pdf_page` is the file's own page, from 1; use it only to find a passage.
@@ -777,7 +803,7 @@ text** for the library. The app and CLI share this device-only setting:
 ids from `ibis libraries --json`, including the Zotero profile's identity.
 Choosing one profile's personal library or group never opens another profile's.
 This choice stays on this computer and out of settings backups. The direct
-commands and `ibis call outline|read|find-in` use the app's libraries when none
+commands and `ibis call outline|read|find-in|quote` use the app's libraries when none
 is named and do not need this choice.
 
 ### A pack of references
@@ -927,7 +953,7 @@ Plain output remains the citation with a stderr note.
 ## Shared local engine
 
 `search`, `show`, `cite` (including `--records`), `libraries`, `project`,
-`entry`, `outline`, `read`, `find-in`, `share`, `styles`, `outputs`, `schema`
+`entry`, `outline`, `read`, `find-in`, `quote`, `share`, `styles`, `outputs`, `schema`
 and `call` use a shared background engine. `ibis mcp`, `sources keep`,
 project edits and settings imports use it too. Each invocation applies its
 own library flags. Ibis starts the engine when needed and stops it 60
@@ -1005,18 +1031,21 @@ read-only tools over stdio:
 | `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key-syntax `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
 | `check` | A manuscript's `text` and its `kind` (`markdown`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
 | `styles` | Optional `query`, `limit` and `offset`; matching styles, total and locales. |
-| `outline` | `ref`; the reference's attachments, each with an `id` for `read` and `find_in` and whether its text can be read. |
+| `outline` | `ref`; the reference's attachments, each with an `id` for `read`, `find_in` and `quote` and whether its text can be read. |
 | `read` | `attachment`, optional `first_page`, `last_page` and `offset`; at most 5 pages or 32 KiB, each with `pdf_page` and `cite_page`, and `next`. |
-| `find_in` | `attachment` and `query`; at most 10 passages of about 400 characters, each with `pdf_page` and `cite_page`, and `complete`. |
+| `find_in` | `attachment` and `query`; up to 10 passages, each with `pdf_page`, `cite_page` and the matched words in `quote`. `complete` says whether there are more. |
+| `quote` | `attachment` and `quote`, with optional `pdf_page`, `page` and `style`. Returns the quote, its pages, a notice and paste-ready `text` when the printed page is known or the person supplied it in `page`. |
 
-`outline`, `read` and `find_in` are listed only when the person lets AI apps
+`outline`, `read`, `find_in` and `quote` are listed only when the person lets AI apps
 read attachment text from an open library, and they answer only for such a
 library. The choice is per library, off by default, and kept in the app's
 settings as `"attachment_text": ["lib_example_library"]`, using complete
 library ids from `ibis libraries --json`, including the Zotero profile;
-it stays on this computer and is not part of a settings backup. While they
-are listed, `tools/list` answers with `cacheScope: private`. The `ibis outline`,
-`ibis read` and `ibis find-in` commands do not need this choice.
+it stays on this computer and is not part of a settings backup. The modern
+`tools/list` result is private and expires immediately so a fresh listing
+reflects the current choice. A call to a disabled attachment tool points to
+the permission in Ibis settings. The `ibis outline`,
+`ibis read`, `ibis find-in` and `ibis quote` commands do not need this choice.
 
 Two prompts start the common jobs from a client's prompt list or slash menu:
 `cite` (a `reference`, by key or words, and an optional `style`) and
@@ -1045,6 +1074,11 @@ The newest uses per-request metadata and `server/discover`; older clients use
 `initialize`. Unsupported explicit revisions are refused; initialize negotiates
 an available legacy revision. Claude Code 2.1 speaks the newest and Codex 0.172
 opens with `2025-06-18`; both were checked searching and citing.
+
+Run [`scripts/mcp-smoke.py`](../scripts/mcp-smoke.py) against a local build on
+macOS or Linux for a pass/fail table using an invented library and PDF.
+The optional `--clients` runs use temporary profiles and API keys from the
+environment for installed Claude Code and Codex CLIs.
 
 A `cite` item marked `quotation` with no locator is refused, telling the agent
 to ask the person for the page, and so is a quotation whose format or style
