@@ -24,6 +24,8 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerAct.Name] = turn => Decode(EngineMethods.PickerAct, turn),
     [EngineMethods.PickerFormat.Name] = turn => Decode(EngineMethods.PickerFormat, turn),
     [EngineMethods.PickerFormatPreview.Name] = turn => Decode(EngineMethods.PickerFormatPreview, turn),
+    [EngineMethods.PickerWhyFormat.Name] = turn => Decode(EngineMethods.PickerWhyFormat, turn),
+    [EngineMethods.PickerPeek.Name] = turn => Decode(EngineMethods.PickerPeek, turn),
     [EngineMethods.PickerChangeFormat.Name] = turn => Decode(EngineMethods.PickerChangeFormat, turn),
     [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
@@ -116,6 +118,10 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
             Format: (string)sent["format"]!)),
     ["picker-format-preview.json turn 0"] = (id, sent) => Request(EngineMethods.PickerFormatPreview, id,
         new PickerFormatPreviewRequest((string)sent["id"]!, (ulong)sent["revision"]!)),
+    ["picker-why-format.json turn 0"] = (id, sent) => Request(EngineMethods.PickerWhyFormat, id,
+        new PickerWhyFormatRequest((ulong)sent["revision"]!)),
+    ["picker-peek.json turn 0"] = (id, sent) => Request(EngineMethods.PickerPeek, id,
+        new PickerPeekRequest(sent["item"].Deserialize(EngineContractJson.Default.ItemRef)!, (ulong)sent["revision"]!)),
     ["picker-forms.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: lanternPreview.Ticket)),
     ["picker-forms.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(

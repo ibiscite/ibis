@@ -229,6 +229,7 @@ pub fn open_result(
         appearance: settings.portable.appearance(),
         density: settings.portable.density(),
         text_size: settings.portable.text_size(),
+        preview_panel: settings.portable.preview_panel(),
     }
 }
 

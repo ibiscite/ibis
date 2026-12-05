@@ -58,6 +58,20 @@ enum PickerFormatPreviewMethod: ReconnectableRPC {
     typealias Reply = PickerFormatPreviewResult
 }
 
+/// Explain and compare the current format and a useful alternative.
+enum PickerWhyFormatMethod: ReconnectableRPC {
+    static let name = "picker/why-format"
+    typealias Parameters = PickerWhyFormatRequest
+    typealias Reply = PickerWhyFormat
+}
+
+/// Render one visible reference independently of the citation to deliver.
+enum PickerPeekMethod: ReconnectableRPC {
+    static let name = "picker/peek"
+    typealias Parameters = PickerPeekRequest
+    typealias Reply = PickerPeek
+}
+
 /// Remember or forget the format for the captured destination.
 enum PickerChangeFormatMethod: PickerRPC {
     static let name = "picker/change-format"
@@ -390,6 +404,11 @@ enum FormatFrom: String, Codable, Hashable, Sendable {
     case suggestion = "suggestion"
 }
 
+enum FormatKind: String, Codable, Hashable, Sendable {
+    case documents = "documents"
+    case keys = "keys"
+}
+
 struct ItemRef: Codable, Hashable, Sendable {
     let key: RecordId
     let library: LibraryId
@@ -485,6 +504,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case page = "page"
     case peek = "peek"
     case format = "format"
+    case whyFormat = "why-format"
     case keepOrder = "keep-order"
     case undo = "undo"
     case redo = "redo"
@@ -525,14 +545,30 @@ struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
     let identity: String?
 }
 
-enum PickerChangeFormatRequest: Encodable, Hashable, Sendable {
+enum PickerChangeFormatRequest: Codable, Hashable, Sendable {
     case remember(expected: PickerFormatScope, format: String)
     case forget(expected: PickerFormatScope)
+    case makeUsual(expected: PickerFormatScope, format: String)
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
         case expected = "expected"
         case format = "format"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .action) {
+        case "remember":
+            self = try .remember(expected: container.decode(PickerFormatScope.self, forKey: .expected), format: container.decode(String.self, forKey: .format))
+        case "forget":
+            self = try .forget(expected: container.decode(PickerFormatScope.self, forKey: .expected))
+        case "make-usual":
+            self = try .makeUsual(expected: container.decode(PickerFormatScope.self, forKey: .expected), format: container.decode(String.self, forKey: .format))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .action, in: container,
+                                                  debugDescription: "Unknown PickerChangeFormatRequest discriminator")
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -545,6 +581,10 @@ enum PickerChangeFormatRequest: Encodable, Hashable, Sendable {
         case let .forget(expected):
             try container.encode("forget", forKey: .action)
             try container.encode(expected, forKey: .expected)
+        case let .makeUsual(expected, format):
+            try container.encode("make-usual", forKey: .action)
+            try container.encode(expected, forKey: .expected)
+            try container.encode(format, forKey: .format)
         }
     }
 }
@@ -671,20 +711,24 @@ struct PickerFormatRequest: Codable, Hashable, Sendable {
 struct PickerFormatScope: Codable, Hashable, Sendable {
     let format: String?
     let from: FormatFrom
+    let kind: FormatKind
     let project: String?
     let rememberedFor: String?
     let remembersFor: String?
     let requiresBibliography: Bool
     let usualFormat: String?
+    let usualSuggested: Bool
 
     enum CodingKeys: String, CodingKey {
         case format = "format"
         case from = "from"
+        case kind = "kind"
         case project = "project"
         case rememberedFor = "remembered_for"
         case remembersFor = "remembers_for"
         case requiresBibliography = "requires_bibliography"
         case usualFormat = "usual_format"
+        case usualSuggested = "usual_suggested"
     }
 }
 
@@ -946,6 +990,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let libraryExtensions: [String]
     let locators: [PickerLocator]
     let pasteEnabled: Bool
+    let previewPanel: Bool
     let state: PickerState
     let status: [PickerStatus]
     let textSize: TextSize
@@ -961,6 +1006,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case libraryExtensions = "library_extensions"
         case locators = "locators"
         case pasteEnabled = "paste_enabled"
+        case previewPanel = "preview_panel"
         case state = "state"
         case status = "status"
         case textSize = "text_size"
@@ -970,6 +1016,24 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
 struct PickerPalette: Codable, Hashable, Sendable {
     let action: PickerActionId?
     let uri: String?
+}
+
+struct PickerPeek: Codable, Hashable, Sendable {
+    let citation: PickerPeekText?
+    let entry: PickerPeekText?
+    let heading: String
+    let note: String?
+}
+
+struct PickerPeekRequest: Codable, Hashable, Sendable {
+    let item: ItemRef
+    let revision: UInt64
+}
+
+struct PickerPeekText: Codable, Hashable, Sendable {
+    let display: DisplayTree
+    let label: String
+    let text: String
 }
 
 struct PickerPracticeOpenRequest: Codable, Hashable, Sendable {
@@ -1235,9 +1299,49 @@ enum PickerStatusKind: String, Codable, Hashable, Sendable {
     case citation = "citation"
 }
 
+struct PickerUseOnce: Codable, Hashable, Sendable {
+    let id: String?
+}
+
 struct PickerWarning: Codable, Hashable, Sendable {
     let item: UInt64?
     let text: String
+}
+
+struct PickerWhyFormat: Codable, Hashable, Sendable {
+    let makeDefaultLabel: String
+    let options: [PickerWhyOption]
+    let reason: String
+    let title: String
+    let useOnceLabel: String
+
+    enum CodingKeys: String, CodingKey {
+        case makeDefaultLabel = "make_default_label"
+        case options = "options"
+        case reason = "reason"
+        case title = "title"
+        case useOnceLabel = "use_once_label"
+    }
+}
+
+struct PickerWhyFormatRequest: Codable, Hashable, Sendable {
+    let revision: UInt64
+}
+
+struct PickerWhyOption: Codable, Hashable, Sendable {
+    let label: String
+    let makeDefault: PickerChangeFormatRequest?
+    let name: String
+    let text: String?
+    let useOnce: PickerUseOnce?
+
+    enum CodingKeys: String, CodingKey {
+        case label = "label"
+        case makeDefault = "make_default"
+        case name = "name"
+        case text = "text"
+        case useOnce = "use_once"
+    }
 }
 
 enum PreferenceValue: Codable, Hashable, Sendable {
@@ -1383,6 +1487,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
     case rowAuthors = "row_authors"
     case rowYear = "row_year"
     case rowVenue = "row_venue"
+    case previewPanel = "preview_panel"
     case smallSurprises = "small_surprises"
     case paste = "paste"
     case onlineActions = "online_actions"
@@ -1395,6 +1500,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
     let giveBackClipboard: Bool
     let onlineActions: Bool
     let paste: Bool
+    let previewPanel: Bool
     let rowAuthors: Bool
     let rowVenue: Bool
     let rowYear: Bool
@@ -1407,6 +1513,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
         case giveBackClipboard = "give_back_clipboard"
         case onlineActions = "online_actions"
         case paste = "paste"
+        case previewPanel = "preview_panel"
         case rowAuthors = "row_authors"
         case rowVenue = "row_venue"
         case rowYear = "row_year"
@@ -1480,10 +1587,12 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case rowAuthors = "row-authors"
     case rowYear = "row-year"
     case rowVenue = "row-venue"
+    case previewPanel = "preview-panel"
     case smallSurprises = "small-surprises"
     case settingsFile = "settings-file"
     case resetSettings = "reset-settings"
     case openPicker = "open-picker"
+    case showShortcutCard = "show-shortcut-card"
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"

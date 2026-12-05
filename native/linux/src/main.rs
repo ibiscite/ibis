@@ -16,9 +16,9 @@ use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    NoticePrompt, PickerActionId, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition,
-    PickerLocator, PickerNoticeKind, PickerPalette, PickerPracticeRequest, PickerSection, PickerSectionKind,
-    PickerState,
+    NoticePrompt, PickerActionId, PickerChangeFormatRequest, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent,
+    PickerLibraryCondition, PickerLocator, PickerNoticeKind, PickerPalette, PickerPracticeRequest, PickerSection,
+    PickerSectionKind, PickerState,
 };
 use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsResult};
 use ibis_core::destination::PASTE_DEADLINE_MS;
@@ -480,6 +480,8 @@ enum Input {
     Highlight(ItemRef),
     UseFormat(String),
     FormatPreview,
+    WhyFormat,
+    ChangeFormat(PickerChangeFormatRequest),
     Online(PickerActionId),
     /// Return or row activation, resolved after queued search and navigation.
     Submit {
@@ -843,6 +845,12 @@ impl Picker {
         self.format.connect_select(move |id| {
             if let Some(picker) = picker.upgrade() {
                 picker.enqueue(Input::UseFormat(id));
+            }
+        });
+        let picker = Rc::downgrade(self);
+        self.format.connect_why(move || {
+            if let Some(picker) = picker.upgrade() {
+                picker.enqueue(Input::WhyFormat);
             }
         });
         self.start_over.connect_activate(glib::clone!(
@@ -1260,6 +1268,7 @@ impl Picker {
     }
 
     fn search_changed(self: &Rc<Self>) {
+        self.format.dismiss();
         self.search_revision.set(self.search_revision.get().wrapping_add(1));
         self.accept_row_input.set(false);
         self.ticket.take();
@@ -1276,6 +1285,7 @@ impl Picker {
                     | Input::Reload
                     | Input::ReadSettings
                     | Input::UseFormat(_)
+                    | Input::ChangeFormat(_)
                     | Input::ChooseLibrary(_)
                     | Input::ChooseZotero
                     | Input::Discover
@@ -1415,6 +1425,13 @@ impl Picker {
                     };
                     Turn::FormatPreview(request)
                 }
+                Input::WhyFormat => {
+                    let Some(request) = self.format.why_request() else {
+                        continue;
+                    };
+                    Turn::WhyFormat(request)
+                }
+                Input::ChangeFormat(request) => Turn::ChangeFormat(request),
                 Input::Online(PickerActionId::CopyOnlineResult) => {
                     self.copy_online_result();
                     continue;
@@ -1475,6 +1492,11 @@ impl Picker {
                                 self.format.button.popup();
                                 continue;
                             }
+                            Some(WhyFormat) if self.format.button.is_sensitive() => {
+                                self.format.button.popup();
+                                self.pending.borrow_mut().push_front(Input::WhyFormat);
+                                continue;
+                            }
                             Some(Reload) => {
                                 // Leave the palette in the engine before opening again with its
                                 // current query. A later search would clear the reload notice.
@@ -1527,7 +1549,7 @@ impl Picker {
         let sets_query = matches!(turn, Turn::RunPalette | Turn::Edit(_));
         let requested_paste = matches!(turn, Turn::Copy(_, _, true));
         let reading_settings = matches!(turn, Turn::ReadSettings | Turn::Discover);
-        let previewing_format = matches!(turn, Turn::FormatPreview(_));
+        let previewing_format = matches!(turn, Turn::FormatPreview(_) | Turn::WhyFormat(_));
         let editing = match &turn {
             Turn::Forms(request) => Some(request.item),
             _ => None,
@@ -1778,6 +1800,26 @@ impl Picker {
                 }
                 Ok(Reply::FormatPreview(request, result)) => {
                     picker.format.show_preview(&request, result.text.as_deref());
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::WhyFormat(request, result)) => {
+                    if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
+                        picker.format.show_why(
+                            request,
+                            result,
+                            glib::clone!(
+                                #[weak]
+                                picker,
+                                move |id| picker.enqueue(Input::Edit(PickerIntent::UseFormat { id }))
+                            ),
+                            glib::clone!(
+                                #[weak]
+                                picker,
+                                move |request| picker.enqueue(Input::ChangeFormat(request))
+                            ),
+                        );
+                    }
                     picker.stream.set(Some(stream));
                     picker.next();
                 }

@@ -22,10 +22,13 @@ offer keeps its words.
    and Linux the step explains copying with Ctrl+V.
 3. **Open Ibis from any app.** The shortcut row, which records a new shortcut
    on the Mac.
-4. **Try it.** The step names the working shortcut and asks the person to
-   press it in any app. The shortcut closes Welcome and opens the picker.
-   **Open Ibis** does the same when the computer has no working shortcut.
-   With no library yet, the picker offers its practice with sample references.
+4. **Try where you write.** On macOS, **Show the Keys** closes Welcome and
+   floats the working shortcut over the writing app. The card follows the
+   front app to its display and closes when the picker opens. If the chosen
+   shortcut is taken, **Change Shortcut** returns to the recorder. **Open Ibis**
+   is available when there is no working shortcut. Windows and Linux show
+   their shortcut in Welcome. With no library yet, opening the picker offers
+   practice with sample references.
 
 Continue and Back move between steps. Escape closes the window. The progress
 line shows the current step.

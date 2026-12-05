@@ -204,7 +204,8 @@ struct SettingsRowView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let fixLibrary: (PickerFix) -> Void
-    @Environment(\.openPicker) private var openPicker
+    var welcomeAction: ((SettingsAction) -> Void)?
+    @State private var confirmingReset = false
 
     private var title: String { SettingsDeclaration.text(row.label) }
     private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
@@ -263,12 +264,24 @@ struct SettingsRowView: View {
         case let .action(button):
             if case let .action(key) = row.binding {
                 LabeledContent {
-                    Button(SettingsDeclaration.text(button)) { perform(key) }
+                    if key == .showShortcutCard {
+                        Button(SettingsDeclaration.text(button)) { perform(key) }
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                    } else {
+                        Button(SettingsDeclaration.text(button)) { perform(key) }
+                    }
                 } label: {
                     Text(title).foregroundStyle(NativeInk.labelText)
                     // The file's row says which settings Ibis leaves alone, or why it cannot read it.
                     let line = key == .openSettingsFile ? model.file?.note ?? helpLine : helpLine
                     if !line.isEmpty { Text(line).foregroundStyle(NativeInk.quietText) }
+                }
+                .alert(PickerWords.text(.resetConfirm), isPresented: $confirmingReset) {
+                    Button(PickerWords.text(.cancel), role: .cancel) {}
+                    Button(PickerWords.text(.resetConfirmButton), role: .destructive) { model.resetAll() }
+                } message: {
+                    Text(PickerWords.text(.resetConfirmLine))
                 }
             }
         case .text:
@@ -384,9 +397,9 @@ struct SettingsRowView: View {
         case .allowPaste: model.openPasteAccess()
         case .chooseLibrary: fixLibrary(.chooseLibrary)
         case .openSettingsFile: model.openSettingsFile()
-        case .resetSettings: model.resetAll()
+        case .resetSettings: confirmingReset = true
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
-        case .openPicker: openPicker()
+        case .openPicker, .showShortcutCard: welcomeAction?(action)
         }
     }
 }

@@ -461,6 +461,12 @@ impl<'a> Connection<'a> {
             ShellMethod::FormatPreview => answer::<shell_methods::FormatPreview>(params, |request| {
                 self.session.format_preview(&self.engine, request)
             }),
+            ShellMethod::WhyFormat => {
+                answer::<shell_methods::WhyFormat>(params, |request| self.session.why_format(&self.engine, request))
+            }
+            ShellMethod::Peek => {
+                answer::<shell_methods::Peek>(params, |request| self.session.peek(&self.engine, request))
+            }
             ShellMethod::ChangeFormat => {
                 answer::<shell_methods::ChangeFormat>(params, |request| self.change_format(request))
             }

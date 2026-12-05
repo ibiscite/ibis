@@ -243,10 +243,12 @@ pub enum RowId {
     RowAuthors,
     RowYear,
     RowVenue,
+    PreviewPanel,
     SmallSurprises,
     SettingsFile,
     ResetSettings,
     OpenPicker,
+    ShowShortcutCard,
     // One row per picker command whose key a person may change.
     KeyPage,
     KeyPeek,
@@ -298,9 +300,9 @@ impl RowId {
             Copy => Self::KeyCopy,
             Practice => Self::KeyPractice,
             // The notice button turns pasting on; it has no key of its own.
-            FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | AllowPaste | OpenReference | OpenAtPage
-            | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink
-            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => {
+            FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | WhyFormat | AllowPaste | OpenReference
+            | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink
+            | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => {
                 return None;
             }
         })
@@ -321,6 +323,8 @@ pub enum Capability {
     ClipboardRestore,
     LoginItem,
     PickerAppearance,
+    PreviewPanel,
+    ShortcutCard,
     Updates,
     // A shell that opens the settings file and offers Undo after resetting it.
     SettingsFile,
@@ -343,6 +347,7 @@ pub enum Native {
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsAction")]
 pub enum Action {
+    ShowShortcutCard,
     ChooseLibrary,
     AllowPaste,
     CheckForUpdates,
@@ -505,6 +510,18 @@ const fn row(preference: Preference) -> Row {
             },
             None,
             Capability::Always,
+        ),
+        Preference::PreviewPanel => (
+            RowId::PreviewPanel,
+            "settings-preview-panel",
+            "settings-preview-panel-line",
+            "settings-preview-panel-line",
+            &["settings-preview-panel-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.preview_panel,
+            },
+            None,
+            Capability::PreviewPanel,
         ),
         Preference::RowVenue => (
             RowId::RowVenue,
@@ -804,6 +821,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 row(Preference::RowAuthors),
                 row(Preference::RowYear),
                 row(Preference::RowVenue),
+                row(Preference::PreviewPanel),
                 row(Preference::SmallSurprises),
             ],
         )],
@@ -923,21 +941,38 @@ fn onboarding(platform: Platform) -> Onboarding {
                 StepId::Try,
                 "onboarding-try-title",
                 "onboarding-try-line",
-                vec![Row {
-                    id: RowId::OpenPicker,
-                    label: "onboarding-try-label",
-                    help_line: "onboarding-try-help",
-                    help: "onboarding-try-help",
-                    search_words: &[],
-                    control: Control::Action {
-                        button: "picker-native-open",
+                vec![
+                    Row {
+                        id: RowId::ShowShortcutCard,
+                        label: "onboarding-show-keys-label",
+                        help_line: "onboarding-show-keys-line",
+                        help: "onboarding-show-keys-line",
+                        search_words: &[],
+                        control: Control::Action {
+                            button: "onboarding-show-keys",
+                        },
+                        binding: Binding::Action {
+                            key: Action::ShowShortcutCard,
+                        },
+                        enabled_when: None,
+                        capability: Capability::ShortcutCard,
                     },
-                    binding: Binding::Action {
-                        key: Action::OpenPicker,
+                    Row {
+                        id: RowId::OpenPicker,
+                        label: "onboarding-try-label",
+                        help_line: "onboarding-try-help",
+                        help: "onboarding-try-help",
+                        search_words: &[],
+                        control: Control::Action {
+                            button: "picker-native-open",
+                        },
+                        binding: Binding::Action {
+                            key: Action::OpenPicker,
+                        },
+                        enabled_when: None,
+                        capability: Capability::Always,
                     },
-                    enabled_when: None,
-                    capability: Capability::Always,
-                }],
+                ],
             ),
         ],
     }
@@ -984,6 +1019,8 @@ impl Platform {
                 matches!(self, Self::MacOS)
             }
             Capability::SettingsFile => true,
+            Capability::PreviewPanel => matches!(self, Self::MacOS | Self::Windows),
+            Capability::ShortcutCard => matches!(self, Self::MacOS),
         }
     }
 
@@ -1483,7 +1520,12 @@ mod tests {
             };
             assert_eq!(rows(StepId::Library), [RowId::Library]);
             assert_eq!(rows(StepId::Shortcut), [RowId::Shortcut]);
-            assert_eq!(rows(StepId::Try), [RowId::OpenPicker]);
+            let try_rows: &[_] = if matches!(platform, Platform::MacOS) {
+                &[RowId::ShowShortcutCard, RowId::OpenPicker]
+            } else {
+                &[RowId::OpenPicker]
+            };
+            assert_eq!(rows(StepId::Try), try_rows);
             let paste = &declaration.words["onboarding-paste-line"];
             match platform {
                 Platform::MacOS => {

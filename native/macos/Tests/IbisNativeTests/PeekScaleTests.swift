@@ -82,7 +82,9 @@ final class PeekScaleTests: XCTestCase {
         let first = try XCTUnwrap(store.rows.first?.id)
         let second = try XCTUnwrap(store.rows.last?.id)
         try press("y", key: 16, flags: .command)
-        try await eventually { NSApp.windows.contains { $0 is PeekPanel && $0.isVisible } }
+        try await eventually {
+            store.renderedPeek != nil && NSApp.windows.contains { $0 is PeekPanel && $0.isVisible }
+        }
         let peek = try XCTUnwrap(NSApp.windows.first { $0 is PeekPanel && $0.isVisible })
 
         func checkFrame(scale: CGFloat) async throws {
@@ -127,11 +129,15 @@ final class PeekScaleTests: XCTestCase {
             heights.append(firstHeight)
 
             try press("\u{f701}", key: 125) // Down
-            try await eventually { store.settled && store.peek == second && abs(peek.frame.height - firstHeight) > 5 }
+            try await eventually {
+                store.settled && store.peek == second && store.renderedPeek != nil && abs(peek.frame.height - firstHeight) > 5
+            }
             try await checkFrame(scale: scale)
 
             try press("\u{f700}", key: 126) // Up
-            try await eventually { store.settled && store.peek == first && abs(peek.frame.height - firstHeight) < 1 }
+            try await eventually {
+                store.settled && store.peek == first && store.renderedPeek != nil && abs(peek.frame.height - firstHeight) < 1
+            }
         }
         // System line metrics vary with point size.
         XCTAssertEqual(heights[1], heights[0] * 1.5, accuracy: heights[0] * 0.1)

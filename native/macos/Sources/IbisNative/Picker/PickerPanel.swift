@@ -103,7 +103,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         store.reconcileKeyboardFocus()
         guard shown, !store.isCapturingScreen else { return }
         peek.appearance = appearance
-        peek.show(store.peekRow, beside: frame,
+        peek.show(store.explainingFormat == nil ? store.peekRow : nil, rendered: store.renderedPeek, beside: frame,
                   grid: grid, visibleFrame: visibleFrame)
     }
 
@@ -234,8 +234,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) {
         store.panelKeyChanged(false)
-        // The details popover takes the keyboard; the picker stays open beneath it.
-        if shown, !choosingLibrary, !store.isCapturingScreen, store.editing == nil { dismiss() }
+        // A popover takes the keyboard; the picker stays open beneath it.
+        if shown, !choosingLibrary, !store.isCapturingScreen, store.editing == nil, store.explainingFormat == nil { dismiss() }
     }
 
     /// Opens a native menu at the control that owns it. Footer menus open upward.

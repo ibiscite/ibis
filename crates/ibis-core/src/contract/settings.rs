@@ -77,6 +77,7 @@ macro_rules! preference_table {
             RowAuthors row_authors: bool,
             RowYear row_year: bool,
             RowVenue row_venue: bool,
+            PreviewPanel preview_panel: bool,
             SmallSurprises small_surprises: bool,
             Paste paste: bool,
             OnlineActions online_actions: bool,

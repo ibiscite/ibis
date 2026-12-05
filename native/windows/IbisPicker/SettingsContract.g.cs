@@ -6,7 +6,7 @@ namespace IbisPicker;
 internal sealed record Onboarding(string Back, string Done, string Next, string Progress, OnboardingStep[] Steps, string Title);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, SettingsRow[] Rows, string Title);
 internal enum OnboardingStepId { Library, Paste, Shortcut, Try }
-internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker }
+internal enum SettingsAction { ShowShortcutCard, ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -22,7 +22,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, Updates, SettingsFile }
+internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ShortcutCard, Updates, SettingsFile }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -482,6 +482,17 @@ internal static partial class SettingsDeclaration {
                             ["settings-row-details-words"]
                         ),
                         new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.PreviewPanel),
+                            SettingsCapability.PreviewPanel,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-preview-panel-line",
+                            "settings-preview-panel-line",
+                            SettingsRowId.PreviewPanel,
+                            "settings-preview-panel",
+                            ["settings-preview-panel-words"]
+                        ),
+                        new SettingsRow(
                             new SettingsBinding.Preference(SettingsPreference.SmallSurprises),
                             SettingsCapability.Always,
                             new SettingsControl.Toggle(true),
@@ -696,6 +707,9 @@ internal static partial class SettingsDeclaration {
             ["settings-paste-words"] = "paste copy clipboard Enter",
             ["settings-permissions"] = "Permissions",
             ["settings-picker-keys"] = "In the picker",
+            ["settings-preview-panel"] = "Open Peek alongside the picker",
+            ["settings-preview-panel-line"] = "Shows the highlighted reference’s citation and bibliography entry as you search.",
+            ["settings-preview-panel-words"] = "preview panel citation bibliography peek quick look",
             ["settings-reset-all"] = "Reset all settings",
             ["settings-reset-all-button"] = "Reset All Settings",
             ["settings-reset-all-line"] = "Puts every setting back as Ibis came, apart from your library.",

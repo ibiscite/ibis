@@ -2,10 +2,11 @@
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    DeliveryId, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId, PickerDeliverRequest,
-    PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerNoticeCopyReason,
-    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPracticeOpenRequest, PickerPracticeRequest,
-    PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, ShellError,
+    DeliveryId, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId, PickerChangeFormatRequest,
+    PickerDeliverRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
+    PickerNoticeCopyReason, PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPracticeOpenRequest,
+    PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
+    PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
@@ -103,6 +104,8 @@ pub enum Turn {
     Highlight(ItemRef),
     UseFormat(String),
     FormatPreview(PickerFormatPreviewRequest),
+    WhyFormat(PickerWhyFormatRequest),
+    ChangeFormat(PickerChangeFormatRequest),
     RunPalette,
     Online(PickerActionId),
     Copy(Preview, String, bool),
@@ -117,6 +120,7 @@ pub enum Reply {
     Copy(ibis_core::contract::picker::PickerDeliverResult),
     Forms(ibis_core::contract::FormDetails),
     FormatPreview(PickerFormatPreviewRequest, PickerFormatPreviewResult),
+    WhyFormat(PickerWhyFormatRequest, PickerWhyFormat),
     Practice(Box<PickerPracticeResult>),
 }
 
@@ -213,6 +217,13 @@ impl Stream {
             Turn::FormatPreview(request) => self
                 .call::<shell_methods::FormatPreview>(&request)
                 .map(|result| Reply::FormatPreview(request, result)),
+            Turn::WhyFormat(request) => self
+                .call::<shell_methods::WhyFormat>(&request)
+                .map(|result| Reply::WhyFormat(request, result)),
+            Turn::ChangeFormat(request) => self
+                .call::<shell_methods::ChangeFormat>(&request)
+                .map(Box::new)
+                .map(Reply::State),
             Turn::Copy(preview, delivery, paste) => {
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
                     ticket: preview.ticket,
@@ -404,6 +415,8 @@ mod tests {
                 "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
+                "picker/why-format" => decode::<PickerWhyFormat>(reply.clone(), *id).map(drop),
+                "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 _ => continue,
             };

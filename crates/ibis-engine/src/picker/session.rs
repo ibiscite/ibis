@@ -17,6 +17,8 @@ mod highlight;
 mod notice;
 mod online;
 mod palette;
+mod peek;
+mod why_format;
 use highlight::{HighlightCard, HighlightRead};
 use ibis_core::search::query::palette_input;
 pub use notice::NoticeMemory;

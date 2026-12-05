@@ -18,6 +18,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
          chooseLibrary: @escaping (NSWindow, URL?) -> Void,
          reloadLibrary: @escaping () -> Void,
          openPicker: @escaping () -> Void,
+         showShortcutCard: @escaping () -> Void,
          applied: @escaping (SettingsResult) -> Void) {
         let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts] saved in
             shortcuts?.restore(saved.shortcut)
@@ -45,12 +46,12 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
                 case .locateLibrary: chooseLibrary(window, libraries.missingFile)
                 default: chooseLibrary(window, nil)
                 }
+            },
+            tryShortcut: { action in
+                close()
+                if action == .showShortcutCard { showShortcutCard() } else { openPicker() }
             })
-        // The last step's Open Ibis ends the welcome: the picker opens over the app the person returns to.
-        window.contentViewController = NSHostingController(rootView: view.environment(\.openPicker) {
-            close()
-            openPicker()
-        })
+        window.contentViewController = NSHostingController(rootView: view)
         window.delegate = self
     }
 
@@ -58,9 +59,16 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
 
     /// Opens at the first step, with the engine's current settings.
     override func showWindow(_ sender: Any?) {
+        showWindow(sender, startingAt: nil)
+    }
+
+    func showWindow(_ sender: Any?, startingAt step: OnboardingStepId?) {
         if window?.isVisible != true {
             progress.index = 0
             window?.center()
+        }
+        if let step, let index = progress.steps.firstIndex(where: { $0.id == step }) {
+            progress.index = index
         }
         super.showWindow(sender)
         window?.makeKeyAndOrderFront(sender)
@@ -119,11 +127,6 @@ private final class WelcomeHostWindow: NSWindow {
     }
 }
 
-extension EnvironmentValues {
-    /// Opens the picker, as the shortcut does: the action of the Welcome window's last step.
-    @Entry var openPicker: () -> Void = {}
-}
-
 /// Which step shows. Steps whose rows this Mac cannot offer keep their words.
 @MainActor
 final class WelcomeProgress: ObservableObject {
@@ -149,13 +152,14 @@ private struct WelcomeView: View {
     let loginItem: LoginItem
     let libraries: LibrarySources
     let fixLibrary: (PickerFix) -> Void
+    let tryShortcut: (SettingsAction) -> Void
     @Environment(\.colorScheme) private var colorScheme
 
     private var words: Onboarding { SettingsDeclaration.onboarding }
 
     var body: some View {
         let step = progress.step
-        let liveShortcut = progress.isLast ? shortcuts.active?.label : nil
+        let rows = step.rows.filter { $0.id != .openPicker || shortcuts.active == nil }
         VStack(spacing: 0) {
             VStack(spacing: 10) {
                 if let mark = PickerArt.image(colorScheme == .dark ? "pickerMark-dark" : "pickerMark") {
@@ -165,8 +169,7 @@ private struct WelcomeView: View {
                     .font(.title.weight(.semibold))
                     .foregroundStyle(NativeInk.labelText)
                     .accessibilityAddTraits(.isHeader)
-                Text(liveShortcut.map { SettingsDeclaration.text("onboarding-try-shortcut", $0) }
-                     ?? SettingsDeclaration.text(step.line))
+                Text(SettingsDeclaration.text(step.line))
                     .foregroundStyle(NativeInk.quietText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -184,11 +187,11 @@ private struct WelcomeView: View {
                     }
                 } else if !progress.isLast && model.saved == nil {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-                } else if !step.rows.isEmpty && liveShortcut == nil {
+                } else if !rows.isEmpty {
                     Section {
-                        ForEach(step.rows, id: \.id) { row in
+                        ForEach(rows, id: \.id) { row in
                             SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                                            libraries: libraries, fixLibrary: fixLibrary)
+                                            libraries: libraries, fixLibrary: fixLibrary, welcomeAction: tryShortcut)
                         }
                     }
                 }

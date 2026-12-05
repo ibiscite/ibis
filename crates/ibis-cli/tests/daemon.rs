@@ -899,6 +899,9 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     let dark = json!({"operation":"set","key":"appearance","value":"dark"});
     transcripts.push(("settings-change", shell_turn(engine, "settings/change", dark)));
+    let peek = json!({"operation":"set","key":"preview_panel","value":true});
+    let saved = shell_turn(engine, "settings/change", peek);
+    assert_eq!(reply(&saved)["result"]["preferences"]["preview_panel"], true);
     let key = json!({"operation":"set-key","command":"peek","binding":"F8"});
     transcripts.push(("settings-change.set-key", shell_turn(engine, "settings/change", key)));
     transcripts.push(("settings-file", shell_turn(engine, "settings/file", json!({}))));
@@ -913,6 +916,7 @@ fn shell_replies_are_captured_for_the_shells() {
         reply(&turn)["result"]["libraries"][0].is_object(),
         "the library stays: {turn:?}"
     );
+    assert_eq!(reply(&turn)["result"]["preferences"]["preview_panel"], false);
     let undo = reply(&turn)["result"]["reset_undo"].clone();
     assert_eq!(undo["seconds"], 8);
     let file = reply(&turn)["result"]["file"]["path"].as_str().unwrap().to_owned();
@@ -927,6 +931,7 @@ fn shell_replies_are_captured_for_the_shells() {
         json!({"operation":"undo-reset","token":undo["token"]}),
     );
     assert_eq!(reply(&restore)["result"]["preferences"]["appearance"], "dark");
+    assert_eq!(reply(&restore)["result"]["preferences"]["preview_panel"], true);
     assert_eq!(std::fs::read(&backup).unwrap(), before_reset);
     transcripts.push(("settings-change.undo-reset", restore));
     transcripts.push((
@@ -975,6 +980,27 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
     let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
     transcripts.push(("picker-forms.refused", shell_turn(engine, "picker/forms", unknown)));
+    let held = shell_turn(engine, "picker/act", json!({"intent":"use-format","id":"apa"}));
+    let state = &reply(&held)["result"];
+    let why = shell_turn(engine, "picker/why-format", json!({"revision":state["revision"]}));
+    let explanation = &reply(&why)["result"];
+    let options = explanation["options"].as_array().unwrap();
+    assert!(explanation["reason"].as_str().unwrap().contains("for this citation"));
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[0]["text"], state["preview"]["text"]);
+    assert_eq!(options[0]["make_default"]["action"], "remember");
+    assert_eq!(options[1]["text"], "[@lantern]");
+    assert_eq!(options[1]["use_once"], json!({"id":null}));
+    transcripts.push(("picker-why-format", why));
+    let peek = shell_turn(
+        engine,
+        "picker/peek",
+        json!({"item":state["highlight"],"revision":state["revision"]}),
+    );
+    let rendered = &reply(&peek)["result"];
+    assert_eq!(rendered["citation"]["text"], state["preview"]["text"]);
+    assert!(rendered["entry"]["text"].as_str().unwrap().contains("Invented Lantern"));
+    transcripts.push(("picker-peek", peek));
     let format = shell_turn(engine, "picker/format", json!({}));
     let expected = reply(&format)["result"]["format_scope"].clone();
     assert!(expected["remembers_for"].is_string(), "{format:?}");

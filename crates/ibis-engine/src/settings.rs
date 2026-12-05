@@ -303,6 +303,7 @@ pub struct Defaults {
     pub row_authors: bool,
     pub row_year: bool,
     pub row_venue: bool,
+    pub preview_panel: bool,
 }
 pub const DEFAULTS: Defaults = Defaults {
     paste: true,
@@ -314,6 +315,7 @@ pub const DEFAULTS: Defaults = Defaults {
     row_authors: true,
     row_year: true,
     row_venue: true,
+    preview_panel: false,
 };
 
 pub const fn paste_default(linux: bool) -> bool {
@@ -337,6 +339,7 @@ macro_rules! resolved {
             pub fn row_authors(&self) -> bool { self.row_authors.unwrap_or(DEFAULTS.row_authors) }
             pub fn row_year(&self) -> bool { self.row_year.unwrap_or(DEFAULTS.row_year) }
             pub fn row_venue(&self) -> bool { self.row_venue.unwrap_or(DEFAULTS.row_venue) }
+            pub fn preview_panel(&self) -> bool { self.preview_panel.unwrap_or(DEFAULTS.preview_panel) }
             pub fn give_back_clipboard(&self) -> bool {
                 self.give_back_clipboard.unwrap_or(DEFAULTS.give_back_clipboard)
             }
@@ -475,6 +478,9 @@ pub struct Portable {
     pub row_year: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row_venue: Option<bool>,
+    /// Whether Peek opens alongside the picker when a reference is highlighted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_panel: Option<bool>,
     /// Whether Enter pastes into the app the picker was opened from. `None`
     /// means on; `false` only copies.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -637,6 +643,7 @@ impl Default for Portable {
             row_authors: None,
             row_year: None,
             row_venue: None,
+            preview_panel: None,
             paste: None,
             give_back_clipboard: None,
             menu_bar: None,
@@ -706,6 +713,7 @@ pub struct Interface {
     pub row_authors: Option<bool>,
     pub row_year: Option<bool>,
     pub row_venue: Option<bool>,
+    pub preview_panel: Option<bool>,
     pub paste: Option<bool>,
     pub give_back_clipboard: Option<bool>,
     pub menu_bar: Option<bool>,
@@ -730,6 +738,7 @@ impl From<&Settings> for Interface {
             row_authors: portable.row_authors,
             row_year: portable.row_year,
             row_venue: portable.row_venue,
+            preview_panel: portable.preview_panel,
             paste: portable.paste,
             give_back_clipboard: portable.give_back_clipboard,
             menu_bar: portable.menu_bar,

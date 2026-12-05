@@ -129,6 +129,9 @@ enum PickerWord {
     case remove
     case removedToken
     case requestFailed
+    case resetConfirm
+    case resetConfirmButton
+    case resetConfirmLine
     case resetPosition
     case restoreShortcut
     case returnKey
@@ -147,6 +150,11 @@ enum PickerWord {
     case settingsSearch
     case settingsSearchResults
     case shortcutAltGr
+    case shortcutCardChange
+    case shortcutCardClose
+    case shortcutCardLine
+    case shortcutCardTaken
+    case shortcutCardTitle
     case shortcutInUse
     case shortcutInvalid
     case shortcutNeedsCtrlOrAlt
@@ -209,6 +217,9 @@ enum PickerWord {
     case onboardingProgress
     case onboardingShortcutLine
     case onboardingShortcutTitle
+    case onboardingShowKeys
+    case onboardingShowKeysLabel
+    case onboardingShowKeysLine
     case onboardingTitle
     case onboardingTryHelp
     case onboardingTryLabel
@@ -271,6 +282,9 @@ enum PickerWord {
     case settingsPermissionWords
     case settingsPermissions
     case settingsPickerKeys
+    case settingsPreviewPanel
+    case settingsPreviewPanelLine
+    case settingsPreviewPanelWords
     case settingsResetAll
     case settingsResetAllButton
     case settingsResetAllLine
@@ -454,6 +468,9 @@ enum PickerWords {
             .remove: "Remove from Citation",
             .removedToken: "Removed {IBIS_VALUE}",
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
+            .resetConfirm: "Reset all settings?",
+            .resetConfirmButton: "Reset",
+            .resetConfirmLine: "Your preferences will return to their defaults. You can undo the reset for eight seconds.",
             .resetPosition: "Reset Picker Position",
             .restoreShortcut: "Use Default",
             .returnKey: "Return",
@@ -472,6 +489,11 @@ enum PickerWords {
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
             .shortcutAltGr: "Ctrl+Alt with a typing key is used for AltGr on Windows. Try another shortcut.",
+            .shortcutCardChange: "Change Shortcut",
+            .shortcutCardClose: "Close",
+            .shortcutCardLine: "This card closes when Ibis opens.",
+            .shortcutCardTaken: "Another app is using {IBIS_VALUE}.",
+            .shortcutCardTitle: "Press {IBIS_VALUE} to open Ibis",
             .shortcutInUse: "Another app or the system may be using that shortcut. Try another.",
             .shortcutInvalid: "Ibis cannot use that key combination. Try another shortcut.",
             .shortcutNeedsCtrlOrAlt: "Include Ctrl or Alt. Shift alone is not enough.",
@@ -534,12 +556,15 @@ enum PickerWords {
             .onboardingProgress: "Step {IBIS_VALUE} of {IBIS_COUNT}",
             .onboardingShortcutLine: "Press the shortcut wherever you write. Choose another if an app already uses it.",
             .onboardingShortcutTitle: "Open Ibis from any app",
+            .onboardingShowKeys: "Show the Keys",
+            .onboardingShowKeysLabel: "Try the shortcut",
+            .onboardingShowKeysLine: "The card stays in view as you switch apps.",
             .onboardingTitle: "Welcome to Ibis",
             .onboardingTryHelp: "Opens the picker so you can try a search.",
             .onboardingTryLabel: "Search your library",
-            .onboardingTryLine: "Type a few words of a title or an author, then press Return.",
+            .onboardingTryLine: "Switch to the app you write in. A floating card shows you which keys open Ibis there.",
             .onboardingTryShortcut: "Press {IBIS_VALUE} in any app.",
-            .onboardingTryTitle: "Try it",
+            .onboardingTryTitle: "Try where you write",
             .paletteActionsTitle: "Actions",
             .palettePeek: "Peek at Reference",
             .paletteWordsChooseSource: "library file bib zotero open switch change",
@@ -596,6 +621,9 @@ enum PickerWords {
             .settingsPermissionWords: "permission accessibility privacy security allow access",
             .settingsPermissions: "Permissions",
             .settingsPickerKeys: "In the picker",
+            .settingsPreviewPanel: "Open Peek alongside the picker",
+            .settingsPreviewPanelLine: "Shows the highlighted reference’s citation and bibliography entry as you search.",
+            .settingsPreviewPanelWords: "preview panel citation bibliography peek quick look",
             .settingsResetAll: "Reset all settings",
             .settingsResetAllButton: "Reset All Settings",
             .settingsResetAllLine: "Puts every setting back as Ibis came, apart from your library.",

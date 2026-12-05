@@ -21,6 +21,7 @@ enum OnboardingStepId: String, Hashable, Sendable {
     case `try` = "try"
 }
 enum SettingsAction: String, Hashable, Sendable {
+    case showShortcutCard = "show-shortcut-card"
     case chooseLibrary = "choose-library"
     case allowPaste = "allow-paste"
     case checkForUpdates = "check-for-updates"
@@ -43,6 +44,8 @@ enum SettingsCapability: String, Hashable, Sendable {
     case clipboardRestore = "clipboard-restore"
     case loginItem = "login-item"
     case pickerAppearance = "picker-appearance"
+    case previewPanel = "preview-panel"
+    case shortcutCard = "shortcut-card"
     case updates = "updates"
     case settingsFile = "settings-file"
 }
@@ -669,6 +672,17 @@ enum SettingsDeclaration {
                             searchWords: ["settings-row-details-words"]
                         ),
                         SettingsRow(
+                            binding: .preference(key: .previewPanel),
+                            capability: .previewPanel,
+                            control: .toggle(default: false),
+                            enabledWhen: nil,
+                            help: "settings-preview-panel-line",
+                            helpLine: "settings-preview-panel-line",
+                            id: .previewPanel,
+                            label: "settings-preview-panel",
+                            searchWords: ["settings-preview-panel-words"]
+                        ),
+                        SettingsRow(
                             binding: .preference(key: .smallSurprises),
                             capability: .always,
                             control: .toggle(default: true),
@@ -766,7 +780,8 @@ enum SettingsDeclaration {
     static let rowAuthors = pages[5].groups[0].rows[3]
     static let rowYear = pages[5].groups[0].rows[4]
     static let rowVenue = pages[5].groups[0].rows[5]
-    static let smallSurprises = pages[5].groups[0].rows[6]
+    static let previewPanel = pages[5].groups[0].rows[6]
+    static let smallSurprises = pages[5].groups[0].rows[7]
     static let advancedPage = pages[6]
     static let settingsFile = pages[6].groups[0].rows[0]
     static let resetSettings = pages[6].groups[0].rows[1]
@@ -861,6 +876,17 @@ enum SettingsDeclaration {
                 line: "onboarding-try-line",
                 rows: [
                     SettingsRow(
+                        binding: .action(key: .showShortcutCard),
+                        capability: .shortcutCard,
+                        control: .action(button: "onboarding-show-keys"),
+                        enabledWhen: nil,
+                        help: "onboarding-show-keys-line",
+                        helpLine: "onboarding-show-keys-line",
+                        id: .showShortcutCard,
+                        label: "onboarding-show-keys-label",
+                        searchWords: []
+                    ),
+                    SettingsRow(
                         binding: .action(key: .openPicker),
                         capability: .always,
                         control: .action(button: "picker-native-open"),
@@ -915,6 +941,9 @@ enum SettingsDeclaration {
         "onboarding-progress": .onboardingProgress,
         "onboarding-shortcut-line": .onboardingShortcutLine,
         "onboarding-shortcut-title": .onboardingShortcutTitle,
+        "onboarding-show-keys": .onboardingShowKeys,
+        "onboarding-show-keys-label": .onboardingShowKeysLabel,
+        "onboarding-show-keys-line": .onboardingShowKeysLine,
         "onboarding-title": .onboardingTitle,
         "onboarding-try-help": .onboardingTryHelp,
         "onboarding-try-label": .onboardingTryLabel,
@@ -977,6 +1006,9 @@ enum SettingsDeclaration {
         "settings-permission-words": .settingsPermissionWords,
         "settings-permissions": .settingsPermissions,
         "settings-picker-keys": .settingsPickerKeys,
+        "settings-preview-panel": .settingsPreviewPanel,
+        "settings-preview-panel-line": .settingsPreviewPanelLine,
+        "settings-preview-panel-words": .settingsPreviewPanelWords,
         "settings-reset-all": .settingsResetAll,
         "settings-reset-all-button": .settingsResetAllButton,
         "settings-reset-all-line": .settingsResetAllLine,

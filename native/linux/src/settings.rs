@@ -44,6 +44,22 @@ pub enum LibraryChoice {
     Zotero,
 }
 
+fn confirm_reset(window: &adw::Window, file_act: Rc<dyn Fn(FileAct)>) {
+    let dialog = adw::AlertDialog::new(
+        Some(&word("settings-reset-all-confirm")),
+        Some(&word("settings-reset-all-confirm-line")),
+    );
+    dialog.add_responses(&[
+        ("cancel", &word("writing-cancel")),
+        ("reset", &word("settings-reset-all-confirm-button")),
+    ]);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
+    dialog.connect_response(Some("reset"), move |_, _| file_act(FileAct::Reset));
+    dialog.present(Some(window));
+}
+
 #[derive(Default)]
 struct FileOptions {
     extensions: Vec<String>,
@@ -159,7 +175,14 @@ impl Settings {
                             shown.add_suffix(&press);
                             shown.set_activatable_widget(Some(&press));
                             let file_act = Rc::clone(&file_act);
-                            press.connect_clicked(move |_| file_act(act));
+                            press.connect_clicked(glib::clone!(
+                                #[weak]
+                                window,
+                                move |_| match act {
+                                    FileAct::Reset => confirm_reset(&window, Rc::clone(&file_act)),
+                                    _ => file_act(act),
+                                }
+                            ));
                             if matches!(act, FileAct::Open) {
                                 file = Some((shown.clone(), text(row.help_line).to_owned()));
                             }
