@@ -30,7 +30,7 @@ pub(in crate::mcp) const READING_TOOLS: [Tool; 3] = [
     Tool {
         name: "find_in",
         title: "Find words in an attachment",
-        description: "Find up to 10 short passages of an attachment that hold some words, each with its page when known.",
+        description: "Find a phrase in an attachment using its id from outline. Returns up to 10 passages with their PDF page and any verified citation page.",
         input: find_in_input,
         output: find_in_output,
         reads_library: |_| true,
@@ -60,39 +60,34 @@ fn offered(engine: &Engine, formats: &Formats) -> bool {
     })
 }
 
-/// The tools this session offers, and whether the list depends on this
-/// person's settings or on how the server was started.
-pub(in crate::mcp) fn offered_list(engine: &Engine, formats: &Formats, writes: bool) -> (Value, bool) {
+/// The tools this session offers under the current settings.
+pub(in crate::mcp) fn offered_list(engine: &Engine, formats: &Formats, writes: bool) -> Value {
     let reading = offered(engine, formats);
     let tools = TOOLS
         .iter()
         .chain(READING_TOOLS.iter().filter(|_| reading))
         .chain(super::writing::WRITING_TOOLS.iter().filter(|_| writes));
-    (Value::Array(tools.map(entry).collect()), reading || writes)
+    Value::Array(tools.map(entry).collect())
 }
 
-/// The tool `name` names, when this session offers it.
-pub(in crate::mcp) fn offered_tool(
+/// Give a stale attachment-tool call the permission error the user can act on.
+pub(in crate::mcp) fn resolve_tool(
     engine: &Engine,
     formats: &Formats,
     writes: bool,
     name: Option<&str>,
-) -> Option<&'static Tool> {
-    TOOLS
+) -> Result<Option<&'static Tool>, Refusal> {
+    if let Some(tool) = READING_TOOLS.iter().find(|tool| Some(tool.name) == name) {
+        return if offered(engine, formats) {
+            Ok(Some(tool))
+        } else {
+            Err(Refusal::bad(ToolProblem::AttachmentText, &[]))
+        };
+    }
+    Ok(TOOLS
         .iter()
-        .find(|tool| Some(tool.name) == name)
-        .or_else(|| {
-            READING_TOOLS
-                .iter()
-                .find(|tool| Some(tool.name) == name)
-                .filter(|_| offered(engine, formats))
-        })
-        .or_else(|| {
-            super::writing::WRITING_TOOLS
-                .iter()
-                .find(|tool| Some(tool.name) == name)
-                .filter(|_| writes)
-        })
+        .chain(super::writing::WRITING_TOOLS.iter().filter(|_| writes))
+        .find(|tool| Some(tool.name) == name))
 }
 
 /// Refused unless the person lets AI apps read `library`'s attachment text.

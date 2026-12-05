@@ -113,7 +113,7 @@ pub(super) const TOOLS: [Tool; 5] = [
 
 mod checking;
 mod reading;
-pub(super) use reading::{offered_list, offered_tool};
+pub(super) use reading::{offered_list, resolve_tool};
 mod writing;
 pub(in crate::mcp) use writing::Writing;
 
@@ -259,7 +259,7 @@ pub(super) fn call(
             "structuredContent": data,
             "isError": false
         });
-        if result.to_string().len() > MAX_ANSWER {
+        if ibis_engine::wire::serialized_size(&result, MAX_ANSWER).is_err() {
             return Err(EngineError::new(ErrorCode::ResourceLimit).into());
         }
         Ok(result)
@@ -666,6 +666,7 @@ fn cite_input() -> Value {
             "strict": {"type": "boolean", "description": ibis_engine::catalogue::text("mcp-strict-help", None, &[]).unwrap_or_default()},
             "for_app": {"type": "string", "description": "A macOS bundle ID or Windows executable: use the output Ibis uses there."}
         },
+        "oneOf": [{"required": ["items"]}, {"required": ["records"]}],
         "additionalProperties": false
     })
 }
