@@ -911,7 +911,7 @@ internal sealed class NoticeFeedbackConverter : JsonConverter<NoticeFeedback>
 }
 
 [JsonConverter(typeof(NoticePromptConverter))]
-public enum NoticePrompt { OpenAtLogin, RestartToUpdate, ShorthandTip }
+public enum NoticePrompt { OpenAtLogin, RestartToUpdate, ShorthandTip, PageTip, AddTip, ActionsTip, AuthorTip, YearTip, CommandsTip }
 
 internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
 {
@@ -920,6 +920,12 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
         "open-at-login" => NoticePrompt.OpenAtLogin,
         "restart-to-update" => NoticePrompt.RestartToUpdate,
         "shorthand-tip" => NoticePrompt.ShorthandTip,
+        "page-tip" => NoticePrompt.PageTip,
+        "add-tip" => NoticePrompt.AddTip,
+        "actions-tip" => NoticePrompt.ActionsTip,
+        "author-tip" => NoticePrompt.AuthorTip,
+        "year-tip" => NoticePrompt.YearTip,
+        "commands-tip" => NoticePrompt.CommandsTip,
         _ => null,
     };
 
@@ -928,6 +934,12 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
         NoticePrompt.OpenAtLogin => "open-at-login",
         NoticePrompt.RestartToUpdate => "restart-to-update",
         NoticePrompt.ShorthandTip => "shorthand-tip",
+        NoticePrompt.PageTip => "page-tip",
+        NoticePrompt.AddTip => "add-tip",
+        NoticePrompt.ActionsTip => "actions-tip",
+        NoticePrompt.AuthorTip => "author-tip",
+        NoticePrompt.YearTip => "year-tip",
+        NoticePrompt.CommandsTip => "commands-tip",
         _ => throw new JsonException($"Unknown NoticePrompt {value}"),
     };
 
@@ -1212,6 +1224,7 @@ public sealed partial record PickerFormsRequest(
 [JsonDerivedType(typeof(PickerIntentClearSearch), "clear-search")]
 [JsonDerivedType(typeof(PickerIntentRunPalette), "run-palette")]
 [JsonDerivedType(typeof(PickerIntentNoticeContext), "notice-context")]
+[JsonDerivedType(typeof(PickerIntentInputUsed), "input-used")]
 [JsonDerivedType(typeof(PickerIntentPresentation), "presentation")]
 [JsonDerivedType(typeof(PickerIntentNoticeFeedback), "notice-feedback")]
 [JsonDerivedType(typeof(PickerIntentDismiss), "dismiss")]
@@ -1246,8 +1259,10 @@ public sealed partial record PickerIntentClearSearch : PickerIntent;
 public sealed partial record PickerIntentRunPalette : PickerIntent;
 public sealed partial record PickerIntentNoticeContext(
     [property: JsonPropertyName("offers"), JsonRequired] NoticePrompt[] Offers,
-    [property: JsonPropertyName("tip"), JsonRequired] bool Tip,
     [property: JsonPropertyName("completed_deliveries")] ulong? CompletedDeliveries = null) : PickerIntent;
+public sealed partial record PickerIntentInputUsed(
+    [property: JsonPropertyName("mouse"), JsonRequired] bool Mouse,
+    [property: JsonPropertyName("action")] PickerActionId? Action = null) : PickerIntent;
 public sealed partial record PickerIntentPresentation(
     [property: JsonPropertyName("presentation"), JsonRequired] PickerPresentation Presentation) : PickerIntent;
 public sealed partial record PickerIntentNoticeFeedback(
@@ -1378,7 +1393,7 @@ internal sealed class PickerNoticeCopyReasonConverter : JsonConverter<PickerNoti
 }
 
 [JsonConverter(typeof(PickerNoticeKindConverter))]
-public enum PickerNoticeKind { OnlineResult, Problem, Removal, Copy, ResumedDraft, Offer, Tip }
+public enum PickerNoticeKind { OnlineResult, Problem, Removal, Copy, ResumedDraft, Offer, Tip, Remark }
 
 internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind>
 {
@@ -1391,6 +1406,7 @@ internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind
         "resumed-draft" => PickerNoticeKind.ResumedDraft,
         "offer" => PickerNoticeKind.Offer,
         "tip" => PickerNoticeKind.Tip,
+        "remark" => PickerNoticeKind.Remark,
         _ => null,
     };
 
@@ -1403,6 +1419,7 @@ internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind
         PickerNoticeKind.ResumedDraft => "resumed-draft",
         PickerNoticeKind.Offer => "offer",
         PickerNoticeKind.Tip => "tip",
+        PickerNoticeKind.Remark => "remark",
         _ => throw new JsonException($"Unknown PickerNoticeKind {value}"),
     };
 
@@ -1446,7 +1463,8 @@ public sealed partial record PickerOpenRequest(
     [property: JsonPropertyName("identity")] string? Identity = null,
     [property: JsonPropertyName("reload")] bool? Reload = null,
     [property: JsonPropertyName("resume")] bool? Resume = null,
-    [property: JsonPropertyName("site")] string? Site = null);
+    [property: JsonPropertyName("site")] string? Site = null,
+    [property: JsonPropertyName("summoned")] bool? Summoned = null);
 
 public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
@@ -1828,6 +1846,7 @@ internal sealed class ScriptConverter : JsonConverter<Script>
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetAll), "reset-all")]
+[JsonDerivedType(typeof(SettingsChangeRequestUndoReset), "undo-reset")]
 public abstract partial record SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSet(
     [property: JsonPropertyName("key"), JsonRequired] SettingsPreference Key,
@@ -1842,6 +1861,8 @@ public sealed partial record SettingsChangeRequestChooseFile(
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestResetAll : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestUndoReset(
+    [property: JsonPropertyName("token"), JsonRequired] ulong Token) : SettingsChangeRequest;
 
 public sealed partial record SettingsFile(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -1910,7 +1931,7 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 }
 
 [JsonConverter(typeof(SettingsPreferenceConverter))]
-public enum SettingsPreference { Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, Paste, OnlineActions, GiveBackClipboard }
+public enum SettingsPreference { Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, Paste, OnlineActions, GiveBackClipboard }
 
 internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
 {
@@ -1922,6 +1943,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         "row_authors" => SettingsPreference.RowAuthors,
         "row_year" => SettingsPreference.RowYear,
         "row_venue" => SettingsPreference.RowVenue,
+        "small_surprises" => SettingsPreference.SmallSurprises,
         "paste" => SettingsPreference.Paste,
         "online_actions" => SettingsPreference.OnlineActions,
         "give_back_clipboard" => SettingsPreference.GiveBackClipboard,
@@ -1936,6 +1958,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         SettingsPreference.RowAuthors => "row_authors",
         SettingsPreference.RowYear => "row_year",
         SettingsPreference.RowVenue => "row_venue",
+        SettingsPreference.SmallSurprises => "small_surprises",
         SettingsPreference.Paste => "paste",
         SettingsPreference.OnlineActions => "online_actions",
         SettingsPreference.GiveBackClipboard => "give_back_clipboard",
@@ -1958,6 +1981,7 @@ public sealed partial record SettingsPreferences(
     [property: JsonPropertyName("row_authors"), JsonRequired] bool RowAuthors,
     [property: JsonPropertyName("row_venue"), JsonRequired] bool RowVenue,
     [property: JsonPropertyName("row_year"), JsonRequired] bool RowYear,
+    [property: JsonPropertyName("small_surprises"), JsonRequired] bool SmallSurprises,
     [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
@@ -1976,11 +2000,12 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("version"), JsonRequired] string Version,
     [property: JsonPropertyName("key_refusal")] string? KeyRefusal = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
+    [property: JsonPropertyName("reset_undo")] SettingsUndo? ResetUndo = null,
     [property: JsonPropertyName("shortcut")] string? Shortcut = null,
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, OnlineActions, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SettingsFile, ResetSettings, OpenPicker, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, OnlineActions, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, SettingsFile, ResetSettings, OpenPicker, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -2001,6 +2026,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "row-authors" => SettingsRowId.RowAuthors,
         "row-year" => SettingsRowId.RowYear,
         "row-venue" => SettingsRowId.RowVenue,
+        "small-surprises" => SettingsRowId.SmallSurprises,
         "settings-file" => SettingsRowId.SettingsFile,
         "reset-settings" => SettingsRowId.ResetSettings,
         "open-picker" => SettingsRowId.OpenPicker,
@@ -2045,6 +2071,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.RowAuthors => "row-authors",
         SettingsRowId.RowYear => "row-year",
         SettingsRowId.RowVenue => "row-venue",
+        SettingsRowId.SmallSurprises => "small-surprises",
         SettingsRowId.SettingsFile => "settings-file",
         SettingsRowId.ResetSettings => "reset-settings",
         SettingsRowId.OpenPicker => "open-picker",
@@ -2084,6 +2111,12 @@ public sealed partial record SettingsSearchRequest(
 
 public sealed partial record SettingsSearchResult(
     [property: JsonPropertyName("hits"), JsonRequired] SettingsHit[] Hits);
+
+public sealed partial record SettingsUndo(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("seconds"), JsonRequired] ulong Seconds,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("token"), JsonRequired] ulong Token);
 
 public sealed partial record ShellError(
     [property: JsonPropertyName("code"), JsonRequired] ErrorCode Code,

@@ -4,7 +4,7 @@ use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
     Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero,
     SettingsChangeRequest, SettingsFile, SettingsFix, SettingsKey, SettingsLibrary, SettingsReadRequest,
-    SettingsResult, TextSize,
+    SettingsResult, SettingsUndo, TextSize,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use std::path::{Path, PathBuf};
@@ -116,17 +116,18 @@ pub fn change_settings(
             });
         }
         SettingsChangeRequest::ResetAll {} => {
-            let (saved, ()) = owner
-                .change(|settings| {
-                    settings.portable = super::Portable {
-                        library: settings.portable.library.take(),
-                        ..super::Portable::default()
-                    };
-                    settings.device.picker_windows.clear();
-                    settings.unknown.clear();
-                    Ok::<_, SettingsError>(())
-                })
-                .map_err(|problem| settings_code(&problem))?;
+            let (saved, token) = owner.reset_all().map_err(|problem| settings_code(&problem))?;
+            let mut reply = result(&saved, owner.path(), opened);
+            reply.reset_undo = token.map(|token| SettingsUndo {
+                token,
+                text: word("settings-reset-all-done"),
+                label: word("picker-undo"),
+                seconds: super::owner::RESET_UNDO_SECONDS,
+            });
+            return Ok(reply);
+        }
+        SettingsChangeRequest::UndoReset { token } => {
+            let saved = owner.undo_reset(token).map_err(|problem| settings_code(&problem))?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetShortcut { binding } => {
@@ -285,6 +286,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         },
         version: ibis_core::VERSION.to_owned(),
         key_refusal: None,
+        reset_undo: None,
     }
 }
 
@@ -651,7 +653,8 @@ mod tests {
                 SettingsChangeRequest::Set { .. }
                 | SettingsChangeRequest::SetShortcut { .. }
                 | SettingsChangeRequest::SetKey { .. }
-                | SettingsChangeRequest::ResetAll {} => None,
+                | SettingsChangeRequest::ResetAll {}
+                | SettingsChangeRequest::UndoReset { .. } => None,
                 SettingsChangeRequest::ChooseFile { .. } => Some(LibrarySetting::Bibtex(file.clone())),
                 SettingsChangeRequest::ChooseZotero {} => Some(LibrarySetting::Zotero(ZoteroLibrary::User.into())),
                 SettingsChangeRequest::RestoreNightly {} => {

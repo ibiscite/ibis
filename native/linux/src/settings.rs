@@ -22,8 +22,10 @@ pub struct Settings {
     pub library: LibraryRow,
     preferences: Vec<Rc<PreferenceRow>>,
     keys: Rc<KeyRows>,
+    toast: adw::ToastOverlay,
     /// The settings file row, whose line names settings Ibis leaves alone.
     file: Option<(adw::ActionRow, String)>,
+    file_act: Rc<dyn Fn(FileAct)>,
 }
 
 /// What the Advanced rows ask of the settings file.
@@ -31,6 +33,7 @@ pub struct Settings {
 pub enum FileAct {
     Open,
     Reset,
+    Undo(u64),
 }
 
 #[derive(Default)]
@@ -135,15 +138,7 @@ impl Settings {
                             shown.add_suffix(&press);
                             shown.set_activatable_widget(Some(&press));
                             let file_act = Rc::clone(&file_act);
-                            let confirm = (text(row.help).to_owned(), window.downgrade());
-                            press.connect_clicked(move |_| match act {
-                                FileAct::Open => file_act(FileAct::Open),
-                                FileAct::Reset => {
-                                    if let Some(window) = confirm.1.upgrade() {
-                                        confirm_reset(&window, &confirm.0, Rc::clone(&file_act));
-                                    }
-                                }
-                            });
+                            press.connect_clicked(move |_| file_act(act));
                             if matches!(act, FileAct::Open) {
                                 file = Some((shown.clone(), text(row.help_line).to_owned()));
                             }
@@ -172,7 +167,9 @@ impl Settings {
         }
 
         let keys = KeyRows::new(keys, &window, set_key);
-        window.set_content(Some(&search::layout(pages, targets, declaration)));
+        let toast = adw::ToastOverlay::new();
+        toast.set_child(Some(&search::layout(pages, targets, declaration)));
+        window.set_content(Some(&toast));
 
         Self {
             window,
@@ -180,7 +177,9 @@ impl Settings {
             library: library.expect("the Linux Settings declaration has a library"),
             preferences,
             keys,
+            toast,
             file,
+            file_act,
         }
     }
 
@@ -219,6 +218,17 @@ impl Settings {
     }
 
     pub fn saved(&self, state: &SettingsResult) {
+        if let Some(undo) = &state.reset_undo {
+            let toast = adw::Toast::builder()
+                .title(undo.text.as_str())
+                .button_label(undo.label.as_str())
+                .timeout(undo.seconds)
+                .build();
+            let token = undo.token;
+            let file_act = Rc::clone(&self.file_act);
+            toast.connect_button_clicked(move |_| file_act(FileAct::Undo(token)));
+            self.toast.add_toast(toast);
+        }
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
         }
@@ -377,24 +387,6 @@ fn action_row(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionR
 fn show_shortcut(row: &adw::ActionRow, status: Option<&str>) {
     let value = status.map_or_else(|| word("shortcuts-refusal-unavailable"), str::to_owned);
     row.set_subtitle(&value);
-}
-
-/// Asks before every setting goes back; nothing changes unless the person says Reset.
-fn confirm_reset(window: &adw::Window, detail: &str, file_act: Rc<dyn Fn(FileAct)>) {
-    let dialog = adw::MessageDialog::new(Some(window), Some(&word("settings-reset-all-confirm")), Some(detail));
-    dialog.add_responses(&[
-        ("cancel", &word("writing-cancel")),
-        ("reset", &word("settings-reset-all-confirm-button")),
-    ]);
-    dialog.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
-    dialog.set_default_response(Some("cancel"));
-    dialog.set_close_response("cancel");
-    dialog.connect_response(None, move |_, response| {
-        if response == "reset" {
-            file_act(FileAct::Reset);
-        }
-    });
-    dialog.present();
 }
 
 /// The picker's keys: each row's button records a new key, and Reset returns to the default.
@@ -828,7 +820,7 @@ mod tests {
             }
         }
 
-        let toolbar = settings.window.content().and_downcast::<adw::ToolbarView>().unwrap();
+        let toolbar = settings.toast.child().and_downcast::<adw::ToolbarView>().unwrap();
         let search = descendant::<gtk::SearchEntry>(toolbar.upcast_ref()).unwrap();
         let content = toolbar.content().and_downcast::<gtk::Stack>().unwrap();
         let file = settings.file.as_ref().unwrap().0.title();

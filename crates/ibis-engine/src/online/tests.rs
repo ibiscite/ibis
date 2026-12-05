@@ -79,6 +79,7 @@ impl Drop for Server {
 }
 
 fn serve(mut socket: TcpStream) -> Request {
+    socket.set_nonblocking(false).unwrap();
     socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let mut read = BufReader::new(&mut socket);
     let mut line = String::new();
@@ -393,7 +394,7 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
     let state = picker.act(&engine, PickerIntent::RunPalette).unwrap();
     let notice = state.notice.unwrap();
     assert!(matches!(notice.kind, PickerNoticeKind::OnlineResult));
-    assert!(notice.text.contains("The invented lantern trial"));
+    assert!(notice.text.contains("The invented lantern trial"), "{}", notice.text);
     let state = picker
         .act(
             &engine,

@@ -480,6 +480,17 @@ internal static partial class SettingsDeclaration {
                             SettingsRowId.RowVenue,
                             "settings-row-venue",
                             ["settings-row-details-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.SmallSurprises),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "general-small-surprises-description",
+                            "general-small-surprises-description",
+                            SettingsRowId.SmallSurprises,
+                            "general-small-surprises-label",
+                            ["settings-surprises-words"]
                         )
                     ],
                     "picker-native-settings-picker"
@@ -488,6 +499,42 @@ internal static partial class SettingsDeclaration {
             SettingsPageId.Appearance,
             "Font",
             "settings-look"
+        ),
+        new SettingsPage(
+            [
+                new SettingsGroup(
+                    null,
+                    "file",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenSettingsFile),
+                            SettingsCapability.SettingsFile,
+                            new SettingsControl.Action("settings-file-open"),
+                            null,
+                            "settings-file-line",
+                            "settings-file-line",
+                            SettingsRowId.SettingsFile,
+                            "settings-file",
+                            ["settings-file-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ResetSettings),
+                            SettingsCapability.SettingsFile,
+                            new SettingsControl.Action("settings-reset-all-button"),
+                            null,
+                            "settings-reset-all-line",
+                            "settings-reset-all-line",
+                            SettingsRowId.ResetSettings,
+                            "settings-reset-all",
+                            ["settings-reset-all-words"]
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.Advanced,
+            "Repair",
+            "settings-advanced-title"
         ),
     ];
 
@@ -588,6 +635,8 @@ internal static partial class SettingsDeclaration {
             ["general-paste-label"] = "Paste into the app you came from",
             ["general-paste-title"] = "Pasting",
             ["general-rows-description"] = "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
+            ["general-small-surprises-description"] = "Show a short note when you reach a milestone.",
+            ["general-small-surprises-label"] = "Small surprises",
             ["onboarding-back"] = "Back",
             ["onboarding-done"] = "Done",
             ["onboarding-next"] = "Continue",
@@ -600,6 +649,7 @@ internal static partial class SettingsDeclaration {
             ["onboarding-try-help"] = "Opens Ibis, as the shortcut does.",
             ["onboarding-try-label"] = "Search your library",
             ["onboarding-try-line"] = "Type a few words of a title or an author, then press Enter.",
+            ["onboarding-try-shortcut"] = "Press {IBIS_VALUE} in any app.",
             ["onboarding-try-title"] = "Try it",
             ["palette-actions-title"] = "Actions",
             ["palette-peek"] = "Peek at Reference",
@@ -627,7 +677,12 @@ internal static partial class SettingsDeclaration {
             ["picker-native-text-smaller"] = "Smaller Text",
             ["picker-reload-library"] = "Reload Library",
             ["picker-undo"] = "Undo",
+            ["settings-advanced-title"] = "Advanced",
             ["settings-density-words"] = "rows spacing compact comfortable list size",
+            ["settings-file"] = "Settings file",
+            ["settings-file-line"] = "Every setting lives in one text file you can edit.",
+            ["settings-file-open"] = "Open Settings File",
+            ["settings-file-words"] = "settings file json text edit editor config configuration advanced",
             ["settings-general"] = "General",
             ["settings-key-help"] = "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             ["settings-key-line"] = "Works while the picker is open.",
@@ -637,9 +692,14 @@ internal static partial class SettingsDeclaration {
             ["settings-online-actions"] = "Online actions",
             ["settings-online-actions-help"] = "Send only the DOI, PMID, or link needed when you ask.",
             ["settings-online-actions-words"] = "privacy internet network PubMed Crossref Wayback retraction lookup check links archive",
+            ["settings-open-failed"] = "Ibis could not open the settings file.",
             ["settings-paste-words"] = "paste copy clipboard Enter",
             ["settings-permissions"] = "Permissions",
             ["settings-picker-keys"] = "In the picker",
+            ["settings-reset-all"] = "Reset all settings",
+            ["settings-reset-all-button"] = "Reset All Settings",
+            ["settings-reset-all-line"] = "Puts every setting back as Ibis came, apart from your library.",
+            ["settings-reset-all-words"] = "reset defaults restore clear start over",
             ["settings-row-authors"] = "Show authors",
             ["settings-row-authors-line"] = "Each result names who wrote it under its title.",
             ["settings-row-details-words"] = "row details byline authors year date journal venue website site show hide",
@@ -653,6 +713,7 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcuts"] = "Shortcuts",
             ["settings-startup"] = "Startup",
             ["settings-startup-words"] = "startup launch restart login",
+            ["settings-surprises-words"] = "delight easter egg fun",
             ["setup-samples"] = "Try Sample References",
             ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             ["setup-sources-title"] = "Where do your references live?",

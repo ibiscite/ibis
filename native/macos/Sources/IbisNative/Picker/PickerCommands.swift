@@ -58,6 +58,9 @@ extension PickerStore {
     func run(_ command: PickerCommand, repeating: Bool = false) -> Bool {
         guard canRun(command) else { return false }
         if repeating { return true }
+        if NSApp.currentEvent?.type == .keyDown, [.page, .toggle, .actions].contains(command) {
+            reportInput(command, mouse: false)
+        }
         if let notice = engineNotice, notice.command == command {
             actOnNotice(notice)
             return true

@@ -134,8 +134,6 @@ enum PickerWord {
     case settingsPasteReady
     case settingsReadFailed
     case settingsReplaceLibrary
-    case settingsResetConfirm
-    case settingsResetConfirmButton
     case settingsSaveFailed
     case settingsSearch
     case settingsSearchResults
@@ -175,6 +173,8 @@ enum PickerWord {
     case generalPasteOpen
     case generalPasteTitle
     case generalRowsDescription
+    case generalSmallSurprisesDescription
+    case generalSmallSurprisesLabel
     case lookAppearance
     case lookAppearanceDescription
     case lookDark
@@ -198,6 +198,7 @@ enum PickerWord {
     case onboardingTryHelp
     case onboardingTryLabel
     case onboardingTryLine
+    case onboardingTryShortcut
     case onboardingTryTitle
     case paletteActionsTitle
     case palettePeek
@@ -249,6 +250,7 @@ enum PickerWord {
     case settingsOnlineActions
     case settingsOnlineActionsHelp
     case settingsOnlineActionsWords
+    case settingsOpenFailed
     case settingsPasteAccessLine
     case settingsPasteWords
     case settingsPermissionWords
@@ -256,7 +258,6 @@ enum PickerWord {
     case settingsPickerKeys
     case settingsResetAll
     case settingsResetAllButton
-    case settingsResetAllConfirmDetail
     case settingsResetAllLine
     case settingsResetAllWords
     case settingsRowAuthors
@@ -271,6 +272,7 @@ enum PickerWord {
     case settingsShortcuts
     case settingsStartup
     case settingsStartupWords
+    case settingsSurprisesWords
     case settingsTextSizeWords
     case settingsUpdates
     case settingsUpdatesAutomatic
@@ -442,8 +444,6 @@ enum PickerWords {
             .settingsPasteReady: "Allowed",
             .settingsReadFailed: "Ibis could not read your settings.",
             .settingsReplaceLibrary: "Replace Library…",
-            .settingsResetConfirm: "Reset all settings?",
-            .settingsResetConfirmButton: "Reset",
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
@@ -483,6 +483,8 @@ enum PickerWords {
             .generalPasteOpen: "Open System Settings",
             .generalPasteTitle: "Pasting",
             .generalRowsDescription: "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
+            .generalSmallSurprisesDescription: "Show a short note when you reach a milestone.",
+            .generalSmallSurprisesLabel: "Small surprises",
             .lookAppearance: "Appearance",
             .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
             .lookDark: "Dark",
@@ -506,6 +508,7 @@ enum PickerWords {
             .onboardingTryHelp: "Opens Ibis, as the shortcut does.",
             .onboardingTryLabel: "Search your library",
             .onboardingTryLine: "Type a few words of a title or an author, then press Return.",
+            .onboardingTryShortcut: "Press {IBIS_VALUE} in any app.",
             .onboardingTryTitle: "Try it",
             .paletteActionsTitle: "Actions",
             .palettePeek: "Peek at Reference",
@@ -557,14 +560,14 @@ enum PickerWords {
             .settingsOnlineActions: "Online actions",
             .settingsOnlineActionsHelp: "Send only the DOI, PMID, or link needed when you ask.",
             .settingsOnlineActionsWords: "privacy internet network PubMed Crossref Wayback retraction lookup check links archive",
+            .settingsOpenFailed: "Ibis could not open the settings file.",
             .settingsPasteAccessLine: "Lets Ibis press ⌘V in the app you came from.",
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsPermissionWords: "permission accessibility privacy security allow access",
             .settingsPermissions: "Permissions",
             .settingsPickerKeys: "In the picker",
             .settingsResetAll: "Reset all settings",
-            .settingsResetAllButton: "Reset All Settings…",
-            .settingsResetAllConfirmDetail: "Shortcuts, keys, text size, row details, pasting and formats go back to how Ibis came. Your library, writings and permissions stay. You can’t undo this.",
+            .settingsResetAllButton: "Reset All Settings",
             .settingsResetAllLine: "Puts every setting back as Ibis came, apart from your library.",
             .settingsResetAllWords: "reset defaults restore clear start over",
             .settingsRowAuthors: "Show authors",
@@ -579,6 +582,7 @@ enum PickerWords {
             .settingsShortcuts: "Shortcuts",
             .settingsStartup: "Startup",
             .settingsStartupWords: "startup launch restart login",
+            .settingsSurprisesWords: "delight easter egg fun",
             .settingsTextSizeWords: "text size font bigger smaller larger zoom",
             .settingsUpdates: "Updates",
             .settingsUpdatesAutomatic: "Keep Ibis up to date",

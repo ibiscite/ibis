@@ -15,10 +15,23 @@ struct SettingsRoot: View {
                 .modifier(SettingsScale(larger: model.saved?.preferences.textSize == .larger))
                 .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
-            SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                             libraries: libraries, fixLibrary: fixLibrary)
-                .id(model.pane)
-                .modifier(SettingsScale(larger: model.saved?.preferences.textSize == .larger))
+            VStack(spacing: 0) {
+                SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
+                                 libraries: libraries, fixLibrary: fixLibrary)
+                    .id(model.pane)
+                    .modifier(SettingsScale(larger: model.saved?.preferences.textSize == .larger))
+                if let undo = model.resetUndo {
+                    Divider()
+                    HStack {
+                        Text(undo.text)
+                        Button(undo.label) { model.undoReset() }
+                            .keyboardShortcut("z", modifiers: .command)
+                        Spacer()
+                    }
+                    .padding(12)
+                    .accessibilityElement(children: .contain)
+                }
+            }
         }
         .searchable(text: $model.query, placement: .sidebar, prompt: Text(PickerWords.text(.settingsSearch)))
         .searchFocused($searchFocus)
@@ -191,7 +204,6 @@ struct SettingsRowView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let fixLibrary: (PickerFix) -> Void
-    @State private var confirmingReset = false
     @Environment(\.openPicker) private var openPicker
 
     private var title: String { SettingsDeclaration.text(row.label) }
@@ -257,11 +269,6 @@ struct SettingsRowView: View {
                     // The file's row says which settings Ibis leaves alone, or why it cannot read it.
                     let line = key == .openSettingsFile ? model.file?.note ?? helpLine : helpLine
                     if !line.isEmpty { Text(line).foregroundStyle(NativeInk.quietText) }
-                }
-                .confirmationDialog(PickerWords.text(.settingsResetConfirm), isPresented: $confirmingReset) {
-                    Button(PickerWords.text(.settingsResetConfirmButton), role: .destructive) { model.resetAll() }
-                } message: {
-                    Text(help)
                 }
             }
         case .text:
@@ -377,7 +384,7 @@ struct SettingsRowView: View {
         case .allowPaste: model.openPasteAccess()
         case .chooseLibrary: fixLibrary(.chooseLibrary)
         case .openSettingsFile: model.openSettingsFile()
-        case .resetSettings: confirmingReset = true
+        case .resetSettings: model.resetAll()
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         case .openPicker: openPicker()
         }

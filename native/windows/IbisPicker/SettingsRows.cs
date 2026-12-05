@@ -1,4 +1,5 @@
 using CommunityToolkit.WinUI.Controls;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -9,7 +10,8 @@ namespace IbisPicker;
 
 /// <summary>Draws declared Settings rows and keeps their controls in sync with engine replies.</summary>
 internal sealed class SettingsRows(Window window, InfoBar status, Action<SettingsRows, SettingsChangeRequest> submit,
-    Action<Window, SettingsRows, string?> chooseFile, Action reloadLibrary, bool shortcutRegistered, Action? openPicker = null)
+    Action<Window, SettingsRows, string?> chooseFile, Action reloadLibrary, bool shortcutRegistered,
+    Action? openPicker = null, Action<SettingsRows>? openFile = null)
 {
     internal sealed record RenderedRow(SettingsCard Card, Control? Focus);
 
@@ -21,6 +23,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private readonly List<PreferenceRow> preferences = [];
     private readonly List<KeyRow> keys = [];
+    private readonly List<Button> fileActions = [];
+    private DispatcherQueueTimer? undoTimer;
     private readonly MenuFlyout libraryChoices = new();
     private SettingsResult? saved;
     private SettingsCard? libraryCard;
@@ -47,6 +51,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     internal bool LibraryMenuOpen => libraryChoices.IsOpen;
     internal bool IsClosed => closed;
+    internal string? LiveShortcut => shortcutRegistered ? PickerWindow.OpeningShortcut : null;
 
     internal RenderedRow? Add(SettingsRow row, Panel parent)
     {
@@ -108,7 +113,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     return;
                 card.Content = new TextBlock
                 {
-                    Text = PickerWindow.OpeningShortcut,
+                    Text = LiveShortcut ?? Text("shortcutNotAssigned"),
                     Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
                 };
                 if (!shortcutRegistered)
@@ -129,6 +134,21 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             {
                 if (row.Binding is SettingsBinding.Action { Key: SettingsAction.OpenPicker } && openPicker is not null)
                     card.Content = focus = Button(Text(action.Button), openPicker);
+                if (row.Binding is SettingsBinding.Action { Key: var actionKey }
+                    && actionKey is SettingsAction.OpenSettingsFile or SettingsAction.ResetSettings)
+                {
+                    var button = Button(Text(action.Button), () =>
+                    {
+                        ShowProblem(null);
+                        if (actionKey == SettingsAction.OpenSettingsFile)
+                            openFile?.Invoke(this);
+                        else
+                            submit(this, new SettingsChangeRequestResetAll());
+                    });
+                    button.IsEnabled = false;
+                    fileActions.Add(button);
+                    card.Content = focus = button;
+                }
             });
         if (card.Content is null)
             return null;
@@ -336,6 +356,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         UpdatePreferences();
         UpdateKeys();
         UpdateLibrary();
+        foreach (var button in fileActions)
+            button.IsEnabled = connected;
         OfferRequestedChoice();
     }
 
@@ -376,23 +398,52 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             pendingKey = null;
             ShowProblem(problem);
         }
+        else if (request is SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset)
+        {
+            if (problem is not null)
+                ShowProblem(problem);
+        }
         else
             FinishLibraryChoice(problem);
     }
 
     internal void ShowProblem(string? problem)
     {
-        if (closed || status.Message == (problem ?? ""))
+        if (closed || (status.ActionButton is null && status.Message == (problem ?? "")))
             return;
 
+        undoTimer?.Stop();
+        status.ActionButton = null;
+        status.Severity = InfoBarSeverity.Warning;
         status.IsOpen = false;
         status.Message = problem ?? "";
         status.IsOpen = !string.IsNullOrEmpty(problem);
     }
 
+    internal void ShowUndo(SettingsUndo undo)
+    {
+        if (closed)
+            return;
+        undoTimer?.Stop();
+        status.ActionButton = Button(undo.Label, () =>
+        {
+            ShowProblem(null);
+            submit(this, new SettingsChangeRequestUndoReset(undo.Token));
+        });
+        status.Severity = InfoBarSeverity.Informational;
+        status.Message = undo.Text;
+        status.IsOpen = true;
+        undoTimer = window.DispatcherQueue.CreateTimer();
+        undoTimer.Interval = TimeSpan.FromSeconds(undo.Seconds);
+        undoTimer.IsRepeating = false;
+        undoTimer.Tick += (_, _) => ShowProblem(null);
+        undoTimer.Start();
+    }
+
     internal void Close()
     {
         closed = true;
+        undoTimer?.Stop();
         libraryChoices.Hide();
     }
 
@@ -474,6 +525,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         SettingsPreference.RowAuthors => state.RowAuthors,
         SettingsPreference.RowYear => state.RowYear,
         SettingsPreference.RowVenue => state.RowVenue,
+        SettingsPreference.SmallSurprises => state.SmallSurprises,
         _ => false,
     };
 

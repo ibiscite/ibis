@@ -29,6 +29,10 @@ pub struct PickerOpenRequest {
     /// A regular summon can resume a recently dismissed picker.
     #[serde(default)]
     pub resume: bool,
+    /// Whether this opens the window. By default a request to continue the
+    /// draft refreshes the current window, and a request to start over opens it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summoned: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -475,10 +479,14 @@ pub enum PickerIntent {
     /// Notice offers and delivery history supplied by the shell.
     NoticeContext {
         offers: Vec<NoticePrompt>,
-        tip: bool,
         /// Real deliveries observed by this shell. The engine decides when to offer.
         #[serde(default)]
         completed_deliveries: u64,
+    },
+    /// A native control or a picker key was used. No action means the search field.
+    InputUsed {
+        action: Option<PickerActionId>,
+        mouse: bool,
     },
     Presentation {
         presentation: PickerPresentation,
@@ -558,6 +566,7 @@ pub enum PickerNoticeKind {
     ResumedDraft,
     Offer,
     Tip,
+    Remark,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -591,6 +600,12 @@ pub enum NoticePrompt {
     OpenAtLogin,
     RestartToUpdate,
     ShorthandTip,
+    PageTip,
+    AddTip,
+    ActionsTip,
+    AuthorTip,
+    YearTip,
+    CommandsTip,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

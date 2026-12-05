@@ -280,7 +280,7 @@ public sealed partial class PickerWindow
         switch (command)
         {
             case NotificationArea.Command.Open:
-                Summon(fromShortcut: true);
+                Summon(forceForeground: true);
                 break;
             case NotificationArea.Command.LocateLibrary:
                 if (MissingLibrary?.File is { } missing)

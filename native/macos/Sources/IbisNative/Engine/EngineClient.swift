@@ -195,6 +195,9 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func resetSettings() async throws -> SettingsResult { try await changeSettings(.resetAll) }
+    func undoSettingsReset(_ token: UInt64) async throws -> SettingsResult {
+        try await changeSettings(.undoReset(token: token))
+    }
 
     private func changeSettings(
         _ request: SettingsChangeRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
@@ -319,7 +322,7 @@ final class EngineClient: @unchecked Sendable {
             // The same opening continues, so the new engine takes back the saved citation.
             let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
                                               language: opening.language, reload: opening.reload, resume: true,
-                                              site: opening.site)
+                                              site: opening.site, summoned: false)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)
             restoredSession = true
         }

@@ -71,7 +71,7 @@ impl Channel {
 pub const MAX_APP_OUTPUTS: usize = 200;
 
 /// One app's format: an engine output id. Never a document, window or path.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppOutput {
     pub app: ibis_core::destination::AppId,
@@ -83,12 +83,16 @@ pub struct AppOutput {
 const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
 
 /// The library Ibis opens at start.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum LibrarySetting {
     /// A BibTeX/BibLaTeX file: `{"bibtex": "/path/refs.bib"}`, or
     /// `{"bibtex": "~/Documents/refs.bib"}` inside the home folder.
-    Bibtex(#[serde(with = "home_path")] PathBuf),
+    Bibtex(
+        #[serde(with = "home_path")]
+        #[schemars(with = "PathBuf")]
+        PathBuf,
+    ),
     /// Zotero libraries, read from Zotero itself: `{"zotero": "user"}`,
     /// `{"zotero": {"group": 42}}`, or several read together:
     /// `{"zotero": ["user", {"group": 42}]}`.
@@ -97,8 +101,9 @@ pub enum LibrarySetting {
 
 /// One or more Zotero libraries, in the order chosen, each at most once.
 /// One library is written as itself and several as a list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "OneOrMore", into = "OneOrMore")]
+#[schemars(with = "OneOrMore")]
 pub struct ZoteroLibraries(Vec<ZoteroLibrary>);
 
 impl ZoteroLibraries {
@@ -119,11 +124,11 @@ impl From<ZoteroLibrary> for ZoteroLibraries {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 enum OneOrMore {
     One(ZoteroLibrary),
-    More(Vec<ZoteroLibrary>),
+    More(#[schemars(length(min = 1))] Vec<ZoteroLibrary>),
 }
 
 impl TryFrom<OneOrMore> for ZoteroLibraries {
@@ -152,8 +157,16 @@ impl From<ZoteroLibraries> for OneOrMore {
 /// per system, `"shortcut": {"macos": "Control+Command+R", "windows": "Alt+Space"}`,
 /// so a file shared between systems never hands one system's shortcut to
 /// another. A plain string, as people write it by hand, is this system's.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, schemars::JsonSchema)]
+#[schemars(with = "Option<ShortcutInput>")]
 pub struct Shortcuts(BTreeMap<System, String>);
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+enum ShortcutInput {
+    Here(String),
+    BySystem(BTreeMap<System, String>),
+}
 
 impl Shortcuts {
     /// The explicit shortcut for this system; `None` means the default.
@@ -194,16 +207,10 @@ impl Serialize for Shortcuts {
 
 impl<'de> Deserialize<'de> for Shortcuts {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Written {
-            Here(String),
-            BySystem(BTreeMap<System, String>),
-        }
-        Ok(match Option::<Written>::deserialize(deserializer)? {
+        Ok(match Option::<ShortcutInput>::deserialize(deserializer)? {
             None => Self::default(),
-            Some(Written::Here(shortcut)) => Self(BTreeMap::from([(crate::SYSTEM, shortcut)])),
-            Some(Written::BySystem(shortcuts)) => Self(shortcuts),
+            Some(ShortcutInput::Here(shortcut)) => Self(BTreeMap::from([(crate::SYSTEM, shortcut)])),
+            Some(ShortcutInput::BySystem(shortcuts)) => Self(shortcuts),
         })
     }
 }
@@ -267,7 +274,7 @@ pub use ibis_core::zotero::Library as ZoteroLibrary;
 
 /// Where the editor endpoint listens, and the token that opens it. The token
 /// is a capability, so it never prints and never leaves in a backup.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EditorEndpoint {
     pub port: u16,
@@ -342,7 +349,7 @@ resolved!(Portable, Interface);
 /// Picker content size in logical pixels and optional top-left position as
 /// fractions of the display's usable width and height. Keys are native stable
 /// display IDs.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PickerWindow {
     pub width: u32,
     pub height: u32,
@@ -352,7 +359,7 @@ pub struct PickerWindow {
 }
 
 /// Quiet, device-local feedback. No reference text or library paths are stored.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Delights {
     pub first_run: [i32; 3],
@@ -361,12 +368,18 @@ pub struct Delights {
     pub welcome: bool,
     pub libraries: BTreeMap<String, u8>,
     pub fact_index: Option<u8>,
-    /// How often the picker has taught what can be typed with the search.
-    pub shorthand_hints: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub citation_milestone: Option<u32>,
+    #[serde(skip_serializing_if = "is_default")]
+    pub library_milestone: usize,
     /// The first screen with the person's own library offered its one
     /// practice paste (maintainer, 2026-11-18); it is never offered again.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub practice_offered: bool,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -404,7 +417,7 @@ fn site_names_only<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Vec<App
 }
 
 /// Settings retain unknown fields locally, without carrying them in backups.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Settings {
     #[serde(flatten)]
@@ -412,11 +425,12 @@ pub struct Settings {
     #[serde(flatten)]
     pub device: Device,
     #[serde(flatten)]
+    #[schemars(skip)]
     pub unknown: serde_json::Map<String, Value>,
 }
 
 /// Choices that may travel to another computer in a backup.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Portable {
     pub schema_version: u32,
@@ -479,7 +493,7 @@ pub struct Portable {
 }
 
 /// Choices and capabilities that belong to this computer.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Device {
     #[serde(skip_serializing_if = "crate::picker::NoticeMemory::is_empty")]
@@ -765,7 +779,10 @@ fn parse_value(value: Value) -> Result<Settings, SettingsError> {
     Ok(settings)
 }
 
-fn parse_fields<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, SettingsError> {
+fn parse_fields<T: serde::de::DeserializeOwned>(mut value: Value) -> Result<T, SettingsError> {
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("$schema");
+    }
     let invalid = |e: serde_json::Error| SettingsError::Invalid(e.to_string());
     // The version is checked before any other field: a newer format may
     // change field types, and must still be recognised as newer.
@@ -882,21 +899,38 @@ fn load_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
 /// another writer created meanwhile. Existing regular files remain editable,
 /// including half-written JSON; this operation never repairs their contents.
 fn ensure_file(path: &Path) -> Result<(), SettingsError> {
-    match fs::symlink_metadata(path) {
-        Ok(_) => return require_regular(path).map_err(Into::into),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
+    let _writer = writer_lock(path)?;
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
+    }
+    write_editor_schema(path)?;
+    let before = snapshot(path);
+    if let Ok(bytes) = &before {
+        if let Ok(mut value) = serde_json::from_slice::<Value>(bytes)
+            && let Some(fields) = value.as_object_mut()
+            && fields.get("$schema").and_then(Value::as_str) != Some(EDITOR_SCHEMA)
+            && parse_value(value.clone()).is_ok()
+        {
+            value["$schema"] = Value::from(EDITOR_SCHEMA);
+            let json = json_bytes(&value)?;
+            let target = fs::canonicalize(path)?;
+            let replacement = AtomicFile::new(&target, &json)?;
+            if before != snapshot(path) {
+                return Err(SettingsError::Changed);
+            }
+            owner::writing(|| replacement.replace())?;
+            owner::committed(before, json);
+        }
+        return Ok(());
+    }
+    if fs::symlink_metadata(path).is_ok() {
+        return require_regular(path).map_err(Into::into);
     }
     let loaded = load(path);
     if let Some(problem) = loaded.problem {
         return Err(problem);
     }
-    let mut json =
-        serde_json::to_vec_pretty(&loaded.settings).map_err(|error| SettingsError::Invalid(error.to_string()))?;
-    json.push(b'\n');
+    let json = settings_json(&loaded.settings)?;
     match AtomicFile::new(path, &json)?.create() {
         Ok(()) => {
             owner::committed(Err(io::ErrorKind::NotFound), json);
@@ -905,6 +939,74 @@ fn ensure_file(path: &Path) -> Result<(), SettingsError> {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => require_regular(path).map_err(Into::into),
         Err(error) => Err(error.into()),
     }
+}
+
+const EDITOR_SCHEMA: &str = "./settings.schema.json";
+
+fn json_bytes(value: &impl Serialize) -> Result<Vec<u8>, SettingsError> {
+    let mut json = serde_json::to_vec_pretty(value).map_err(|error| SettingsError::Invalid(error.to_string()))?;
+    json.push(b'\n');
+    Ok(json)
+}
+
+fn settings_json(settings: &Settings) -> Result<Vec<u8>, SettingsError> {
+    #[derive(Serialize)]
+    struct File<'a> {
+        #[serde(rename = "$schema")]
+        schema: &'static str,
+        #[serde(flatten)]
+        settings: &'a Settings,
+    }
+    json_bytes(&File {
+        schema: EDITOR_SCHEMA,
+        settings,
+    })
+}
+
+fn write_editor_schema(path: &Path) -> Result<(), SettingsError> {
+    static SCHEMA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let schema = SCHEMA.get_or_init(|| {
+        let mut schema = schemars::schema_for!(Settings);
+        let fields = schema.as_object_mut().unwrap()["properties"].as_object_mut().unwrap();
+        fields.insert("$schema".into(), serde_json::json!({ "type": "string" }));
+        macro_rules! describe_preferences {
+            ($($variant:ident $field:ident: $type:ty,)*) => {
+                $(
+                    fields.get_mut(stringify!($field)).unwrap()["description"] = Value::from(
+                        crate::catalogue::text(declaration::help_line_id(
+                            ibis_core::contract::settings::Preference::$variant
+                        ), None, &[]).unwrap_or_default()
+                    );
+                )*
+            };
+        }
+        ibis_core::preference_table!(describe_preferences);
+        fields.get_mut("shortcut").unwrap()["description"] =
+            Value::from(crate::catalogue::text(declaration::shortcut_help_line_id(), None, &[]).unwrap_or_default());
+        fields.get_mut("library").unwrap()["description"] =
+            Value::from(crate::catalogue::text(declaration::library_help_line_id(), None, &[]).unwrap_or_default());
+        let keys = fields.get_mut("keys").unwrap();
+        let binding_schema = keys["additionalProperties"].clone();
+        let descriptions = declaration::picker_key_help_lines()
+            .filter_map(|(command, id)| {
+                let Value::String(command) = serde_json::to_value(command).ok()? else {
+                    return None;
+                };
+                let description = crate::catalogue::text(id, None, &[])?;
+                Some((
+                    command,
+                    serde_json::json!({ "allOf": [binding_schema], "description": description }),
+                ))
+            })
+            .collect::<serde_json::Map<_, _>>();
+        keys["properties"] = Value::Object(descriptions);
+        json_bytes(&schema).expect("settings schema is serializable")
+    });
+    let schema_path = path.with_file_name(EDITOR_SCHEMA.trim_start_matches("./"));
+    if !read_regular_bytes(&schema_path).is_ok_and(|bytes| bytes == *schema) {
+        AtomicFile::new(&schema_path, schema)?.replace()?;
+    }
+    Ok(())
 }
 
 type Snapshot = Result<Vec<u8>, io::ErrorKind>;
@@ -1014,6 +1116,7 @@ fn write_settings_checked(
     settings: &Settings,
     recovering: bool,
     expected: &Snapshot,
+    keep_backup: bool,
 ) -> Result<(), SettingsError> {
     validate_settings(settings)?;
     if let Some(problem) = load(path).problem {
@@ -1041,9 +1144,8 @@ fn write_settings_checked(
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let json = serde_json::to_string_pretty(settings).map_err(|e| SettingsError::Invalid(e.to_string()))?;
-    // Include the trailing newline: a successful save must remain readable.
-    if json.len() as u64 >= MAX_SETTINGS_BYTES {
+    let json = settings_json(settings)?;
+    if json.len() as u64 > MAX_SETTINGS_BYTES {
         return Err(settings_too_large().into());
     }
     if recovering {
@@ -1063,11 +1165,12 @@ fn write_settings_checked(
         }
         _ => path.to_path_buf(),
     };
-    let replacement = AtomicFile::new(&target, format!("{json}\n").as_bytes())?;
+    write_editor_schema(path)?;
+    let replacement = AtomicFile::new(&target, &json)?;
     if *expected != snapshot(path) {
         return Err(SettingsError::Changed);
     }
-    if !recovering && path.exists() {
+    if !keep_backup && !recovering && path.exists() {
         let copy = AtomicFile::new(&backup, &read_regular_bytes(path)?)?;
         owner::writing(|| copy.replace())?;
     }
@@ -1075,7 +1178,7 @@ fn write_settings_checked(
         return Err(SettingsError::Changed);
     }
     owner::writing(|| replacement.replace())?;
-    owner::committed(expected.clone(), format!("{json}\n").into_bytes());
+    owner::committed(expected.clone(), json);
     Ok(())
 }
 
@@ -1206,6 +1309,14 @@ fn transaction<T, E: From<SettingsError>>(
     path: &Path,
     change: impl FnOnce(&mut Settings) -> Result<T, E>,
 ) -> Result<(Settings, T), E> {
+    transaction_with_backup(path, false, change)
+}
+
+fn transaction_with_backup<T, E: From<SettingsError>>(
+    path: &Path,
+    keep_backup: bool,
+    change: impl FnOnce(&mut Settings) -> Result<T, E>,
+) -> Result<(Settings, T), E> {
     let _writer = writer_lock(path).map_err(E::from)?;
     let before = snapshot(path);
     let loaded = load(path);
@@ -1220,7 +1331,7 @@ fn transaction<T, E: From<SettingsError>>(
     }
     validate_settings(&changed).map_err(E::from)?;
     if changed != current {
-        write_settings_checked(path, &changed, false, &before).map_err(E::from)?;
+        write_settings_checked(path, &changed, false, &before, keep_backup).map_err(E::from)?;
     }
     Ok((changed, result))
 }
@@ -1430,6 +1541,21 @@ mod tests {
         let path = directory.path().join("settings.json");
         ensure_file(&path).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(load(&path).settings, Settings::default());
+        let json: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["$schema"], "./settings.schema.json");
+        let schema: Value =
+            serde_json::from_slice(&fs::read(path.with_file_name("settings.schema.json")).unwrap()).unwrap();
+        assert_eq!(
+            schema["properties"]["small_surprises"]["description"],
+            crate::catalogue::text("general-small-surprises-description", None, &[]).unwrap()
+        );
+        assert!(schema["properties"]["keys"]["properties"]["actions"]["description"].is_string());
+        fs::write(&path, br#"{"text_size":"larger", "invented_field":17}"#).unwrap();
+        ensure_file(&path).unwrap();
+        let json: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["$schema"], "./settings.schema.json");
+        assert_eq!(json["invented_field"], 17);
+        assert_eq!(load(&path).settings.portable.text_size, Some(TextSize::Larger));
         std::fs::write(&path, b"{ still editing").unwrap_or_else(|error| panic!("{error}"));
         ensure_file(&path).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(std::fs::read(&path).unwrap_or_default(), b"{ still editing");

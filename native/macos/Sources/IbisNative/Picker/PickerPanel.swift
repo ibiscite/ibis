@@ -307,6 +307,10 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, let field = store.searchField,
+           field.bounds.contains(field.convert(event.locationInWindow, from: nil)) {
+            store.reportInput(nil, mouse: true)
+        }
         if event.type == .flagsChanged { flags(event.modifierFlags) }
         if event.type == .keyDown, routeKey(event) { return }
         super.sendEvent(event)

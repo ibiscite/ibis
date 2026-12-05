@@ -421,6 +421,7 @@ impl Validator<'_> {
                     let range = match rule.as_str() {
                         Some("uint" | "uint64") => 0..=i128::from(u64::MAX),
                         Some("uint16") => 0..=i128::from(u16::MAX),
+                        Some("uint32") => 0..=i128::from(u32::MAX),
                         Some("int32") => i128::from(i32::MIN)..=i128::from(i32::MAX),
                         Some("int64") => i128::from(i64::MIN)..=i128::from(i64::MAX),
                         _ => return Err(format!("{at}: unsupported format {rule}")),

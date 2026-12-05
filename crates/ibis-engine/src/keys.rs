@@ -106,6 +106,33 @@ impl Binding {
             .and_then(|number| number.parse::<u8>().ok())
             .is_some_and(|number| (1..=24).contains(&number))
     }
+
+    /// The key as written in a tip on this desktop.
+    pub(crate) fn label(&self, system: System) -> String {
+        let mut label = String::new();
+        for modifier in &self.modifiers {
+            label.push_str(match (system, modifier) {
+                (System::Macos, Modifier::Control) => "⌃",
+                (System::Macos, Modifier::Alt) => "⌥",
+                (System::Macos, Modifier::Shift) => "⇧",
+                (System::Macos, Modifier::Command) => "⌘",
+                (_, Modifier::Control) => "Ctrl+",
+                (_, Modifier::Alt) => "Alt+",
+                (_, Modifier::Shift) => "Shift+",
+                (System::Windows, Modifier::Command) => "Win+",
+                (_, Modifier::Command) => "Super+",
+            });
+        }
+        let key = match (system, self.key.as_str()) {
+            (System::Macos, "Return") => "↩",
+            (System::Macos, "Tab") => "⇥",
+            (_, "Return") => "Enter",
+            (_, "Escape") => "Esc",
+            _ => return label + &self.key.to_uppercase(),
+        };
+        label.push_str(key);
+        label
+    }
 }
 
 impl fmt::Display for Binding {
