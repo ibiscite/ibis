@@ -12,6 +12,7 @@ enum PickerWord {
     case after
     case afterExample
     case allowPaste
+    case allowScreenRecording
     case app
     case appearance
     case before
@@ -36,6 +37,7 @@ enum PickerWord {
     case copied
     case copiedClipboardChanged
     case copiedElevatedApp
+    case copiedScreenshot
     case copiedWithReason
     case copyCitation
     case copyDiagnostics
@@ -125,6 +127,7 @@ enum PickerWord {
     case restoreShortcut
     case returnKey
     case sampleReferences
+    case screenRecordingRequired
     case search
     case searchFromScreen
     case secureInputShortcut
@@ -320,6 +323,7 @@ enum PickerWords {
             .after: "Text after",
             .afterExample: "emphasis added",
             .allowPaste: "Allow Paste…",
+            .allowScreenRecording: "Open Screen Recording Settings",
             .app: "Ibis",
             .appearance: "Appearance",
             .before: "Text before",
@@ -344,6 +348,7 @@ enum PickerWords {
             .copied: "Copied. Press ⌘V to paste.",
             .copiedClipboardChanged: "Copied. The clipboard changed since. Copy the citation again.",
             .copiedElevatedApp: "Copied. {IBIS_VALUE} runs as administrator; press Ctrl+V there.",
+            .copiedScreenshot: "From your copied screenshot.",
             .copiedWithReason: "Copied. {IBIS_VALUE} Press ⌘V to paste.",
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
@@ -433,8 +438,9 @@ enum PickerWords {
             .restoreShortcut: "Use Default",
             .returnKey: "Return",
             .sampleReferences: "Sample references",
+            .screenRecordingRequired: "To draw a box, allow Screen Recording for Ibis in System Settings. Until then, copy a screenshot with Control-Shift-Command-4 and choose Search from Screen again.",
             .search: "Search references",
-            .searchFromScreen: "Search from Screen…",
+            .searchFromScreen: "Search from Screen",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
@@ -455,7 +461,7 @@ enum PickerWords {
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
-            .snipNoText: "No text found in the snip.",
+            .snipNoText: "No text found in that area.",
             .startOver: "Start Over",
             .startupChangeFailed: "Windows did not change whether Ibis starts when you sign in.",
             .startupDisabledByPolicy: "Windows policy prevents Ibis from starting when you sign in.",

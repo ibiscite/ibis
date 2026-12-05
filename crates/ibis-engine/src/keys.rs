@@ -174,6 +174,9 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Undo => &["Control+z"],
         ClearSearch if mac => &["Control+Backspace"],
         ClearSearch => &["Escape"],
+        SearchFromScreen if mac => &["Shift+Command+s"],
+        SearchFromScreen if system == System::Windows => &["Control+Shift+s"],
+        SearchFromScreen => &[],
         RespondToNotice if mac => &["Alt+Command+Return"],
         DismissNotice if mac => &["Alt+Command+Backspace"],
         LocateLibrary if mac => &["Alt+Command+o"],
@@ -222,6 +225,7 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         Undo => "picker-undo",
         StartOver => "picker-native-start-over",
         ClearSearch => PickerFix::ClearSearch.label_id(),
+        SearchFromScreen => "picker-native-search-from-screen",
         RespondToNotice => "settings-key-notice-action",
         DismissNotice => "picker-native-notice-dismiss",
         AllowPaste => PickerFix::AllowPaste.label_id(),
@@ -256,7 +260,7 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
 /// Keys that move the picker or deliver; people change the rest.
 pub const fn rebindable(command: PickerActionId) -> bool {
     use PickerActionId::*;
-    !matches!(command, FocusFooter | Toggle | Deliver)
+    !matches!(command, FocusFooter | Toggle | Deliver | SearchFromScreen)
 }
 
 /// Why the engine refuses a custom key.
@@ -371,7 +375,7 @@ pub fn check(
 }
 
 /// Every picker command, in the Actions menu's order.
-pub const COMMANDS: [PickerActionId; 24] = {
+pub const COMMANDS: [PickerActionId; 25] = {
     use PickerActionId::*;
     [
         FocusFooter,
@@ -383,6 +387,7 @@ pub const COMMANDS: [PickerActionId; 24] = {
         Undo,
         StartOver,
         ClearSearch,
+        SearchFromScreen,
         RespondToNotice,
         DismissNotice,
         Library,

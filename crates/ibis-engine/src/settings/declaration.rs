@@ -297,9 +297,9 @@ impl RowId {
             Copy => Self::KeyCopy,
             Practice => Self::KeyPractice,
             // The notice button turns pasting on; it has no key of its own.
-            FocusFooter | Toggle | Deliver | AllowPaste | OpenReference | OpenAtPage | RevealInZotero
-            | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink | AddLookupBibtex
-            | AddLookupZotero | UndoLookup | CopyOnlineResult => {
+            FocusFooter | Toggle | Deliver | SearchFromScreen | AllowPaste | OpenReference | OpenAtPage
+            | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink
+            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => {
                 return None;
             }
         })

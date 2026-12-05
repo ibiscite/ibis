@@ -134,6 +134,7 @@ pub enum PickerProblemKind {
     NoMissingFile,
     TextSizeLimit,
     NoSearch,
+    NoScreenText,
     NoNotice,
     /// Pasting needs the person's permission, which only they can give.
     PasteNotAllowed,
@@ -174,6 +175,7 @@ pub enum PickerFix {
     OpenZotero,
     /// Ask for the permission to paste: the system's own steps and a guide.
     AllowPaste,
+    AllowScreenRecording,
 }
 
 impl PickerFix {
@@ -188,6 +190,7 @@ impl PickerFix {
             Self::EditCitation => "picker-citation-details",
             Self::OpenZotero => "picker-open-zotero",
             Self::AllowPaste => "picker-allow-paste",
+            Self::AllowScreenRecording => "picker-allow-screen-recording",
         }
     }
 }
@@ -341,6 +344,7 @@ pub enum PickerActionId {
     Copy,
     Deliver,
     ClearSearch,
+    SearchFromScreen,
     Practice,
     FocusFooter,
     AllowPaste,
@@ -430,6 +434,10 @@ pub enum PickerIntent {
     /// The search field changed.
     Type {
         query: String,
+    },
+    /// Lines recognized on the device, in top-to-bottom reading order.
+    ScreenText {
+        lines: Vec<String>,
     },
     Highlight {
         item: ItemRef,

@@ -20,7 +20,9 @@ final class PickerStore: ObservableObject {
     @Published private(set) var formExamples: [FormOption] = []
 
     // The shell's own.
-    @Published private(set) var query = ""
+    @Published private(set) var query = "" {
+        didSet { if query != oldValue { copiedScreenshot = false } }
+    }
     @Published private(set) var practicing = false
     @Published private(set) var practiceResult: PickerPracticeResult?
     @Published private(set) var isOpening = false
@@ -30,17 +32,22 @@ final class PickerStore: ObservableObject {
         case operation(Error)
         case libraryChoice(LibrarySources)
         case copy
+        case screenRecording
 
         @MainActor var text: String? {
             switch self {
             case .operation(let error): pickerError(error)
             case .libraryChoice(let libraries): libraries.replacementProblem
             case .copy: PickerWords.text(.copyFailed)
+            case .screenRecording: PickerWords.text(.screenRecordingRequired)
             }
         }
     }
 
     @Published private var failure: Failure?
+    @Published private var copiedScreenshot = false
+    private let screenSnip = ScreenSnip()
+    private var screenSearch: Task<Void, Never>?
     private var shownPrompt: (UInt64, NoticePrompt)?
     private var availableNoticeOffers: [NoticePrompt] = []
     /// A staged update the next picker may offer to restart into.
@@ -214,6 +221,12 @@ final class PickerStore: ObservableObject {
 
     /// Native failures that cannot be included in an engine reply.
     var clientProblem: String? { failure?.text }
+    var screenRecordingFix: String? {
+        if case .screenRecording? = failure { return PickerWords.text(.allowScreenRecording) }
+        return nil
+    }
+    var readsAs: String? { copiedScreenshot ? PickerWords.text(.copiedScreenshot) : state?.readsAs }
+    var isSearchingScreen: Bool { screenSearch != nil }
 
     var engineNotice: PickerNotice? {
         guard clientProblem == nil, let notice = state?.notice else { return nil }
@@ -253,7 +266,7 @@ final class PickerStore: ObservableObject {
         }
         switch notice.action {
         case .fix:
-            if let status = notice.status { runFix(status) }
+            if let status = notice.status { runFix(status.fix, item: status.item) }
         case .undo: undo()
         case .respond:
             if let prompt = notice.prompt {
@@ -296,7 +309,7 @@ final class PickerStore: ObservableObject {
     }
 
     private func upperBands(_ grid: PickerGrid) -> CGFloat {
-        grid.header + (state?.readsAs == nil ? 0 : grid.hint)
+        grid.header + (readsAs == nil ? 0 : grid.hint)
     }
 
     private func lowerBands(_ grid: PickerGrid) -> CGFloat {
@@ -444,6 +457,10 @@ final class PickerStore: ObservableObject {
 
     func dismiss(forDelivery: Bool = false) {
         announcer.cancel()
+        screenSearch?.cancel()
+        screenSearch = nil
+        screenSnip.cancel()
+        copiedScreenshot = false
         openingGeneration &+= 1
         let wasOpen = opening != nil
         let wasPracticing = practicing
@@ -681,6 +698,52 @@ final class PickerStore: ObservableObject {
         send(.type(query: text))
     }
 
+    func searchFromScreen() {
+        guard !isSearchingScreen, let panel, panel.pickerIsOpen else { return }
+        let draw = ScreenSnip.canCapture
+        guard draw || ScreenText.hasCopiedImage else {
+            failure = .screenRecording
+            ScreenSnip.requestAccessOnce()
+            return
+        }
+        pendingReturn = nil
+        closeEditing(refocus: false)
+        screenSearch = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            panel.suspendForScreenSearch()
+            defer {
+                if !Task.isCancelled {
+                    screenSearch = nil
+                    panel.focusSearch()
+                }
+            }
+            do {
+                let lines: [String]
+                if draw {
+                    guard let image = try await screenSnip.capture() else { return }
+                    lines = try await ScreenText.read(image)
+                } else {
+                    guard let copied = try await ScreenText.readCopiedImage() else {
+                        guard !Task.isCancelled else { return }
+                        failure = .screenRecording
+                        ScreenSnip.requestAccessOnce()
+                        return
+                    }
+                    lines = copied
+                }
+                try Task.checkCancellation()
+                failure = nil
+                send(.screenText(lines: lines))
+                await pump?.value
+                if !Task.isCancelled, failure == nil, state?.status.contains(where: { $0.cause == .noScreenText }) == false {
+                    copiedScreenshot = !draw
+                }
+            } catch {
+                if !Task.isCancelled { failure = .operation(error) }
+            }
+        }
+    }
+
     /// Intents go to the engine one at a time, in order. Typing coalesces:
     /// only the newest text waits behind the request in flight.
     func send(_ intent: PickerIntent) {
@@ -770,6 +833,10 @@ final class PickerStore: ObservableObject {
 
     private func apply(_ next: PickerState, after intent: PickerIntent? = nil) {
         let previous = state
+        if case .screenText? = intent, !next.status.contains(where: { $0.cause == .noScreenText }) {
+            selectionSeed = false
+            query = next.query
+        }
         state = next
         if !showsList { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }

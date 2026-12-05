@@ -16,6 +16,7 @@ pub mod connection;
 mod draft;
 mod format_scope;
 mod practice;
+mod screen_text;
 mod session;
 mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};

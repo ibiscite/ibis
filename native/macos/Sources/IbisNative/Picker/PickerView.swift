@@ -50,7 +50,7 @@ struct PickerView: View {
             let layout = store.resultsLayout(in: geometry.size, grid: grid)
             VStack(spacing: 0) {
                 SearchHeader(store: store, grid: grid)
-                if let readsAs = store.state?.readsAs {
+                if let readsAs = store.readsAs {
                     Text(readsAs)
                         .pickerText(.quiet, grid)
                         .lineLimit(1)

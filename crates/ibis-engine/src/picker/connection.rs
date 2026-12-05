@@ -688,15 +688,22 @@ impl<'a> Connection<'a> {
             self.session.suppress_notices();
             return Err(ErrorCode::SourceUnavailable.into());
         }
+        let intent = match intent {
+            PickerIntent::ScreenText { lines } => self.session.screen_text(&lines)?,
+            intent => Some(intent),
+        };
         // Typing replaces the rows, so it takes up what a check found;
         // every other intent acts on the rows the shell last showed.
-        if let PickerIntent::Type { query } = &intent
+        if let Some(PickerIntent::Type { query }) = &intent
             && super::session::accepts_query(query)
             && self.take_found(false)
         {
             self.session.refresh(&self.engine);
         }
-        let state = self.session.act(&self.engine, intent)?;
+        let state = match intent {
+            Some(intent) => self.session.act(&self.engine, intent)?,
+            None => self.session.state(&self.engine),
+        };
         self.keep();
         Ok(state)
     }
