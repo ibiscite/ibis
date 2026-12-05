@@ -484,7 +484,7 @@ before using citation text. Empty search is success.
 
 Errors also require `message: {id, args}`, one `recovery: {action, ...}` and
 `focus`. Citation refusal outcomes and failed-refresh findings carry the same
-presentation fields. Message ids resolve through `locales/en-US.ftl`; arguments
+presentation fields. Message ids resolve through `locales/en-US/`; arguments
 are data, never pre-rendered explanations. A recovery of `none` must give its
 reason (`cancelled` or `in-progress`). Missing citation keys request
 `choose-style` / `format-picker`; a moved or removed library requests

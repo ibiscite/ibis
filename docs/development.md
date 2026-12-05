@@ -45,7 +45,7 @@ order.
 | --- | --- |
 | Generated: every path in `OUTPUTS` in `scripts/generated-paths.mjs` (the generated sections only of `docs/cli.md`) and `docs/native-parity.md` | Never edit or hand-merge. After merging `origin/main`, run `node scripts/gen.mjs`. |
 | `Cargo.lock` | On a conflict take main's copy, then let Cargo update it. |
-| `locales/*.ftl` | Add messages inside the section your feature belongs to, never at the end of the file. |
+| `locales/en-US/*.ftl` | Add messages to the surface's own file, inside the section your feature belongs to, never at the end of the file. A new file is listed in `crates/ibis-engine/src/catalogue.rs`. |
 | `docs/decisions.md` and `docs/decisions/` | Record lasting decisions about licensing, persisted formats, the public contract, network use, security boundaries and platforms. Decide other matters in the pull request. Update the record in place with the date and reason. A new decision takes the next free number when it merges; the later of two pull requests renumbers. |
 | `PickerView.swift`, `PickerStore.swift`, `SettingsWindow.swift` | Most Mac features meet here. Put the feature in its own file (a view, a store extension, a panel) and keep the edit here to the line that calls it. |
 | `CHANGELOG.md`, `version.txt` | Release Please only. |

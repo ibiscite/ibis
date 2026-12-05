@@ -211,7 +211,7 @@ test("native shell and packaging changes select their platform's build", () => {
   assert.deepEqual(selected(["crates/ibis-native/src/lib.rs"]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true });
   for (const path of [
     "native/linux/Cargo.lock", "crates/ibis-engine/src/picker.rs", "crates/ibis-core/src/protocol.rs",
-    "fixtures/engine-contract.schema.json", "locales/en-US.ftl",
+    "fixtures/engine-contract.schema.json", "locales/en-US/picker.ftl",
   ]) {
     const { rust, gtk, macos, winui } = selected([path]);
     assert.deepEqual({ rust, gtk, macos, winui }, { rust: true, gtk: true, macos: true, winui: true }, path);
@@ -257,7 +257,7 @@ test("shared, generated, gate and unknown paths run the full suite", () => {
   for (const path of ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml", "crates/ibis-core/build.rs",
     "crates/ibis-sources/Cargo.toml",
     "fixtures/cases/02-pandoc.json", ".github/workflows/ci.yml", "scripts/ci-plan.mjs", "scripts/csl-suite.mjs", "scripts/csl-bundle.mjs",
-    "locales/en-US.ftl", "docs/cli.md",
+    "locales/en-US/picker.ftl", "docs/cli.md",
     "native/macos/Sources/IbisNative/EngineContract.swift", "native/macos/Sources/IbisNative/PickerWords.swift",
     "website/build.mjs", "plugins/ibis/plugin.json", "brand/logo.svg", ".config/nextest.toml", "fuzz/src/lib.rs", "docs/macos-metrics.swift",
     "deny.toml", "clippy.toml", "version.txt", "flake.nix", "nix/package.nix", "a-new-folder/file.txt", "cratesish/x.rs"]) {

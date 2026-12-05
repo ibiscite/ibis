@@ -5,8 +5,9 @@ Decided 2026-11-18 with German and Arabic, the 0.4 order's first item
 
 ## Decision
 
-- **One catalogue per language.** `locales/<tag>.ftl` holds every message in
-  `en-US.ftl`, with the same variables, references and selector keys; a count
+- **One catalogue per language.** `locales/<tag>/` holds every message in
+  `locales/en-US/`, in the same surface files (split per surface on
+  2026-12-04 so parallel work stops colliding), with the same variables, references and selector keys; a count
   says each plural form its language has (Arabic six). A test fails on a
   missing, extra or unknown message (`apps/desktop/src/i18n/locales.test.ts`),
   and the pseudolocale test fails on any word the window shows that did not

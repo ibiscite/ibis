@@ -1218,7 +1218,7 @@
             "type": "object"
           },
           "WarningCause": {
-            "description": "Why a record was skipped (the first group) or a field needs checking (the\nsecond). Each has one sentence in `locales/en-US.ftl` (`cause-…`).",
+            "description": "Why a record was skipped (the first group) or a field needs checking (the\nsecond). Each has one sentence in `locales/en-US/engine.ftl` (`cause-…`).",
             "oneOf": [
               {
                 "const": "not-closed",
@@ -22090,7 +22090,7 @@
             "type": "object"
           },
           "WarningCause": {
-            "description": "Why a record was skipped (the first group) or a field needs checking (the\nsecond). Each has one sentence in `locales/en-US.ftl` (`cause-…`).",
+            "description": "Why a record was skipped (the first group) or a field needs checking (the\nsecond). Each has one sentence in `locales/en-US/engine.ftl` (`cause-…`).",
             "oneOf": [
               {
                 "const": "not-closed",
