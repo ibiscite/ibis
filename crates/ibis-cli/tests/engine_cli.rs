@@ -260,7 +260,7 @@ fn stdio_server_exits_when_its_output_closes_while_input_is_open() -> Result<(),
         let _ = child.wait();
     })??;
     drop(input);
-    assert_eq!(status.code(), Some(70), "the server should exit on a failed reply");
+    assert_eq!(status.code(), Some(0), "closing stdout should succeed");
     Ok(())
 }
 
