@@ -15,6 +15,7 @@ has its own page; read only the one your change touches:
 | [macOS design guide](design/macos.md) | Platform patterns, reference measurements and review rules for both Mac shells | |
 | [Windows and Linux design guide](design/windows-and-linux.md) | How each part of Ibis maps onto WinUI 3 and GTK 4 with libadwaita | |
 | [Foundations](design/foundations.md) | Tokens, colour, materials, type, spacing, corners, icons, the bird, key caps, motion, accessibility, per platform | C1 C3 C4 C10 C13 C15 C17, D1 D3–D6 D8–D11 D15 |
+| [Layout](design/layout.md) | One layout on all three systems: shared numbers and order, each system's guidelines, the picker frame, Settings pages, Welcome and the Ibis window | |
 | [Picker](design/picker.md) | Search bar, results, search rules, the delivery bar and its drawer, keys, window behaviour | C2 C5–C8 C11 |
 | [Inspector and Reader](design/inspector-and-reader.md) | Citation details, the side panel and the planned PDF reader | C19 C20 C23 |
 | [Copying, pasting and notices](design/delivery.md) | What Enter does, the format rule, projects, notices and their words | |

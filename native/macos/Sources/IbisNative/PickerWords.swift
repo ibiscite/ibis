@@ -76,6 +76,7 @@ enum PickerWord {
     case helpMenu
     case invalidFrame
     case keepOrder
+    case largerPicker
     case library
     case libraryMissing
     case light
@@ -490,6 +491,7 @@ enum PickerWords {
             .helpMenu: "Help",
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
+            .largerPicker: "Larger Picker",
             .library: "Library",
             .libraryMissing: "{IBIS_VALUE} was moved or deleted. Choose it again.",
             .light: "Light",

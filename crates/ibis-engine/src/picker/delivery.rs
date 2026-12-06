@@ -67,9 +67,9 @@ fn policy(
     if !may_paste {
         return Err(CopyReason::UnsupportedSystem);
     }
-    if system == System::Linux && app.is_none() {
-        // On the GTK relay the desktop proves focus and permission without
-        // supplying an app ID. Its paste choice is desktop-wide.
+    if system == System::Linux {
+        // On the GTK relay the desktop proves focus and permission. Its paste
+        // choice is desktop-wide; an app ID it names chooses only the format.
         return Ok(());
     }
     let Some(app) = app.filter(|app| app.system == system && app.system != System::Web) else {
@@ -381,7 +381,7 @@ mod tests {
             (System::Macos, "com.apple.TextEdit", true),
             (System::Windows, "winword.exe", true),
             (System::Windows, "cmd.exe", false),
-            (System::Linux, "org.example.InventedEditor", false),
+            (System::Linux, "org.example.InventedEditor", true),
             (System::Web, "docs.google.com", false),
         ] {
             let (dir, engine) = tests::two_books();

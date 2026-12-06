@@ -53,9 +53,8 @@ public sealed partial class PickerWindow : Window
     {
         InitializeComponent();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
-        string screenSearchLabel = SettingsDeclaration.Text("searchFromScreen");
-        AutomationProperties.SetName(ScreenSearchButton, screenSearchLabel);
-        ToolTipService.SetToolTip(ScreenSearchButton, screenSearchLabel);
+        Search.PlaceholderText = SettingsDeclaration.Text("search");
+        AutomationProperties.SetName(Search, Search.PlaceholderText);
         dispatcher = DispatcherQueue;
         ConfigurePopup();
         ConfigureCommands();
@@ -102,29 +101,16 @@ public sealed partial class PickerWindow : Window
             ApplySizeLimits(layoutRoot.RasterizationScale, appearance.TextScaleFactor);
     }
 
+    /// <summary>A new display scale or Windows text size refits the frame; the person cannot resize it.</summary>
     private void ApplySizeLimits(double scale, double text)
     {
         if (limitsScale == (scale, text, Zoom))
             return;
         limitsScale = (scale, text, Zoom);
-
-        var window = AppWindow;
-        if (window.Presenter is not OverlappedPresenter presenter)
-            return;
-
-        // The presenter limits include the native title bar and frame.
-        var client = window.ClientSize;
-        var frame = window.Size;
-        int width = Pixels((360 + 40 * (text - 1)) * Zoom, scale);
-        int height = Pixels(MinimumHeight(text) * Zoom, scale);
-        presenter.PreferredMinimumWidth = width + frame.Width - client.Width;
-        presenter.PreferredMinimumHeight = height + frame.Height - client.Height;
-
-        if (window.IsVisible && presenter.State == OverlappedPresenterState.Restored &&
-            (client.Width < width || client.Height < height))
-            window.ResizeClient(new SizeInt32(Math.Max(width, client.Width), Math.Max(height, client.Height)));
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+            presenter.IsResizable = false;
+        Resize();
     }
-
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetDpiForWindow(nint hwnd);
 
@@ -372,8 +358,6 @@ public sealed partial class PickerWindow : Window
             SubmitAct(new PickerIntentHighlight(result.Row.Id));
     }
 
-    private void SettingsClicked(object sender, RoutedEventArgs args) => OpenSettings(OpenSettingsButton);
-
     private void EmptyPrimaryClicked(object sender, RoutedEventArgs args)
     {
         if (libraryEmpty?.Primary is { } primary && CanRun(primary.Id))
@@ -395,7 +379,7 @@ public sealed partial class PickerWindow : Window
     private void FocusPicker()
     {
         Control focus = EmptyPrimary.IsEnabled && LibraryScreen ? EmptyPrimary :
-            Search.IsEnabled ? Search : OpenSettingsButton;
+            Search.IsEnabled ? Search : ActionsButton;
         focus.Focus(FocusState.Programmatic);
     }
 
@@ -416,6 +400,7 @@ public sealed partial class PickerWindow : Window
         Results.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
         SearchArea.Visibility = CitationFooter.Visibility = LibraryScreen ? Visibility.Collapsed : Visibility.Visible;
         ShowStatusLine();
+        ShowPreviewStrip();
         if (empty is null)
             return;
         EmptyTitle.Text = empty.Title;
@@ -441,7 +426,9 @@ public sealed partial class PickerWindow : Window
         ToolTipService.SetToolTip(button, key is null ? null : $"{action.Label} ({key})");
     }
 
-    private void CopyClicked(object sender, RoutedEventArgs args) => SubmitCopy();
+    /// <summary>Alt with a click copies instead of pasting, as the button's tooltip says.</summary>
+    private void CopyClicked(object sender, RoutedEventArgs args) => SubmitCopy(copyOnly:
+        Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
 
     private long BeginInput()
     {
@@ -629,6 +616,7 @@ public sealed partial class PickerWindow : Window
         if (!hidden && input == inputRevision && active)
         {
             SetNoticeBar(delivered.Text, InfoBarSeverity.Success);
+            ClearReceiptLater(delivered.Text);
             Search.Focus(FocusState.Programmatic);
         }
     }
@@ -727,9 +715,6 @@ public sealed partial class PickerWindow : Window
                 CopyCitation.Content = deliver.Label;
                 AutomationProperties.SetHelpText(CopyCitation, deliver.Refusal?.Text ?? "");
                 SetLibraryEmpty(state.Screen.Empty);
-                Search.PlaceholderText = state.Screen.SearchPrompt ?? "";
-                CitationFooter.Visibility = state.Screen.ShowActionRow ? Visibility.Visible : Visibility.Collapsed;
-                CopyCitation.Visibility = state.Screen.EnterAction == PickerEnterAction.Deliver ? Visibility.Visible : Visibility.Collapsed;
                 ShowHighlightCard(state);
                 SetNotice(state.Screen.Notice, libraryRecovery, state.Screen.Empty?.Primary);
                 if (state.Screen.Empty is { } empty && LibraryScreen)
@@ -741,14 +726,16 @@ public sealed partial class PickerWindow : Window
                 }
 
                 preview = state.Screen.Action(PickerActionId.Copy).Enabled ? state.Screen.Preview : null;
-                CopyCitation.IsEnabled = preview is not null;
+                // With nothing to deliver there is no primary at all, never a disabled one.
+                CopyCitation.Visibility = preview is not null ? Visibility.Visible : Visibility.Collapsed;
+                ShowPreviewStrip();
             }
             finally
             {
                 applying = false;
             }
-            if (measuredChrome?.Text != appearance.TextScaleFactor)
-                dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, LearnChrome);
+            Expand(state);
+
         }
         AnnounceState(state, intent);
     }
@@ -773,18 +760,27 @@ public sealed partial class PickerWindow : Window
         bool count = Status.Text == shownState?.CountLabel;
         bool covered = CitationPreviewButton.Visibility == Visibility.Visible || EmptyLibrary.Visibility == Visibility.Visible;
         Status.Visibility = Status.Text.Length > 0 && !(count && covered) ? Visibility.Visible : Visibility.Collapsed;
+        ShowPreviewStrip();
     }
+
+    /// <summary>The strip shows while it has a citation or a status, and never over a library screen.</summary>
+    private void ShowPreviewStrip() => PreviewStrip.Visibility = !LibraryScreen &&
+        (CitationPreviewButton.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible)
+        ? Visibility.Visible : Visibility.Collapsed;
 
     private void InvalidatePreview()
     {
         preview = null;
         palette = null;
-        CopyCitation.IsEnabled = false;
         ClearCopyConfirmation();
     }
 
     private void SetNotice(PickerNotice? notice, PickerStatus? libraryRecovery = null, PickerAction? primary = null)
     {
+        // Standing state is not news: where you left off shows in the draft, and pasting being off in the
+        // primary's label and tooltip. A copy notice with a fix still shows, so the fix stays one click away.
+        if (notice is { Kind: PickerNoticeKind.ResumedDraft } or { Kind: PickerNoticeKind.Copy, Action: null })
+            notice = null;
         var previous = this.notice;
         this.notice = notice;
         if (notice is { Prompt: { } prompt } && reportedNotice != (notice.Opening, prompt))
@@ -796,7 +792,8 @@ public sealed partial class PickerWindow : Window
                 await client.ActAsync(new PickerIntentNoticeFeedback(NoticeFeedback.Shown, opening, prompt), closing.Token);
             });
         }
-        if (notice is { Kind: PickerNoticeKind.Remark } && previous != notice)
+        // A remark, and a removal's Undo, last 8 seconds.
+        if (notice is { Kind: PickerNoticeKind.Remark or PickerNoticeKind.Removal } && previous != notice)
         {
             var timer = dispatcher.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(8);
@@ -823,9 +820,24 @@ public sealed partial class PickerWindow : Window
             AutomationProperties.SetHelpText(action, subject ?? "");
         bool warning = notice?.Kind == PickerNoticeKind.Problem || (notice is null && libraryRecovery is not null);
         string? title = subject is not null && message?.Contains(subject, StringComparison.CurrentCulture) == false ? subject : null;
-        SetNoticeBar(message, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, action, title);
+        // A library screen's body owns its message; the bar would only repeat it.
+        SetNoticeBar(LibraryScreen ? null : message, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, action, title);
         NoticeBar.IsClosable = notice is { Dismissible: true }
             && (notice.Prompt is not null || notice.Kind == PickerNoticeKind.OnlineResult);
+    }
+
+    /// <summary>A copy's receipt, which names the paste key, stays 3 seconds.</summary>
+    private void ClearReceiptLater(string text)
+    {
+        var timer = dispatcher.CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(3);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            if (NoticeBar.Severity == InfoBarSeverity.Success && NoticeBar.Message == text)
+                SetNoticeBar(null);
+        };
+        timer.Start();
     }
 
     private void ClearCopyConfirmation()
@@ -903,6 +915,6 @@ public sealed partial class PickerWindow : Window
         ApplyScreenText();
         ShowSettingsReadProblem(Status.Text);
         if (active && settingsWindow is null)
-            OpenSettingsButton.Focus(FocusState.Programmatic);
+            ActionsButton.Focus(FocusState.Programmatic);
     }
 }

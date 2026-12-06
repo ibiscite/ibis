@@ -45,6 +45,7 @@ impl Process {
                 editor: None,
                 zotero: None,
                 previous_zotero: false,
+                app: None,
             },
         ))
     }
@@ -90,6 +91,7 @@ pub struct Stream {
     editor: Option<u64>,
     zotero: Option<ZoteroPresence>,
     previous_zotero: bool,
+    app: Option<crate::desktop_focus::App>,
 }
 
 pub enum Turn {
@@ -100,6 +102,8 @@ pub enum Turn {
         reload: bool,
         summoned: bool,
         paste_ready: bool,
+        /// The app the picker was summoned over, when Linux can name it.
+        app: Option<crate::desktop_focus::App>,
     },
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
@@ -180,9 +184,12 @@ impl Stream {
                 reload,
                 summoned,
                 paste_ready,
-            } => self
-                .open(editor, file, reload, summoned, paste_ready)
-                .map(|opened| Reply::Opened(Box::new(opened), None)),
+                app,
+            } => {
+                self.app = app;
+                self.open(editor, file, reload, summoned, paste_ready)
+                    .map(|opened| Reply::Opened(Box::new(opened), None))
+            }
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
                 .map(Box::new)
@@ -288,14 +295,17 @@ impl Stream {
         let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             editor,
             file,
-            app: None,
+            app: editor
+                .is_none()
+                .then(|| self.app.as_ref().map(|app| app.id.clone()))
+                .flatten(),
             identity: None,
             site: None,
             language: catalogue::language(),
             presentation: editor.is_none().then_some(PickerPresentation {
                 copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
                 paste_ready,
-                target_name: None,
+                target_name: self.app.as_ref().and_then(|app| app.name.clone()),
                 zotero_presence: self.zotero,
                 has_previous_zotero: self.previous_zotero,
             }),
@@ -427,7 +437,7 @@ mod tests {
             )
             .unwrap();
         let reply = serde_json::to_value(reply).unwrap();
-        assert_eq!(reply["notice"]["kind"], "problem");
+        assert_eq!(reply["screen"]["notice"]["kind"], "problem");
         let state: PickerState = serde_json::from_value(reply).unwrap();
 
         assert_eq!(
@@ -537,13 +547,14 @@ mod tests {
             .map(|row| row.title.as_str())
             .collect();
         assert!(titles.contains(&"Invented Lantern"), "{titles:?}");
-        assert_eq!(lantern.screen.preview.unwrap().text, "[@lantern]");
+        // Linux lists no apps yet, so the capture's unlisted app keeps documents.
+        assert_eq!(lantern.screen.preview.unwrap().text, "(Vale, 2026)");
         let (reply, id) = turn("picker-deliver", 0);
         let grant: PickerDeliverResult = decode(reply, id).unwrap();
-        assert_eq!(grant.text, "[@lantern; @bridge]");
+        assert_eq!(grant.text, "(Fen & Oro, 2024; Vale, 2026)");
         let (reply, id) = turn("picker-deliver", 1);
         let after: PickerState = decode(reply, id).unwrap();
-        assert_eq!(after.screen.preview.unwrap().text, "[@lantern]");
+        assert_eq!(after.screen.preview.unwrap().text, "(Vale, 2026)");
         for refused in [
             "settings-change.refused",
             "picker-deliver.refused",

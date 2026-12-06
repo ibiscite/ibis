@@ -219,13 +219,19 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert_eq!(settings.build_commit.as_deref(), ibis_engine::about::BUILD_COMMIT);
     let opened: PickerOpenResult = serde_json::from_value(reply("picker-open")).unwrap();
     assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready));
+    // An unlisted app takes keys, except on Linux, which lists no apps yet.
+    let (one, two) = if cfg!(target_os = "linux") {
+        ("(Vale, 2026)", "(Fen & Oro, 2024; Vale, 2026)")
+    } else {
+        ("[@lantern]", "[@lantern; @bridge]")
+    };
     let lantern = typed("picker-act");
-    assert_eq!(lantern.screen.preview.unwrap().text, "[@lantern]");
+    assert_eq!(lantern.screen.preview.unwrap().text, one);
     let both = typed("picker-act.type-more");
     assert_eq!(both.citation.len(), 2);
     assert_eq!(both.citation[0].row.title, "Invented Lantern");
     let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver")).unwrap();
-    assert_eq!(delivered.text, "[@lantern; @bridge]");
+    assert_eq!(delivered.text, two);
     assert_eq!(delivered.plan.action, DeliveryAction::Copy);
     // After the acknowledgement the citation is spent: the next search starts a new one.
     let after: PickerState = serde_json::from_value(turn("picker-deliver", 1)["result"].clone()).unwrap();

@@ -70,7 +70,7 @@ public sealed partial class SettingsWindow : Window
         {
             string title = Text(page.Title);
             // The page title stays above the scrolling rows, as Windows Settings pins it.
-            var content = new StackPanel { Padding = new Thickness(24, 0, 24, 24), Spacing = 4, MaxWidth = 1000 };
+            var content = new StackPanel { Padding = new Thickness(24, 0, 24, 24), Spacing = 4, MaxWidth = 608 };
             titles[page.Id] = title;
             foreach (var group in page.Groups)
             {
@@ -213,11 +213,18 @@ public sealed partial class SettingsWindow : Window
     {
         Navigation.Loaded -= SizeOnOpen;
         double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
-        // Wide enough that a row's help sits on one line beside its control, as in Windows Settings.
+        // 760 by 540, resizable down to 560 by 400.
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(980 * scale), work.Width),
-            Math.Min((int)Math.Ceiling(660 * scale), work.Height)));
+        AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(760 * scale), work.Width),
+            Math.Min((int)Math.Ceiling(540 * scale), work.Height)));
         var size = AppWindow.Size;
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            // The presenter's limits count the title bar and frame.
+            var client = AppWindow.ClientSize;
+            presenter.PreferredMinimumWidth = (int)Math.Ceiling(560 * scale) + size.Width - client.Width;
+            presenter.PreferredMinimumHeight = (int)Math.Ceiling(400 * scale) + size.Height - client.Height;
+        }
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
         FocusLayoutWhenNothingIs();

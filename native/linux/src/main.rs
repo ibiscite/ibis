@@ -7,8 +7,6 @@ mod fitted;
 mod format;
 mod icons;
 mod keys;
-#[allow(dead_code)]
-mod layout_tokens;
 mod portal;
 mod settings;
 mod shortcut;
@@ -41,6 +39,10 @@ use std::time::{Duration, Instant};
 
 fn word(id: &str) -> String {
     catalogue::text(id, None, &[]).unwrap_or_default()
+}
+
+fn word_with(id: &str, args: &[(&str, &str)]) -> String {
+    catalogue::text(id, None, args).unwrap_or_default()
 }
 
 fn application_id() -> &'static str {
@@ -323,33 +325,11 @@ impl PickerApplication {
                 {
                     let picker = &window.picker;
                     picker.enqueue(Input::RecordUse(Some(PickerActionId::Actions), false));
-                    picker.search.grab_focus();
-                    let intent = if picker.palette.borrow().is_some() {
-                        PickerIntent::ClosePalette
-                    } else {
-                        PickerIntent::OpenPalette
-                    };
-                    picker.enqueue(Input::Edit(intent));
+                    picker.menu.popup();
                 }
             }
         ));
         app.add_action(&actions);
-        let help = gio::SimpleAction::new("keyboard-help", None);
-        help.connect_activate(glib::clone!(
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                if let Some(window) = state
-                    .window
-                    .borrow()
-                    .as_ref()
-                    .filter(|window| window.window.is_active())
-                {
-                    window.picker.show_keyboard_help();
-                }
-            }
-        ));
-        app.add_action(&help);
     }
 
     fn start_shortcut(self: &Rc<Self>, app: &adw::Application, window: &impl IsA<gtk::Window>) {
@@ -719,8 +699,6 @@ struct Picker {
     /// The result count screen readers last heard.
     count_label: RefCell<Option<String>>,
     action_keys: RefCell<Vec<(PickerActionId, Vec<Binding>)>>,
-    keyboard_help: RefCell<Vec<ibis_core::contract::picker::PickerKey>>,
-    row_item_type: Cell<bool>,
     applying_query: Cell<bool>,
     practice: Cell<bool>,
     practice_action: RefCell<Option<(PickerActionId, bool)>>,
@@ -1012,7 +990,7 @@ impl Picker {
             } else {
                 "Ibis"
             })
-            .default_width(layout_tokens::PICKER_DESKTOP_WIDTH as i32)
+            .default_width(600)
             .content(&toast)
             .build();
         window.add_action(&start_over);
@@ -1039,8 +1017,6 @@ impl Picker {
             marked: RefCell::default(),
             count_label: RefCell::default(),
             action_keys: RefCell::default(),
-            keyboard_help: RefCell::default(),
-            row_item_type: Cell::default(),
             applying_query: Cell::default(),
             practice: Cell::default(),
             practice_action: RefCell::default(),
@@ -1112,6 +1088,7 @@ impl Picker {
                         reload: false,
                         summoned,
                         paste_ready: self.paste_ready(),
+                        app: self.delivery.focus.app(),
                     },
                     stream,
                 );
@@ -1226,9 +1203,13 @@ impl Picker {
             widget.add_controller(click);
         }
         let picker = Rc::downgrade(self);
-        self.format.connect_select(move |id| {
+        self.format.connect_select(move |choice| {
             if let Some(picker) = picker.upgrade() {
-                picker.enqueue(Input::UseFormat(id));
+                picker.enqueue(match choice {
+                    format::Choice::Once(Some(id)) => Input::UseFormat(id),
+                    format::Choice::Once(None) => Input::Edit(PickerIntent::UseFormat { id: None }),
+                    format::Choice::Remember(request) => Input::ChangeFormat(request),
+                });
             }
         });
         let picker = Rc::downgrade(self);
@@ -1516,10 +1497,6 @@ impl Picker {
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
         self.delivery.configured(state, &self.search.display());
         let saved = &state.preferences;
-        if self.row_item_type.replace(saved.row_item_type) != saved.row_item_type {
-            self.marked.borrow_mut().clear();
-            self.section_heads.borrow_mut().clear();
-        }
         self.apply_look(saved.appearance, saved.density, saved.text_size);
         if let Some(view) = self.settings.get() {
             view.saved(state);
@@ -1646,11 +1623,6 @@ impl Picker {
             self.search.grab_focus();
             return true;
         }
-        if self.palette.borrow().is_some() {
-            self.enqueue(Input::Edit(PickerIntent::ClosePalette));
-            self.search.grab_focus();
-            return true;
-        }
         if !self.practice.get() && !self.search.text().is_empty() {
             self.search.set_text("");
             self.search.grab_focus();
@@ -1749,6 +1721,7 @@ impl Picker {
                     reload: matches!(input, Input::Reload),
                     summoned: matches!(input, Input::Open(_)),
                     paste_ready: self.paste_ready(),
+                    app: self.delivery.focus.app(),
                 },
                 Input::ReadSettings => Turn::ReadSettings,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
@@ -2168,9 +2141,6 @@ impl Picker {
                         picker.enqueue(Input::ReadSettings);
                     }
                     picker.search.set_sensitive(true);
-                    if picker.row_item_type.replace(opened.row_item_type) != opened.row_item_type {
-                        picker.section_heads.borrow_mut().clear();
-                    }
                     picker.library_extensions.replace(opened.library_extensions);
                     picker.locators.replace(opened.locators);
                     picker.forms.replace(opened.forms);
@@ -2406,16 +2376,12 @@ impl Picker {
                 move || picker.queue_format_preview()
             ),
         );
-        self.format
-            .confirm(state.format.as_deref(), &state.screen, state.revision);
+        self.format.confirm(&state);
         self.revision.set(state.revision);
-        self.keyboard_help.replace(std::mem::take(&mut state.screen.keys));
-        self.search.set_placeholder_text(state.screen.search_prompt.as_deref());
         if self.format.preview_request().is_some() {
             self.queue_format_preview();
         }
-        self.start_over
-            .set_enabled(action(&state.screen, PickerActionId::StartOver).is_some_and(|action| action.enabled));
+        self.start_over.set_enabled(state.resumed.is_some());
         self.citation_decided.set(state.citation_decided);
         self.ordering.set(
             action(&state.screen, PickerActionId::KeepOrder)
@@ -2524,7 +2490,7 @@ impl Picker {
         self.offered_forms.replace(state.forms);
         let palette = state.palette.is_some();
         self.palette.replace(state.palette);
-        let notice = state.screen.notice.clone();
+        let notice = state.screen.notice.take();
         if let Some(notice) = &notice
             && let Some(prompt) = notice.prompt
             && self.search.is_mapped()
@@ -2569,7 +2535,6 @@ impl Picker {
                     palette,
                     mark.is_some(),
                     mark.and_then(|(_, note)| note.as_deref()),
-                    !palette && self.row_item_type.get(),
                 ));
             }
             self.rows.replace(rows);
@@ -2696,10 +2661,9 @@ impl Picker {
         let ticket = state.screen.preview.filter(|_| copy.is_some_and(|copy| copy.enabled));
         self.copy.set_sensitive(ticket.is_some());
         // Before any library, the empty list holds the choices; the bar has nothing to send.
-        let bar = !self.practice.get() && state.screen.show_action_row;
-        self.copy.set_visible(bar && ticket.is_some());
+        let bar = !self.practice.get() && !self.sample_button.is_visible();
+        self.copy.set_visible(bar);
         self.format.button.set_visible(bar);
-        self.menu.set_visible(bar);
         self.ticket.replace(ticket);
         self.stream.set(Some(stream));
         if let Some(effect) = state.palette_effect {
@@ -2860,30 +2824,6 @@ impl Picker {
         self.search.grab_focus();
     }
 
-    fn show_keyboard_help(&self) {
-        let text = self
-            .keyboard_help
-            .borrow()
-            .iter()
-            .map(|row| {
-                let keys = row
-                    .keys
-                    .iter()
-                    .map(|key| keys::shown(key))
-                    .collect::<Vec<_>>()
-                    .join(" / ");
-                format!("{}    {keys}", row.label)
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let dialog = adw::AlertDialog::new(Some(&word("picker-keyboard-help")), Some(&text));
-        dialog.add_response("close", &word("picker-native-close-window"));
-        dialog.set_close_response("close");
-        if let Some(window) = self.search.root().and_downcast::<gtk::Window>() {
-            dialog.present(Some(&window));
-        }
-    }
-
     /// Run one engine command chosen from Actions, as its key would.
     fn run_command(self: &Rc<Self>, command: PickerActionId) {
         use PickerActionId::*;
@@ -2891,7 +2831,6 @@ impl Picker {
             _ if PickerActionId::ONLINE.contains(&command) => self.enqueue(Input::Online(command)),
             Page | Toggle | Undo | Redo | KeepOrder | StartOver => self.enqueue(Input::Command(command)),
             Peek => self.toggle_peek(),
-            KeyboardHelp => self.show_keyboard_help(),
             Format => self.format.button.popup(),
             ClearSearch => self.search.set_text(""),
             ChooseLibrary => self.open_chooser(false),
@@ -3029,7 +2968,7 @@ impl Picker {
             window.add_css_class(class);
         }
         // The window grows with its text, as the Mac's grid scales.
-        let width = (f64::from(layout_tokens::PICKER_DESKTOP_WIDTH) * scale) as i32;
+        let width = (600.0 * scale) as i32;
         if window.default_width() != width {
             window.set_default_size(width, -1);
         }
@@ -3433,7 +3372,7 @@ fn section_header(kind: PickerSectionKind, palette: bool) -> gtk::Label {
         .build()
 }
 
-fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>, show_kind: bool) -> gtk::ListBoxRow {
+fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
     let byline = if palette && Binding::parse(byline).is_some() {
         keys::shown(byline)
@@ -3514,20 +3453,6 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>, show_kind
         .margin_end(12)
         .build();
     let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    if show_kind {
-        use ibis_core::contract::picker::PickerRowKind::*;
-        let icon = match row.kind {
-            Web => "web-browser-symbolic",
-            Book | Chapter => "help-contents-symbolic",
-            _ => "x-office-document-symbolic",
-        };
-        heading.append(
-            &gtk::Image::builder()
-                .icon_name(icon)
-                .tooltip_text(&row.kind_label)
-                .build(),
-        );
-    }
     title.set_hexpand(true);
     heading.append(&title);
     let cited = word("picker-native-cited");
@@ -3686,7 +3611,6 @@ fn runs_from_menu(command: PickerActionId) -> bool {
                 | LargerText
                 | SmallerText
                 | ResetTextSize
-                | KeyboardHelp
         )
 }
 
@@ -4011,7 +3935,7 @@ mod tests {
     fn row_ellipsizes_a_long_literal_date_but_keeps_the_full_label_and_tooltip() {
         let literal_date = "The first week of spring in the year the imaginary city opened its lantern gardens";
         let reference = invented_row(literal_date);
-        let row = make_row(&reference, false, false, None, false);
+        let row = make_row(&reference, false, false, None);
         let date = row
             .child()
             .unwrap()
@@ -4047,7 +3971,7 @@ mod tests {
             ("Choose a library first.", "Choose a library first."),
         ] {
             command.bylines = vec![binding.into()];
-            let row = make_row(&command, true, false, None, false);
+            let row = make_row(&command, true, false, None);
             let byline = row
                 .child()
                 .unwrap()

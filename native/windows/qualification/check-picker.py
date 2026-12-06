@@ -18,12 +18,10 @@ ROOT = Path(__file__).resolve().parents[3]
 # The picker's keyboard order by AutomationId (the XAML x:Name). Tab walks it
 # from search round to search again; Shift+Tab from search goes to the
 # citation preview and walks back from there.
-TAB_ORDER = (("Search", "the search field"),
-             ("ScreenSearchButton", "the Search from screen button"),
-             ("OpenSettingsButton", "the Settings button"),
-             ("Results", "the highlighted result"), ("FormatChooser", "the Format button"),
+TAB_ORDER = (("Search", "the search field"), ("Results", "the highlighted result"),
              ("CitationPreviewButton", "the citation preview button"),
-             ("CopyCitation", "the Copy Citation button"), ("ActionsButton", "the Actions button"))
+             ("FormatChooser", "the Format button"), ("ActionsButton", "the Actions button"),
+             ("CopyCitation", "the Copy Citation button"))
 TAB, SHIFT, CTRL, ENTER, ESCAPE, BACKSPACE = 0x09, 0x10, 0x11, 0x0D, 0x1B, 0x08
 TITLES = ("A Gazetteer of Invented Harbours", "Lanterns at the Edge of Maps")
 

@@ -7,22 +7,25 @@ namespace IbisPicker;
 
 // Text size and row density, as the Mac draws them: the whole picker grows or
 // shrinks with the text, window included, and density sets the rows' height.
-// The window holds whole rows and keeps one size while it is open, so nothing
-// moves as results change or the highlight moves.
+// The frame is 680 wide and takes two heights: 232 for a fresh, empty open and
+// 400 once results or a draft appear. It holds that height through typing, no
+// matches, notices and menus, and only Start Over or a fresh open returns it to
+// 232. Larger Picker, from Actions, makes it 760 by 600.
 public sealed partial class PickerWindow
 {
-    // The results band holds this many rows under one heading, like the Mac's eight under two.
-    private const int BandRows = 7;
-    // A row's two lines, a heading's caption and the search box are the parts that grow with Windows' text size.
-    private const double RowLines = 36;
+    // A group heading's caption grows with Windows' text size.
     private const double HeadingLine = 16;
-    // Padding, the search box, the spacing between bands and the footer's two-line citation.
-    private const double Chrome = 92;
-    private const double ChromeText = 56;
+    private const double FrameWidth = 680, LargerWidth = 760;
+    private const double EmptyHeight = 232, FullHeight = 400, LargerHeight = 600;
+    // The usable display's margin on every side.
+    private const double DisplayMargin = 16;
 
     private TextSize textSize = TextSize.Default;
     private Density density = Density.Compact;
     private int sizeStep;
+    // Results or a draft have shown since the fresh open.
+    private bool expanded;
+    private bool largerPicker;
 
     /// <summary>The Mac's text factors: everything in the picker, and the picker itself, scales by it.</summary>
     private double Zoom => textSize switch
@@ -32,50 +35,52 @@ public sealed partial class PickerWindow
         _ => 1,
     };
 
-    /// <summary>Compact rows are the Mac's 44 points, comfortable ones 52.</summary>
-    private double RowHeight(double text) => (density == Density.Compact ? 8 : 16) + RowLines * text;
+    /// <summary>Compact rows are 44 tall and comfortable ones 52, at the default text size.</summary>
+    private double RowHeight(double text) => (density == Density.Compact ? 8 : 16) + 36 * text;
 
     private static double HeadingHeight(double text) => 12 + HeadingLine * text;
 
-    /// <summary>The footer's band: two lines of the citation in its button.</summary>
-    private static double FooterHeight(double text) => 8 + 40 * text;
-
-    // The chrome as laid out, once seen: everything but the results band, for this text scale.
-    private (double Text, double Height)? measuredChrome;
-
-    /// <summary>The client height at text size 1: the chrome and a band of whole rows.</summary>
-    private double ClientHeight(double text) =>
-        (measuredChrome is { } seen && seen.Text == text ? seen.Height : Chrome + ChromeText * text) +
-        BandRows * RowHeight(text) + HeadingHeight(text);
-
-    /// <summary>
-    /// Once the picker has laid out with nothing optional showing, learn its chrome, and refit if the
-    /// estimate left part of a row. Later notices and hints take their room from the results, as on the Mac.
-    /// </summary>
-    private void LearnChrome()
+    /// <summary>The frame at text size 1. Windows' larger text adds room for the bands that hold text.</summary>
+    private (double Width, double Height) FrameSize(double text)
     {
-        double text = appearance.TextScaleFactor;
-        if (measuredChrome is { } seen && seen.Text == text || !AppWindow.IsVisible || Layout.ActualHeight <= 0 ||
-            Results.Visibility != Visibility.Visible || HighlightCard.Visibility == Visibility.Visible ||
-            NoticeBar.Visibility == Visibility.Visible || ReadsAs.Visibility == Visibility.Visible)
-            return;
-        double band = Results.ActualHeight;
-        if (band <= 0)
-            return;
-        measuredChrome = (text, Layout.ActualHeight - band);
-        if (Math.Abs(band - (BandRows * RowHeight(text) + HeadingHeight(text))) >= 1)
-            Resize();
+        double grow = 160 * (text - 1);
+        return largerPicker ? (LargerWidth, LargerHeight + grow) : (FrameWidth, (expanded ? FullHeight : EmptyHeight) + grow);
     }
 
-    private static double MinimumHeight(double text) => 284 + 144 * (text - 1);
+    /// <summary>Results or a draft have appeared: take the full height and hold it until Start Over.</summary>
+    private void Expand(PickerState state)
+    {
+        if (expanded || !(state.Query.Length > 0 || state.Screen.Sections.Any(section => section.Rows.Length > 0) ||
+            state.Citation.Any(entry => entry.Added)))
+            return;
+        expanded = true;
+        Resize();
+    }
 
+    /// <summary>Start Over and a fresh open: back to the empty height.</summary>
+    private void Collapse()
+    {
+        if (!expanded)
+            return;
+        expanded = false;
+        Resize();
+    }
+
+    private void ToggleLargerPicker()
+    {
+        largerPicker = !largerPicker;
+        Resize();
+    }
     private void ConfigureLook()
     {
         Scaler.SizeChanged += (_, args) => FitLayout(args.NewSize.Width, args.NewSize.Height);
         Results.ContainerContentChanging += (_, args) =>
         {
             if (args.ItemContainer is ListViewItem container)
+            {
                 ShowDensity(container);
+                TrackRowHover(container);
+            }
         };
         Results.ChoosingGroupHeaderContainer += (_, args) =>
         {
@@ -117,28 +122,43 @@ public sealed partial class PickerWindow
 
     private double DisplayScale => Math.Max(1, GetDpiForWindow(Handle) / 96.0);
 
-    /// <summary>The window's size for whole rows at this density and text size; it keeps its centre and top.</summary>
+    /// <summary>
+    /// The frame for this step, text size and display, fitted to the usable display less its margin; the list
+    /// gives way first. It keeps its top and horizontal centre, so it never drifts or re-centres vertically.
+    /// </summary>
     private void Resize()
     {
         double scale = DisplayScale;
         double text = appearance.TextScaleFactor;
-        // The footer is one band tall enough for a two-line citation, whether one shows or not.
-        FooterRow.MinHeight = FooterHeight(text);
-        ApplySizeLimits(scale, text);
+        var (width, height) = FrameSize(text);
+        var work = WorkArea();
+        int margin = Pixels(DisplayMargin, scale);
+        var size = new SizeInt32(
+            Math.Min(Pixels(width * Zoom, scale), work.Width - 2 * margin),
+            Math.Min(Pixels(height * Zoom, scale), work.Height - 2 * margin));
         var before = AppWindow.Position;
         var old = AppWindow.Size;
-        var size = new SizeInt32(Pixels(LayoutTokens.PickerDesktopWidth * Zoom, scale), Pixels(ClientHeight(text) * Zoom, scale));
         if (AppWindow.ClientSize.Width != size.Width || AppWindow.ClientSize.Height != size.Height)
             AppWindow.ResizeClient(size);
         var now = AppWindow.Size;
         if (AppWindow.IsVisible && (old.Width != now.Width || old.Height != now.Height))
-            AppWindow.Move(new PointInt32(before.X + (old.Width - now.Width) / 2, before.Y));
+        {
+            // Keep the top, unless the taller frame would run past the display's foot.
+            int y = Math.Max(work.Y + margin, Math.Min(before.Y, work.Y + work.Height - margin - now.Height));
+            AppWindow.Move(new PointInt32(before.X + (old.Width - now.Width) / 2, y));
+        }
         var client = AppWindow.ClientSize;
         FitLayout(client.Width / scale, client.Height / scale);
         if (peekItem is not null)
             UpdatePeek();
     }
 
+    /// <summary>The usable area of the display the picker is on.</summary>
+    private RectInt32 WorkArea()
+    {
+        var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest);
+        return area.WorkArea;
+    }
     /// <summary>Ctrl+= and Ctrl+- step through the sizes Settings lists; Ctrl+0 goes back to the default.</summary>
     private void ChangeTextSize(PickerActionId id)
     {

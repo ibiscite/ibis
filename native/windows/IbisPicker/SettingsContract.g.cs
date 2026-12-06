@@ -1134,6 +1134,12 @@ internal static partial class SettingsDeclaration {
             ["aboutFree"] = "Free software under the AGPL 3.0",
             ["aboutVersion"] = "Version {IBIS_VALUE}",
             ["whatsNew"] = "What’s New",
+            ["add"] = "Add to Citation",
+            ["copyInstead"] = "Copy instead",
+            ["largerPicker"] = "Larger Picker",
+            ["search"] = "Search references",
+            ["searchFormats"] = "Search formats",
+            ["noFormats"] = "No matching formats",
         },
     };
 }

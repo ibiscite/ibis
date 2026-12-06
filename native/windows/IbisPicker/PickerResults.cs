@@ -8,7 +8,7 @@ using Windows.Foundation;
 
 namespace IbisPicker;
 
-public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null, string? note = null, bool showKind = false) : INotifyPropertyChanged
+public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null, string? note = null) : INotifyPropertyChanged
 {
     public PickerRow Row { get; } = row;
 
@@ -26,15 +26,14 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     public Visibility BylineVisibility => Bylines.Any(byline => !string.IsNullOrWhiteSpace(byline)) || Reasons.Length > 0
         ? Visibility.Visible : Visibility.Collapsed;
     internal string? Note { get; } = note;
-    public Visibility KindVisibility => showKind ? Visibility.Visible : Visibility.Collapsed;
-    public string KindGlyph => Row.Kind switch
-    {
-        PickerRowKind.Book or PickerRowKind.Chapter => "\uE736",
-        PickerRowKind.Web => "\uE774",
-        _ => "\uE8A5",
-    };
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
+    /// <summary>The active row's accent pill, drawn over the Fluent selection fill.</summary>
+    public Visibility ActiveVisibility { get; private set; } = Visibility.Collapsed;
+    /// <summary>A reference row can be added or removed with the mouse; a command row cannot.</summary>
+    internal bool Toggles { get; } = commands is null;
+    public string ToggleLabel => SettingsDeclaration.Text(AddedVisibility == Visibility.Visible ? "remove" : "add");
+    public string ToggleGlyph => AddedVisibility == Visibility.Visible ? "" : "";
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void MarkAdded(bool added)
@@ -43,7 +42,22 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         if (AddedVisibility == visibility)
             return;
         AddedVisibility = visibility;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AddedVisibility)));
+        Changed(nameof(AddedVisibility), nameof(ToggleLabel), nameof(ToggleGlyph));
+    }
+
+    internal void MarkActive(bool active)
+    {
+        var visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        if (ActiveVisibility == visibility)
+            return;
+        ActiveVisibility = visibility;
+        Changed(nameof(ActiveVisibility));
+    }
+
+    private void Changed(params string[] names)
+    {
+        foreach (string name in names)
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
     internal bool Matches(PickerRow next, string? nextNote) => Row.Id == next.Id && Row.Title == next.Title &&
@@ -98,6 +112,7 @@ public sealed partial class RowByline : Panel
         TextTrimming = TextTrimming.CharacterEllipsis,
         FontStyle = italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
         Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+        FontSize = 13,
     };
 
     private static void Changed(DependencyObject owner, DependencyPropertyChangedEventArgs args)
@@ -152,8 +167,8 @@ public sealed partial class RowByline : Panel
 }
 
 public sealed class PickerResultGroup(PickerSection section, PickerAction[]? commands = null,
-    IReadOnlyDictionary<ItemRef, string>? notes = null, bool showKind = false)
-    : List<PickerResult>(section.Rows.Select(row => new PickerResult(row, commands, notes?.GetValueOrDefault(row.Id), showKind)))
+    IReadOnlyDictionary<ItemRef, string>? notes = null)
+    : List<PickerResult>(section.Rows.Select(row => new PickerResult(row, commands, notes?.GetValueOrDefault(row.Id))))
 {
     private PickerSectionKind Kind { get; } = section.Kind;
 
@@ -180,7 +195,7 @@ public sealed partial class PickerWindow
 {
     private readonly CollectionViewSource resultsView = new() { IsSourceGrouped = true };
     private PickerResultGroup[] resultGroups = [];
-    private bool showingCommands, showingKinds;
+    private bool showingCommands;
     // The Zotero highlight card shows until the person types, as on the Mac.
     private bool highlightCardHidden;
     private PickerPresentation? lastPresentation;
@@ -192,14 +207,12 @@ public sealed partial class PickerWindow
         var commands = state.Palette is null ? null : state.Screen.Actions;
         var notes = state.Citation.Where(entry => entry.Note is not null)
             .GroupBy(entry => entry.Row.Id).ToDictionary(group => group.Key, group => group.First().Note!);
-        bool showKinds = commands is null && (savedSettings?.Preferences.RowItemType ?? catalog?.RowItemType ?? false);
-        bool changed = showingKinds != showKinds || resultGroups.Length != state.Screen.Sections.Length || showingCommands != (commands is not null) ||
+        bool changed = resultGroups.Length != state.Screen.Sections.Length || showingCommands != (commands is not null) ||
             resultGroups.Where((group, index) => !group.Matches(state.Screen.Sections[index], notes)).Any();
         if (changed)
         {
             showingCommands = commands is not null;
-            showingKinds = showKinds;
-            resultGroups = state.Screen.Sections.Select(section => new PickerResultGroup(section, commands, notes, showKinds)).ToArray();
+            resultGroups = state.Screen.Sections.Select(section => new PickerResultGroup(section, commands, notes)).ToArray();
             resultsView.Source = resultGroups;
             Results.ItemsSource = resultsView.View;
         }
@@ -209,6 +222,7 @@ public sealed partial class PickerWindow
         foreach (var row in resultGroups.SelectMany(group => group))
         {
             row.MarkAdded(added.Contains(row.Row.Id));
+            row.MarkActive(row.Row.Id == state.Highlight);
             if (row.Row.Id == state.Highlight)
                 selected = row;
         }
@@ -270,6 +284,60 @@ public sealed partial class PickerWindow
             : Task.CompletedTask);
     }
 
+    /// <summary>
+    /// Alt+1 to 9: highlight that visible row and deliver it, as the Mac's Command+number does. Rows count
+    /// from the top of the list as it is scrolled.
+    /// </summary>
+    private bool QuickPick(int number)
+    {
+        if (!Search.IsEnabled || palette is not null || Practicing || Results.Visibility != Visibility.Visible ||
+            Results.ItemsPanelRoot is not { } panel)
+            return false;
+        var visible = panel.Children.OfType<ListViewItem>()
+            .Select(item => (Item: item, Top: item.TransformToVisual(Results).TransformPoint(default).Y))
+            .Where(row => row.Top >= -1 && row.Top + row.Item.ActualHeight <= Results.ActualHeight + 1 &&
+                row.Item.Content is PickerResult { Toggles: true })
+            .OrderBy(row => row.Top).Select(row => (PickerResult)row.Item.Content).ToList();
+        if (number > visible.Count)
+            return false;
+        var chosen = visible[number - 1].Row.Id;
+        if (shownState?.Highlight != chosen)
+            SubmitAct(new PickerIntentHighlight(chosen));
+        long input = inputRevision;
+        long source = libraryRevision;
+        Enqueue(engine => Copy(engine, source, input, copyOnly: false, waiting: true, chosen, shownState?.Screen.DeliveryPlan));
+        return true;
+    }
+    /// <summary>A row's Add or Remove target, at the trailing edge, for the mouse; search keeps the keyboard.</summary>
+    private void RowToggleClicked(object sender, RoutedEventArgs args)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not PickerResult { Toggles: true } result || !Search.IsEnabled)
+            return;
+        SubmitAct(new PickerIntentToggle(result.Row.Id));
+        Search.Focus(FocusState.Programmatic);
+    }
+
+    private readonly HashSet<ListViewItem> hoverRows = [];
+
+    /// <summary>The target shows while the pointer is over the row or the row has focus.</summary>
+    private void TrackRowHover(ListViewItem container)
+    {
+        if (!hoverRows.Add(container))
+            return;
+        bool over = false;
+        void Show()
+        {
+            var target = (container.ContentTemplateRoot as FrameworkElement)?.FindName("RowToggle") as UIElement;
+            if (target is not null)
+                target.Opacity = (over || container.FocusState != FocusState.Unfocused) &&
+                    container.Content is PickerResult { Toggles: true } ? 1 : 0;
+        }
+        container.PointerEntered += (_, _) => { over = true; Show(); };
+        container.PointerExited += (_, _) => { over = false; Show(); };
+        container.PointerCanceled += (_, _) => { over = false; Show(); };
+        container.GotFocus += (_, _) => Show();
+        container.LostFocus += (_, _) => Show();
+    }
     private void HighlightCiteClicked(object sender, RoutedEventArgs args)
     {
         if (shownState?.ZoteroHighlight is null || !Search.IsEnabled)

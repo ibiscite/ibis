@@ -122,12 +122,10 @@ public sealed partial class PickerWindow
             AutomationProperties.SetName(CitationPreviewButton, citation);
 
         string confirm = SettingsDeclaration.Text(result.Completed is null ? "practiceConfirm" : "ownLibrary");
-        CitationFooter.Visibility = Visibility.Visible;
-        CopyCitation.Visibility = Visibility.Visible;
         CopyCitation.Content = confirm;
         AutomationProperties.SetName(CopyCitation, confirm);
         ToolTipService.SetToolTip(CopyCitation, $"{confirm} (Enter)");
-        CopyCitation.IsEnabled = result.Preview is not null;
+        CopyCitation.Visibility = result.Preview is not null ? Visibility.Visible : Visibility.Collapsed;
         if (result.Completed is not null)
             SetStatus(SettingsDeclaration.Text("practiceResult"));
         else

@@ -1,20 +1,77 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 
 namespace IbisPicker;
 
+// The format popover: anchored to Format, opening upward, searchable. The suggested and current formats come
+// first, then the grouped catalogue. One "Remember for this app" choice at the top decides whether a pick is
+// remembered; otherwise it applies to this citation. Highlighting a style previews how it writes this citation.
 public sealed partial class PickerWindow
 {
     private bool changingFormat;
-    // The menu's first row shows how the highlighted style writes this citation.
-    private MenuFlyoutItem? formatPreview;
+    private readonly Flyout formatFlyout = new()
+    {
+        Placement = FlyoutPlacementMode.TopEdgeAlignedLeft,
+        ShouldConstrainToRootBounds = true,
+    };
+    private readonly TextBox formatSearch = new() { IsSpellCheckEnabled = false, IsTextPredictionEnabled = false };
+    private readonly CheckBox formatRemember = new() { MinWidth = 0 };
+    private readonly ListView formatList = new() { SelectionMode = ListViewSelectionMode.Single, Padding = new Thickness(0) };
+    private readonly TextBlock formatPreview = new()
+    {
+        MaxLines = 3,
+        TextWrapping = TextWrapping.Wrap,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        IsTextSelectionEnabled = true,
+    };
+    private readonly StackPanel formatMore = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private string? previewedFormat;
 
     private void ConfigureFormats()
     {
-        TrackFlyout(FormatMenu);
-        FormatMenu.Opening += (_, _) => BuildFormatMenu();
+        formatPreview.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        AutomationProperties.SetLiveSetting(formatPreview, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        var content = new Grid { RowSpacing = 8, Width = 320 };
+        for (int row = 0; row < 5; row++)
+            content.RowDefinitions.Add(new RowDefinition { Height = row == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+        Grid.SetRow(formatRemember, 1);
+        Grid.SetRow(formatList, 2);
+        Grid.SetRow(formatPreview, 3);
+        Grid.SetRow(formatMore, 4);
+        content.Children.Add(formatSearch);
+        content.Children.Add(formatRemember);
+        content.Children.Add(formatList);
+        content.Children.Add(formatPreview);
+        content.Children.Add(formatMore);
+        formatFlyout.Content = content;
+        formatFlyout.FlyoutPresenterStyle = new Style(typeof(FlyoutPresenter))
+        {
+            Setters = { new Setter(FrameworkElement.MaxWidthProperty, 360), new Setter(Control.PaddingProperty, new Thickness(12)) },
+        };
+        FormatChooser.Flyout = formatFlyout;
+        TrackFlyout(formatFlyout);
+        formatFlyout.Opening += (_, _) => BuildFormatMenu();
+        formatFlyout.Opened += (_, _) => formatSearch.Focus(FocusState.Programmatic);
+        formatSearch.TextChanged += (_, _) => FillFormats();
+        formatSearch.KeyDown += FormatSearchKey;
+        formatList.SelectionChanged += (_, _) =>
+        {
+            if (formatList.SelectedItem is ListViewItem { Tag: PickerFormat format })
+                PreviewFormat(format.Id);
+        };
+        formatList.IsItemClickEnabled = true;
+        formatList.ItemClick += (_, args) =>
+        {
+            // An item that is its own container reports either itself or its content.
+            var clicked = formatList.Items.OfType<ListViewItem>()
+                .FirstOrDefault(item => ReferenceEquals(item, args.ClickedItem) || ReferenceEquals(item.Content, args.ClickedItem));
+            if (clicked?.Tag is PickerFormat format)
+                PickFormat(format);
+        };
     }
 
     private void ShowFormat(PickerState state)
@@ -29,109 +86,174 @@ public sealed partial class PickerWindow
 
     private void BuildFormatMenu()
     {
-        var items = FormatMenu.Items;
-        items.Clear();
-        if (shownState is not { FormatScope: { } scope, FormatChoices: { } ranked } state || catalog is not { } choices)
+        previewedFormat = null;
+        formatSearch.Text = "";
+        formatSearch.PlaceholderText = SettingsDeclaration.Text("searchFormats");
+        AutomationProperties.SetName(formatSearch, formatSearch.PlaceholderText);
+        formatPreview.Text = "";
+        formatPreview.Visibility = Visibility.Collapsed;
+        formatMore.Children.Clear();
+        if (shownState is not { FormatScope: { } scope } state || catalog is null)
             return;
 
-        previewedFormat = null;
+        // Never taller than the picker: the popover keeps clear of the action row it opens from.
+        double room = Layout.ActualHeight - CitationFooter.ActualHeight - 16;
+        ((Grid)formatFlyout.Content).MaxHeight = Math.Max(160, Math.Min(320, room - 24));
+
+        // One choice decides whether a pick is remembered; it starts off, so a pick applies to this citation.
+        bool canRemember = scope.Project is null && state.Screen.FormatOwner is not null;
+        formatRemember.Visibility = canRemember ? Visibility.Visible : Visibility.Collapsed;
+        formatRemember.IsChecked = false;
+        if (state.Screen.FormatOwner is { } owner)
+            formatRemember.Content = SettingsDeclaration.Text("formatRememberFor", owner);
+
+        // The rest of the old menu stays one click away: why this format, the usual one, and forgetting.
         if (CanRun(PickerActionId.WhyFormat))
-            items.Add(MenuItem(state.Screen.Action(PickerActionId.WhyFormat).Label, ExplainFormat));
-        formatPreview = new MenuFlyoutItem { Text = SettingsDeclaration.Text("formatPreview"), IsEnabled = false };
-        AutomationProperties.SetLiveSetting(formatPreview, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-        items.Add(formatPreview);
-        items.Add(new MenuFlyoutSeparator());
-        if (state.Screen.FormatContext is { } context)
-            items.Add(MenuHeading(context));
+            formatMore.Children.Add(MoreButton(state.Screen.Action(PickerActionId.WhyFormat).Label, ExplainFormat));
         if (state.FormatHeld)
         {
-            string usual = choices.Formats.FirstOrDefault(format => format.Id == scope.Format)?.Name ?? SettingsDeclaration.Text("formatDefault");
-            items.Add(MenuItem(SettingsDeclaration.Text("formatLibraryUsual", usual), () => SubmitAct(new PickerIntentUseFormat())));
+            string usual = catalog.Formats.FirstOrDefault(format => format.Id == scope.Format)?.Name ?? SettingsDeclaration.Text("formatDefault");
+            formatMore.Children.Add(MoreButton(SettingsDeclaration.Text("formatLibraryUsual", usual), () => SubmitAct(new PickerIntentUseFormat())));
         }
         if (state.Screen.RememberedFormatOwner is { } remembered)
-        {
-            var forget = MenuItem(SettingsDeclaration.Text("formatForget", remembered),
-                () => ChangeSavedFormat(new PickerChangeFormatRequestForget(scope)));
-            if (choices.Formats.FirstOrDefault(format => format.Id == scope.UsualFormat) is { } usual)
-                ToolTipService.SetToolTip(forget, SettingsDeclaration.Text("formatLibraryUsual", usual.Name));
-            items.Add(forget);
-        }
-
-        string onceLabel = SettingsDeclaration.Text("formatForOne");
-        if (scope.Project is null && state.Screen.FormatOwner is { } owner)
-        {
-            var once = new MenuFlyoutSubItem { Text = onceLabel };
-            AddFormatChoices(once.Items, choices.Formats, ranked, state, remembering: false);
-            items.Add(once);
-            items.Add(new MenuFlyoutSeparator());
-            items.Add(MenuHeading(SettingsDeclaration.Text("formatRememberFor", owner)));
-            AddFormatChoices(items, choices.Formats, ranked, state, remembering: true);
-        }
-        else
-        {
-            if (items.Count > 0)
-                items.Add(new MenuFlyoutSeparator());
-            items.Add(MenuHeading(onceLabel));
-            AddFormatChoices(items, choices.Formats, ranked, state, remembering: false);
-        }
+            formatMore.Children.Add(MoreButton(SettingsDeclaration.Text("formatForget", remembered),
+                () => ChangeSavedFormat(new PickerChangeFormatRequestForget(scope))));
+        formatMore.Visibility = formatMore.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        FillFormats();
     }
 
-    private void AddFormatChoices(IList<MenuFlyoutItemBase> items, PickerFormat[] choices, PickerFormatChoices ranked,
-        PickerState state, bool remembering)
+    private HyperlinkButton MoreButton(string label, System.Action run)
     {
-        if (choices.FirstOrDefault(choice => choice.Id == ranked.Suggested) is { } suggested)
+        var button = new HyperlinkButton { Content = label, Padding = new Thickness(4, 2, 4, 2), FontSize = 12 };
+        button.Click += (_, _) =>
         {
-            items.Add(MenuHeading(ranked.SuggestedLabel));
-            items.Add(FormatOption(suggested, state, remembering));
-        }
-        if (ranked.Recent.Length > 0)
-        {
-            items.Add(MenuHeading(ranked.RecentLabel));
-            foreach (var id in ranked.Recent)
-                if (choices.FirstOrDefault(choice => choice.Id == id) is { } recent)
-                    items.Add(FormatOption(recent, state, remembering));
-        }
-        var more = new MenuFlyoutSubItem { Text = ranked.MoreLabel };
-        string? group = null;
-        foreach (var choice in choices)
-        {
-            if (choice.Group != group)
-            {
-                group = choice.Group;
-                more.Items.Add(MenuHeading(group));
-            }
-            more.Items.Add(FormatOption(choice, state, remembering));
-        }
-        items.Add(more);
-    }
-
-    private RadioMenuFlyoutItem FormatOption(PickerFormat choice, PickerState state, bool remembering)
-    {
-        bool remember = remembering && !choice.OnceOnly;
-        var item = new RadioMenuFlyoutItem
-        {
-            Text = choice.Name,
-            GroupName = remember ? "RememberedFormats" : "OneCitationFormats",
-            IsChecked = choice.Id == state.Format && (remember ? !state.FormatHeld : state.FormatHeld || state.Screen.FormatOwner is null),
+            formatFlyout.Hide();
+            dispatcher.TryEnqueue(() => run());
         };
-        item.PointerEntered += (_, _) => PreviewFormat(choice.Id);
-        item.GotFocus += (_, _) => PreviewFormat(choice.Id);
-        RunAfterMenu(item, () =>
+        return button;
+    }
+
+    /// <summary>The suggested and current formats, then the catalogue in its groups, filtered by the search.</summary>
+    private void FillFormats()
+    {
+        formatList.Items.Clear();
+        if (shownState is not { FormatScope: { } scope } state || catalog is not { } choices)
+            return;
+        string query = formatSearch.Text.Trim();
+        bool Matches(PickerFormat format) => query.Length == 0 ||
+            format.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+            format.Group.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+        var shown = choices.Formats.Where(Matches).ToArray();
+        string[] first = new[] { state.Format, scope.UsualFormat, scope.Format }
+            .Where(id => id is not null).Distinct().Cast<string>().ToArray();
+        var top = first.Select(id => shown.FirstOrDefault(format => format.Id == id)).OfType<PickerFormat>().ToArray();
+        foreach (var format in top)
+            formatList.Items.Add(FormatItem(format, state));
+        string? group = null;
+        foreach (var format in shown.Where(format => !top.Contains(format)))
+        {
+            if (format.Group != group)
+            {
+                group = format.Group;
+                formatList.Items.Add(FormatHeading(group));
+            }
+            formatList.Items.Add(FormatItem(format, state));
+        }
+        if (formatList.Items.Count == 0)
+            formatList.Items.Add(FormatHeading(SettingsDeclaration.Text("noFormats")));
+        MoveFormat(0);
+    }
+
+    private static ListViewItem FormatHeading(string label)
+    {
+        var heading = new ListViewItem
+        {
+            Content = new TextBlock
+            {
+                Text = label,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            },
+            IsHitTestVisible = false,
+            IsTabStop = false,
+            MinHeight = 28,
+            Padding = new Thickness(12, 8, 12, 2),
+        };
+        AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
+        return heading;
+    }
+
+    private ListViewItem FormatItem(PickerFormat format, PickerState state)
+    {
+        bool current = format.Id == state.Format;
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.Children.Add(new TextBlock { Text = format.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+        if (current)
+        {
+            var check = new FontIcon { Glyph = "", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(check, 1);
+            row.Children.Add(check);
+        }
+        var item = new FormatRow(() => PickFormat(format)) { Content = row, Tag = format, MinHeight = 36, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(item, format.Name);
+        if (current)
+            AutomationProperties.SetItemStatus(item, SettingsDeclaration.Text("cited"));
+        return item;
+    }
+
+    private void FormatSearchKey(object sender, KeyRoutedEventArgs args)
+    {
+        switch (args.Key)
+        {
+            case VirtualKey.Down:
+                MoveFormat(+1);
+                break;
+            case VirtualKey.Up:
+                MoveFormat(-1);
+                break;
+            case VirtualKey.Enter when formatList.SelectedItem is ListViewItem { Tag: PickerFormat format }:
+                PickFormat(format);
+                break;
+            default:
+                return;
+        }
+        args.Handled = true;
+    }
+
+    /// <summary>Move the highlight to the next format, skipping headings; 0 picks the first.</summary>
+    private void MoveFormat(int step)
+    {
+        var rows = formatList.Items.OfType<ListViewItem>().Where(item => item.Tag is PickerFormat).ToList();
+        if (rows.Count == 0)
+            return;
+        int here = formatList.SelectedItem is ListViewItem selected ? rows.IndexOf(selected) : -1;
+        int next = step == 0 || here < 0 ? 0 : Math.Clamp(here + step, 0, rows.Count - 1);
+        formatList.SelectedItem = rows[next];
+        formatList.ScrollIntoView(rows[next]);
+    }
+
+    private void PickFormat(PickerFormat format)
+    {
+        if (shownState is not { FormatScope: { } scope })
+            return;
+        bool remember = formatRemember.Visibility == Visibility.Visible && formatRemember.IsChecked == true && !format.OnceOnly;
+        formatFlyout.Hide();
+        dispatcher.TryEnqueue(() =>
         {
             if (remember)
-                ChangeSavedFormat(new PickerChangeFormatRequestRemember(state.FormatScope!, choice.Id));
+                ChangeSavedFormat(new PickerChangeFormatRequestRemember(scope, format.Id));
             else
-                SubmitAct(new PickerIntentUseFormat(choice.Id));
+                SubmitAct(new PickerIntentUseFormat(format.Id));
         });
-        return item;
     }
 
     private void PreviewFormat(string id)
     {
-        if (previewedFormat == id || formatPreview is not { } row || shownState is not { } state)
+        if (previewedFormat == id || shownState is not { } state)
             return;
         previewedFormat = id;
-        row.Text = SettingsDeclaration.Text("formatPreview");
         ulong revision = state.Revision;
         Enqueue(async engine =>
         {
@@ -144,10 +266,11 @@ public sealed partial class PickerWindow
             {
                 text = null;
             }
-            if (previewedFormat == id && formatPreview == row)
+            if (previewedFormat == id)
             {
-                row.Text = (text ?? SettingsDeclaration.Text("formatPreviewUnavailable")).Replace('\n', ' ');
-                ToolTipService.SetToolTip(row, row.Text);
+                formatPreview.Text = text ?? SettingsDeclaration.Text("formatPreviewUnavailable");
+                formatPreview.Visibility = Visibility.Visible;
+                ToolTipService.SetToolTip(formatPreview, formatPreview.Text);
             }
         });
     }
@@ -239,5 +362,20 @@ public sealed partial class PickerWindow
                     ShowFormat(state);
             }
         });
+    }
+}
+
+/// <summary>A format in the popover; assistive technology can invoke it to pick, as a click does.</summary>
+internal sealed partial class FormatRow(System.Action pick) : ListViewItem
+{
+    protected override Microsoft.UI.Xaml.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new Peer(this, pick);
+
+    private sealed partial class Peer(FormatRow row, System.Action pick)
+        : Microsoft.UI.Xaml.Automation.Peers.ListViewItemAutomationPeer(row), Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
+    {
+        protected override object GetPatternCore(Microsoft.UI.Xaml.Automation.Peers.PatternInterface pattern) =>
+            pattern == Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke ? this : base.GetPatternCore(pattern);
+
+        public void Invoke() => pick();
     }
 }
