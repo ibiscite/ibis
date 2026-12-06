@@ -81,7 +81,7 @@ internal static class WordPane
 
     /// <summary>The receipt the picker gives for a paste held for Word: nothing was written yet, and the citation
     /// goes in as a live field after delivery.</summary>
-    internal const uint Held = uint.MaxValue;
+    internal const uint Held = PickerEngine.WordHeld;
 
     /// <summary>Put the picker's citation into the front Word document as a live field. True only when Word holds it
     /// now; otherwise the picker pastes the text.</summary>

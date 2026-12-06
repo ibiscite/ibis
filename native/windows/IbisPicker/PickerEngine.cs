@@ -38,6 +38,10 @@ internal sealed class PickerRequestException(int code, ShellError error) : IOExc
 // peer authentication and the build handshake in Rust on both pipe and socket.
 internal sealed class PickerEngine : IDisposable
 {
+    /// <summary>The receipt for a paste held for Word: nothing was written yet, and the citation goes in as a live
+    /// field after delivery.</summary>
+    internal const uint WordHeld = uint.MaxValue;
+
     // Allow less time for the local clipboard than the engine waits for an acknowledgement.
     private static readonly TimeSpan CopyGrantBudget = TimeSpan.FromSeconds(1);
     private readonly Process process;
@@ -136,7 +140,7 @@ internal sealed class PickerEngine : IDisposable
     /// delivery until then. True when the citation was written.
     /// </summary>
     /// <remarks>A paste into Word that can be a live citation is held: <paramref name="write"/> returns
-    /// <see cref="WordPane.Held"/> without touching the clipboard, the engine is told it was written, and then
+    /// <see cref="WordHeld"/> without touching the clipboard, the engine is told it was written, and then
     /// <paramref name="wordHeld"/> puts it in the document, or pastes the text. The engine is free by then, so
     /// the insert can ask it.</remarks>
     public async Task<bool> DeliverAsync(PickerPreviewResult preview, bool paste, Func<PickerDeliverResult, uint> write,
@@ -152,14 +156,14 @@ internal sealed class PickerEngine : IDisposable
             if (!cancellation.IsCancellationRequested && Stopwatch.GetElapsedTime(started) < CopyGrantBudget &&
                 (paste || !grant.Paste) && !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0'))
                 receipt = write(grant);
-            if (receipt != 0 && receipt != WordPane.Held && grant.Paste)
+            if (receipt != 0 && receipt != WordHeld && grant.Paste)
                 await pasteWritten(receipt);
         }
         finally
         {
             await WriteFrameAsync(receipt != 0 ? "true"u8.ToArray() : "false"u8.ToArray(), cancellation);
         }
-        if (receipt == WordPane.Held && wordHeld is not null)
+        if (receipt == WordHeld && wordHeld is not null)
             await wordHeld(grant);
         return receipt != 0;
     }
