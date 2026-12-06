@@ -347,38 +347,31 @@ public sealed partial class PickerWindow
         bool waiting = InputPending;
         var seen = shownState?.Highlight;
         // Resolve the highlighted command after queued input and navigation reach the engine.
-        Enqueue(engine => palette is { } shown && IsCurrent(source, input)
-            ? RunPalette(engine, shown, source, input, origin)
+        Enqueue(engine => palette is not null && IsCurrent(source, input)
+            ? RunPalette(engine, source, input, origin)
             : Copy(engine, source, input, copyOnly: false, waiting, seen, shownState?.Screen.DeliveryPlan));
     }
 
-    private async Task RunPalette(PickerEngine engine, PickerPalette shown, long source, long input, Control? origin)
+    private async Task RunPalette(PickerEngine engine, long source, long input, Control? origin)
     {
-        if (shown.Uri is { } uri)
+        var intent = new PickerIntentRunPalette();
+        var state = await engine.ActAsync(intent, closing.Token);
+        ApplyReply(state, source, input, intent);
+        if (!IsCurrent(source, input) || state.PaletteEffect is not { } effect)
+            return;
+
+        if (effect.Uri is { } uri)
         {
-            await Launcher.LaunchUriAsync(new Uri(uri));
+            if (!await Launcher.LaunchUriAsync(new Uri(uri)))
+                SetStatus(SettingsDeclaration.Text("requestFailed"));
             return;
         }
 
-        if (shown.Action is not { } action)
-            return;
-
-        switch (action)
-        {
-            case PickerActionId.Copy:
-            case PickerActionId.Deliver:
-                await Copy(engine, source, input, action == PickerActionId.Copy, waiting: false, shownState?.Highlight,
-                    shownState?.Screen.DeliveryPlan);
-                return;
-            case PickerActionId.Settings or PickerActionId.ChooseLibrary or PickerActionId.Format or PickerActionId.WhyFormat or PickerActionId.Reload:
-            case PickerActionId.CopyOnlineResult or PickerActionId.SearchFromScreen:
-                if (CanRun(action))
-                    Run(action, origin);
-                return;
-        }
-
-        var state = await engine.ActAsync(new PickerIntentRunPalette(), closing.Token);
-        ApplyReply(state, source, input, new PickerIntentRunPalette());
+        if (effect.Action is PickerActionId.Copy or PickerActionId.Deliver)
+            await Copy(engine, source, input, effect.Action == PickerActionId.Copy, waiting: false, state.Highlight,
+                state.Screen.DeliveryPlan);
+        else if (CanRun(effect.Action))
+            Run(effect.Action, origin);
     }
 
     /// <summary>Ctrl+K: every command that can run now, grouped, with its key.</summary>

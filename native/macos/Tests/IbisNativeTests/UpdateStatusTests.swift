@@ -185,10 +185,9 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(rows.count, 2)
         XCTAssertFalse(rows.contains(where: SettingsCapabilities().supports))
         XCTAssertTrue(rows.allSatisfy(SettingsCapabilities(updates: true).supports))
-        let label = SettingsDeclaration.text(SettingsDeclaration.automaticUpdates.label)
-        XCTAssertTrue(SettingsMatch.search(label).isEmpty)
-        XCTAssertEqual(SettingsMatch.search(label, in: SettingsCapabilities(updates: true)).first?.row.id,
-                       SettingsDeclaration.automaticUpdates.id)
+        let hit = SettingsHit(page: .updates, row: SettingsDeclaration.automaticUpdates.id)
+        XCTAssertNil(SettingsMatch(hit, capabilities: SettingsCapabilities()))
+        XCTAssertEqual(SettingsMatch(hit, capabilities: SettingsCapabilities(updates: true))?.row.id, hit.row)
     }
 
     @MainActor

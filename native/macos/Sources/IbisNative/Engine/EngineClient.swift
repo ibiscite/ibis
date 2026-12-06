@@ -222,6 +222,12 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
     }
 
+    func searchSettings(_ query: String) async throws -> [SettingsHit] {
+        try await onQueue {
+            try self.read(SettingsSearchMethod.self, SettingsSearchRequest(query: query), restoring: false).hits
+        }
+    }
+
     func readAiSettings() async throws -> SettingsAiResult {
         try await onQueue { try self.read(SettingsAiMethod.self, SettingsAiRequest(), restoring: false) }
     }

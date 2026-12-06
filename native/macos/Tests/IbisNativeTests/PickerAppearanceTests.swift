@@ -37,18 +37,20 @@ final class PickerAppearanceTests: XCTestCase {
             let appearance = try XCTUnwrap(NSAppearance(named: name))
             appearance.performAsCurrentDrawingAppearance {
                 do {
-                    let background = try XCTUnwrap(NSColor.controlBackgroundColor.usingColorSpace(.sRGB))
-                    let surface = luminance(background, over: background)
-                    func contrast(_ ink: NSColor) throws -> CGFloat {
+                    let card = try XCTUnwrap(NSColor.controlBackgroundColor.usingColorSpace(.sRGB))
+                    let window = try XCTUnwrap(NSColor.windowBackgroundColor.usingColorSpace(.sRGB))
+                    func contrast(_ ink: NSColor, over background: NSColor) throws -> CGFloat {
                         let color = try XCTUnwrap(ink.usingColorSpace(.sRGB))
                         let foreground = luminance(color, over: background)
+                        let surface = luminance(background, over: background)
                         return (max(foreground, surface) + 0.05) / (min(foreground, surface) + 0.05)
                     }
 
-                    let label = try contrast(NativeInk.label)
-                    let quiet = try contrast(NativeInk.quiet)
+                    let label = try contrast(NativeInk.label, over: card)
+                    let quiet = try contrast(NativeInk.quiet, over: card)
                     XCTAssertLessThanOrEqual(quiet, 0.7 * label, name.rawValue)
                     XCTAssertGreaterThanOrEqual(quiet, 4.5, name.rawValue)
+                    XCTAssertGreaterThanOrEqual(try contrast(NativeInk.quiet, over: window), 4.5, name.rawValue)
                 } catch {
                     XCTFail("Could not resolve the colours in \(name): \(error)")
                 }
@@ -120,7 +122,7 @@ final class PickerAppearanceTests: XCTestCase {
     }
 
     @MainActor
-    func testNoMatchesKeepsTheResultsBandAndFooter() async throws {
+    func testOpeningFitsWholeRowsAndNoMatchesKeepsTheFrame() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
@@ -131,15 +133,17 @@ final class PickerAppearanceTests: XCTestCase {
         store.type("lantern")
         try await eventually { store.settled && store.showsList }
         let grid = PickerGrid(s: store.scale)
-        let size = CGSize(width: grid.width, height: store.height(grid))
-        let height = store.resultsLayout(in: size, grid: grid).viewport.height
+        let available = CGSize(width: grid.width, height: 700)
+        let size = CGSize(width: grid.width, height: store.openingHeight(grid, available: available))
+        let layout = store.resultsLayout(in: size, grid: grid)
+        XCTAssertEqual(layout.visibleRows, store.rows.map(\.id))
+        XCTAssertEqual(layout.viewport.height, grid.heading + grid.row(store.density) + 2 * grid.resultsInset, accuracy: 1)
 
         store.type("zzqxv")
         try await eventually { store.settled && store.screen?.empty?.kind == .noMatches }
         XCTAssertTrue(store.showsFooter)
         XCTAssertFalse(store.canRun(.deliver))
-        XCTAssertEqual(store.height(grid), size.height, "No match keeps the picker's height")
-        XCTAssertGreaterThanOrEqual(store.emptyViewport(in: size, grid: grid), height)
+        XCTAssertGreaterThanOrEqual(store.emptyViewport(in: size, grid: grid), layout.viewport.height)
     }
 
     func testALongNoticeWrapsInsteadOfCuttingItsFix() {
@@ -157,24 +161,6 @@ final class PickerAppearanceTests: XCTestCase {
         let narrow = PickerNoticeLine.height(text: long, actions: ["Open Zotero Settings"], dismiss: true, grid: larger,
                                              width: 720)
         XCTAssertGreaterThan(narrow - larger.status, wrapped - grid.status)
-    }
-
-    @MainActor
-    func testThePickerKeepsOneHeightWhateverItShows() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        defer { store.dismiss() }
-        let grid = PickerGrid(s: 1)
-
-        store.present(app: "com.example.invented-writer")
-        try await eventually { store.settled && store.libraryReady }
-        let opened = store.height(grid)
-        for query in ["lantern", "invented", "zzqxv", ""] {
-            store.type(query)
-            try await eventually { store.settled && store.query == query }
-            XCTAssertEqual(store.height(grid), opened, "Height after typing '\(query)'")
-        }
     }
 
     @MainActor

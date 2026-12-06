@@ -3,8 +3,8 @@ use gtk::{gio, glib};
 
 use crate::engine::action;
 use ibis_core::contract::picker::{
-    PickerActionId, PickerChangeFormatRequest, PickerFormat, PickerFormatPreviewRequest, PickerScreen, PickerWhyFormat,
-    PickerWhyFormatRequest,
+    PickerActionId, PickerChangeFormatRequest, PickerFormat, PickerFormatChoices, PickerFormatPreviewRequest,
+    PickerScreen, PickerWhyFormat, PickerWhyFormatRequest,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -16,6 +16,10 @@ pub struct Selector {
     menu: gtk::Box,
     why: gtk::Button,
     choices: gtk::Box,
+    quick: gtk::Box,
+    more: gtk::Expander,
+    names: RefCell<Vec<(String, String)>>,
+    ranked: RefCell<Option<PickerFormatChoices>>,
     preview: gtk::Label,
     highlighted: RefCell<Option<String>>,
     revision: Cell<u64>,
@@ -32,6 +36,8 @@ impl Selector {
         actions.add_action(&action);
         button.insert_action_group("format", Some(&actions));
         let choices = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let quick = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let more = gtk::Expander::builder().visible(false).build();
         let (_, line_height) = search.create_pango_layout(Some("Mg")).pixel_size();
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&choices)
@@ -40,6 +46,7 @@ impl Selector {
             .propagate_natural_height(true)
             .max_content_height(12 * line_height)
             .build();
+        more.set_child(Some(&scrolled));
         let preview = gtk::Label::builder()
             .label(crate::word("picker-native-format-preview"))
             .xalign(0.0)
@@ -63,7 +70,8 @@ impl Selector {
         let why = gtk::Button::new();
         content.append(&why);
         content.append(&preview);
-        content.append(&scrolled);
+        content.append(&quick);
+        content.append(&more);
         let popover = gtk::Popover::builder().child(&content).build();
         button.set_popover(Some(&popover));
         let selector = Rc::new(Self {
@@ -73,6 +81,10 @@ impl Selector {
             menu: content,
             why,
             choices,
+            quick,
+            more,
+            names: RefCell::default(),
+            ranked: RefCell::default(),
             preview,
             highlighted: RefCell::default(),
             revision: Cell::default(),
@@ -84,6 +96,7 @@ impl Selector {
             search,
             move |_| {
                 selector.popover.set_child(Some(&selector.menu));
+                selector.more.set_expanded(false);
                 selector.highlighted.take();
                 selector.reset_preview();
                 glib::idle_add_local_once(glib::clone!(
@@ -227,6 +240,12 @@ impl Selector {
 
     pub fn load(self: &Rc<Self>, formats: &[PickerFormat], preview: impl Fn() + 'static) {
         self.dismiss();
+        self.names.replace(
+            formats
+                .iter()
+                .map(|entry| (entry.id.clone(), entry.name.clone()))
+                .collect(),
+        );
         while let Some(child) = self.choices.first_child() {
             self.choices.remove(&child);
         }
@@ -239,19 +258,46 @@ impl Selector {
         {
             if group != Some(entry.group.as_str()) {
                 group = Some(entry.group.as_str());
-                let label = gtk::Label::builder()
-                    .label(&entry.group)
-                    .xalign(0.0)
-                    .css_classes(["heading"])
-                    .build();
-                self.choices.append(&label);
+                self.choices.append(&heading(&entry.group));
             }
-            let option = gtk::CheckButton::with_label(&entry.name);
-            option.set_action_name(Some("format.choice"));
-            option.set_action_target_value(Some(&entry.id.to_variant()));
-            self.track_choice(&option, &entry.id, &preview);
-            self.choices.append(&option);
+            self.choices.append(&self.option(&entry.id, &entry.name, &preview));
         }
+    }
+
+    pub fn show_ranked(self: &Rc<Self>, ranked: Option<&PickerFormatChoices>, preview: impl Fn() + 'static) {
+        if self.ranked.borrow().as_ref() == ranked {
+            return;
+        }
+        self.ranked.replace(ranked.cloned());
+        while let Some(child) = self.quick.first_child() {
+            self.quick.remove(&child);
+        }
+        self.more.set_visible(ranked.is_some());
+        let Some(ranked) = ranked else { return };
+        self.more.set_label(Some(&ranked.more_label));
+        let preview = Rc::new(preview);
+        let names = self.names.borrow();
+        for (label, ids) in [
+            (&ranked.suggested_label, ranked.suggested.as_slice()),
+            (&ranked.recent_label, ranked.recent.as_slice()),
+        ] {
+            if !ids.is_empty() {
+                self.quick.append(&heading(label));
+                for id in ids {
+                    if let Some((_, name)) = names.iter().find(|(key, _)| key == id) {
+                        self.quick.append(&self.option(id, name, &preview));
+                    }
+                }
+            }
+        }
+    }
+
+    fn option(self: &Rc<Self>, id: &str, name: &str, preview: &Rc<impl Fn() + 'static>) -> gtk::CheckButton {
+        let option = gtk::CheckButton::with_label(name);
+        option.set_action_name(Some("format.choice"));
+        option.set_action_target_value(Some(&id.to_variant()));
+        self.track_choice(&option, id, preview);
+        option
     }
 
     fn track_choice(self: &Rc<Self>, option: &gtk::CheckButton, id: &str, preview: &Rc<impl Fn() + 'static>) {
@@ -338,6 +384,14 @@ impl Selector {
     }
 }
 
+fn heading(text: &str) -> gtk::Label {
+    gtk::Label::builder()
+        .label(text)
+        .xalign(0.0)
+        .css_classes(["heading"])
+        .build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,10 +412,20 @@ mod tests {
             }],
             || {},
         );
+        selector.show_ranked(
+            Some(&PickerFormatChoices {
+                suggested: Some("pandoc".to_owned()),
+                recent: Vec::new(),
+                suggested_label: "Suggested format".to_owned(),
+                recent_label: "Recent".to_owned(),
+                more_label: "More".to_owned(),
+            }),
+            || {},
+        );
         selector.button.set_sensitive(true);
         window.present();
         selector.button.popup();
-        let choice = selector.choices.last_child().unwrap();
+        let choice = selector.quick.last_child().unwrap();
         choice.grab_focus();
         let request = selector.preview_request().expect("a focused format");
         assert_eq!(request.id, "pandoc");

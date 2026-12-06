@@ -263,6 +263,7 @@ pub enum RowId {
     SettingsFile,
     ResetSettings,
     OpenPicker,
+    TryPractice,
     EditorEndpoint,
     ShowShortcutCard,
     // One row per picker command whose key a person may change.
@@ -377,6 +378,7 @@ pub enum Action {
     ResetSettings,
     // Opens the picker, as the shortcut does.
     OpenPicker,
+    TryPractice,
     SetEditorEndpoint,
 }
 
@@ -1039,7 +1041,24 @@ fn onboarding(platform: Platform) -> Onboarding {
                         enabled_when: None,
                         capability: Capability::Always,
                     },
-                ],
+                ]
+                .into_iter()
+                .chain(matches!(platform, Platform::MacOS).then_some(Row {
+                    id: RowId::TryPractice,
+                    label: "onboarding-practice-label",
+                    help_line: "onboarding-practice-help",
+                    help: "onboarding-practice-help",
+                    search_words: &[],
+                    control: Control::Action {
+                        button: "onboarding-practice-button",
+                    },
+                    binding: Binding::Action {
+                        key: Action::TryPractice,
+                    },
+                    enabled_when: None,
+                    capability: Capability::Always,
+                }))
+                .collect(),
             ),
         ],
     }
@@ -1633,7 +1652,7 @@ mod tests {
             assert_eq!(rows(StepId::Library), [RowId::Library]);
             assert_eq!(rows(StepId::Shortcut), [RowId::Shortcut]);
             let try_rows: &[_] = if matches!(platform, Platform::MacOS) {
-                &[RowId::ShowShortcutCard, RowId::OpenPicker]
+                &[RowId::ShowShortcutCard, RowId::OpenPicker, RowId::TryPractice]
             } else {
                 &[RowId::OpenPicker]
             };

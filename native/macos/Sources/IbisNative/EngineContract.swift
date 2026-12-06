@@ -156,6 +156,11 @@ enum DiagnosticsReportMethod: ReconnectableRPC {
     typealias Reply = DiagnosticsReport
 }
 
+struct AboutLink: Codable, Hashable, Sendable {
+    let label: String
+    let url: String
+}
+
 enum AnsweringEngine: String, Codable, Hashable, Sendable {
     case daemon = "daemon"
     case `private` = "private"
@@ -908,6 +913,22 @@ struct PickerFormat: Codable, Hashable, Sendable {
     }
 }
 
+struct PickerFormatChoices: Codable, Hashable, Sendable {
+    let moreLabel: String
+    let recent: [String]
+    let recentLabel: String
+    let suggested: String?
+    let suggestedLabel: String
+
+    enum CodingKeys: String, CodingKey {
+        case moreLabel = "more_label"
+        case recent = "recent"
+        case recentLabel = "recent_label"
+        case suggested = "suggested"
+        case suggestedLabel = "suggested_label"
+    }
+}
+
 struct PickerFormatPreviewRequest: Codable, Hashable, Sendable {
     let id: String
     let revision: UInt64
@@ -992,7 +1013,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case online(command: PickerActionId)
     case dismissOnlineResult
     case clearSearch
-    case runPalette
+    case runPalette(item: ItemRef?)
     case noticeContext(completedDeliveries: UInt64?, offers: [NoticePrompt])
     case inputUsed(action: PickerActionId?, mouse: Bool)
     case presentation(presentation: PickerPresentation)
@@ -1070,8 +1091,9 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("dismiss-online-result", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
-        case .runPalette:
+        case let .runPalette(item):
             try container.encode("run-palette", forKey: .intent)
+            try container.encodeIfPresent(item, forKey: .item)
         case let .noticeContext(completedDeliveries, offers):
             try container.encode("notice-context", forKey: .intent)
             try container.encodeIfPresent(completedDeliveries, forKey: .completedDeliveries)
@@ -1214,6 +1236,10 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
 
 struct PickerPalette: Codable, Hashable, Sendable {
     let action: PickerActionId?
+}
+
+struct PickerPaletteEffect: Codable, Hashable, Sendable {
+    let action: PickerActionId
     let uri: String?
 }
 
@@ -1437,6 +1463,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let citationDecided: Bool
     let countLabel: String?
     let format: String?
+    let formatChoices: PickerFormatChoices?
     let formatHeld: Bool
     let formatScope: PickerFormatScope?
     let forms: [CitationForm]
@@ -1444,6 +1471,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let keepOrder: Bool
     let notice: PickerNotice?
     let palette: PickerPalette?
+    let paletteEffect: PickerPaletteEffect?
     let preview: PickerPreviewResult?
     let query: String
     let readsAs: String?
@@ -1463,6 +1491,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case citationDecided = "citation_decided"
         case countLabel = "count_label"
         case format = "format"
+        case formatChoices = "format_choices"
         case formatHeld = "format_held"
         case formatScope = "format_scope"
         case forms = "forms"
@@ -1470,6 +1499,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case keepOrder = "keep_order"
         case notice = "notice"
         case palette = "palette"
+        case paletteEffect = "palette_effect"
         case preview = "preview"
         case query = "query"
         case readsAs = "reads_as"
@@ -1791,6 +1821,7 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
 }
 
 struct SettingsResult: Codable, Hashable, Sendable {
+    let aboutLinks: [AboutLink]
     let appDeliveries: [AppDelivery]
     let buildCommit: String?
     let editorEndpoint: SettingsEditorEndpoint
@@ -1807,6 +1838,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
+        case aboutLinks = "about_links"
         case appDeliveries = "app_deliveries"
         case buildCommit = "build_commit"
         case editorEndpoint = "editor_endpoint"
@@ -1847,6 +1879,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case settingsFile = "settings-file"
     case resetSettings = "reset-settings"
     case openPicker = "open-picker"
+    case tryPractice = "try-practice"
     case editorEndpoint = "editor-endpoint"
     case showShortcutCard = "show-shortcut-card"
     case keyPage = "key-page"

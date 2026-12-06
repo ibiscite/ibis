@@ -4,18 +4,36 @@ import AppKit
 struct PickerActionKey {
     let key: String
     let modifiers: NSEvent.ModifierFlags
+    private let label: String
 
     init?(_ binding: String?) {
         guard let binding else { return nil }
         var parts = binding.split(separator: "+")
         guard let name = parts.popLast() else { return nil }
-        key = switch name {
-        case "Tab": "\t"
-        case "Return": "\r"
-        case "Escape": "\u{1b}"
-        case "Backspace": "\u{7f}"
-        default: String(name)
+        let equivalent = switch name {
+        case "Tab": ("\t", "⇥")
+        case "Return": ("\r", "↩")
+        case "Escape": ("\u{1b}", "⎋")
+        case "Backspace": ("\u{7f}", "⌫")
+        case "Delete": ("\u{f728}", "⌦")
+        case "Space": (" ", "␣")
+        case "Up": ("\u{f700}", "↑")
+        case "Down": ("\u{f701}", "↓")
+        case "Left": ("\u{f702}", "←")
+        case "Right": ("\u{f703}", "→")
+        case "Home": ("\u{f729}", "↖")
+        case "End": ("\u{f72b}", "↘")
+        case "PageUp": ("\u{f72c}", "⇞")
+        case "PageDown": ("\u{f72d}", "⇟")
+        default: (String(name), name.uppercased())
         }
+        if name.first == "F", let number = UInt32(name.dropFirst()), (1...24).contains(number),
+           let scalar = UnicodeScalar(UInt32(NSF1FunctionKey) + number - 1) {
+            key = String(scalar)
+        } else {
+            key = equivalent.0
+        }
+        label = equivalent.1
         modifiers = parts.reduce(into: []) { flags, part in
             switch part {
             case "Control": flags.insert(.control)
@@ -30,13 +48,6 @@ struct PickerActionKey {
     var glyph: String {
         let prefix = [(NSEvent.ModifierFlags.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
             .filter { modifiers.contains($0.0) }.map(\.1).joined()
-        let label = switch key {
-        case "\t": "⇥"
-        case "\r": "↩"
-        case "\u{1b}": "⎋"
-        case "\u{7f}": "⌫"
-        default: key.uppercased()
-        }
         return prefix + label
     }
 

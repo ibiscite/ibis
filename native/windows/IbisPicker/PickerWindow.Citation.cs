@@ -59,7 +59,9 @@ public sealed partial class PickerWindow
 
         CitationPreviewButton.Visibility = Visibility.Visible;
         AutomationProperties.SetName(CitationPreviewButton, SettingsDeclaration.Text("token", rendered.Text));
-        ToolTipService.SetToolTip(CitationPreviewButton, rendered.Text);
+        var warnings = string.Join("\n", rendered.Warnings.Select(warning => warning.Text));
+        ToolTipService.SetToolTip(CitationPreviewButton, warnings.Length == 0 ? rendered.Text : $"{rendered.Text}\n{warnings}");
+        AutomationProperties.SetHelpText(CitationPreviewButton, warnings);
         if (!rendered.Display.Nodes.Any(node => node.Content.Length > 0))
         {
             Preview.Text = rendered.Text;

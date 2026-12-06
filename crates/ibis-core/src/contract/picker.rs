@@ -664,8 +664,10 @@ pub enum PickerIntent {
     DismissOnlineResult,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
-    /// Run the highlighted action that the engine handles itself.
-    RunPalette,
+    /// Run the activated row, or the highlighted command on Return.
+    RunPalette {
+        item: Option<ItemRef>,
+    },
     /// Notice offers and delivery history supplied by the shell.
     NoticeContext {
         offers: Vec<NoticePrompt>,
@@ -709,6 +711,8 @@ pub struct PickerState {
     pub query: String,
     pub screen: PickerScreen,
     pub palette: Option<PickerPalette>,
+    /// A native action to perform once, after applying this RunPalette reply.
+    pub palette_effect: Option<PickerPaletteEffect>,
     pub resumed: Option<String>,
     pub notice: Option<PickerNotice>,
     pub sections: Vec<PickerSection>,
@@ -717,7 +721,7 @@ pub struct PickerState {
     pub zotero_highlight: Option<PickerHighlight>,
     /// The opening started a highlight read that can appear in a later state.
     pub zotero_highlight_pending: bool,
-    /// How the typed text was read, such as "Page 417 · “see” before".
+    /// A search hint or the words for the command that just ran.
     pub reads_as: Option<String>,
     /// The citation Return delivers, in order.
     pub citation: Vec<PickerEntry>,
@@ -735,15 +739,32 @@ pub struct PickerState {
     pub format_held: bool,
     /// The forms the chosen format offers.
     pub forms: Vec<CitationForm>,
+    pub format_choices: Option<PickerFormatChoices>,
     pub preview: Option<PickerPreviewResult>,
     pub status: Vec<PickerStatus>,
 }
 
-/// The selected command, with a link when the shell should open one.
+/// The selected enabled command, if any.
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerPalette {
     pub action: Option<PickerActionId>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerPaletteEffect {
+    pub action: PickerActionId,
     pub uri: Option<String>,
+}
+
+/// The short list to show before More. IDs refer to the grouped catalogue
+/// in PickerOpenResult. Recent choices are newest first, excluding the suggestion.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerFormatChoices {
+    pub suggested: Option<String>,
+    pub recent: Vec<String>,
+    pub suggested_label: String,
+    pub recent_label: String,
+    pub more_label: String,
 }
 
 /// One piece of feedback, as it should appear in the picker's notice line.

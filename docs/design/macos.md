@@ -62,8 +62,8 @@ nothing that macOS already draws.
   added references. The delivery action is the default button, so Return is
   implied. A click on the citation opens Details for one reference and the
   references menu for several. The delivery button falls back to one word
-  ("Paste", "Copy") rather than clip, offers Copy Citation (⌥↩) as its Option
-  alternative, and sits beside Actions. Without a citation, the bar shows a
+  ("Paste", "Copy") rather than clip, sits beside Actions. Copy Citation uses its recorded shortcut
+  and defaults to ⌥↩. Without a citation, the bar shows a
   disabled Copy Citation action. A removal says "Removed Vale" with Undo for
   four seconds.
 - **Empty states:** a search that misses keeps the previous results height and

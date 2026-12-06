@@ -39,7 +39,7 @@ struct PickerPlacement {
         self.display = display
         dragAnchor = nil
         let area = display.visible
-        let size = Self.fitted(size, in: area)
+        let size = Self.fitted(size, in: area.size)
         if restore, let offset = saved[display.id], offset.count == 2, offset.allSatisfy(\.isFinite) {
             let anchor = CGPoint(x: display.bounds.minX + offset[0], y: display.bounds.maxY - offset[1])
             let searchHeight = min(header, size.height)
@@ -56,7 +56,7 @@ struct PickerPlacement {
     /// Resizing keeps the top edge still as far as the available space allows.
     func fit(_ frame: CGRect, size: CGSize) -> CGRect? {
         guard let area = display?.visible else { return nil }
-        let size = Self.fitted(size, in: area)
+        let size = Self.fitted(size, in: area.size)
         let anchor = dragAnchor ?? CGPoint(x: area.midX - size.width / 2, y: frame.maxY)
         return Self.clampedFrame(size, at: anchor, in: area)
     }
@@ -69,7 +69,7 @@ struct PickerPlacement {
 
     mutating func remember(_ frame: CGRect, on display: Display, size: CGSize) -> CGRect {
         self.display = display
-        let size = Self.fitted(size, in: display.visible)
+        let size = Self.fitted(size, in: display.visible.size)
         let frame = Self.clampedFrame(size, at: CGPoint(x: frame.minX, y: frame.maxY), in: display.visible)
         dragAnchor = CGPoint(x: frame.minX, y: frame.maxY)
         saved[display.id] = [frame.minX - display.bounds.minX, display.bounds.maxY - frame.maxY]
@@ -91,11 +91,15 @@ struct PickerPlacement {
         guard let remaining = displays.first else { return nil }
         display = remaining
         dragAnchor = nil
-        return Self.center(Self.fitted(size, in: remaining.visible), in: remaining.visible)
+        return Self.center(Self.fitted(size, in: remaining.visible.size), in: remaining.visible)
     }
 
-    private static func fitted(_ size: CGSize, in area: CGRect) -> CGSize {
-        CGSize(width: min(size.width, area.width * 0.9), height: min(size.height, area.height * 0.8))
+    static func openingLimit(in area: CGRect) -> CGSize {
+        CGSize(width: area.width * 0.9, height: area.height * 0.8)
+    }
+
+    private static func fitted(_ size: CGSize, in area: CGSize) -> CGSize {
+        CGSize(width: min(size.width, area.width), height: min(size.height, area.height))
     }
 
     private static func center(_ size: CGSize, in area: CGRect) -> CGRect {

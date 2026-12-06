@@ -18,6 +18,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
          chooseLibrary: @escaping (NSWindow, URL?) -> Void,
          reloadLibrary: @escaping () -> Void,
          openPicker: @escaping () -> Void,
+         tryPractice: @escaping () -> Void,
          showShortcutCard: @escaping () -> Void,
          applied: @escaping (SettingsResult) -> Void) {
         let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts] saved in
@@ -47,10 +48,15 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
                 default: chooseLibrary(window, nil)
                 }
             },
-            tryShortcut: { action in
+            perform: { action in
                 close()
-                if action == .showShortcutCard { showShortcutCard() } else { openPicker() }
-            })
+                switch action {
+                case .showShortcutCard: showShortcutCard()
+                case .openPicker: openPicker()
+                case .tryPractice: tryPractice()
+                default: break
+                }
+            }, done: close)
         window.contentViewController = NSHostingController(rootView: view)
         window.delegate = self
     }
@@ -152,14 +158,15 @@ private struct WelcomeView: View {
     let loginItem: LoginItem
     let libraries: LibrarySources
     let fixLibrary: (PickerFix) -> Void
-    let tryShortcut: (SettingsAction) -> Void
+    let perform: (SettingsAction) -> Void
+    let done: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
     private var words: Onboarding { SettingsDeclaration.onboarding }
 
     var body: some View {
         let step = progress.step
-        let rows = step.rows.filter { $0.id != .openPicker || shortcuts.active == nil }
+        let rows = step.rows
         VStack(spacing: 0) {
             VStack(spacing: 10) {
                 if let mark = NSImage(named: colorScheme == .dark ? "ibis-mark-on-dark-512" : "ibis-mark-512") {
@@ -192,7 +199,7 @@ private struct WelcomeView: View {
                     Section {
                         ForEach(rows, id: \.id) { row in
                             SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                                            libraries: libraries, fixLibrary: fixLibrary, welcomeAction: tryShortcut)
+                                            libraries: libraries, fixLibrary: fixLibrary, welcomeAction: perform)
                         }
                     }
                 }
@@ -225,7 +232,11 @@ private struct WelcomeView: View {
                 Button(SettingsDeclaration.text(words.back)) { progress.move(-1) }
                     .keyboardShortcut(.leftArrow, modifiers: .command)
             }
-            if !progress.isLast {
+            if progress.isLast {
+                Button(SettingsDeclaration.text(words.done), action: done)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            } else {
                 Button(SettingsDeclaration.text(words.next)) { progress.move(1) }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)

@@ -30,6 +30,7 @@ enum SettingsAction: String, Hashable, Sendable {
     case openSettingsFile = "open-settings-file"
     case resetSettings = "reset-settings"
     case openPicker = "open-picker"
+    case tryPractice = "try-practice"
     case setEditorEndpoint = "set-editor-endpoint"
 }
 enum SettingsBinding: Hashable, Sendable {
@@ -966,6 +967,17 @@ enum SettingsDeclaration {
                         id: .openPicker,
                         label: "onboarding-try-label",
                         searchWords: []
+                    ),
+                    SettingsRow(
+                        binding: .action(key: .tryPractice),
+                        capability: .always,
+                        control: .action(button: "onboarding-practice-button"),
+                        enabledWhen: nil,
+                        help: "onboarding-practice-help",
+                        helpLine: "onboarding-practice-help",
+                        id: .tryPractice,
+                        label: "onboarding-practice-label",
+                        searchWords: []
                     )
                 ],
                 title: "onboarding-try-title"
@@ -1030,6 +1042,9 @@ enum SettingsDeclaration {
         "onboarding-next": .onboardingNext,
         "onboarding-paste-line": .onboardingPasteLine,
         "onboarding-paste-title": .onboardingPasteTitle,
+        "onboarding-practice-button": .onboardingPracticeButton,
+        "onboarding-practice-help": .onboardingPracticeHelp,
+        "onboarding-practice-label": .onboardingPracticeLabel,
         "onboarding-progress": .onboardingProgress,
         "onboarding-shortcut-line": .onboardingShortcutLine,
         "onboarding-shortcut-title": .onboardingShortcutTitle,

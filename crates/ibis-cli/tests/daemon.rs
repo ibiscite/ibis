@@ -1124,6 +1124,13 @@ fn shell_replies_are_captured_for_the_shells() {
         shell_turn(engine, "settings/read", json!({"operation":"read"})),
     ));
     assert_eq!(reply(&transcripts[0].1)["result"]["editor_endpoint"]["on"], false);
+    assert_eq!(
+        reply(&transcripts[0].1)["result"]["about_links"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
     let chosen = json!({"operation":"choose-file","file":library});
     transcripts.push((
         "settings-change.choose-file",
@@ -1202,6 +1209,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&palette)["result"]["palette"]["action"], "clear-search");
     let run = shell_turn(engine, "picker/act", json!({"intent":"run-palette"}));
     assert_eq!(reply(&run)["result"]["query"], "");
+    assert_eq!(reply(&run)["result"]["reads_as"], "Search cleared.");
     palette.extend(run);
     transcripts.push(("picker-act.palette", palette));
     let typed = shell_turn(engine, "picker/act", json!({"intent":"type","query":"lantern"}));
@@ -1225,8 +1233,23 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
     let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
     transcripts.push(("picker-forms.refused", shell_turn(engine, "picker/forms", unknown)));
+    for format in [
+        "ieee",
+        "apa",
+        "chicago-author-date",
+        "modern-language-association",
+        "pandoc",
+    ] {
+        let turn = shell_turn(engine, "picker/act", json!({"intent":"use-format","id":format}));
+        assert_eq!(reply(&turn)["result"]["format"], format);
+    }
     let held = shell_turn(engine, "picker/act", json!({"intent":"use-format","id":"apa"}));
     let state = &reply(&held)["result"];
+    assert_eq!(state["format_choices"]["suggested"], "pandoc");
+    assert_eq!(
+        state["format_choices"]["recent"],
+        json!(["apa", "modern-language-association", "chicago-author-date"])
+    );
     let why = shell_turn(engine, "picker/why-format", json!({"revision":state["revision"]}));
     let explanation = &reply(&why)["result"];
     let options = explanation["options"].as_array().unwrap();
