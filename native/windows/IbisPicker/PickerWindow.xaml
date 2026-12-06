@@ -42,7 +42,18 @@
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Style="{StaticResource CaptionTextBlockStyle}" />
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Top">
+                <!-- Quiet square tool buttons the height of the search box, as in Windows 11's own search surfaces. -->
+                <StackPanel.Resources>
+                    <Style TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                        <Setter Property="Width" Value="36" />
+                        <Setter Property="Height" Value="36" />
+                        <Setter Property="Padding" Value="0" />
+                    </Style>
+                    <Style TargetType="SymbolIcon">
+                        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Style>
+                </StackPanel.Resources>
                 <Button x:Name="ActionsButton"
                         AutomationProperties.Name="Actions"
                         AutomationProperties.AcceleratorKey="Ctrl+K"
@@ -67,11 +78,22 @@
                   AutomationProperties.Name="Search results"
                   SelectionMode="Single"
                   SelectionChanged="ResultSelected">
+            <ListView.Resources>
+                <!-- A heading is a quiet caption over its rows, not a ruled section. -->
+                <SolidColorBrush x:Key="ListViewHeaderItemDividerStroke" Color="Transparent" />
+            </ListView.Resources>
             <ListView.GroupStyle>
                 <GroupStyle>
+                    <GroupStyle.HeaderContainerStyle>
+                        <Style TargetType="ListViewHeaderItem">
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="Padding" Value="12,6,12,2" />
+                            <Setter Property="Margin" Value="4,0" />
+                        </Style>
+                    </GroupStyle.HeaderContainerStyle>
                     <GroupStyle.HeaderTemplate>
                         <DataTemplate x:DataType="local:PickerResultGroup">
-                            <TextBlock Text="{x:Bind Label}" Margin="12,6,0,2"
+                            <TextBlock Text="{x:Bind Label}"
                                        AutomationProperties.HeadingLevel="Level2"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Style="{StaticResource CaptionTextBlockStyle}" />
@@ -97,17 +119,19 @@
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <TextBlock Text="{x:Bind Row.Byline}"
+                            <TextBlock Text="{x:Bind Byline}"
                                        Visibility="{x:Bind BylineVisibility}"
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Style="{StaticResource CaptionTextBlockStyle}" />
                         </StackPanel>
                         <FontIcon Grid.Column="1" Glyph="&#xE73E;" FontSize="14"
                                   Visibility="{x:Bind AddedVisibility, Mode=OneWay}"
                                   AutomationProperties.Name="{x:Bind AddedLabel}" />
-                        <TextBlock Grid.Column="2" Text="{x:Bind Row.DateText}"
+                        <TextBlock Grid.Column="2" Text="{x:Bind Trailing}"
                                    VerticalAlignment="Bottom" HorizontalAlignment="Right"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    Style="{StaticResource CaptionTextBlockStyle}" />
                     </Grid>
                 </DataTemplate>

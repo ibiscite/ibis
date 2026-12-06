@@ -4,10 +4,17 @@ using Microsoft.UI.Xaml.Data;
 
 namespace IbisPicker;
 
-public sealed class PickerResult(PickerRow row) : INotifyPropertyChanged
+public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null) : INotifyPropertyChanged
 {
     public PickerRow Row { get; } = row;
-    public Visibility BylineVisibility => string.IsNullOrWhiteSpace(Row.Byline) ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>A palette row's byline is its command's key, which sits at the row's end as Ctrl+Shift+F, as in a menu.</summary>
+    private readonly string? key = row.Byline is { Length: > 0 } byline &&
+        commands?.FirstOrDefault(action => action.Id.ToString() == row.Id.Key) is { } command &&
+        command.Keys.FirstOrDefault() == byline ? PickerKeys.Shown(byline) : null;
+    public string Byline => key is null ? Row.Byline ?? "" : "";
+    public string Trailing => key ?? Row.DateText ?? "";
+    public Visibility BylineVisibility => string.IsNullOrWhiteSpace(Byline) ? Visibility.Collapsed : Visibility.Visible;
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -25,11 +32,15 @@ public sealed class PickerResult(PickerRow row) : INotifyPropertyChanged
         Row.Byline == next.Byline && Row.DateText == next.DateText;
 }
 
-public sealed class PickerResultGroup(PickerSection section) : List<PickerResult>(section.Rows.Select(row => new PickerResult(row)))
+public sealed class PickerResultGroup(PickerSection section, PickerAction[]? commands = null)
+    : List<PickerResult>(section.Rows.Select(row => new PickerResult(row, commands)))
 {
     private PickerSectionKind Kind { get; } = section.Kind;
 
-    public string Label => SettingsDeclaration.Text(Kind switch
+    /// <summary>The palette lists commands, so it takes the Actions heading rather than a match kind.</summary>
+    public string Label => commands?.FirstOrDefault(action => action.Id == PickerActionId.Actions)?.Label is { } actions
+        ? actions.TrimEnd('…', '.')
+        : SettingsDeclaration.Text(Kind switch
     {
         PickerSectionKind.Best => "best",
         PickerSectionKind.Closest => "closest",
@@ -47,15 +58,18 @@ public sealed partial class PickerWindow
 {
     private readonly CollectionViewSource resultsView = new() { IsSourceGrouped = true };
     private PickerResultGroup[] resultGroups = [];
+    private bool showingCommands;
 
     private void ShowResults(PickerState state)
     {
         // Keep the native containers, focus and scroll position while the engine moves the highlight.
-        bool changed = resultGroups.Length != state.Sections.Length ||
+        var commands = state.Palette is null ? null : screen?.Actions;
+        bool changed = resultGroups.Length != state.Sections.Length || showingCommands != (commands is not null) ||
             resultGroups.Where((group, index) => !group.Matches(state.Sections[index])).Any();
         if (changed)
         {
-            resultGroups = state.Sections.Select(section => new PickerResultGroup(section)).ToArray();
+            showingCommands = commands is not null;
+            resultGroups = state.Sections.Select(section => new PickerResultGroup(section, commands)).ToArray();
             resultsView.Source = resultGroups;
             Results.ItemsSource = resultsView.View;
         }
