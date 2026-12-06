@@ -445,7 +445,8 @@ export function mountPane(page, office, word, host, platform) {
       option.value = id;
       option.textContent = id;
     }
-    option.selected = true;
+    // One check: the dropdown keeps an earlier option selected otherwise.
+    for (const other of style.options) other.selected = other === option;
     style.control.value = option.text;
   }
   async function readStyle() {
