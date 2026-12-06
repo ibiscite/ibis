@@ -239,6 +239,19 @@ impl PickerApplication {
             }
         ));
         app.add_action(&choose);
+        let peek = gio::SimpleAction::new("peek", None);
+        peek.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                if let Some(window) = state.window.borrow().as_ref()
+                    && window.picker.search.is_mapped()
+                {
+                    window.picker.toggle_peek();
+                }
+            }
+        ));
+        app.add_action(&peek);
         let actions = gio::SimpleAction::new("actions", None);
         actions.connect_activate(glib::clone!(
             #[weak(rename_to = state)]
@@ -494,6 +507,8 @@ struct Picker {
     preview: gtk::Label,
     details_button: gtk::Button,
     details_popup: RefCell<Option<gtk::Popover>>,
+    /// Peek: the reference it shows and its popover beside that row.
+    peek: RefCell<Option<(ItemRef, gtk::Popover)>>,
     entries: RefCell<Vec<PickerEntry>>,
     locators: RefCell<Vec<PickerLocator>>,
     forms: RefCell<Vec<PickerForm>>,
@@ -736,6 +751,7 @@ impl Picker {
             preview,
             details_button,
             details_popup: RefCell::default(),
+            peek: RefCell::default(),
             entries: RefCell::default(),
             locators: RefCell::default(),
             forms: RefCell::default(),
@@ -1290,6 +1306,7 @@ impl Picker {
     fn hide(&self) {
         self.format.dismiss();
         self.close_details();
+        self.close_peek();
         self.presentation.set(self.presentation.get().wrapping_add(1));
         self.pending
             .borrow_mut()
@@ -1297,7 +1314,7 @@ impl Picker {
     }
 
     fn escape(self: &Rc<Self>) -> bool {
-        if self.format.dismiss() || self.close_details() {
+        if self.close_peek() || self.format.dismiss() || self.close_details() {
             return true;
         }
         if !self.search.has_focus()
@@ -2010,6 +2027,10 @@ impl Picker {
         }
         let row = highlight.and_then(|index| self.results.row_at_index(index as i32));
         self.results.select_row(row.as_ref());
+        // Peek follows the highlight, as Quick Look follows the selection.
+        if self.peek.borrow().is_some() {
+            self.show_peek();
+        }
         self.accept_row_input.set(true);
         if results_changed || highlight_changed {
             if let Some(row) = &row {
@@ -2135,6 +2156,93 @@ impl Picker {
                 .append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         }
         self.online_actions.set_visible(visible);
+    }
+
+    fn toggle_peek(self: &Rc<Self>) {
+        if !self.close_peek() {
+            self.show_peek();
+        }
+    }
+
+    fn close_peek(&self) -> bool {
+        let Some((_, popover)) = self.peek.take() else {
+            return false;
+        };
+        popover.popdown();
+        popover.unparent();
+        true
+    }
+
+    /// Peek, as the Mac's Quick Look shows a file: a popover beside the highlighted
+    /// row that never takes the keyboard, so typing goes on.
+    fn show_peek(self: &Rc<Self>) {
+        let rows = self.rows.borrow();
+        let Some((index, row)) = self
+            .results
+            .selected_row()
+            .and_then(|view| usize::try_from(view.index()).ok())
+            .and_then(|index| rows.get(index).map(|row| (index, row)))
+        else {
+            drop(rows);
+            self.close_peek();
+            return;
+        };
+        if self.peek.borrow().as_ref().is_some_and(|(shown, _)| *shown == row.id) {
+            return;
+        }
+        let Some(anchor) = self.results.row_at_index(index as i32) else {
+            return;
+        };
+        let card = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(6)
+            .width_request(280)
+            .margin_top(6)
+            .margin_bottom(6)
+            .margin_start(6)
+            .margin_end(6)
+            .build();
+        let line = |text: &str, classes: &[&str]| {
+            gtk::Label::builder()
+                .label(text)
+                .wrap(true)
+                .xalign(0.0)
+                .max_width_chars(36)
+                .css_classes(classes.to_vec())
+                .build()
+        };
+        card.append(&line(&row.kind_label, &["caption", "dim-label"]));
+        card.append(&line(&row.title, &["heading"]));
+        if !row.authors.is_empty() {
+            card.append(&line(&row.authors.join(", "), &[]));
+        }
+        let source = [row.journal.as_deref(), row.year.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("  ");
+        if !source.is_empty() {
+            card.append(&line(&source, &["dim-label"]));
+        }
+        if let Some(key) = &row.citation_key {
+            let key = line(key, &["dim-label", "monospace"]);
+            key.set_selectable(true);
+            key.set_can_focus(false);
+            card.append(&key);
+        }
+        card.update_property(&[gtk::accessible::Property::Label(&row.title)]);
+        let id = row.id.clone();
+        drop(rows);
+        self.close_peek();
+        let popover = gtk::Popover::builder()
+            .child(&card)
+            .position(gtk::PositionType::Right)
+            .autohide(false)
+            .can_focus(false)
+            .build();
+        popover.set_parent(&anchor);
+        popover.popup();
+        self.peek.replace(Some((id, popover)));
     }
 
     fn citation_clicked(self: &Rc<Self>) {
