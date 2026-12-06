@@ -19,9 +19,9 @@ Choose Library request, and prints the Windows build and candidate hashes.
 It opens the actual app, checks the HWND and its owning PID, then checks
 search focus, `invented`, the Best matches heading, both selections and their APA previews. It chooses APA
 in the Format menu when the captured app uses another format. Tab must then
-move from search to Actions, Search from screen, Settings, the highlighted
-result, Format, the citation preview and Copy Citation, then back to search. Shift+Tab walks the
-same order back. The check finds each control by its UI Automation id, so a
+move from search to Search from screen, Settings, the highlighted result,
+Format, the citation preview, Copy Citation and Actions, then back to search. Shift+Tab from
+search goes to the citation preview, as on the Mac, and walks back from there. The check finds each control by its UI Automation id, so a
 control added to the order fails with its name. It also opens Settings with
 Ctrl+, and checks the opening shortcut, Replace Library, and Show authors.
 It adds two references with Shift+Enter, checks the Page 417 hint, switches the
@@ -62,8 +62,9 @@ when interpreting what the desktop shows and what NVDA reads.
    Use **Choose Library…** to select the staged `sample.bib` and finish Welcome.
    Reopen Ibis in the signed-in test session. The picker
    should come forward with search ready to type. Tab should move from search
-   to Actions, Search from screen, Settings, the highlighted result, Format and
-   Copy Citation, then back to search. Shift+Tab should walk back. Type `vale`.
+   to Search from screen, Settings, the highlighted result, Format, the citation,
+   Copy Citation and Actions, then back to search. Shift+Tab from search should
+   go to the citation and walk back from there. Type `vale`.
    Down and Up should change the selected row and preview between
    `(Reed & Vale, 2025)` for *Maps of islands that drift* and `(Vale, 2024)` for
    *Lantern gardens and the rhythm of imaginary cities*. Repeat at the desktop's

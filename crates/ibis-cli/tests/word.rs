@@ -29,5 +29,14 @@ fn word_clients_cite_edit_and_refresh_in_zotero_fields() {
         "{report}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(report.lines().any(|line| line == "# pass 14"), "{report}");
+    // Every test ran and passed, however many the file holds.
+    let count = |name: &str| {
+        report
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("# {name} "))?.parse::<u32>().ok())
+    };
+    assert!(
+        count("pass").is_some_and(|pass| pass > 0) && count("fail") == Some(0),
+        "{report}"
+    );
 }

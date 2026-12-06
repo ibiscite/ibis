@@ -2,6 +2,7 @@
 //! keyboard events to the seat, so a grant alone is insufficient to paste.
 use futures_util::StreamExt;
 use gtk::{gdk, glib, prelude::*};
+use ibis_core::destination::CopyReason;
 use std::{cell::RefCell, rc::Rc, time::Instant};
 use x11rb::{
     connection::Connection as _,
@@ -12,6 +13,14 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 use zbus::{Address, Connection, MatchRule, MessageStream, message::Type};
+
+/// What a paste attempt did: keys sent, nothing sent and why, or keys sent in part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Paste {
+    Sent,
+    Refused(CopyReason),
+    Partial,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 enum Target {
@@ -88,12 +97,12 @@ impl Focus {
         keyboard: Option<&crate::portal::Keyboard>,
         until: Instant,
         still_hidden: impl Fn() -> bool,
-    ) -> bool {
+    ) -> Paste {
         let target = self.target.take();
         match target {
             Some(Target::X11(target)) => {
                 let Some(connection) = connect_x11(display) else {
-                    return false;
+                    return Paste::Refused(CopyReason::PasteUnavailable);
                 };
                 // The window manager can move focus after GTK unmaps the picker.
                 while still_hidden() && Instant::now() < until {
@@ -102,10 +111,12 @@ impl Focus {
                     }
                     glib::timeout_future(std::time::Duration::from_millis(15)).await;
                 }
-                false
+                Paste::Refused(CopyReason::TargetChanged)
             }
             Some(target @ Target::Wayland(..)) => {
-                let Some(keyboard) = keyboard else { return false };
+                let Some(keyboard) = keyboard else {
+                    return Paste::Refused(CopyReason::PasteUnavailable);
+                };
                 let until = until - crate::portal::KEYBOARD_WRITE_BUDGET;
                 let focused =
                     || still_hidden() && Instant::now() < until && self.wayland.borrow().as_ref() == Some(&target);
@@ -115,9 +126,9 @@ impl Focus {
                     }
                     glib::timeout_future(std::time::Duration::from_millis(15)).await;
                 }
-                false
+                Paste::Refused(CopyReason::TargetChanged)
             }
-            None => false,
+            None => Paste::Refused(CopyReason::NoTarget),
         }
     }
 }
@@ -148,8 +159,8 @@ fn current_x11(connection: &RustConnection) -> Option<u32> {
     (focus > 1 && !connection.setup().roots.iter().any(|screen| screen.root == focus)).then_some(focus)
 }
 
-fn paste_x11(connection: &RustConnection, target: u32) -> bool {
-    let run = || -> Result<bool, Box<dyn std::error::Error>> {
+fn paste_x11(connection: &RustConnection, target: u32) -> Paste {
+    let run = || -> Result<Paste, Box<dyn std::error::Error>> {
         let setup = connection.setup();
         let first = setup.min_keycode;
         let mapping = connection
@@ -163,40 +174,46 @@ fn paste_x11(connection: &RustConnection, target: u32) -> bool {
                 .map(|index| first + index as u8)
         };
         let (Some(ctrl), Some(v)) = (code(0xffe3), code(u32::from(b'v'))) else {
-            return Ok(false);
+            return Ok(Paste::Refused(CopyReason::NonstandardShortcut));
         };
         connection.grab_server()?.check()?;
         let paste = (|| {
             if current_x11(connection) != Some(target) {
-                return Ok(false);
+                return Ok(Paste::Refused(CopyReason::TargetChanged));
             }
             let modifiers = connection.query_pointer(target)?.reply()?.mask;
             use xproto::KeyButMask as Mask;
+            // A held key would change what Ctrl+V does, so nothing is sent.
             if u16::from(modifiers & (Mask::SHIFT | Mask::CONTROL | Mask::MOD1 | Mask::MOD3 | Mask::MOD4 | Mask::MOD5))
                 != 0
             {
-                return Ok(false);
+                return Ok(Paste::Refused(CopyReason::PasteUnavailable));
             }
             let pressed = connection.query_keymap()?.reply()?.keys;
             let held = |k: u8| pressed[usize::from(k / 8)] & (1 << (k % 8)) != 0;
             if held(ctrl) || held(v) {
-                return Ok(false);
+                return Ok(Paste::Refused(CopyReason::PasteUnavailable));
             }
             let key = |event, code| -> Result<(), Box<dyn std::error::Error>> {
                 connection.xtest_fake_input(event, code, 0, 0, 0, 0, 0)?.check()?;
                 Ok(())
             };
-            key(xproto::KEY_PRESS_EVENT, ctrl)?;
+            if key(xproto::KEY_PRESS_EVENT, ctrl).is_err() {
+                return Ok(Paste::Refused(CopyReason::PasteUnavailable));
+            }
             let press_v = key(xproto::KEY_PRESS_EVENT, v);
             let release_v = key(xproto::KEY_RELEASE_EVENT, v);
             let release_ctrl = key(xproto::KEY_RELEASE_EVENT, ctrl);
-            press_v.and(release_v).and(release_ctrl)?;
-            Ok(true)
+            Ok(if press_v.and(release_v).and(release_ctrl).is_ok() {
+                Paste::Sent
+            } else {
+                Paste::Partial
+            })
         })();
         connection.ungrab_server()?.check()?;
         paste
     };
-    run().unwrap_or(false)
+    run().unwrap_or(Paste::Refused(CopyReason::PasteUnavailable))
 }
 
 async fn watch(current: &RefCell<Option<Target>>) -> Result<(), Box<dyn std::error::Error>> {

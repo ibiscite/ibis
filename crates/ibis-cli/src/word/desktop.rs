@@ -478,6 +478,10 @@ mod windows {
                 .ok_or(Problem::Word(None))?;
             let mut reply: Value =
                 serde_json::from_str(line.trim_start_matches('\u{feff}')).map_err(|_| Problem::Word(None))?;
+            // Every answer is an object; anything else is stray script output, not an answer.
+            if !reply.is_object() {
+                return Err(Problem::Word(None));
+            }
             if reply["switched"] == true {
                 return Err(Problem::Switched);
             }

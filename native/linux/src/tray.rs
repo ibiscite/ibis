@@ -18,8 +18,12 @@ const MENU: &str = "/MenuBar";
 pub enum Action {
     Open,
     ChooseLibrary,
+    /// Find a library file that moved, starting where it was.
+    LocateLibrary,
+    OpenLibrary,
     Settings,
     About,
+    CopyDiagnostics,
     Quit,
 }
 
@@ -30,7 +34,15 @@ struct State {
     /// The live opening shortcut, as the desktop names it.
     shortcut: Option<String>,
     /// The library the picker opened, or none yet.
-    library: Option<String>,
+    library: Option<Library>,
+}
+
+/// The library line and its way out, as the Mac's status menu shows them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Library {
+    Ready { name: String, opens: bool },
+    /// What went wrong, and the name to find when the file moved.
+    Problem { text: String, missing: Option<String> },
 }
 
 enum Entry {
@@ -40,7 +52,7 @@ enum Entry {
 }
 
 impl State {
-    /// The menu in the Mac's order: open, the library, then Settings, About and Quit.
+    /// The menu in the Mac's order: open, the library, then Settings, About, Copy Diagnostics and Quit.
     fn entries(&self) -> Vec<Entry> {
         let word = crate::word;
         let open = match &self.shortcut {
@@ -48,18 +60,38 @@ impl State {
                 .unwrap_or_else(|| word("app-tray-open")),
             None => word("app-tray-open"),
         };
-        vec![
+        let mut entries = vec![
             Entry::Run(Action::Open, open),
             Entry::Separator,
             Entry::Note(word("app-tray-library")),
-            Entry::Note(self.library.clone().unwrap_or_else(|| word("app-tray-no-library"))),
+        ];
+        match &self.library {
+            None => entries.push(Entry::Note(word("app-tray-no-library"))),
+            Some(Library::Ready { name, opens }) => {
+                entries.push(Entry::Note(name.clone()));
+                if *opens {
+                    entries.push(Entry::Run(Action::OpenLibrary, word("picker-native-open-library")));
+                }
+            }
+            Some(Library::Problem { text, missing }) => {
+                entries.push(Entry::Note(text.clone()));
+                if let Some(name) = missing {
+                    let find = crate::catalogue::text("picker-native-find-library", None, &[("name", name)])
+                        .unwrap_or_else(|| word("picker-native-find-library"));
+                    entries.push(Entry::Run(Action::LocateLibrary, find));
+                }
+            }
+        }
+        entries.extend([
             Entry::Run(Action::ChooseLibrary, word("app-tray-choose")),
             Entry::Separator,
             Entry::Run(Action::Settings, word("app-tray-settings")),
             Entry::Run(Action::About, word("settings-about")),
+            Entry::Run(Action::CopyDiagnostics, word("picker-native-copy-diagnostics")),
             Entry::Separator,
             Entry::Run(Action::Quit, word("picker-native-quit")),
-        ]
+        ]);
+        entries
     }
 }
 
@@ -71,8 +103,8 @@ pub fn set_shortcut(shortcut: Option<&str>) {
 }
 
 /// Show the library the picker opened.
-pub fn set_library(name: Option<&str>) {
-    change(|state| state.library = name.map(str::to_owned));
+pub fn set_library(library: Option<Library>) {
+    change(|state| state.library = library);
 }
 
 fn change(edit: impl FnOnce(&mut State)) {
@@ -402,7 +434,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(id, 0);
-            assert_eq!(children.len(), 10);
+            assert_eq!(children.len(), 11);
             item_proxy.call::<_, _, ()>("Activate", &(0i32, 0i32)).await.unwrap();
             assert!(matches!(actions.try_recv(), Ok(Action::Open)));
             // The library line only reads; each command runs its action.
@@ -412,7 +444,8 @@ mod tests {
                 (5, Some(Action::ChooseLibrary)),
                 (7, Some(Action::Settings)),
                 (8, Some(Action::About)),
-                (10, Some(Action::Quit)),
+                (9, Some(Action::CopyDiagnostics)),
+                (11, Some(Action::Quit)),
             ] {
                 menu_proxy
                     .call::<_, _, ()>("Event", &(id, "clicked", Value::new(0i32), 0u32))
@@ -429,9 +462,25 @@ mod tests {
             };
             assert_eq!(label(4).await, crate::word("app-tray-no-library"));
             set_shortcut(Some("Shift+Ctrl+Y"));
-            set_library(Some("Invented Library"));
+            set_library(Some(Library::Ready {
+                name: "Invented Library".into(),
+                opens: true,
+            }));
             assert!(label(1).await.contains("Shift+Ctrl+Y"));
             assert_eq!(label(4).await, "Invented Library");
+            assert_eq!(label(5).await, crate::word("picker-native-open-library"));
+            // A moved library offers to find it, as the Mac's status menu does.
+            set_library(Some(Library::Problem {
+                text: "invented.bib was moved".into(),
+                missing: Some("invented.bib".into()),
+            }));
+            assert_eq!(label(4).await, "invented.bib was moved");
+            assert!(label(5).await.contains("invented.bib"));
+            menu_proxy
+                .call::<_, _, ()>("Event", &(5i32, "clicked", Value::new(0i32), 0u32))
+                .await
+                .unwrap();
+            assert_eq!(actions.try_recv().ok(), Some(Action::LocateLibrary));
         });
     }
 }

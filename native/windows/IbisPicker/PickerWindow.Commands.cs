@@ -21,11 +21,15 @@ public sealed partial class PickerWindow
     private PickerPalette? palette;
     private FlyoutBase? openFlyout;
     private bool menuOpen => openFlyout is not null;
+    private bool actionsPressedByMouse;
 
     private void ConfigureCommands()
     {
         Search.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(ReportMouseInput), true);
-        ActionsButton.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(ReportMouseInput), true);
+        // Actions reports its mouse use once clicked: a tip shown on the press would move the button
+        // out from under the pointer before the release, and the click would not happen.
+        ActionsButton.AddHandler(UIElement.PointerPressedEvent,
+            new PointerEventHandler((sender, args) => actionsPressedByMouse = IsMousePress(sender, args)), true);
         TrackFlyout(actionsMenu);
         copiedScreenshotAction.Click += (_, _) => UseCopiedScreenshot();
         noticeAction.Click += (_, _) =>
@@ -496,14 +500,22 @@ public sealed partial class PickerWindow
     {
         if (CanRun(PickerActionId.Actions))
             OpenActions();
+        if (actionsPressedByMouse)
+            ReportInputUsed(mouse: true, PickerActionId.Actions);
+        actionsPressedByMouse = false;
     }
 
     private void ReportMouseInput(object sender, PointerRoutedEventArgs args)
     {
+        if (IsMousePress(sender, args))
+            ReportInputUsed(mouse: true, null);
+    }
+
+    private bool IsMousePress(object sender, PointerRoutedEventArgs args)
+    {
         var point = args.GetCurrentPoint((UIElement)sender);
-        if (point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && point.Properties.IsLeftButtonPressed
-            && Search.IsEnabled)
-            ReportInputUsed(mouse: true, ReferenceEquals(sender, ActionsButton) ? PickerActionId.Actions : null);
+        return point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && point.Properties.IsLeftButtonPressed
+            && Search.IsEnabled;
     }
 
     private void ReportInputUsed(bool mouse, PickerActionId? action)
