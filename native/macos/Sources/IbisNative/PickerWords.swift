@@ -224,6 +224,9 @@ enum PickerWord {
     case onboardingNext
     case onboardingPasteLine
     case onboardingPasteTitle
+    case onboardingPracticeButton
+    case onboardingPracticeHelp
+    case onboardingPracticeLabel
     case onboardingProgress
     case onboardingShortcutLine
     case onboardingShortcutTitle
@@ -596,6 +599,9 @@ enum PickerWords {
             .onboardingNext: "Continue",
             .onboardingPasteLine: "macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.",
             .onboardingPasteTitle: "Let Ibis paste for you",
+            .onboardingPracticeButton: "Try It",
+            .onboardingPracticeHelp: "Try a search and citation inside Ibis.",
+            .onboardingPracticeLabel: "Practice with sample references",
             .onboardingProgress: "Step {IBIS_VALUE} of {IBIS_COUNT}",
             .onboardingShortcutLine: "Press the shortcut wherever you write. Choose another if an app already uses it.",
             .onboardingShortcutTitle: "Open Ibis from any app",

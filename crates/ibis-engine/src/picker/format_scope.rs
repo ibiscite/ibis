@@ -2,8 +2,8 @@
 use crate::format::{self, FormatFrom};
 use crate::outputs;
 use crate::settings::{Owner, Settings, SettingsError};
-use ibis_core::contract::picker::{PickerChangeFormatRequest, PickerFormatScope};
-use ibis_core::contract::{EngineError, ErrorCode};
+use ibis_core::contract::picker::{PickerChangeFormatRequest, PickerFormatChoices, PickerFormatScope};
+use ibis_core::contract::{EngineError, ErrorCode, Language};
 use ibis_core::destination::{AppId, FormatKind};
 
 /// Whether a scope still describes the saved settings for its destination.
@@ -62,6 +62,28 @@ pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Optio
 
 pub(super) fn can_remember(entry: &outputs::OutputInfo) -> bool {
     !entry.exports_records && !entry.zotero_items
+}
+
+pub(super) fn menu_choices(
+    language: Language,
+    app: Option<&AppId>,
+    site: Option<&AppId>,
+    recent: &[String],
+) -> PickerFormatChoices {
+    let suggested = format::usual_at(&Settings::default(), app, site).id;
+    let recent = recent
+        .iter()
+        .filter(|id| Some(*id) != suggested.as_ref())
+        .take(3)
+        .cloned()
+        .collect();
+    PickerFormatChoices {
+        suggested,
+        recent,
+        suggested_label: super::word(language, "picker-why-suggested-label", &[]),
+        recent_label: super::word(language, "palette-recent", &[]),
+        more_label: super::word(language, "picker-formats-more", &[]),
+    }
 }
 
 /// The format scope the captured destination has now.

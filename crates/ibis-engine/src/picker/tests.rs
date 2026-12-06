@@ -1350,6 +1350,20 @@ fn picker_notice_order_follows_the_shell_surface() {
 }
 
 #[test]
+fn preview_warns_in_words_without_blocking_a_citation() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "reading-list");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
+    let preview = state.preview.unwrap();
+    assert!(preview.problem.is_none() && !preview.ticket.is_empty());
+    assert!(preview.warnings.iter().any(|warning| {
+        warning.item == Some(0)
+            && warning.text.contains("APA expects sentence case")
+            && warning.text.contains("vale2024")
+    }));
+}
+
+#[test]
 fn a_paste_that_needs_permission_offers_to_turn_on_pasting() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/picker-library-warning.bib");
     let engine = Engine::new().unwrap().without_file_watches();
@@ -1639,12 +1653,27 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
     let state = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
     let command = state.palette.unwrap();
     assert_eq!(command.action, Some(PickerActionId::OpenReference));
-    assert_eq!(command.uri.as_deref(), Some("https://example.net/invented"));
     assert_eq!(state.citation[0].row.id, item("lantern2019"));
+    let stale = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"run-palette","item":item("lantern2019")}),
+    );
+    assert_eq!(stale.query, ">open reference");
+    assert!(stale.palette_effect.is_none());
+    let state = act(&mut picker, &engine, json!({"intent":"run-palette"}));
+    assert_eq!(state.query, "lantern2019");
+    assert!(state.palette.is_none());
+    assert_eq!(state.reads_as.as_deref(), Some("Open Reference…"));
+    let effect = state.palette_effect.unwrap();
+    assert_eq!(effect.action, PickerActionId::OpenReference);
+    assert_eq!(effect.uri.as_deref(), Some("https://example.net/invented"));
     let state = act(&mut picker, &engine, json!({"intent":"type","query":">details"}));
     assert!(state.sections[0].rows.iter().any(|row| row.title.contains("Peek")));
     let state = act(&mut picker, &engine, json!({"intent":"run-palette"}));
     assert!(state.reads_as.unwrap_or_default().contains("Amber Lantern"));
+    assert_eq!(state.query, "lantern2019");
+    assert!(state.palette.is_none());
     let state = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
     assert_eq!(state.palette.unwrap().action, Some(PickerActionId::Settings));
     let state = act(

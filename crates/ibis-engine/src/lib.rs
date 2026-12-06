@@ -74,6 +74,7 @@ pub mod about {
     pub const PROBLEMS: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
     pub const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
     pub const LICENCE: &str = env!("CARGO_PKG_LICENSE");
+    pub const LICENCE_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/LICENSE");
 }
 /// Per-app paste choices in `apps.json`, shared by every delivering process.
 pub mod grants;

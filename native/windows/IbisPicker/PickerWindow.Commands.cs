@@ -415,39 +415,31 @@ public sealed partial class PickerWindow
         // What the footer said Enter does when it was pressed, not what a later reply says.
         var shownPlan = shownState?.Screen.DeliveryPlan;
         // Resolve the highlighted command after queued input and navigation reach the engine.
-        Enqueue(engine => palette is { } shown && IsCurrent(source, input)
-            ? RunPalette(engine, shown, source, input, origin, shownPlan)
+        Enqueue(engine => palette is not null && IsCurrent(source, input)
+            ? RunPalette(engine, source, input, origin, shownPlan)
             : Copy(engine, source, input, copyOnly: false, waiting, seen, shownPlan));
     }
 
-    private async Task RunPalette(PickerEngine engine, PickerPalette shown, long source, long input, Control? origin,
-        DeliveryPlan? shownPlan)
+    private async Task RunPalette(PickerEngine engine, long source, long input, Control? origin, DeliveryPlan? shownPlan)
     {
-        if (shown.Uri is { } uri)
+        var intent = new PickerIntentRunPalette();
+        var state = await engine.ActAsync(intent, closing.Token);
+        ApplyReply(state, source, input, intent);
+        if (!IsCurrent(source, input) || !AppWindow.IsVisible || state.PaletteEffect is not { } effect)
+            return;
+
+        if (effect.Uri is { } uri)
         {
-            await Launcher.LaunchUriAsync(new Uri(uri));
+            if (!await Launcher.LaunchUriAsync(new Uri(uri)))
+                SetStatus(SettingsDeclaration.Text("requestFailed"));
             return;
         }
 
-        if (shown.Action is not { } action)
-            return;
-
-        switch (action)
-        {
-            case PickerActionId.Copy:
-            case PickerActionId.Deliver:
-                await Copy(engine, source, input, action == PickerActionId.Copy, waiting: false, shownState?.Highlight,
-                    shownPlan);
-                return;
-            // As on the Mac, the palette runs the command as its key would, here; only Add or Remove
-            // goes back to the engine, which knows the palette's reference.
-            case not PickerActionId.Toggle when CanRun(action):
-                Run(action, origin);
-                return;
-        }
-
-        var state = await engine.ActAsync(new PickerIntentRunPalette(), closing.Token);
-        ApplyReply(state, source, input, new PickerIntentRunPalette());
+        if (effect.Action is PickerActionId.Copy or PickerActionId.Deliver)
+            await Copy(engine, source, input, effect.Action == PickerActionId.Copy, waiting: false, state.Highlight, shownPlan);
+        else if (CanRun(effect.Action))
+            // As on the Mac, the palette runs native commands as their keys would.
+            Run(effect.Action, origin);
     }
 
     /// <summary>Ctrl+K: every command that can run now, grouped, with its key.</summary>

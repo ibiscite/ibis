@@ -127,6 +127,10 @@ internal static class EngineMethods
 [JsonSerializable(typeof(ShellError))]
 internal sealed partial class EngineContractJson : JsonSerializerContext;
 
+public sealed partial record AboutLink(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("url"), JsonRequired] string Url);
+
 [JsonConverter(typeof(AnsweringEngineConverter))]
 public enum AnsweringEngine { Daemon, Private, InProcess }
 
@@ -1457,6 +1461,13 @@ public sealed partial record PickerFormat(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("once_only"), JsonRequired] bool OnceOnly);
 
+public sealed partial record PickerFormatChoices(
+    [property: JsonPropertyName("more_label"), JsonRequired] string MoreLabel,
+    [property: JsonPropertyName("recent"), JsonRequired] string[] Recent,
+    [property: JsonPropertyName("recent_label"), JsonRequired] string RecentLabel,
+    [property: JsonPropertyName("suggested_label"), JsonRequired] string SuggestedLabel,
+    [property: JsonPropertyName("suggested")] string? Suggested = null);
+
 public sealed partial record PickerFormatPreviewRequest(
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision);
@@ -1546,7 +1557,8 @@ public sealed partial record PickerIntentOnline(
     [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command) : PickerIntent;
 public sealed partial record PickerIntentDismissOnlineResult : PickerIntent;
 public sealed partial record PickerIntentClearSearch : PickerIntent;
-public sealed partial record PickerIntentRunPalette : PickerIntent;
+public sealed partial record PickerIntentRunPalette(
+    [property: JsonPropertyName("item")] ItemRef? Item = null) : PickerIntent;
 public sealed partial record PickerIntentNoticeContext(
     [property: JsonPropertyName("offers"), JsonRequired] NoticePrompt[] Offers,
     [property: JsonPropertyName("completed_deliveries")] ulong? CompletedDeliveries = null) : PickerIntent;
@@ -1732,7 +1744,10 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
 
 public sealed partial record PickerPalette(
-    [property: JsonPropertyName("action")] PickerActionId? Action = null,
+    [property: JsonPropertyName("action")] PickerActionId? Action = null);
+
+public sealed partial record PickerPaletteEffect(
+    [property: JsonPropertyName("action"), JsonRequired] PickerActionId Action,
     [property: JsonPropertyName("uri")] string? Uri = null);
 
 public sealed partial record PickerPeek(
@@ -1976,10 +1991,12 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("zotero_highlight_pending"), JsonRequired] bool ZoteroHighlightPending,
     [property: JsonPropertyName("count_label")] string? CountLabel = null,
     [property: JsonPropertyName("format")] string? Format = null,
+    [property: JsonPropertyName("format_choices")] PickerFormatChoices? FormatChoices = null,
     [property: JsonPropertyName("format_scope")] PickerFormatScope? FormatScope = null,
     [property: JsonPropertyName("highlight")] ItemRef? Highlight = null,
     [property: JsonPropertyName("notice")] PickerNotice? Notice = null,
     [property: JsonPropertyName("palette")] PickerPalette? Palette = null,
+    [property: JsonPropertyName("palette_effect")] PickerPaletteEffect? PaletteEffect = null,
     [property: JsonPropertyName("preview")] PickerPreviewResult? Preview = null,
     [property: JsonPropertyName("reads_as")] string? ReadsAs = null,
     [property: JsonPropertyName("resumed")] string? Resumed = null,
@@ -2362,6 +2379,7 @@ public sealed partial record SettingsReadRequestRead : SettingsReadRequest;
 public sealed partial record SettingsReadRequestDiscover : SettingsReadRequest;
 
 public sealed partial record SettingsResult(
+    [property: JsonPropertyName("about_links"), JsonRequired] AboutLink[] AboutLinks,
     [property: JsonPropertyName("app_deliveries"), JsonRequired] AppDelivery[] AppDeliveries,
     [property: JsonPropertyName("editor_endpoint"), JsonRequired] SettingsEditorEndpoint EditorEndpoint,
     [property: JsonPropertyName("file"), JsonRequired] SettingsFile File,
@@ -2378,7 +2396,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, AppDeliveries, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, PreviewPanel, SmallSurprises, SettingsFile, ResetSettings, OpenPicker, WordPane, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, AppDeliveries, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, PreviewPanel, SmallSurprises, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -2408,6 +2426,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "reset-settings" => SettingsRowId.ResetSettings,
         "open-picker" => SettingsRowId.OpenPicker,
         "word-pane" => SettingsRowId.WordPane,
+        "try-practice" => SettingsRowId.TryPractice,
         "editor-endpoint" => SettingsRowId.EditorEndpoint,
         "show-shortcut-card" => SettingsRowId.ShowShortcutCard,
         "key-page" => SettingsRowId.KeyPage,
@@ -2460,6 +2479,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.ResetSettings => "reset-settings",
         SettingsRowId.OpenPicker => "open-picker",
         SettingsRowId.WordPane => "word-pane",
+        SettingsRowId.TryPractice => "try-practice",
         SettingsRowId.EditorEndpoint => "editor-endpoint",
         SettingsRowId.ShowShortcutCard => "show-shortcut-card",
         SettingsRowId.KeyPage => "key-page",

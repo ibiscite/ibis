@@ -123,7 +123,7 @@ pub enum Turn {
     FormatPreview(PickerFormatPreviewRequest),
     WhyFormat(PickerWhyFormatRequest),
     ChangeFormat(PickerChangeFormatRequest),
-    RunPalette,
+    RunPalette(Option<ItemRef>),
     Online(PickerActionId),
     Copy(Preview, String, DeliveryIntent),
 }
@@ -240,7 +240,7 @@ impl Stream {
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
             Turn::Move(step) => self.act(&PickerIntent::Move { step }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
-            Turn::RunPalette => self.act(&PickerIntent::RunPalette),
+            Turn::RunPalette(item) => self.act(&PickerIntent::RunPalette { item }),
             Turn::Online(command) => self.act(&PickerIntent::Online { command }),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::FormatPreview(request) => self

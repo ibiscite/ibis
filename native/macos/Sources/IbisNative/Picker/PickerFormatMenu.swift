@@ -7,6 +7,7 @@ final class PickerFormatMenu: NSObject, NSMenuDelegate {
     private let revision: UInt64?
     private weak var store: PickerStore?
     private var formats: [NSMenuItem: String] = [:]
+    private var submenus: [PickerFormatMenu] = []
     private let preview = NSTextField(wrappingLabelWithString: PickerWords.text(.formatPreview))
     private var highlighted: String?
     private var timer: Timer?
@@ -34,6 +35,13 @@ final class PickerFormatMenu: NSObject, NSMenuDelegate {
 
     func add(_ item: NSMenuItem, format: String) {
         formats[item] = format
+        menu.addItem(item)
+    }
+
+    func add(_ submenu: PickerFormatMenu, title: String) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = submenu.menu
+        submenus.append(submenu)
         menu.addItem(item)
     }
 

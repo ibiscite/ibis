@@ -5,6 +5,76 @@ use ibis_core::citable::CitableFields;
 use ibis_core::search::normalize;
 use std::num::NonZeroU32;
 
+impl PickerSession {
+    pub(super) fn run_palette(&mut self, engine: &Engine, item: Option<&ItemRef>) -> Result<PickerState, EngineError> {
+        use PickerActionId as Action;
+        use PickerIntent as Intent;
+
+        let Some(command) = item
+            .or(self.palette_highlight.as_ref())
+            .and_then(|id| self.palette_commands.get(id))
+            .cloned()
+        else {
+            return Ok(self.state(engine));
+        };
+        self.query = std::mem::take(&mut self.palette_source_query);
+        self.search(engine)?;
+
+        let (intent, feedback) = match command.action {
+            Action::Toggle => {
+                let item = self.highlight.clone().ok_or(ErrorCode::BadInput)?;
+                let feedback = if self.added.iter().any(|(row, _)| row.id == item) {
+                    "palette-removed"
+                } else {
+                    "palette-added"
+                };
+                (Intent::Toggle { item }, feedback)
+            }
+            Action::KeepOrder => (
+                Intent::KeepOrder { on: !self.keep_order },
+                if self.keep_order {
+                    "palette-style-order"
+                } else {
+                    "palette-your-order"
+                },
+            ),
+            Action::Undo => (Intent::Undo, "palette-undone"),
+            Action::Redo => (Intent::Redo, "palette-redone"),
+            Action::StartOver => (Intent::StartOver, "palette-started-over"),
+            Action::ClearSearch => (Intent::ClearSearch, "palette-cleared"),
+            Action::DismissNotice if self.online.notice().is_some() => {
+                (Intent::DismissOnlineResult, "palette-dismissed")
+            }
+            action if Action::ONLINE.contains(&action) && action != Action::CopyOnlineResult => {
+                return self.act(engine, Intent::Online { command: action });
+            }
+            action => {
+                self.palette_feedback = match action {
+                    Action::Peek | Action::Page => self
+                        .highlight
+                        .as_ref()
+                        .and_then(|item| self.rows().find(|row| &row.id == item).map(|row| row.title.clone())),
+                    _ => {
+                        let label = word(self.language, crate::keys::label_id(action), &[]);
+                        Some(word(
+                            self.language,
+                            "palette-running",
+                            &[("action", label.trim_end_matches('…'))],
+                        ))
+                    }
+                };
+                let mut state = self.state(engine);
+                state.palette_effect = Some(command);
+                return Ok(state);
+            }
+        };
+        let mut state = self.act(engine, intent)?;
+        self.palette_feedback = Some(word(self.language, feedback, &[]));
+        state.reads_as.clone_from(&self.palette_feedback);
+        Ok(state)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Links {
     pub open: Option<String>,

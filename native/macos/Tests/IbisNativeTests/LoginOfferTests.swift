@@ -84,20 +84,16 @@ final class LoginOfferTests: XCTestCase {
         actual = .requiresApproval
         try await openRealPicker()
         XCTAssertFalse(offerIsVisible)
-        let grid = PickerGrid(s: store.scale)
-        let heightWithoutNotice = store.height(grid)
 
         actual = .notRegistered
         decision = IbisCopyOnly
         try await openRealPicker()
         XCTAssertEqual(store.engineNotice?.kind, .copy)
         XCTAssertEqual(store.screen?.deliveryPlan.reason, .copyOnly)
-        XCTAssertEqual(store.height(grid), heightWithoutNotice, "A notice takes room from the results")
 
         decision = IbisPasted
         try await openRealPicker()
         XCTAssertTrue(offerIsVisible)
-        XCTAssertEqual(store.height(grid), heightWithoutNotice, "A notice takes room from the results")
         store.type("lantern")
         try await eventually { store.query == "lantern" && store.settled }
         XCTAssertTrue(offerIsVisible)

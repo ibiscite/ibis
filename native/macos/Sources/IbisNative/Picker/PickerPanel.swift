@@ -5,8 +5,7 @@ import SwiftUI
 
 /// A nonactivating panel takes text without replacing the captured application.
 /// It owns the window, its glass and the keyboard; SwiftUI draws the content.
-/// Like Spotlight it is not resizable: its width follows the text size and its
-/// height follows the content.
+/// The first reply fits the results to whole rows. After that, the person's resize wins.
 @MainActor
 final class PickerPanel: NSPanel, NSWindowDelegate {
     let store: PickerStore
@@ -18,6 +17,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private let visibleFrame: (NSScreen) -> NSRect
     private var placement: PickerPlacement
     private var shown = false
+    private var fitsOpening = false
+    private var fittedScale: CGFloat = 1
     private var opening: Task<Void, Never>?
     private var commandHold: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -49,7 +50,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         host.sizingOptions = []
         glass = SystemGlass(content: host, corner: 26)
         super.init(contentRect: NSRect(x: 0, y: 0, width: 640, height: 56),
-                   styleMask: [.borderless, .nonactivatingPanel],
+                   styleMask: [.borderless, .nonactivatingPanel, .resizable],
                    backing: .buffered, defer: false)
         store.panel = self
         title = PickerWords.text(.panel)
@@ -106,10 +107,20 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let grid = PickerGrid(s: store.scale)
         fitHeight()
         store.reconcileKeyboardFocus()
+        placePeek(grid)
+    }
+
+    private func placePeek(_ grid: PickerGrid) {
         guard shown, !store.isCapturingScreen else { return }
         peek.appearance = appearance
         peek.show(store.explainingFormat == nil ? store.peekRow : nil, rendered: store.renderedPeek, beside: frame,
                   grid: grid, visibleFrame: visibleFrame)
+    }
+
+    func summonPractice() {
+        place(on: NSScreen.main)
+        store.presentPractice()
+        show()
     }
 
     private var endedEditor: UInt64?
@@ -204,6 +215,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         host.displayIfNeeded()
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         shown = true
+        fitsOpening = true
+        fittedScale = store.scale
         alphaValue = reduceMotion ? 1 : 0
         makeKeyAndOrderFront(nil)
         store.focusSearch()
@@ -268,40 +281,70 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         menu.popUp(positioning: menu.items.last, at: NSPoint(x: rect.minX, y: top - 4), in: host)
     }
 
-    private var proposedSize: CGSize {
-        let grid = PickerGrid(s: store.scale)
-        return CGSize(width: grid.width, height: store.height(grid))
-    }
-
     private func placementDisplay(_ screen: NSScreen) -> PickerPlacement.Display {
         .init(screen, visible: visibleFrame(screen))
     }
 
-    private func place(on screen: NSScreen?, restore: Bool = true) {
+    private func constrainResize(to display: PickerPlacement.Display, grid: PickerGrid) {
+        maxSize = display.visible.size
+        let oneRow = grid.heading + grid.row(store.density) + 2 * grid.resultsInset
+        minSize = CGSize(width: min(460 * grid.s, maxSize.width),
+                         height: min(grid.header + grid.footer + oneRow + 2, maxSize.height))
+    }
+
+    private func place(on screen: NSScreen?, size: CGSize? = nil, restore: Bool = true) {
         guard let screen else { return }
-        let next = placement.open(on: placementDisplay(screen), size: proposedSize,
-                                  header: PickerGrid(s: store.scale).header, restore: restore)
+        let display = placementDisplay(screen)
+        let grid = PickerGrid(s: store.scale)
+        constrainResize(to: display, grid: grid)
+        let limit = PickerPlacement.openingLimit(in: display.visible)
+        let loading = CGSize(width: min(grid.width, limit.width), height: min(grid.header + grid.empty, limit.height))
+        let next = placement.open(on: display, size: size ?? loading, header: grid.header, restore: restore)
         setFrame(next, display: true)
     }
 
     func fitHeight() {
-        guard shown, let next = placement.fit(frame, size: proposedSize), frame.size != next.size else { return }
-        setFrame(next, display: true)
+        guard shown, !inLiveResize, let display = placement.display else { return }
+        let grid = PickerGrid(s: store.scale)
+        let size: CGSize
+        if fitsOpening {
+            guard !store.isOpening, store.state == nil || store.state?.query == store.query else { return }
+            let limit = PickerPlacement.openingLimit(in: display.visible)
+            let available = CGSize(width: min(grid.width, limit.width), height: limit.height)
+            size = CGSize(width: available.width, height: store.openingHeight(grid, available: available))
+            fitsOpening = false
+        } else if fittedScale != grid.s {
+            let ratio = grid.s / fittedScale
+            size = CGSize(width: frame.width * ratio, height: frame.height * ratio)
+        } else {
+            return
+        }
+        fittedScale = grid.s
+        constrainResize(to: display, grid: grid)
+        if let next = placement.fit(frame, size: size), frame != next { setFrame(next, display: true) }
     }
 
     func rememberPosition() {
         guard shown, let screen else { return }
-        let next = placement.remember(frame, on: placementDisplay(screen), size: proposedSize)
+        let display = placementDisplay(screen)
+        constrainResize(to: display, grid: PickerGrid(s: store.scale))
+        let next = placement.remember(frame, on: display, size: frame.size)
         if frame != next { setFrame(next, display: true) }
         followStore()
     }
+
+    func windowWillStartLiveResize(_ notification: Notification) { fitsOpening = false }
+
+    func windowDidEndLiveResize(_ notification: Notification) { rememberPosition() }
+
+    func windowDidResize(_ notification: Notification) { placePeek(PickerGrid(s: store.scale)) }
 
     func resetPosition() {
         let target = shown ? screen : PickerPlacement.targetScreen(for: NSWorkspace.shared.frontmostApplication)
         guard let target else { return }
         placement.reset(on: placementDisplay(target))
         if shown {
-            place(on: target, restore: false)
+            place(on: target, size: frame.size, restore: false)
             followStore()
         }
     }
@@ -309,7 +352,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private func screensChanged() {
         guard shown else { return }
         let displays = NSScreen.screens.map(placementDisplay)
-        if let next = placement.screensChanged(displays, size: proposedSize, header: PickerGrid(s: store.scale).header) {
+        let grid = PickerGrid(s: store.scale)
+        if let next = placement.screensChanged(displays, size: frame.size, header: grid.header) {
+            if let display = placement.display { constrainResize(to: display, grid: grid) }
             setFrame(next, display: true)
             followStore()
         }
@@ -353,7 +398,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     private func flags(_ flags: NSEvent.ModifierFlags) {
-        store.setOptionHeld(flags.intersection([.command, .option, .control, .shift]) == [.option])
+        let modifiers = flags.intersection([.command, .option, .control, .shift])
+        store.setOptionHeld(modifiers == [.option] && store.matchingAction("\r", modifiers: modifiers) == .copy)
         if flags.contains(.command) {
             guard commandHold == nil else { return }
             commandHold = Task { [weak store] in
@@ -373,8 +419,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         guard (responder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let key = event.specialKey
-        let character = event.charactersIgnoringModifiers?.lowercased()
         let isReturn = key == .carriageReturn || key == .enter
+        let character = isReturn ? "\r" : event.charactersIgnoringModifiers?.lowercased()
         let searchFocused = store.searchField?.hasFocus == true
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
             // Tab moves to the next control, as everywhere on the Mac; ⇧↩ adds. Shift-Tab moves to
@@ -391,16 +437,11 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             if modifiers == [.shift], searchFocused {
                 // The engine adds what it highlights once earlier keys are answered, so a quick
                 // ↓ ⇧↩ ↩ adds the row the person moved to.
-                if !event.isARepeat { store.add() }
+                if !event.isARepeat, !store.inPalette { store.add() }
                 return true
             }
-            if modifiers.isEmpty, searchFocused {
+            if modifiers.isEmpty, searchFocused || store.inPalette {
                 if !event.isARepeat { submit() }
-                return true
-            }
-            if modifiers == [.option] {
-                // Copy instead of pasting: the citation waits on the clipboard.
-                if !event.isARepeat { store.deliver(copyOnly: true) }
                 return true
             }
         }
@@ -413,13 +454,16 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 store.move(key == .upArrow ? -1 : 1)
                 return true
             }
-            if key == .delete, store.deleteInEmptyField() { return true }
+            if key == .delete, !store.inPalette, store.deleteInEmptyField() { return true }
         }
-        if modifiers == [.command], let character, let number = Int(character), (1...9).contains(number) {
+        if let command = store.matchingAction(character, modifiers: modifiers) {
+            let handled = store.run(command, repeating: event.isARepeat)
+            return handled || command == .undo || command == .redo || command == .copy
+        }
+        if !store.inPalette, modifiers == [.command], let character, let number = Int(character), (1...9).contains(number) {
             if !event.isARepeat, store.selectNumber(number) { submit() }
             return true
         }
-        guard let command = store.matchingAction(character, modifiers: modifiers) else { return false }
-        return store.run(command, repeating: event.isARepeat)
+        return false
     }
 }

@@ -60,8 +60,8 @@ pub struct PickerSession {
     palette_source_query: String,
     palette_rows: Vec<ItemRef>,
     palette_highlight: Option<ItemRef>,
-    palette_action: Option<PickerActionId>,
-    palette_detail: Option<String>,
+    palette_commands: HashMap<ItemRef, PickerPaletteEffect>,
+    palette_feedback: Option<String>,
     found: Option<PickerSearchResult>,
     highlight: Option<ItemRef>,
     highlight_read: Option<HighlightRead>,
@@ -498,7 +498,7 @@ impl PickerSession {
                     return Err(ErrorCode::BadInput.into());
                 }
                 self.clear_zotero_highlight();
-                self.palette_detail = None;
+                self.palette_feedback = None;
                 self.notice_tip = None;
                 self.remark = None;
                 let previous = std::mem::replace(&mut self.query, query);
@@ -539,39 +539,10 @@ impl PickerSession {
             }
             Add if palette_input(&self.query).is_none() => self.add_pending(engine, true)?,
             Add => {}
-            RunPalette if palette_input(&self.query).is_some() => {
-                use PickerActionId as Action;
-                match self.palette_action {
-                    Some(Action::Peek | Action::Page) => {
-                        self.palette_detail = self
-                            .highlight
-                            .as_ref()
-                            .and_then(|id| self.rows().find(|row| &row.id == id))
-                            .map(|row| {
-                                [row.title.as_str(), row.full_byline.as_str()]
-                                    .into_iter()
-                                    .filter(|text| !text.is_empty())
-                                    .collect::<Vec<_>>()
-                                    .join(" · ")
-                            });
-                    }
-                    Some(Action::Toggle) => {
-                        if let Some(item) = self.highlight.clone() {
-                            return self.act(engine, Toggle { item });
-                        }
-                    }
-                    Some(Action::KeepOrder) => return self.act(engine, KeepOrder { on: !self.keep_order }),
-                    Some(Action::Undo) => return self.act(engine, Undo),
-                    Some(Action::Redo) => return self.act(engine, Redo),
-                    Some(Action::StartOver) => return self.act(engine, StartOver),
-                    Some(Action::ClearSearch) => return self.act(engine, ClearSearch),
-                    Some(action) if Action::ONLINE.contains(&action) && action != Action::CopyOnlineResult => {
-                        self.run_online(engine, action)?;
-                    }
-                    _ => {}
-                }
+            RunPalette { item } if palette_input(&self.query).is_some() => {
+                return self.run_palette(engine, item.as_ref());
             }
-            RunPalette => {}
+            RunPalette { .. } => {}
             CiteHighlight => {
                 if let Some(card) = &self.highlight_card {
                     let row = card.row.clone();
@@ -662,12 +633,14 @@ impl PickerSession {
             }
             ClearSearch => {
                 self.query.clear();
+                self.palette_feedback = None;
                 self.online.dismiss();
                 self.search(engine)?;
             }
             Dismiss => self.dismiss_at(SystemTime::now()),
             StartOver => {
                 self.delivered();
+                self.palette_feedback = None;
                 self.online.dismiss();
                 self.search(engine)?;
             }
@@ -701,8 +674,7 @@ impl PickerSession {
         self.palette_rows.clear();
         self.palette_source_query.clear();
         self.palette_highlight = None;
-        self.palette_action = None;
-        self.palette_detail = None;
+        self.palette_commands.clear();
         if !self.opening.ready() && !self.practice {
             self.found = None;
             self.clear_selection();
@@ -1272,13 +1244,27 @@ impl PickerSession {
             .as_ref()
             .map(|found| found.sections.clone())
             .unwrap_or_default();
-        let mut reads_as = self.reads_as();
+        let mut reads_as = self.palette_feedback.clone().or_else(|| self.reads_as());
         let mut count_label = self.found.as_ref().and_then(|found| found.count_label.clone());
         let mut highlight = self.highlight.clone();
         let palette = input.map(|input| {
             let actions = palette::actions(&screen, input, language);
             let rows: Vec<_> = actions.iter().map(|action| palette::row(action)).collect();
             self.palette_rows = rows.iter().map(|row| row.id.clone()).collect();
+            self.palette_commands = rows
+                .iter()
+                .zip(&actions)
+                .filter(|(_, action)| action.enabled)
+                .map(|(row, action)| {
+                    (
+                        row.id.clone(),
+                        PickerPaletteEffect {
+                            action: action.id,
+                            uri: links.for_action(action.id),
+                        },
+                    )
+                })
+                .collect();
             let selected = self
                 .palette_highlight
                 .as_ref()
@@ -1286,30 +1272,24 @@ impl PickerSession {
                 .unwrap_or(0);
             highlight = self.palette_rows.get(selected).cloned();
             self.palette_highlight = highlight.clone();
-            self.palette_action = actions
-                .get(selected)
-                .filter(|action| action.enabled)
-                .map(|action| action.id);
-            reads_as = self.palette_detail.clone().or_else(|| {
-                if rows.is_empty() {
-                    Some(word(language, "palette-no-actions", &[]))
-                } else {
-                    actions
-                        .get(selected)?
-                        .refusal
-                        .as_ref()
-                        .map(|refusal| refusal.text.clone())
-                }
-            });
+            let action = highlight
+                .as_ref()
+                .and_then(|id| self.palette_commands.get(id))
+                .map(|effect| effect.action);
+            reads_as = if rows.is_empty() {
+                Some(word(language, "palette-no-actions", &[]))
+            } else {
+                actions
+                    .get(selected)
+                    .and_then(|action| action.refusal.as_ref())
+                    .map(|refusal| refusal.text.clone())
+            };
             sections = vec![PickerSection {
                 kind: PickerSectionKind::Best,
                 rows,
             }];
             count_label = None;
-            PickerPalette {
-                action: self.palette_action,
-                uri: self.palette_action.and_then(|action| links.for_action(action)),
-            }
+            PickerPalette { action }
         });
         PickerState {
             revision: self.revision,
@@ -1324,6 +1304,7 @@ impl PickerSession {
             zotero_highlight_pending: self.highlight_read.is_some(),
             reads_as,
             palette,
+            palette_effect: None,
             citation: entries,
             citation_decided,
             keep_order,
@@ -1334,6 +1315,7 @@ impl PickerSession {
             format,
             format_held: self.held.is_some(),
             forms: if self.is_editor() { Vec::new() } else { self.forms() },
+            format_choices: None,
             preview,
             status,
         }

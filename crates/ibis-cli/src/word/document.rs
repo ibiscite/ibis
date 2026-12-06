@@ -158,6 +158,7 @@ pub(crate) enum Problem {
     /// The engine could not be asked.
     Engine,
     /// The selection is not in the main text.
+    #[cfg(windows)]
     Selection,
 }
 
@@ -177,6 +178,7 @@ impl Problem {
                 .to_owned(),
             Self::Refused(reason) => format!("Ibis could not write this citation: {reason}."),
             Self::Engine => "Ibis could not be asked.".to_owned(),
+            #[cfg(windows)]
             Self::Selection => "Put the cursor in the main text, then try again.".to_owned(),
         }
     }
