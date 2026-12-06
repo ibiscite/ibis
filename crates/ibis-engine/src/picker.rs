@@ -5,7 +5,7 @@ use crate::{Cancellation, Engine, health, outputs, recents, settings};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings as settings_contract;
 use ibis_core::contract::*;
-use ibis_core::destination::{AppId, Decision, PastePermission, System, Target, decide};
+use ibis_core::destination::{AppId, CopyReason};
 use ibis_core::model::strip_markup;
 use ibis_core::summary::{Author, full_date_text, website_host};
 use std::collections::HashSet;
@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 
 mod actions;
 pub mod connection;
+mod delivery;
 mod draft;
+pub mod editors;
 mod format_scope;
 mod practice;
 mod screen_text;
@@ -93,10 +95,19 @@ pub fn open_library(
     }
 }
 
-pub fn open_result(
+/// Where the citation goes for this opening.
+#[derive(Clone, Copy)]
+enum Destination<'a> {
+    App {
+        app: Option<&'a AppId>,
+        site: Option<&'a AppId>,
+    },
+    Editor(&'a editors::Request),
+}
+
+fn open_result(
     path: &Path,
-    app: Option<&AppId>,
-    site: Option<&AppId>,
+    destination: Destination<'_>,
     source: Option<&settings::LibrarySetting>,
     error: Option<EngineError>,
     language: Language,
@@ -185,14 +196,20 @@ pub fn open_result(
             &[("reason", sentence.trim_end_matches('.'))],
         ))
     });
-    let format_scope = format_scope::for_destination(settings, app, site);
+    let (format_scope, app, editor_form) = match destination {
+        Destination::App { app, site } => (format_scope::for_destination(settings, app, site), app, None),
+        Destination::Editor(request) => (format_scope::for_editor(request), None, Some(request.form)),
+    };
     let state = session(
         &format_scope,
         PickerOpening {
+            editor_form,
             library: library.clone(),
             problem: problem.clone(),
             problem_detail,
-            target_app: app.map(|app| app.id.clone()),
+            target_app: app.cloned(),
+            paste_refusal: None,
+            presentation: PickerPresentation::default(),
         },
     );
     let status = problem.into_iter().collect();
@@ -220,15 +237,12 @@ pub fn open_result(
                 short_name: word(language, &catalogue::id("locator-short", term), &[]),
             })
             .collect(),
-        paste_enabled: loaded.cites().is_ok_and(|saved| saved.portable.paste()),
-        copy_confirmation: word(language, words::COPIED, &[]).replace(
-            "⌘V",
-            &word(language, "general-paste-key", &[("platform", std::env::consts::OS)]),
-        ),
+        paste_enabled: editor_form.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         appearance: settings.portable.appearance(),
         density: settings.portable.density(),
         text_size: settings.portable.text_size(),
+        preview_panel: settings.portable.preview_panel(),
     }
 }
 
@@ -297,7 +311,10 @@ pub struct PickerOpening {
     pub library: Option<PickerLibrary>,
     pub problem: Option<PickerStatus>,
     pub problem_detail: Option<String>,
-    pub target_app: Option<String>,
+    pub target_app: Option<AppId>,
+    pub(crate) paste_refusal: Option<CopyReason>,
+    pub(crate) presentation: PickerPresentation,
+    editor_form: Option<CitationForm>,
 }
 
 /// What settings choose for the picker, read at each opening and after each
@@ -854,19 +871,20 @@ pub(crate) fn preview(
     entries: &[PickerEntry],
     format: &str,
     keep_order: bool,
+    editor_form: Option<CitationForm>,
     language: Language,
 ) -> PickerPreviewResult {
+    let mut draft = citation_draft(
+        entries.iter().map(|entry| (&entry.row, &entry.details)),
+        format,
+        keep_order,
+    );
+    if let Some(form) = editor_form {
+        draft.form = form;
+    }
     let result = engine
         .citations()
-        .preview(
-            SessionId::PICKER,
-            citation_draft(
-                entries.iter().map(|entry| (&entry.row, &entry.details)),
-                format,
-                keep_order,
-            ),
-            Cancellation::default(),
-        )
+        .preview(SessionId::PICKER, draft, Cancellation::default())
         .and_then(|work| work.run());
     let status = |problem: Problem| {
         use PickerProblemKind as P;
@@ -932,207 +950,5 @@ pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation)
         .run()
 }
 
-/// The transport keeps this turn until the native writer finishes. The
-/// publication lock orders library reloads, the checked content orders
-/// previews, and the settings lease keeps the format and paste consent current.
-/// A paste is granted only after the delivery's claim is on disk.
-pub fn deliver<T>(
-    engine: &Engine,
-    settings_path: &Path,
-    request: PickerDeliverRequest,
-    paste_at_opening: bool,
-    target: Option<(&AppId, Option<&str>)>,
-    format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
-    write: impl FnOnce(PickerDeliverResult) -> T,
-) -> Result<(T, Vec<ItemRef>), SessionError> {
-    let checked = engine
-        .citations()
-        .commit(SessionId::PICKER, &request.ticket, &request.content_hash)?;
-    let items = checked.citation().items();
-    settings::with_delivery_settings(settings_path, |saved| {
-        if !format_is_current(saved) {
-            return Err(SessionError::SnapshotChanged);
-        }
-        let enabled = saved.is_some_and(|settings| settings.portable.paste());
-        let give_back = saved.is_some_and(|settings| settings.portable.give_back_clipboard());
-        let _publication = engine.lock_picker_delivery(&items)?;
-        let guard = checked.check(engine)?;
-        let content = guard.content();
-        let lease = target
-            .filter(|(app, _)| app.system != System::Web && request.paste && paste_at_opening && enabled)
-            .and_then(|(app, identity)| {
-                crate::grants::Grants::beside(settings_path)
-                    .paste_lease(app, identity)
-                    .ok()
-                    .map(|lease| (app, lease))
-            });
-        // The Linux shell proves the destination through the desktop and requests
-        // a held paste only after that capture. Its permission is desktop-wide.
-        let linux_paste = cfg!(target_os = "linux") && target.is_none() && paste_at_opening && request.paste && enabled;
-        let paste = (linux_paste
-            || lease.as_ref().is_some_and(|(app, lease)| {
-                decide(
-                    &Target {
-                        system: app.system,
-                        app: Some((*app).clone()),
-                        secure_field: false,
-                        elevated: false,
-                    },
-                    PastePermission {
-                        enabled: true,
-                        granted: true,
-                        app: lease.preference,
-                    },
-                ) == Decision::Paste
-            }))
-            && crate::delivered::Deliveries::beside(settings_path)
-                .claim(&request.delivery)
-                .unwrap_or(false);
-        let result = write(PickerDeliverResult {
-            text: content.text.to_owned(),
-            html: content.html.map(str::to_owned),
-            rtf: content.rtf.map(str::to_owned),
-            paste,
-            give_back: paste && give_back && !linux_paste,
-        });
-        drop(guard);
-        engine.citations().invalidate(SessionId::PICKER);
-        Ok((result, items))
-    })
-    .map_err(|_| SessionError::from(ErrorCode::SourceUnavailable))?
-}
-
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-#[test]
-fn delivery_uses_the_destination_platform() {
-    use ibis_core::destination::AppPaste;
-    use serde_json::json;
-
-    for (system, id, explicit_approval, expected_paste) in [
-        (System::Macos, "com.apple.TextEdit", false, true),
-        (System::Windows, "winword.exe", false, true),
-        (System::Windows, "cmd.exe", false, false),
-        (System::Linux, "org.example.InventedEditor", true, false),
-        (System::Web, "docs.google.com", false, false),
-    ] {
-        let (dir, engine) = tests::two_books();
-        let settings_path = dir.path().join("settings.json");
-        std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
-        let app = AppId { system, id: id.into() };
-        let identity = explicit_approval.then(|| "1".repeat(64));
-        if let Some(identity) = &identity {
-            crate::grants::Grants::beside(&settings_path)
-                .set_choice(&app, AppPaste::Paste, Some(identity.clone()))
-                .unwrap();
-        }
-        let mut session = tests::session(&engine, "apa");
-        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
-            .preview
-            .unwrap();
-        let request = PickerDeliverRequest {
-            ticket: preview.ticket,
-            content_hash: preview.content_hash,
-            paste: true,
-            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
-        };
-        let (grant, _) = deliver(
-            &engine,
-            &settings_path,
-            request,
-            true,
-            Some((&app, identity.as_deref())),
-            |_| true,
-            |grant| grant,
-        )
-        .unwrap();
-        assert_eq!(grant.text, "(Vale, 2024)");
-        assert_eq!(grant.paste, expected_paste, "{system:?}: {id}");
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn only_a_granted_paste_with_the_setting_on_gives_the_clipboard_back() {
-    use serde_json::json;
-
-    for (setting, paste, expected) in [
-        (None, true, false),
-        (Some(true), true, true),
-        (Some(true), false, false),
-        (Some(false), true, false),
-    ] {
-        let (dir, engine) = tests::two_books();
-        let settings_path = dir.path().join("settings.json");
-        std::fs::write(
-            &settings_path,
-            json!({ "paste": true, "give_back_clipboard": setting }).to_string(),
-        )
-        .unwrap();
-        let app = AppId {
-            system: System::Macos,
-            id: "com.apple.TextEdit".into(),
-        };
-        let mut session = tests::session(&engine, "apa");
-        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
-            .preview
-            .unwrap();
-        let request = PickerDeliverRequest {
-            ticket: preview.ticket,
-            content_hash: preview.content_hash,
-            paste,
-            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
-        };
-        let (grant, _) = deliver(
-            &engine,
-            &settings_path,
-            request,
-            true,
-            Some((&app, None)),
-            |_| true,
-            |grant| grant,
-        )
-        .unwrap();
-        assert_eq!(grant.paste, paste, "{setting:?}");
-        assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
-    }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-#[test]
-fn linux_desktop_delivery_requires_opt_in_and_claims_the_delivery_once() {
-    use serde_json::json;
-
-    let (dir, engine) = tests::two_books();
-    let settings_path = dir.path().join("settings.json");
-    let deliver_linux = || {
-        let mut session = tests::session(&engine, "apa");
-        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
-            .preview
-            .unwrap();
-        deliver(
-            &engine,
-            &settings_path,
-            PickerDeliverRequest {
-                ticket: preview.ticket,
-                content_hash: preview.content_hash,
-                paste: true,
-                delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
-            },
-            true,
-            None,
-            |_| true,
-            |grant| grant,
-        )
-        .unwrap()
-        .0
-    };
-    assert!(!deliver_linux().paste);
-    std::fs::write(&settings_path, r#"{"paste":true,"give_back_clipboard":true}"#).unwrap();
-    let grant = deliver_linux();
-    assert!(grant.paste);
-    assert!(!grant.give_back);
-    assert!(!deliver_linux().paste);
-}

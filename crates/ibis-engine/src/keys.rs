@@ -226,8 +226,8 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Settings => &["Control+,"],
         Actions if mac => &["Command+k"],
         Actions => &["Control+k"],
-        RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library | Practice
-        | OpenReference | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck
+        WhyFormat | RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library
+        | Practice | OpenReference | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck
         | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => &[],
     }
 }
@@ -251,6 +251,7 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         Page => "picker-native-edit-page",
         Peek => "palette-peek",
         Format => PickerFix::ChooseFormat.label_id(),
+        WhyFormat => "picker-why-format",
         KeepOrder => "picker-keep-my-order",
         Undo => "picker-undo",
         Redo => "picker-native-redo",

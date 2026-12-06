@@ -231,6 +231,7 @@ fn setting_label(setting: &str) -> String {
         "row_authors" => "Authors in result rows",
         "row_year" => "Year in result rows",
         "row_venue" => "Journal or site in result rows",
+        "preview_panel" => "Open Peek alongside the picker",
         "paste" => "Enter pastes",
         "give_back_clipboard" => "Restore the clipboard after pasting",
         "menu_bar" => "Menu bar item",

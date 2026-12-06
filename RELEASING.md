@@ -17,12 +17,15 @@ requests a milestone version. Do not edit versions manually.
 | Ibis Nightly | `nightly` | Rolling pre-release. |
 
 Numbered releases and Nightly build the native Mac app for Apple silicon and
-Intel. Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+Intel. Nightly also builds `Ibis-Windows-x64.zip` and `Ibis-Linux-x64.deb`
+with their bundled command lines. The numbered preview for Windows and Linux
+is [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).
 
 Each app and standalone CLI archive carries LICENSE, NOTICE.md and
-THIRD-PARTY-NOTICES.txt. The notices job generates them from Cargo.lock.
-Package verification compares them byte for byte. Published packages include
-checksums, build provenance and SBOM attestations.
+THIRD-PARTY-NOTICES.txt. The builds generate Rust notices from their
+lockfiles, and the Windows zip adds NuGet notices. Mac package verification
+compares the notices byte for byte. Published packages include checksums,
+build provenance and SBOM attestations.
 
 ## The note people read
 
@@ -43,12 +46,11 @@ like any other branch. Merge updates versions/changelog and tags through the
 release app token, starting
 [Preview](.github/workflows/preview.yml).
 
-1. Build the Apple silicon and Intel Mac packages. Compare CSL
-   output with the preceding release; new failures block numbered publication.
-   Jobs that build or test never hold an OIDC identity: `attest-builds`,
-   which only downloads and attests, records the build's provenance.
+1. Build the Apple silicon and Intel Mac packages. Compare CSL output with the
+   preceding release. New failures block numbered publication. The separate
+   `attest-builds` job records the Mac build's provenance before signing.
 2. Apply configured [macOS signing](docs/code-signing.md) and verify provenance.
-   The verify job then opens every package on its own system
+   The verify job then opens the Mac packages
    (`scripts/verify-packages.py`): checksums, notices, the version from the tag
    or commit in the package's metadata and executables, the processor, the
    macOS signature (by the pinned certificate) and identity, and the command
@@ -56,14 +58,20 @@ release app token, starting
    version, notices removed) and fails unless each is refused. Install, publish
    and nightly jobs require it. Packages are then installed and started.
    Intel macOS is verified but not run, and its release-notes row says so.
-3. The sbom job attests each final package's provenance and binds it to its CycloneDX SBOM
+3. The sbom job attests each final Mac package's provenance and binds it to its CycloneDX SBOM
    (`scripts/sbom.py`, written by the build on its own system: the Rust
    crates that target links, the embedded citeproc-js, CSL and Zotero files).
-4. Stable publishing waits in `updates` for approval. It verifies exact-tag
+4. On branch builds, unpack the [Windows zip](native/windows/package/README.md)
+   and install the [Linux deb](native/linux/deb/README.md) in a disposable root.
+   Both checks run the bundled CLI and drive the picker with invented data.
+   The separate `attest-nightly-native` job checks the digests and records
+   provenance and one CycloneDX SBOM attestation per package. The two builds
+   and their attestations must pass before Nightly can publish.
+5. Stable publishing waits in `updates` for approval. It verifies exact-tag
    checksums, provenance and SBOM attestations (`scripts/verify-sboms.sh`),
    attaches packages and SBOMs to the draft, then publishes it. Numbered publishing is serialized and never changes a
    public release.
-5. The `registry` job lists the release's MCP Bundle in the official MCP
+6. The `registry` job lists the release's MCP Bundle in the official MCP
    Registry with the workflow's OIDC identity. It is the only job that
    publishes with that identity, runs no build or third-party package, and
    waits in the `registry` environment, which admits only `v*` tags. It runs
@@ -102,9 +110,10 @@ key and direct existing installs to reinstall from the verified disk image.
 The existing Ibis certificate is self-signed, so recovery cannot rely on
 Sparkle's Developer ID key rotation.
 
-A manual Preview run on a branch with publication disabled builds ad-hoc
-signed Mac packages and retains artifacts for 14 days. On main and version
-tags, the signing job uses the existing pinned certificate when configured.
+A manual Preview run on a branch with publication disabled builds the Mac,
+Windows and Linux packages and retains artifacts for 14 days. Mac packages on
+a feature branch are ad-hoc signed. On main and version tags, the signing
+job uses the existing pinned certificate when configured.
 On a Mac, run `bash scripts/hands-on-macos.sh` to verify the published
 disk image and command-line archive in a disposable profile. Add `--manual`
 to open the native picker on an invented library or `--journey` to run the
@@ -116,9 +125,8 @@ packages and checksum file after `--journey` to test a downloaded build.
 Enable `macos_installed_journey` in a publication-disabled branch Preview
 to exercise the same checks on the hosted Apple silicon runner.
 
-The daily installed-update check uses the previous Windows and Linux Nightly,
-so it pauses with them.
-See [testing](docs/testing.md#native-journeys-and-installed-updates).
+Update Windows and Linux Nightly by downloading the latest zip or deb and
+following the [install instructions](README.md#ibis-nightly-for-windows-and-linux).
 
 ## The Microsoft Store
 
@@ -170,15 +178,15 @@ repository with Contents, Pull requests and Issues read/write. Its
 to start workflows. The signing, Nightly and numbered publication environments have separate access.
 These names describe workflow requirements, not an audit of live settings.
 
-## Before publishing a native package
+## Before switching a numbered release to a native package
 
-Before publishing the first package for a native shell,
-run `node scripts/native-parity.mjs --cutover SHELL` from the repository root.
+Before publishing the first numbered package for a native shell, run
+`node scripts/native-parity.mjs --cutover SHELL` from the repository root.
 Use `macos`, `windows` or `linux`. The command lists the outcomes that still
 block the switch and exits with an error if any are open.
 [Preview](.github/workflows/preview.yml) runs the Mac check before building a
-tagged native Mac package. Apply the same check to the Windows and Linux
-build steps when those packages ship.
+tagged native Mac package. Apply the same check to Windows and Linux when
+their native packages join numbered releases.
 
 Update [the ledger](docs/parity-native.json) as outcomes are kept or dropped
 and run `node scripts/gen.mjs --docs` to regenerate the

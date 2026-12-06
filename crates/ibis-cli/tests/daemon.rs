@@ -770,7 +770,7 @@ fn picker_releases_a_delivery_whose_acknowledgement_stops_mid_frame() {
         4,
         "picker/deliver",
         json!({
-            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":false,
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"copy"},
             "delivery":"00000000000000000000000000000001"
         }),
     );
@@ -831,6 +831,13 @@ impl PrivateEngine {
         response
     }
 
+    fn finish_editor_delivery(&mut self) -> Value {
+        write_frame(&mut self.input, &json!(true)).unwrap();
+        let reply = read_response_frame(&mut self.output).unwrap().unwrap();
+        assert_eq!(reply["id"], self.next - 1, "{reply}");
+        reply
+    }
+
     fn close(self) {
         let Self { mut child, input, .. } = self;
         drop(input);
@@ -855,6 +862,243 @@ fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Va
     ]
 }
 
+const INVENTED_EDITOR_TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+fn editor_settings(home: &Home, port: u16) -> PathBuf {
+    let profile = home.config().join(PICKER_PROFILE);
+    std::fs::create_dir_all(&profile).unwrap();
+    let path = profile.join("settings.json");
+    let settings = json!({
+        "schema_version": 2,
+        "library": {"bibtex": home.library()},
+        "editor_endpoint": {"port":port, "token":INVENTED_EDITOR_TOKEN}
+    });
+    std::fs::write(&path, settings.to_string()).unwrap();
+    path
+}
+
+fn editor_http(port: u16, query: &str, headers: &str) -> std::net::TcpStream {
+    let mut socket = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    write!(
+        socket,
+        "GET /{INVENTED_EDITOR_TOKEN}/better-bibtex/cayw?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{headers}\r\n"
+    )
+    .unwrap();
+    socket
+}
+
+fn http_reply(mut socket: std::net::TcpStream) -> String {
+    let mut reply = String::new();
+    socket.read_to_string(&mut reply).unwrap();
+    reply
+}
+
+/// Capture the new wait method while driving the actual HTTP listener and held
+/// picker turn. The editor cannot see a response before the shell's copy.
+fn editor_transcript() -> Vec<Value> {
+    let home = Home::new();
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let settings = editor_settings(&home, port);
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let mut wait = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let idle = wait.call("picker/editor-wait", json!({"after":0}));
+    assert!(idle["request"].is_null());
+    let state = picker.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(state["editor_endpoint"]["on"], true);
+    assert_eq!(
+        state["editor_endpoint"]["address"],
+        format!("http://127.0.0.1:{port}/{INVENTED_EDITOR_TOKEN}/better-bibtex/cayw")
+    );
+    let unchanged = picker.call("settings/change", json!({"operation":"set-editor-endpoint","on":true}));
+    assert_eq!(unchanged["editor_endpoint"], state["editor_endpoint"]);
+    assert!(http_reply(editor_http(port, "probe=true", "")).ends_with("\r\n\r\nready"));
+    let browser = http_reply(editor_http(
+        port,
+        "format=pandoc",
+        "Origin: https://invented.example\r\n",
+    ));
+    assert!(browser.starts_with("HTTP/1.1 403 "));
+    assert!(!browser.contains(INVENTED_EDITOR_TOKEN));
+
+    picker.call("picker/open", json!({"language":"en-US"}));
+    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    picker.call("picker/act", json!({"intent":"add"}));
+    let mut editor = editor_http(port, "format=citet&clipboard=1", "");
+    editor.shutdown(std::net::Shutdown::Write).unwrap();
+    let waiting = shell_turn(&mut wait, "picker/editor-wait", json!({"after":idle["generation"]}));
+    let request = &waiting[1]["engine"]["result"];
+    assert!(request["request"].is_u64(), "{request}");
+    assert!(http_reply(editor_http(port, "format=pandoc", "")).starts_with("HTTP/1.1 409 "));
+    let open = json!({"language":"en-US","editor":request["request"]});
+    let opened = picker.call("picker/open", open.clone());
+    let plan = &opened["state"]["screen"]["delivery_plan"];
+    assert_eq!(plan["action"], "send-to-editor");
+    assert_eq!(plan["title"], "Send to Editor");
+    let scope = &opened["state"]["format_scope"];
+    assert_eq!(scope["from"], "editor");
+    assert_eq!(scope["kind"], "keys");
+    assert_eq!(scope["usual_suggested"], false);
+    assert_eq!(opened["paste_enabled"], false);
+    let wrong_connection = wait.reply("picker/open", open);
+    assert_eq!(wrong_connection["error"]["data"]["code"], "not-found");
+    let claimed = wait.call("picker/editor-wait", json!({"after":0}));
+    assert_eq!(claimed["generation"], request["generation"]);
+    assert!(claimed["request"].is_null());
+    let refused = picker.reply("picker/act", json!({"intent":"use-format","id":"apa"}));
+    assert!(refused["error"].is_object());
+
+    let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let refused = picker.reply("picker/why-format", json!({"revision":state["revision"]}));
+    assert_eq!(refused["error"]["data"]["code"], "usage");
+    let preview = &state["preview"];
+    let delivery = json!({
+        "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+        "intent":{"action":"return","shown":"paste"}, "delivery":"0123456789abcdef0123456789abcdef"
+    });
+    let mut stale = delivery.clone();
+    stale["ticket"] = json!("old-ticket");
+    assert!(picker.reply("picker/deliver", stale)["error"].is_object());
+    let grant = picker.call("picker/deliver", delivery);
+    assert_eq!(grant["text"], r"\citet{lantern}");
+    assert_eq!(grant["editor"]["copy"], true);
+    assert_eq!(grant["plan"]["action"], "send-to-editor");
+    assert_eq!(grant["give_back"], false);
+    editor.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    assert!(editor.read(&mut [0]).is_err_and(|error| matches!(
+        error.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    )));
+    editor.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert_eq!(picker.finish_editor_delivery()["result"], true);
+    assert!(http_reply(editor).ends_with("\r\n\r\n\\citet{lantern}"));
+
+    let ended = wait.call("picker/editor-wait", json!({"after":request["generation"]}));
+    assert!(ended["request"].is_null());
+    let mut generation = ended["generation"].clone();
+    for action in ["copy", "return"] {
+        let socket = editor_http(port, "format=citet", "");
+        let pending = wait.call("picker/editor-wait", json!({"after":generation}));
+        picker.call("picker/open", json!({"language":"en-US", "editor":pending["request"]}));
+        let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+        let preview = &state["preview"];
+        let grant = picker.call("picker/deliver", json!({
+            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+            "intent":if action == "copy" { json!({"action":"copy"}) } else { json!({"action":"return","shown":"send-to-editor"}) },
+            "delivery":"fedcba9876543210fedcba9876543210"
+        }));
+        if action == "copy" {
+            assert_eq!(grant["plan"]["action"], "copy");
+            assert_eq!(grant["editor"]["copy"], true);
+            assert_eq!(grant["text"], r"\citet{lantern}");
+            assert_eq!(picker.finish_editor_delivery()["result"], true);
+            assert!(http_reply(socket).ends_with("\r\n\r\n"));
+        } else {
+            socket2::SockRef::from(&socket)
+                .set_linger(Some(Duration::ZERO))
+                .unwrap();
+            drop(socket);
+            assert_eq!(picker.finish_editor_delivery()["error"]["data"]["code"], "cancelled");
+        }
+        let state = picker.call("picker/format", json!({}));
+        assert_ne!(state["format_scope"]["from"], "editor");
+        assert_ne!(state["screen"]["delivery_plan"]["action"], "send-to-editor");
+        let ended = wait.call("picker/editor-wait", json!({"after":pending["generation"]}));
+        assert!(ended["request"].is_null());
+        generation = ended["generation"].clone();
+    }
+    picker.call("picker/act", json!({"intent":"dismiss"}));
+    let resumed = picker.call("picker/open", json!({"language":"en-US","resume":true}));
+    assert_eq!(resumed["state"]["citation"][0]["row"]["title"], "Invented Lantern");
+
+    let cancelled = editor_http(port, "format=pandoc", "");
+    let pending = wait.call("picker/editor-wait", json!({"after":generation}));
+    picker.call("picker/open", json!({"language":"en-US", "editor":pending["request"]}));
+    picker.call("picker/act", json!({"intent":"dismiss"}));
+    assert!(http_reply(cancelled).ends_with("\r\n\r\n"));
+
+    let ended = wait.call("picker/editor-wait", json!({"after":pending["generation"]}));
+    let mut revoked = editor_http(port, "format=pandoc", "");
+    let pending = wait.call("picker/editor-wait", json!({"after":ended["generation"]}));
+    assert!(pending["request"].is_u64());
+    let saved = picker.call("settings/change", json!({"operation":"set-editor-endpoint","on":false}));
+    assert_eq!(saved["editor_endpoint"]["on"], false);
+    assert!(saved["editor_endpoint"]["address"].is_null());
+    assert!(
+        !std::fs::read_to_string(settings)
+            .unwrap()
+            .contains(INVENTED_EDITOR_TOKEN)
+    );
+    let mut data = Vec::new();
+    let closed = revoked.read_to_end(&mut data);
+    assert!(matches!(&closed, Ok(0)) || closed.is_err_and(|error| error.kind() == std::io::ErrorKind::ConnectionReset));
+    assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
+    wait.close();
+    picker.close();
+    waiting
+}
+
+#[test]
+fn editor_endpoint_forgets_an_address_when_the_port_is_taken() {
+    let home = Home::new();
+    let occupied = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let path = editor_settings(&home, occupied.local_addr().unwrap().port());
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    picker.call("picker/editor-wait", json!({"after":0}));
+    let state = picker.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(state["editor_endpoint"]["on"], false);
+    assert!(state["editor_endpoint"]["address"].is_null());
+    assert!(state["editor_endpoint"]["note"].as_str().unwrap().contains("port"));
+    assert!(!std::fs::read_to_string(path).unwrap().contains(INVENTED_EDITOR_TOKEN));
+    let saved = picker.call("settings/change", json!({"operation":"set-editor-endpoint","on":false}));
+    assert!(saved["editor_endpoint"]["note"].is_null());
+    picker.close();
+}
+
+#[test]
+fn picker_open_shows_and_grants_paste_for_a_ready_resumed_citation() {
+    use ibis_core::destination::System;
+
+    let home = Home::new();
+    let profile = home.config().join(PICKER_PROFILE);
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(profile.join("settings.json"), r#"{"paste":true}"#).unwrap();
+    let app = match ibis_engine::SYSTEM {
+        System::Macos => Some("com.apple.TextEdit"),
+        System::Windows => Some("winword.exe"),
+        _ => None,
+    };
+    let mut picker = PrivateEngine::start(&home);
+    let mut opening = json!({
+        "app": app, "file":home.library(), "language":"en-US",
+        "presentation":{"target_name":"Invented Writer","paste_ready":true}
+    });
+    picker.call("picker/open", opening.clone());
+    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    opening["resume"] = json!(true);
+    let reopened = picker.call("picker/open", opening);
+    let state = &reopened["state"];
+    assert_eq!(state["screen"]["delivery_plan"]["action"], "paste");
+    assert_eq!(state["screen"]["delivery_plan"]["target_label"], "Invented Writer");
+    let preview = &state["preview"];
+    let grant = picker.call(
+        "picker/deliver",
+        json!({
+            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+            "intent":{"action":"return","shown":"paste"}, "delivery":"0123456789abcdef0123456789abcdef"
+        }),
+    );
+    assert_eq!(grant["plan"]["action"], "paste");
+    write_frame(&mut picker.input, &json!(true)).unwrap();
+    picker.close();
+}
+
 /// Every shell turn a native app sends, and one refusal per method family,
 /// captured from a private engine on an invented library, checked against the
 /// engine's types and written to `target/shell-replies` for the shells'
@@ -870,7 +1114,7 @@ fn shell_replies_are_captured_for_the_shells() {
     let reply = |frames: &[Value]| frames[1]["engine"].clone();
     let deliver = |preview: &Value| {
         json!({
-            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":false,
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"copy"},
             "delivery":"0123456789abcdef0123456789abcdef"
         })
     };
@@ -879,6 +1123,7 @@ fn shell_replies_are_captured_for_the_shells() {
         "settings-read",
         shell_turn(engine, "settings/read", json!({"operation":"read"})),
     ));
+    assert_eq!(reply(&transcripts[0].1)["result"]["editor_endpoint"]["on"], false);
     let chosen = json!({"operation":"choose-file","file":library});
     transcripts.push((
         "settings-change.choose-file",
@@ -899,6 +1144,9 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     let dark = json!({"operation":"set","key":"appearance","value":"dark"});
     transcripts.push(("settings-change", shell_turn(engine, "settings/change", dark)));
+    let peek = json!({"operation":"set","key":"preview_panel","value":true});
+    let saved = shell_turn(engine, "settings/change", peek);
+    assert_eq!(reply(&saved)["result"]["preferences"]["preview_panel"], true);
     let key = json!({"operation":"set-key","command":"peek","binding":"F8"});
     transcripts.push(("settings-change.set-key", shell_turn(engine, "settings/change", key)));
     transcripts.push(("settings-file", shell_turn(engine, "settings/file", json!({}))));
@@ -913,6 +1161,7 @@ fn shell_replies_are_captured_for_the_shells() {
         reply(&turn)["result"]["libraries"][0].is_object(),
         "the library stays: {turn:?}"
     );
+    assert_eq!(reply(&turn)["result"]["preferences"]["preview_panel"], false);
     let undo = reply(&turn)["result"]["reset_undo"].clone();
     assert_eq!(undo["seconds"], 8);
     let file = reply(&turn)["result"]["file"]["path"].as_str().unwrap().to_owned();
@@ -927,6 +1176,7 @@ fn shell_replies_are_captured_for_the_shells() {
         json!({"operation":"undo-reset","token":undo["token"]}),
     );
     assert_eq!(reply(&restore)["result"]["preferences"]["appearance"], "dark");
+    assert_eq!(reply(&restore)["result"]["preferences"]["preview_panel"], true);
     assert_eq!(std::fs::read(&backup).unwrap(), before_reset);
     transcripts.push(("settings-change.undo-reset", restore));
     transcripts.push((
@@ -975,6 +1225,31 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
     let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
     transcripts.push(("picker-forms.refused", shell_turn(engine, "picker/forms", unknown)));
+    let held = shell_turn(engine, "picker/act", json!({"intent":"use-format","id":"apa"}));
+    let state = &reply(&held)["result"];
+    let why = shell_turn(engine, "picker/why-format", json!({"revision":state["revision"]}));
+    let explanation = &reply(&why)["result"];
+    let options = explanation["options"].as_array().unwrap();
+    assert!(explanation["reason"].as_str().unwrap().contains("for this citation"));
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[0]["text"], state["preview"]["text"]);
+    assert_eq!(options[0]["make_default"]["action"], "remember");
+    assert_eq!(options[1]["text"], "[@lantern]");
+    assert_eq!(options[1]["use_once"], json!({"id":null}));
+    transcripts.push(("picker-why-format", why));
+    let request = json!({"item":state["highlight"],"revision":state["revision"]});
+    let peek = wait_for("Peek to render", READINESS_TIMEOUT, || {
+        let turn = shell_turn(engine, "picker/peek", request.clone());
+        match reply(&turn)["result"]["pending"].as_bool() {
+            Some(false) => Ok(turn),
+            other => Err(format!("Peek pending: {other:?}")),
+        }
+    })
+    .unwrap();
+    let rendered = &reply(&peek)["result"];
+    assert_eq!(rendered["citation"]["text"], state["preview"]["text"]);
+    assert!(rendered["entry"]["text"].as_str().unwrap().contains("Invented Lantern"));
+    transcripts.push(("picker-peek", peek));
     let format = shell_turn(engine, "picker/format", json!({}));
     let expected = reply(&format)["result"]["format_scope"].clone();
     assert!(expected["remembers_for"].is_string(), "{format:?}");
@@ -1006,6 +1281,9 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     let preview = held[4]["engine"]["result"]["preview"].clone();
     transcripts.push(("picker-deliver", held));
+    transcripts.push(("picker-delivery-receipt", shell_turn(engine, "picker/delivery-receipt", json!({
+        "effect":{"outcome":"paste-sent"},"attempted_paste":true,"target_label":"Invented Writer","language":"en-US"
+    }))));
 
     // The library changes on disk after the preview was made.
     std::fs::write(&library, format!("{}{BRIDGE}", LANTERN.replace("2026", "2027"))).unwrap();
@@ -1108,7 +1386,82 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_ne!(reply(&page)["result"]["notice"]["kind"], "tip");
     tips.close();
 
+    transcripts.push(("picker-editor-wait", editor_transcript()));
+    transcripts.push(("settings-ai.connections", ai_settings_turns()));
     shell_replies::check_and_write(&transcripts);
+}
+
+fn ai_settings_turns() -> Vec<Value> {
+    let home = Home::new();
+    let root = home.0.path();
+    let codex = root.join("invented-codex");
+    let bin = root.join("empty-bin");
+    std::fs::create_dir(&codex).unwrap();
+    std::fs::create_dir(&bin).unwrap();
+    let config = codex.join("config.toml");
+    let original = "# invented settings\nmcp_servers = { other = { command = \"invented\" } }\n";
+    std::fs::write(&config, original).unwrap();
+    let mut engine = PrivateEngine::spawn(
+        home.command()
+            .arg("__picker_stdio")
+            .env("USERPROFILE", root)
+            .env("CODEX_HOME", &codex)
+            .env("COPILOT_HOME", root.join("invented-copilot"))
+            .env("PATH", bin),
+    );
+    let codex_row = |result: &Value| {
+        result["apps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|app| app["id"] == "codex")
+            .unwrap()
+            .clone()
+    };
+    let read = shell_turn(&mut engine, "settings/ai", json!({}));
+    let shown = &read[1]["engine"]["result"];
+    let first = codex_row(shown);
+    let request = &first["action"]["request"];
+    assert_eq!(first["status"], "Not connected");
+    assert_eq!(request["operation"], "connect");
+    let setup: Value = serde_json::from_str(shown["setup"].as_str().unwrap()).unwrap();
+    let command = setup["mcpServers"]["ibis"]["command"].as_str().unwrap();
+    assert!(Path::new(command).is_absolute());
+    assert_eq!(setup["mcpServers"]["ibis"]["args"], json!(["mcp", "--app-libraries"]));
+
+    let edited = original.replace(
+        " } }",
+        " }, ibis = { command = \"another\", env = { TOKEN = \"invented-value\" } } }",
+    );
+    std::fs::write(&config, &edited).unwrap();
+    let stale = shell_turn(&mut engine, "settings/ai-change", request.clone());
+    let refreshed = &stale[1]["engine"]["result"];
+    assert!(refreshed["outcome"].as_str().unwrap().contains("settings changed"));
+    assert!(!refreshed.to_string().contains("invented-value"));
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), edited);
+
+    let replace = codex_row(refreshed)["action"]["request"].clone();
+    let connected = shell_turn(&mut engine, "settings/ai-change", replace);
+    let remove = codex_row(&connected[1]["engine"]["result"])["action"]["request"].clone();
+    assert_eq!(remove["operation"], "remove");
+    let saved = std::fs::read_to_string(&config).unwrap();
+    // TOML writes a Windows path as a literal string, elsewhere as a basic one.
+    assert!(
+        saved.contains(&format!("command = {}", json!(command))) || saved.contains(&format!("command = '{command}'")),
+        "{saved}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(codex.join("config.toml.ibis-backup-1")).unwrap(),
+        edited
+    );
+
+    let removed = shell_turn(&mut engine, "settings/ai-change", remove);
+    assert_eq!(codex_row(&removed[1]["engine"]["result"])["status"], "Not connected");
+    let left = std::fs::read_to_string(&config).unwrap();
+    assert!(left.starts_with("# invented settings\nmcp_servers = { other = { command = \"invented\" }"));
+    assert!(!left.contains("ibis"));
+    engine.close();
+    [read, stale, connected, removed].concat()
 }
 
 /// The hand-written wire examples, each on a private engine of its own: the
@@ -1211,7 +1564,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
     let identity = "1".repeat(64);
     let deliver = |preview: &Value, delivery: char| {
         json!({
-            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":true,
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"return","shown":"paste"},
             "delivery":delivery.to_string().repeat(32)
         })
     };
@@ -1246,7 +1599,15 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         .unwrap();
         let app = AppId { system, id: id.into() };
         Grants::beside(&settings)
-            .set_choice(&app, AppPaste::Paste, Some(identity.clone()))
+            .set_choice(
+                &app,
+                if system == System::Linux {
+                    AppPaste::CopyOnly
+                } else {
+                    AppPaste::Paste
+                },
+                Some(identity.clone()),
+            )
             .unwrap();
         let paste_lock = profile.join("apps.json.delivery.lock");
         std::fs::remove_file(&paste_lock).unwrap();
@@ -1264,6 +1625,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         let report = engine.call("diagnostics/report", json!({}));
         assert_eq!(report["engine"], if warm { "daemon" } else { "private" });
         engine.call("picker/open", open.clone());
+        report_paste_ready(&mut engine);
         let lantern = engine.call("picker/act", search("lantern"))["preview"].clone();
         let bridge = engine.call("picker/act", search("bridge"))["preview"].clone();
         // A preview the search has moved past is refused before any grant.
@@ -1287,6 +1649,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         // The shell goes away between the grant and its word on the write.
         let mut engine = PrivateEngine::start_with_mode(&home, mode);
         engine.call("picker/open", open.clone());
+        report_paste_ready(&mut engine);
         let preview = engine.call("picker/act", search("lantern"))["preview"].clone();
         let unanswered = engine.call("picker/deliver", deliver(&preview, '5'));
         assert_eq!(unanswered["text"], preview["text"]);
@@ -1299,6 +1662,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         // reference left unanswered above must still be missing at the end.
         let mut engine = PrivateEngine::start_with_mode(&home, mode);
         engine.call("picker/open", open);
+        report_paste_ready(&mut engine);
         let preview = engine.call("picker/act", search("harbor"))["preview"].clone();
         if warm && system == System::Windows {
             // Someone else holds the delivery fence: the relay refuses the turn
@@ -1322,7 +1686,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
             assert_eq!(home.connect(Path::new(IBIS)).status().pid, pid);
         }
 
-        let pasted = [&refused, &copied, &unanswered, &fresh].map(|grant| grant["paste"].as_bool().unwrap());
+        let pasted = [&refused, &copied, &unanswered, &fresh].map(|grant| grant["plan"]["action"] == "paste");
         if copy_only {
             assert_eq!(pasted, [false; 4], "a copy-only connection was granted a paste");
             assert!(!profile.join("deliveries.json").exists());
@@ -1450,7 +1814,7 @@ fn a_warm_picker_delivery_finishes_before_a_drain() {
     let grant = engine.call(
         "picker/deliver",
         json!({
-            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":false,
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"copy"},
             "delivery":"0123456789abcdef0123456789abcdef"
         }),
     );
@@ -1520,7 +1884,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         let deliver = |preview: &Value| {
             json!({
                 "ticket": preview["ticket"], "content_hash": preview["content_hash"],
-                "paste": false, "delivery":"0123456789abcdef0123456789abcdef"
+                "intent":{"action":"copy"}, "delivery":"0123456789abcdef0123456789abcdef"
             })
         };
         let normal_preview = if saved_library {
@@ -1590,7 +1954,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         assert_eq!(completed["completed"], grouped["preview"]["text"]);
 
         let mut external = deliver(&normal_preview);
-        external["paste"] = json!(true);
+        external["intent"] = json!({"action":"return","shown":"paste"});
         for (method, params) in [
             ("picker/deliver", external),
             ("picker/capture-policy", json!({"app":"org.example.InventedEditor"})),
@@ -1622,7 +1986,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
             let preview = &ordinary["preview"];
             let grant = reopened.call("picker/deliver", deliver(preview));
             assert_eq!(grant["text"], "(Vale, 2026)");
-            assert_eq!(grant["paste"], false);
+            assert_eq!(grant["plan"]["action"], "copy");
             write_frame(&mut reopened.input, &json!(true)).unwrap();
         }
         reopened.close();
@@ -1668,7 +2032,7 @@ fn settings_changes_reach_the_open_picker_and_practice() {
         "picker/deliver",
         json!({
             "ticket": shown["ticket"], "content_hash": shown["content_hash"],
-            "paste": false, "delivery":"0123456789abcdef0123456789abcdee"
+            "intent":{"action":"copy"}, "delivery":"0123456789abcdef0123456789abcdee"
         }),
     );
     assert_eq!(grant["text"], shown["text"]);
@@ -1712,22 +2076,32 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":null}));
     grants.set_choice(&editor, AppPaste::CopyOnly, None).unwrap();
     assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":"copy-only"}));
-    grants
-        .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
-        .unwrap();
-    assert_eq!(
-        policy(&unlisted, Some(&identity)),
-        json!({"enabled":true,"preference":"paste"})
-    );
-    assert_eq!(
-        policy(&unlisted, Some(&other_identity)),
-        json!({"enabled":true,"preference":null})
-    );
-    save(false);
-    assert_eq!(
-        policy(&unlisted, Some(&identity)),
-        json!({"enabled":false,"preference":"paste"})
-    );
+    // Linux paste permission is desktop-wide: no single program is approved.
+    if ibis_engine::SYSTEM == System::Linux {
+        assert!(
+            grants
+                .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
+                .is_err()
+        );
+        save(false);
+    } else {
+        grants
+            .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
+            .unwrap();
+        assert_eq!(
+            policy(&unlisted, Some(&identity)),
+            json!({"enabled":true,"preference":"paste"})
+        );
+        assert_eq!(
+            policy(&unlisted, Some(&other_identity)),
+            json!({"enabled":true,"preference":null})
+        );
+        save(false);
+        assert_eq!(
+            policy(&unlisted, Some(&identity)),
+            json!({"enabled":false,"preference":"paste"})
+        );
+    }
 
     fs::write(
         settings.with_extension("json.bak"),
@@ -1777,6 +2151,11 @@ fn picker_capture_and_delivery_use_the_native_destination() {
         ),
         (AppPaste::CopyOnly, false, "fedcba9876543210fedcba9876543210"),
     ] {
+        let choice = if system == System::Linux {
+            AppPaste::CopyOnly
+        } else {
+            choice
+        };
         grants.set_choice(&app, choice, Some(identity.clone())).unwrap();
         let policy = engine.call("picker/capture-policy", json!({"app":id,"identity":identity}));
         // Linux leaves paste off until the person turns it on.
@@ -1786,17 +2165,18 @@ fn picker_capture_and_delivery_use_the_native_destination() {
             json!({"app":id,"identity":identity,"file":library,"language":"en-US"}),
         );
         assert_eq!(opening["format_scope"]["from"], "app");
+        report_paste_ready(&mut engine);
         let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
         let preview = &state["preview"];
         let grant = engine.call(
             "picker/deliver",
             json!({
                 "ticket":preview["ticket"],"content_hash":preview["content_hash"],
-                "paste":true,"delivery":delivery,
+                "intent":{"action":"return","shown":"paste"},"delivery":delivery,
             }),
         );
         assert_eq!(grant["text"], "(Vale, 2026)");
-        assert_eq!(grant["paste"], paste, "{system:?}: {choice:?}");
+        assert_eq!(grant["plan"]["action"] == "paste", paste, "{system:?}: {choice:?}");
         write_frame(&mut engine.input, &json!(true)).unwrap();
     }
     engine.close();
@@ -1830,7 +2210,7 @@ fn a_private_picker_refuses_a_citation_from_an_edited_file() {
         let search = || json!({"intent":"type","query":"lantern"});
         let delivery = |preview: &Value| {
             json!({
-                "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":false,
+                "ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"copy"},
                 "delivery":"0123456789abcdef0123456789abcdef",
             })
         };
@@ -1892,6 +2272,7 @@ fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str, be
         "picker/open",
         json!({"app":PASTE_TARGET,"file":library,"language":"en-US"}),
     );
+    report_paste_ready(&mut engine);
     let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
     let preview = state["preview"].clone();
     assert!(preview["ticket"].is_string(), "{state}");
@@ -1900,7 +2281,7 @@ fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str, be
         "picker/deliver",
         json!({
             "ticket":preview["ticket"],"content_hash":preview["content_hash"],
-            "paste":true,"delivery":delivery
+            "intent":{"action":"return","shown":"paste"},"delivery":delivery
         }),
     );
     assert_eq!(grant["text"], preview["text"]);
@@ -1956,7 +2337,7 @@ fn a_citation_being_built_survives_its_engine() {
         "picker/deliver",
         json!({
             "ticket":preview["ticket"],"content_hash":preview["content_hash"],
-            "paste":false,"delivery":"abcdef0123456789abcdef0123456789"
+            "intent":{"action":"copy"},"delivery":"abcdef0123456789abcdef0123456789"
         }),
     );
     assert_eq!(grant["text"], preview["text"]);
@@ -2021,15 +2402,15 @@ fn picker_parity_over_the_daemon() {
         );
     }
     let state = picker.call("picker/act", json!({"intent":"use-format","id":"doi-links"}));
-    assert_eq!(state["screen"]["bar_title"], "Copy References");
+    assert_eq!(state["screen"]["delivery_plan"]["title"], "Copy References");
     let preview = &state["preview"];
     let grant = picker.call(
         "picker/deliver",
         json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],
-        "paste":true,"delivery":"abcdef0123456789abcdef0123456789"}),
+        "intent":{"action":"return","shown":"paste"},"delivery":"abcdef0123456789abcdef0123456789"}),
     );
     assert_eq!(grant["text"], "https://doi.org/10.5555/invented");
-    assert_eq!(grant["paste"], false);
+    assert_eq!(grant["plan"]["action"], "copy");
     write_frame(&mut picker.input, &json!(true)).unwrap();
     let next = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
     assert_eq!(next["format"], cold["format_scope"]["format"]);
@@ -2093,6 +2474,13 @@ fn picker_fresh_resume_requires_recent_citations_and_an_unexpired_draft() {
     }
 }
 
+fn report_paste_ready(engine: &mut PrivateEngine) {
+    engine.call(
+        "picker/act",
+        json!({"intent":"presentation","presentation":{"paste_ready":true}}),
+    );
+}
+
 /// A Return pastes at most once whichever engine answers it. A shell that lost
 /// the reply and asks again of another engine, as after a crash or with no
 /// daemon, gets the citation to copy, never a second paste.
@@ -2103,45 +2491,94 @@ fn a_delivery_asked_for_again_of_another_engine_never_pastes_twice() {
     let library = home.library();
     let once = "0123456789abcdef0123456789abcdef";
     assert_eq!(
-        deliver_from_a_private_engine(&home, &library, once, || {})["paste"],
-        true
+        deliver_from_a_private_engine(&home, &library, once, || {})["plan"]["action"],
+        "paste"
     );
     assert_eq!(
-        deliver_from_a_private_engine(&home, &library, once, || {})["paste"],
-        false
+        deliver_from_a_private_engine(&home, &library, once, || {})["plan"]["action"],
+        "copy"
     );
     let next = "fedcba9876543210fedcba9876543210";
     assert_eq!(
-        deliver_from_a_private_engine(&home, &library, next, || {})["paste"],
-        true
+        deliver_from_a_private_engine(&home, &library, next, || {})["plan"]["action"],
+        "paste"
     );
 }
 
 #[test]
 #[cfg(any(target_os = "macos", windows))]
-fn an_app_that_changes_to_copy_only_before_return_preserves_the_citation() {
-    use ibis_core::destination::{AppId, AppPaste};
-    use ibis_engine::grants::Grants;
-
+fn app_delivery_settings_change_the_plan_and_forget_the_rule() {
     let home = Home::new();
     let library = home.library();
-    let delivery = "0123456789abcdef0123456789abcdef";
-    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
-    let app = AppId {
-        system: ibis_engine::SYSTEM,
-        id: PASTE_TARGET.into(),
+    // Start unlisted with a captured program identity. Learning the app does
+    // not approve it, and Settings never sees the binding.
+    let app = if cfg!(windows) {
+        "invented-writer.exe"
+    } else {
+        "org.example.invented-writer"
     };
-    let grants = Grants::beside(&settings);
-    let answer = deliver_from_a_private_engine(&home, &library, delivery, || {
-        grants.set_choice(&app, AppPaste::CopyOnly, None).unwrap();
-    });
-    assert_eq!(answer["paste"], false);
-    assert!(!answer["text"].as_str().unwrap().is_empty());
-    grants.set_choice(&app, AppPaste::Paste, None).unwrap();
+    let name = "Invented Drafting";
+    let identity = "1".repeat(64);
+    let mut engine = PrivateEngine::start(&home);
+    let open = |engine: &mut PrivateEngine| {
+        engine.call(
+            "picker/open",
+            json!({
+                "app":app, "file":library, "identity":identity, "language":"en-US",
+                "presentation":{"paste_ready":true,"target_name":name}
+            }),
+        );
+        engine.call("picker/act", json!({"intent":"type","query":"lantern"}))
+    };
+    let edit = |engine: &mut PrivateEngine, choice: Value| {
+        engine.call(
+            "settings/change",
+            json!({"operation":"set-app-delivery","app":app,"choice":choice}),
+        )
+    };
+    let deliver = |engine: &mut PrivateEngine, state: &Value| {
+        let preview = &state["preview"];
+        let shown = &state["screen"]["delivery_plan"];
+        let grant = engine.call(
+            "picker/deliver",
+            json!({
+                "ticket":preview["ticket"],"content_hash":preview["content_hash"],
+                "intent":{"action":"return","shown":shown["action"],"shown_reason":shown["reason"]},
+                "delivery":"0123456789abcdef0123456789abcdef"
+            }),
+        );
+        assert_eq!(grant["text"], preview["text"]);
+        write_frame(&mut engine.input, &json!(true)).unwrap();
+        grant
+    };
+    let first = open(&mut engine);
+    assert_eq!(first["screen"]["delivery_plan"]["reason"], "unknown-app");
+    deliver(&mut engine, &first);
+    let learned = engine.call("settings/read", json!({"operation":"read"}));
     assert_eq!(
-        deliver_from_a_private_engine(&home, &library, delivery, || {})["paste"],
-        true
+        learned["app_deliveries"],
+        json!([{
+            "app":app,"name":name,"choice":"copy-only","can_paste":true
+        }])
     );
+
+    assert_eq!(
+        edit(&mut engine, json!("paste"))["app_deliveries"][0]["choice"],
+        "paste"
+    );
+    let about_to_paste = open(&mut engine);
+    assert_eq!(about_to_paste["screen"]["delivery_plan"]["action"], "paste");
+    edit(&mut engine, json!("copy-only"));
+    let copied = deliver(&mut engine, &about_to_paste);
+    assert_eq!(copied["plan"]["reason"], "copy-only");
+    let about_to_copy = open(&mut engine);
+    assert_eq!(about_to_copy["screen"]["delivery_plan"]["action"], "copy");
+    edit(&mut engine, json!("paste"));
+    assert_eq!(deliver(&mut engine, &about_to_copy)["plan"]["action"], "copy");
+
+    assert_eq!(edit(&mut engine, Value::Null)["app_deliveries"], json!([]));
+    assert_eq!(open(&mut engine)["screen"]["delivery_plan"]["reason"], "unknown-app");
+    engine.close();
 }
 
 #[test]
@@ -2161,16 +2598,17 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
     let grants = Grants::beside(&settings);
     let mut engine = PrivateEngine::start(&home);
     engine.call("picker/open", json!({"app":app.id,"file":library,"language":"en-US"}));
+    report_paste_ready(&mut engine);
     let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
     let preview = &state["preview"];
     let grant = engine.call(
         "picker/deliver",
         json!({
-            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":true,
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"return","shown":"paste"},
             "delivery":"00000000000000000000000000000001"
         }),
     );
-    assert_eq!(grant["paste"], true);
+    assert_eq!(grant["plan"]["action"], "paste");
     assert_eq!(grants.paste_for(&app, None), Ok(None));
     assert!(
         !profile.join("apps.json.lock").exists(),

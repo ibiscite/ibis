@@ -5,23 +5,50 @@ import XCTest
 
 final class PickerScreenTests: XCTestCase {
     @MainActor
+    func testRenderedPeekFollowsTheSavedSwitchAndQuickRowToggles() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.setPreference(.previewPanel, .boolean(true))
+        let store = PickerStore(engine: engine, file: fixture.library,
+                                nativePasteDecision: { _, _, _ in IbisNoTarget })
+        store.present(app: nil)
+        defer { store.dismiss() }
+        try await eventually { store.settled && store.libraryReady }
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count == 2 && store.renderedPeek?.entry != nil }
+        let other = try XCTUnwrap(store.rows.first { $0.id != store.peek }?.id)
+
+        store.togglePeek(other)
+        store.togglePeek(other)
+        try await eventually { store.settled && store.highlight == other }
+        XCTAssertNil(store.peek)
+        XCTAssertNil(store.renderedPeek)
+
+        store.togglePeek()
+        try await eventually { store.peek == other && store.renderedPeek?.entry != nil }
+        let saved = try await engine.readSettings()
+        XCTAssertTrue(saved.preferences.previewPanel)
+    }
+
+    @MainActor
     func testNoMatchesDoesNotAdvertisePaste() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library,
                                 nativePasteDecision: { _, _, _ in IbisPasted })
-        store.present(app: "com.example.invented-writer", name: "Invented Writer", pid: 42)
+        store.present(app: fixture.opening.app, name: "Invented Writer", pid: 42)
         defer { store.dismiss() }
 
         try await eventually { store.settled && store.catalog != nil }
         store.type("lantern")
-        try await eventually { store.settled && store.state?.screen.paste == true }
+        try await eventually { store.settled && store.state?.screen.deliveryPlan.action == .paste }
 
         store.type("zzznevermatched")
         try await eventually { store.settled && store.state?.screen.empty?.kind == .noMatches }
         let screen = try XCTUnwrap(store.state?.screen)
-        XCTAssertFalse(screen.paste)
-        XCTAssertEqual(screen.barTitle, PickerWords.text(.copyCitation))
+        XCTAssertEqual(screen.deliveryPlan.action, .copy)
+        XCTAssertEqual(screen.deliveryPlan.title, PickerWords.text(.copyCitation))
         let deliver = try XCTUnwrap(screen.actions.first { $0.id == .deliver })
         XCTAssertFalse(deliver.enabled)
         XCTAssertEqual(deliver.refusal?.cause, .noSelection)
@@ -35,7 +62,7 @@ final class PickerScreenTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library,
                                 nativePasteDecision: { _, _, _ in IbisPasted })
         store.performNoticeOffer = { _ in }
-        store.present(app: "com.example.invented-writer", name: "Invented Writer", pid: 42)
+        store.present(app: fixture.opening.app, name: "Invented Writer", pid: 42)
         defer { store.dismiss() }
         func holding() -> Set<PickerControl> {
             let controls: [PickerControl] = [.format, .citation, .references, .delivery, .actions,

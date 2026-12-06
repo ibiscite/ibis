@@ -31,14 +31,14 @@ final class PickerStore: ObservableObject {
     private enum Failure {
         case operation(Error)
         case libraryChoice(LibrarySources)
-        case copy
+        case copy(String)
         case screenRecording(offersCopiedScreenshot: Bool)
 
         @MainActor var text: String? {
             switch self {
             case .operation(let error): pickerError(error)
             case .libraryChoice(let libraries): libraries.replacementProblem
-            case .copy: PickerWords.text(.copyFailed)
+            case let .copy(text): text
             case .screenRecording: PickerWords.text(.screenRecordingRequired)
             }
         }
@@ -58,7 +58,14 @@ final class PickerStore: ObservableObject {
     var performNoticeOffer: ((NoticePrompt) -> Void)?
     /// The reference whose page and details are open in the popover.
     @Published private(set) var editing: ItemRef?
+    @Published private(set) var explainingFormat: FormatExplanation?
+    private var explanationTask: Task<Void, Never>?
     @Published private(set) var peek: ItemRef?
+    @Published private(set) var renderedPeek: PickerPeek?
+    private var previewPanel = false
+    private var peekOverride: Bool?
+    private var peekRequest: PickerPeekRequest?
+    private var peekTask: Task<Void, Never>?
     @Published private(set) var numbers = false
     @Published private var resultsOffset: CGFloat = 0
     @Published private(set) var isKey = false
@@ -85,7 +92,7 @@ final class PickerStore: ObservableObject {
     /// A citation reached the app: the menu bar item nods.
     var didDeliver: (() -> Void)?
     /// The citation was copied rather than pasted; the text says what to do next.
-    var didCopy: ((String) -> Void)?
+    var didReceiveDelivery: ((String) -> Void)?
     /// Settings the picker saved itself, such as a text size from ⌘+.
     var didSaveSettings: ((SettingsResult) -> Void)?
     /// Review shots name an invented app instead of the one in front.
@@ -103,7 +110,7 @@ final class PickerStore: ObservableObject {
     private let beginCitationWrite: () -> ((PickerDeliverResult) -> UInt32)?
     private let acknowledgeNoticeShown: (PickerIntent) async throws -> Void
     private let now: () -> Date
-    private lazy var practiceEngine = engine.practiceConnection()
+    private lazy var practiceEngine = engine.separateConnection()
     private var discoveredZotero: ZoteroPresence?
     private var hasPreviousZotero = false
     private var highlightHidden = false
@@ -116,10 +123,11 @@ final class PickerStore: ObservableObject {
     private var hiddenDraft = HiddenDraft.empty
     private var outbox: [PickerIntent] = []
     private var pump: Task<Void, Never>?
+    private var highlighting: ItemRef?
     /// Return pressed before the engine caught up, bound to the query it was
     /// pressed on and the highlight on screen for that query, if any. It runs
     /// once, when that query settles; any new input drops it.
-    private var pendingReturn: (copyOnly: Bool, query: String, shown: IbisDelivery?, seen: ItemRef?, runAction: Bool)?
+    private var pendingReturn: (copyOnly: Bool, query: String, shown: DeliveryPlan?, seen: ItemRef?, runAction: Bool)?
     /// Each reference's details as last sent, until that intent's own reply
     /// arrives, so an older reply never overwrites what is being typed.
     private var sentDetails: [ItemRef: PickerDetails] = [:]
@@ -169,6 +177,10 @@ final class PickerStore: ObservableObject {
     var sections: [PickerSection] { state?.sections ?? [] }
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
+    private var requestedHighlight: ItemRef? {
+        for case let .highlight(item) in outbox.reversed() { return item }
+        return highlighting ?? highlight
+    }
     var peekRow: PickerRow? {
         guard let peek else { return nil }
         return rows.first { $0.id == peek } ?? (state?.palette != nil ? entry(peek)?.row : nil)
@@ -199,15 +211,15 @@ final class PickerStore: ObservableObject {
     var formatScope: PickerFormatScope? { state?.formatScope }
 
     private var showsPaste: Bool {
-        !optionHeld && screen?.paste == true && (pinnedDestination?.decision ?? pasteDecision) == IbisPasted
+        !optionHeld && screen?.deliveryPlan.action == .paste
     }
 
     var deliveryTitle: String {
-        (showsPaste ? screen?.barTitle : action(.copy)?.label) ?? ""
+        (optionHeld ? action(.copy)?.label : screen?.deliveryPlan.title) ?? ""
     }
 
     var deliveryShortTitle: String {
-        (showsPaste ? screen?.barShortTitle : screen?.copyShortTitle) ?? ""
+        (optionHeld ? screen?.copyShortTitle : screen?.deliveryPlan.shortTitle) ?? ""
     }
 
     var deliveryKey: String? { key(for: optionHeld ? .copy : .deliver)?.glyph }
@@ -376,13 +388,34 @@ final class PickerStore: ObservableObject {
         targetPID = pid
         pasteTargetChanged = false
         pasteDecision = nil
-        open(PickerOpenRequest(app: app, file: file?.path, identity: identity, language: PickerWords.language,
+        open(PickerOpenRequest(app: app, editor: nil, file: file?.path, identity: identity, language: PickerWords.language,
+                               presentation: initialPresentation(),
                                reload: nil, resume: true, site: site, summoned: true))
+    }
+
+    var editorRequest: UInt64? { opening?.editor }
+
+    func presentForEditor(_ request: UInt64) {
+        dismiss()
+        copyPreservingSelection = false
+        query = ""
+        catalog = nil
+        state = nil
+        failure = nil
+        targetName = nil
+        targetPID = nil
+        pasteTargetChanged = false
+        pasteDecision = nil
+        open(PickerOpenRequest(app: nil, editor: request, file: file?.path, identity: nil,
+                               language: PickerWords.language, presentation: nil,
+                               reload: nil, resume: false, site: nil, summoned: true))
     }
 
     func reload() {
         guard let opening else { return }
-        open(PickerOpenRequest(app: opening.app, file: file?.path, identity: opening.identity, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, editor: opening.editor, file: file?.path,
+                               identity: opening.identity, language: opening.language,
+                               presentation: opening.editor == nil ? initialPresentation() : nil,
                                reload: true, resume: true, site: opening.site, summoned: false))
     }
 
@@ -393,13 +426,17 @@ final class PickerStore: ObservableObject {
         guard let opening else { return }
         catalog = nil
         state = nil
-        open(PickerOpenRequest(app: opening.app, file: nil, identity: opening.identity, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, editor: opening.editor, file: nil,
+                               identity: opening.identity, language: opening.language,
+                               presentation: opening.editor == nil ? initialPresentation() : nil,
                                reload: nil, resume: true, site: opening.site, summoned: false))
     }
 
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
 
     private func open(_ request: PickerOpenRequest) {
+        closeWhyFormat(refocus: false)
+        setPeek(nil)
         opening = request
         openingTask?.cancel()
         let dismissal = dismissal
@@ -411,10 +448,12 @@ final class PickerStore: ObservableObject {
             do {
                 // The next opening must follow the old window's last intents and dismissal.
                 await dismissal?.value
-                try Task.checkCancellation()
+                // Dismissal follows the editor's opening even if it has already hidden.
+                if request.editor == nil { try Task.checkCancellation() }
                 pump?.cancel()
                 pump = nil
                 outbox.removeAll()
+                highlighting = nil
                 sentDetails = [:]
                 chosenKind = [:]
                 let opened = try await openPicker(request)
@@ -442,6 +481,7 @@ final class PickerStore: ObservableObject {
                 density = opened.density
                 textSize = opened.textSize
                 savedSize = opened.textSize
+                previewPanel = opened.previewPanel
                 isOpening = false
                 query = presented.query
                 apply(presented)
@@ -472,6 +512,7 @@ final class PickerStore: ObservableObject {
         copiedScreenshot = false
         openingGeneration &+= 1
         let wasOpen = opening != nil
+        let wasEditor = editorRequest != nil
         let wasPracticing = practicing
         endPractice()
         let discardSeed = selectionSeed
@@ -481,9 +522,7 @@ final class PickerStore: ObservableObject {
         highlightHidden = true
         if state?.zoteroHighlight != nil { state = catalog?.state }
         openingTask?.cancel()
-        if wasOpen {
-            hiddenDraft = .unconfirmed
-        }
+        if wasOpen { hiddenDraft = wasEditor ? .empty : .unconfirmed }
         if wasOpen && !forDelivery {
             let previousDismissal = dismissal
             let openingTask = openingTask
@@ -503,6 +542,7 @@ final class PickerStore: ObservableObject {
                 let final = try? await engine.act(.dismiss)
                 guard let self else { return }
                 self.pendingDismissals -= 1
+                if wasEditor { return }
                 guard let final else {
                     self.hiddenDraft = .unconfirmed
                     return
@@ -521,7 +561,9 @@ final class PickerStore: ObservableObject {
         chosenKind = [:]
         isChangingFormat = false
         closeEditing(refocus: false)
-        peek = nil
+        closeWhyFormat(refocus: false)
+        peekOverride = nil
+        setPeek(nil)
         showNumbers(false)
         resetResultsScroll()
         setOptionHeld(false)
@@ -538,13 +580,25 @@ final class PickerStore: ObservableObject {
         density = settings.preferences.density
         textSize = settings.preferences.textSize
         savedSize = settings.preferences.textSize
+        if previewPanel != settings.preferences.previewPanel {
+            previewPanel = settings.preferences.previewPanel
+            peekOverride = nil
+            refreshPeek()
+        }
     }
 
     private func presentation() -> PickerPresentation {
-        PickerPresentation(copy: PickerPasteFeedback.noticeReason(pinnedDestination?.decision ?? pasteDecision),
-                           hasPreviousZotero: hasPreviousZotero, noticeSurface: .delivery,
-                           targetName: pinnedDestination?.name ?? targetName,
-                           zoteroPresence: discoveredZotero)
+        let proof = pinnedDestination?.decision ?? pasteDecision
+        return PickerPresentation(copy: proof?.copyReason, hasPreviousZotero: hasPreviousZotero,
+                                  noticeSurface: .delivery, pasteReady: proof == IbisPasted,
+                                  targetName: pinnedDestination?.name ?? targetName,
+                                  zoteroPresence: discoveredZotero)
+    }
+
+    private func initialPresentation() -> PickerPresentation {
+        // The engine applies saved consent to the native capability.
+        refreshPasteDecision(updateNotice: false, pasteEnabled: true)
+        return presentation()
     }
 
     /// Saves the next size in the order Settings lists them; the engine's
@@ -819,6 +873,8 @@ final class PickerStore: ObservableObject {
     private func drain() async {
         while !outbox.isEmpty, !Task.isCancelled {
             let intent = outbox.removeFirst()
+            if case let .highlight(item) = intent { highlighting = item }
+            defer { if !Task.isCancelled { highlighting = nil } }
             do {
                 let next: PickerState
                 if practicing, let request = intent.practiceRequest {
@@ -866,14 +922,19 @@ final class PickerStore: ObservableObject {
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
                 if error as? DaemonError == .changed, let opening {
-                    open(PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
-                                           language: opening.language, reload: nil, resume: true, site: opening.site,
-                                           summoned: false))
+                    if let editor = opening.editor {
+                        panel?.editorRequestEnded(editor)
+                        return
+                    }
+                    open(PickerOpenRequest(app: opening.app, editor: nil, file: opening.file, identity: opening.identity,
+                                           language: opening.language, presentation: initialPresentation(),
+                                           reload: nil, resume: true, site: opening.site, summoned: false))
                     return
                 }
             }
         }
         pump = nil
+        refreshPeek()
         consumePendingReturn()
     }
 
@@ -902,11 +963,13 @@ final class PickerStore: ObservableObject {
         state = next
         if !showsList { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }
-        // Peek follows the highlight, as Quick Look follows the selection.
-        if peek != nil {
-            peek = next.palette == nil ? highlight.flatMap { item in rows.contains { $0.id == item } ? item : nil }
-                : citation.last?.row.id
+        if previous?.format != next.format || previous?.formatScope != next.formatScope {
+            renderedPeek = nil
         }
+        if previous?.citation != next.citation || previous?.formatScope != next.formatScope || previous?.format != next.format {
+            closeWhyFormat(refocus: false)
+        }
+        refreshPeek()
         if let editing { examples(for: editing) }
         announcer.update(from: previous, to: next, after: intent) { [weak self] in $0.post(in: self) }
         panel?.fitHeight()
@@ -917,7 +980,7 @@ final class PickerStore: ObservableObject {
     }
 
     func highlight(_ item: ItemRef) {
-        guard item != highlight else { return }
+        guard item != requestedHighlight else { return }
         send(.highlight(item: item))
     }
 
@@ -1030,7 +1093,8 @@ final class PickerStore: ObservableObject {
     func escape(returningToSearch: Bool = false) -> Bool {
         if readingScreen { cancelScreenSearch(); return true }
         if editing != nil { closeEditing(); return true }
-        if peek != nil { peek = nil; return true }
+        if explainingFormat != nil { closeWhyFormat(); return true }
+        if peek != nil { peekOverride = false; setPeek(nil); return true }
         if returningToSearch, searchField != nil { focusSearch(); return true }
         guard !practicing, !query.isEmpty else { return false }
         query = ""
@@ -1050,7 +1114,8 @@ final class PickerStore: ObservableObject {
         query = ""
         failure = nil
         closeEditing(refocus: false)
-        peek = nil
+        closeWhyFormat(refocus: false)
+        setPeek(nil)
         send(.startOver)
         focusSearch()
     }
@@ -1078,12 +1143,10 @@ final class PickerStore: ObservableObject {
     /// Return delivers what the footer shows, once the engine has caught up.
     /// ⌥Return copies it instead of pasting.
     func deliver(copyOnly: Bool = false, runAction: Bool = false) {
-        // A footer still waiting for the engine says Copy, so this Return copies.
-        let shown = pasteDecision == IbisPasted && !showsPaste ? IbisCopied : pasteDecision
-        deliver(copyOnly: copyOnly, shown: shown, runAction: runAction)
+        deliver(copyOnly: copyOnly || optionHeld, shown: screen?.deliveryPlan, runAction: runAction)
     }
 
-    private func deliver(copyOnly: Bool, shown: IbisDelivery?, runAction: Bool = false) {
+    private func deliver(copyOnly: Bool, shown: DeliveryPlan?, runAction: Bool = false) {
         guard opening != nil, !isDelivering, !isSearchingScreen else { return }
         if !settled {
             if pump == nil, !isOpening { send(.type(query: query)) }
@@ -1093,50 +1156,56 @@ final class PickerStore: ObservableObject {
         if runAction, runPalette() { return }
         if practicing { completePractice(); return }
         guard canRun(copyOnly ? .copy : .deliver), let preview = state?.preview else { return }
-        let copyOnly = copyOnly || catalog?.formats.contains { $0.onceOnly && $0.id == state?.format } == true
+        let toEditor = editorRequest != nil
         let footer = pasteDecision
-        refreshPasteDecision(updateNotice: false)
-        let current = pasteDecision
-        let decision = PickerPasteFeedback.decisionAtReturn(shown: shown, current: current)
-        guard let writeCitation = beginCitationWrite() else { return }
+        if !toEditor { refreshPasteDecision(updateNotice: false) }
+        let intent: DeliveryIntent = copyOnly ? .copy : .return(
+            refusal: pasteDecision?.copyReason, shown: shown?.action ?? .copy, shownReason: shown?.reason
+        )
+        let writeCitation = toEditor ? nil : beginCitationWrite()
+        guard toEditor || writeCitation != nil else { return }
         let attempt = UUID()
         delivery = attempt
         isDelivering = true
         // The engine pastes only on the first claim of this id, in any process.
         let request = PickerDeliverRequest(contentHash: preview.contentHash,
                                            delivery: attempt.uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
-                                           paste: !copyOnly && screen?.paste == true && decision == IbisPasted
-                                               && targetName != nil, ticket: preview.ticket)
+                                           intent: intent, ticket: preview.ticket)
         Task { [self] in
             do {
                 let result = try await engine.deliver(request) { [weak self] grant in
                     guard let self, self.delivery == attempt, self.opening != nil,
                           self.state?.preview?.ticket == request.ticket else { return 0 }
-                    let receipt = writeCitation(grant)
+                    if let editor = grant.editor {
+                        let copied = editor.copy ? self.beginCitationWrite()?(grant) ?? 0 : 0
+                        return grant.plan.action == .sendToEditor ? 1 : copied
+                    }
+                    let receipt = writeCitation?(grant) ?? 0
                     if receipt != 0 { self.panel?.dismiss(forDelivery: true) }
                     return receipt
                 }
                 guard delivery == attempt else { return }
-                loginOffer?.recordCitationDelivery(result, copyOnly: copyOnly, shown: shown, decision: decision)
-                switch result {
-                case IbisPasted: didDeliver?()
-                case nil:
-                    failure = .copy
+                guard let result else {
+                    panel?.dismiss(forDelivery: true)
+                    query = ""
+                    hiddenDraft = .empty
+                    didDeliver?()
+                    delivery = nil
+                    isDelivering = false
+                    return
+                }
+                loginOffer?.recordCitationDelivery(result)
+                if case .writeFailed = result.effect {
+                    failure = .copy(result.text)
                     // The engine drops a preview whose write failed: fetch a new ticket for the next Return.
                     await refreshState(attempt)
-                case let result?:
-                    let reason = result == IbisCopied && !copyOnly && current != IbisPasted
-                        ? current ?? result : result
-                    didCopy?(PickerPasteFeedback.copied(reason))
-                    // Only a paste that macOS refused asks for access. A Return under Copy copies and
-                    // says so; the notice's Turn On Pasting… opens the guide.
-                    if request.paste, reason == IbisNoPermission || reason == IbisAccessibilityRequired {
+                } else {
+                    didReceiveDelivery?(result.text)
+                    if result.fix == .allowPaste {
                         needsPasteAccess?()
                     } else {
                         didDeliver?()
                     }
-                }
-                if result != nil {
                     query = ""
                     hiddenDraft = .empty
                     acknowledgeShownNoticeAfterDelivery()
@@ -1165,7 +1234,7 @@ final class PickerStore: ObservableObject {
             withUtf8(grant.text) { text in
                 withUtf8(grant.html) { html in
                     withUtf8(grant.rtf) { rtf in
-                        ibis_native_write(token, text, html, rtf, grant.paste, grant.giveBack)
+                        ibis_native_write(token, text, html, rtf, grant.plan.action == .paste, grant.giveBack)
                     }
                 }
             }
@@ -1186,25 +1255,58 @@ final class PickerStore: ObservableObject {
         send(.useFormat(id: id))
     }
 
-    func rememberFormat(_ id: String) { changeFormat { .remember(expected: $0, format: id) } }
-    func forgetFormat() { changeFormat { .forget(expected: $0) } }
+    func rememberFormat(_ id: String) {
+        guard let scope = formatScope, scope.remembersFor != nil else { return }
+        changeFormat(.remember(expected: scope, format: id))
+    }
 
-    private func changeFormat(_ change: (PickerFormatScope) -> PickerChangeFormatRequest) {
-        guard canRun(.format), let opening, let scope = formatScope, scope.project == nil,
-              scope.remembersFor != nil else { return }
+    func forgetFormat() {
+        guard let scope = formatScope, scope.remembersFor != nil else { return }
+        changeFormat(.forget(expected: scope))
+    }
+
+    func changeFormat(_ request: PickerChangeFormatRequest) {
+        guard canRun(.format), let opening, formatScope?.project == nil else { return }
         isChangingFormat = true
-        let request = change(scope)
+        let generation = openingGeneration
         Task {
             do {
                 let next = try await engine.changeFormat(request, for: opening)
+                guard openingGeneration == generation else { return }
                 isChangingFormat = false
                 apply(next)
             } catch {
+                guard openingGeneration == generation else { return }
                 isChangingFormat = false
                 failure = .operation(error)
-                if let saved = try? await engine.readFormat(for: opening) { apply(saved) }
+                if let saved = try? await engine.readFormat(for: opening), openingGeneration == generation { apply(saved) }
             }
         }
+    }
+
+    func openWhyFormat() {
+        guard canRun(.whyFormat), let state else { return }
+        closeEditing(refocus: false)
+        closeWhyFormat(refocus: false)
+        explainingFormat = .loading
+        let request = PickerWhyFormatRequest(revision: state.revision)
+        explanationTask = Task { [weak self, engine] in
+            do {
+                let reply = try await engine.whyFormat(request)
+                guard !Task.isCancelled else { return }
+                self?.explainingFormat = .ready(reply)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.explainingFormat = .unavailable(pickerError(error))
+            }
+        }
+    }
+
+    func closeWhyFormat(refocus: Bool = true) {
+        guard explainingFormat != nil else { return }
+        explanationTask?.cancel()
+        explainingFormat = nil
+        if refocus { returnFromPopover() }
     }
 
     // MARK: Popover, Peek and focus
@@ -1266,7 +1368,8 @@ final class PickerStore: ObservableObject {
     func edit(_ item: ItemRef? = nil) {
         guard let item = item ?? citation.last?.row.id else { return }
         if editing == item { closeEditing(); return }
-        peek = nil
+        closeWhyFormat(refocus: false)
+        setPeek(nil)
         editing = item
         formExamples = []
         examples(for: item)
@@ -1278,14 +1381,55 @@ final class PickerStore: ObservableObject {
         editing = nil
         formsTask?.cancel()
         formExamples = []
+        refreshPeek()
         if refocus { focusSearch() }
     }
 
     func togglePeek(_ item: ItemRef? = nil) {
-        let reference = state?.palette == nil ? highlight : citation.last?.row.id
+        let reference = state?.palette == nil ? requestedHighlight : citation.last?.row.id
         guard !practicing, let item = item ?? reference else { return }
-        if state?.palette == nil, item != highlight { highlight(item) }
-        peek = peek == item ? nil : item
+        if state?.palette == nil, item != reference {
+            peekOverride = true
+            highlight(item)
+        } else {
+            peekOverride = !(peekOverride ?? previewPanel)
+        }
+        refreshPeek()
+    }
+
+    private func setPeek(_ item: ItemRef?) {
+        if peek != item {
+            peek = item
+            renderedPeek = nil
+            peekTask?.cancel()
+            peekRequest = nil
+        }
+    }
+
+    private func refreshPeek() {
+        guard opening != nil, !practicing, !isOpening, editing == nil, peekOverride ?? previewPanel else {
+            setPeek(nil)
+            return
+        }
+        let selected = state?.palette == nil ? requestedHighlight : citation.last?.row.id
+        setPeek(selected)
+        guard settled, let item = peekRow?.id, let revision = state?.revision else { return }
+        let request = PickerPeekRequest(item: item, revision: revision)
+        guard request != peekRequest else { return }
+        peekTask?.cancel()
+        peekRequest = request
+        peekTask = Task { [weak self, engine] in
+            while !Task.isCancelled {
+                let preview = try? await engine.peek(request)
+                guard !Task.isCancelled, let self, settled, peekRequest == request,
+                      state?.revision == request.revision else { return }
+                if preview?.pending != true {
+                    renderedPeek = preview
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(35))
+            }
+        }
     }
 
     private func examples(for item: ItemRef) {

@@ -19,16 +19,22 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
 {
     [EngineMethods.PickerCapturePolicy.Name] = turn => Decode(EngineMethods.PickerCapturePolicy, turn),
     [EngineMethods.PickerOpen.Name] = turn => Decode(EngineMethods.PickerOpen, turn),
+    [EngineMethods.PickerEditorWait.Name] = turn => Decode(EngineMethods.PickerEditorWait, turn),
     [EngineMethods.PickerPracticeOpen.Name] = turn => Decode(EngineMethods.PickerPracticeOpen, turn),
     [EngineMethods.PickerPractice.Name] = turn => Decode(EngineMethods.PickerPractice, turn),
     [EngineMethods.PickerAct.Name] = turn => Decode(EngineMethods.PickerAct, turn),
     [EngineMethods.PickerFormat.Name] = turn => Decode(EngineMethods.PickerFormat, turn),
     [EngineMethods.PickerFormatPreview.Name] = turn => Decode(EngineMethods.PickerFormatPreview, turn),
+    [EngineMethods.PickerWhyFormat.Name] = turn => Decode(EngineMethods.PickerWhyFormat, turn),
+    [EngineMethods.PickerPeek.Name] = turn => Decode(EngineMethods.PickerPeek, turn),
     [EngineMethods.PickerChangeFormat.Name] = turn => Decode(EngineMethods.PickerChangeFormat, turn),
     [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
+    [EngineMethods.PickerDeliveryReceipt.Name] = turn => Decode(EngineMethods.PickerDeliveryReceipt, turn),
     [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
     [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
+    [EngineMethods.SettingsAi.Name] = turn => Decode(EngineMethods.SettingsAi, turn),
+    [EngineMethods.SettingsAiChange.Name] = turn => Decode(EngineMethods.SettingsAiChange, turn),
     [EngineMethods.SettingsSearch.Name] = turn => Decode(EngineMethods.SettingsSearch, turn),
     [EngineMethods.SettingsFile.Name] = turn => Decode(EngineMethods.SettingsFile, turn),
     [EngineMethods.DiagnosticsReport.Name] = turn => Decode(EngineMethods.DiagnosticsReport, turn),
@@ -82,6 +88,10 @@ var lanternPreview = RecordedPreview("picker-act.json turn 0");
 var bridgePreview = RecordedPreview("picker-act.type-more.json turn 0");
 var afterDeliveryPreview = RecordedPreview("picker-deliver.json turn 1");
 
+byte[] ChangeAi(long id, JsonObject sent, SettingsAiOperation operation) =>
+    Request(EngineMethods.SettingsAiChange, id,
+        new SettingsAiChangeRequest("codex", operation, (string)sent["revision"]!));
+
 // Each request the shells send, built from the generated records, writes the captured frame.
 // Library paths are the run's own, taken from the frame.
 var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
@@ -104,11 +114,14 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         new PickerCapturePolicyRequest(App: "com.example.writer")),
     ["picker-deliver.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
         ContentHash: bridgePreview.ContentHash,
-        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: bridgePreview.Ticket)),
+        Delivery: "0123456789abcdef0123456789abcdef", Intent: new DeliveryIntentCopy(), Ticket: bridgePreview.Ticket)),
     ["picker-deliver.json turn 1"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
     ["picker-deliver.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
         ContentHash: afterDeliveryPreview.ContentHash,
-        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: afterDeliveryPreview.Ticket)),
+        Delivery: "0123456789abcdef0123456789abcdef", Intent: new DeliveryIntentCopy(), Ticket: afterDeliveryPreview.Ticket)),
+    ["picker-delivery-receipt.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliveryReceipt, id,
+        new PickerDeliveryReceiptRequest(AttemptedPaste: true, Effect: new DeliveryEffectPasteSent(),
+            Language: Language.EnUS, TargetLabel: "Invented Writer")),
     ["picker-format.json turn 0"] = (id, _) => Request(EngineMethods.PickerFormat, id, new PickerFormatRequest()),
     ["picker-change-format.json turn 0"] = (id, sent) => Request(EngineMethods.PickerChangeFormat, id,
         new PickerChangeFormatRequestRemember(
@@ -116,12 +129,18 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
             Format: (string)sent["format"]!)),
     ["picker-format-preview.json turn 0"] = (id, sent) => Request(EngineMethods.PickerFormatPreview, id,
         new PickerFormatPreviewRequest((string)sent["id"]!, (ulong)sent["revision"]!)),
+    ["picker-why-format.json turn 0"] = (id, sent) => Request(EngineMethods.PickerWhyFormat, id,
+        new PickerWhyFormatRequest((ulong)sent["revision"]!)),
+    ["picker-peek.json turn 0"] = (id, sent) => Request(EngineMethods.PickerPeek, id,
+        new PickerPeekRequest(sent["item"].Deserialize(EngineContractJson.Default.ItemRef)!, (ulong)sent["revision"]!)),
     ["picker-forms.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: lanternPreview.Ticket)),
     ["picker-forms.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: "unknown")),
     ["picker-open.json turn 0"] = (id, _) => Request(EngineMethods.PickerOpen, id,
         new PickerOpenRequest(Language: Language.EnUS, App: "com.example.writer")),
+    ["picker-editor-wait.json turn 0"] = (id, sent) => Request(EngineMethods.PickerEditorWait, id,
+        new PickerEditorWaitRequest((ulong)sent["after"]!)),
     ["picker-practice.complete.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
     ["picker-practice-open.json turn 0"] = (id, _) => Request(EngineMethods.PickerPracticeOpen, id, new PickerPracticeOpenRequest(Language.EnUS)),
     ["picker-practice.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
@@ -147,6 +166,10 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
     ["picker-act.notice-shown.json turn 0"] = (id, sent) => Request(EngineMethods.PickerAct, id,
         new PickerIntentNoticeFeedback(NoticeFeedback.Shown, (ulong)sent["opening"]!, NoticePrompt.ActionsTip)),
     ["settings-read.json turn 0"] = (id, _) => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
+    ["settings-ai.connections.json turn 0"] = (id, _) => Request(EngineMethods.SettingsAi, id, new SettingsAiRequest()),
+    ["settings-ai.connections.json turn 1"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Connect),
+    ["settings-ai.connections.json turn 2"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Connect),
+    ["settings-ai.connections.json turn 3"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Remove),
     ["settings-file.json turn 0"] = (id, _) => Request(EngineMethods.SettingsFile, id, new SettingsFileRequest()),
     ["settings-search.json turn 0"] = (id, _) => Request(EngineMethods.SettingsSearch, id, new SettingsSearchRequest("library")),
 };
@@ -237,7 +260,9 @@ static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> fa
         "the highlight names exactly one row by value");
     var delivered = Reply(EngineMethods.PickerDeliver, "picker-deliver.json");
     Expect(delivered.Text == "[@lantern; @bridge]", "the delivered text");
-    Expect(!delivered.Paste, "the delivery copies");
+    Expect(delivered.Plan.Action == DeliveryAction.Copy, "the delivery copies");
+    var receipt = Reply(EngineMethods.PickerDeliveryReceipt, "picker-delivery-receipt.json");
+    Expect(receipt.Effect is DeliveryEffectPasteSent && receipt.Text == "Paste sent to Invented Writer.", "the paste receipt");
     var after = Reply(EngineMethods.PickerAct, "picker-deliver.json", turn: 1);
     Expect(after.Citation.Length == 1, "one reference after delivery");
     var practice = Reply(EngineMethods.PickerPractice, "picker-practice.complete.json");

@@ -25,6 +25,7 @@ extension PickerStore {
         return switch id {
         case .focusFooter: searchField?.hasFocus == true
         case .format: !isChangingFormat
+        case .whyFormat: settled && !isChangingFormat
         case .chooseLibrary, .locateLibrary: !choosingLibrary
         case .lookupOnline, .retractionCheck, .deadLinkCheck, .archiveLink, .saveArchiveLink,
              .addLookupBibtex, .addLookupZotero, .undoLookup, .copyOnlineResult: settled
@@ -78,6 +79,7 @@ extension PickerStore {
         case .page: edit()
         case .peek: togglePeek()
         case .format: openFormatMenu()
+        case .whyFormat: openWhyFormat()
         case .keepOrder: keepOrder(!(state?.keepOrder ?? false))
         case .undo: undo()
         case .redo: redo()
@@ -149,8 +151,12 @@ extension PickerStore {
     func editingClosed() {
         guard editing != nil else { return }
         closeEditing(refocus: false)
+        returnFromPopover()
+    }
+
+    func returnFromPopover() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, let panel, panel.pickerIsOpen, editing == nil else { return }
+            guard let self, let panel, panel.pickerIsOpen, editing == nil, explainingFormat == nil else { return }
             if panel.isKeyWindow || NSApp.keyWindow == nil { focusSearch() }
             else if !choosingLibrary { panel.dismiss() }
         }
@@ -237,6 +243,9 @@ extension PickerStore {
         let preview = settled && !citation.isEmpty ? state?.revision : nil
         let formatMenu = PickerFormatMenu(revision: preview, store: self)
         let menu = formatMenu.menu
+        if canRun(.whyFormat) {
+            menu.addItem(PickerMenuItem(title(.whyFormat)) { [weak self] in self?.openWhyFormat() })
+        }
         if let context = screen.formatContext { menu.addItem(.sectionHeader(title: context)) }
         let held = state?.formatHeld == true
         let remember = scope.project == nil && screen.formatOwner != nil
@@ -273,7 +282,7 @@ extension PickerStore {
             addFormats(shares, to: formatMenu, remembering: false)
         }
         withExtendedLifetime((formatMenu, once)) { panel?.popUp(menu, at: anchors[.format]) }
-        if panel?.pickerIsOpen == true { focusSearch() }
+        if panel?.pickerIsOpen == true, explainingFormat == nil { focusSearch() }
     }
 
     private func addFormats(_ formats: [PickerFormat], to menu: PickerFormatMenu, remembering: Bool) {

@@ -115,6 +115,8 @@ fn setup_merges_the_entry_and_keeps_every_other_setting_in_order() {
         fs::read_to_string(path.with_file_name("claude_desktop_config.json.ibis-backup-1")).unwrap(),
         DESKTOP
     );
+    assert!(!path.with_file_name("claude_desktop_config.json.ibis-lock").exists());
+    assert_eq!(fs::read_dir(home.locks.as_ref().unwrap()).unwrap().count(), 1);
     // A second run finds it connected and writes nothing.
     let again = changes(&home, "setup", &[], false);
     assert_eq!(outcome(&again, "claude-desktop"), "connected");
@@ -127,6 +129,37 @@ fn setup_merges_the_entry_and_keeps_every_other_setting_in_order() {
         left,
         json!({"mcpServers": {"other": {"command": "invented", "args": []}}, "theme": "dark"})
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn settings_offers_claude_code_repair_and_replacement_and_shows_command_failure() {
+    let mut home = AgentHome::new().unwrap();
+    known_command(&mut home);
+    let extra = home.root.join("additional-bin");
+    fs::create_dir(&extra).unwrap();
+    // An invented executable stands in for a discovered client command.
+    std::os::unix::fs::symlink("/usr/bin/false", extra.join("claude")).unwrap();
+    home.program_dirs.push(extra);
+    let path = home.root.join(".claude.json");
+    for (command, label) in [
+        ("/invented/older/ibis", "Repair"),
+        ("another-server", "Replace Connection"),
+    ] {
+        let original = json!({"mcpServers":{"ibis":{"command":command,"args":ARGS}}}).to_string();
+        fs::write(&path, &original).unwrap();
+        let app = settings(&home)
+            .apps
+            .into_iter()
+            .find(|app| app.id == "claude-code")
+            .unwrap();
+        let action = app.action.unwrap();
+        assert_eq!(action.label, label);
+        assert!(app.preview.is_some());
+        let result = change_settings(&home, action.request).unwrap();
+        assert!(result.outcome.unwrap().contains("did not succeed"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
 }
 
 #[test]
@@ -171,7 +204,7 @@ fn change_during_staging(link: bool) {
             }
         }
     })));
-    let result = edit_json(&path, "mcpServers", Some(entry(false, false, COMMAND)));
+    let result = edit_json(&home, &path, "mcpServers", None, Some(entry(false, false, COMMAND)));
     assert!(result.is_err(), "a concurrent change must abort: {result:?}");
     assert_eq!(fs::read_to_string(&path).unwrap(), changed);
     assert_eq!(fs::symlink_metadata(&path).unwrap().is_symlink(), link);
@@ -307,7 +340,7 @@ fn the_store_copy_names_its_own_alias_in_every_connection() {
     home.ibis = Some(IbisCommand::Installed(alias.clone()));
     assert_eq!(
         command(CLIENTS.iter().find(|client| client.id == "vscode").unwrap(), &home),
-        COMMAND
+        alias_text
     );
 }
 

@@ -6,7 +6,8 @@
 use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{
-    SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult,
+    SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest, SettingsFile,
+    SettingsFileRequest, SettingsReadRequest, SettingsResult,
 };
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
@@ -150,16 +151,22 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
             let decoded = match method {
                 ShellMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
                 ShellMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
+                ShellMethod::EditorWait => decode::<PickerEditorWaitRequest, PickerEditorWaitResult>(turn),
                 ShellMethod::PracticeOpen => decode::<PickerPracticeOpenRequest, PickerPracticeResult>(turn),
                 ShellMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
                 ShellMethod::Act => decode::<PickerIntent, PickerState>(turn),
                 ShellMethod::Format => decode::<PickerFormatRequest, PickerState>(turn),
                 ShellMethod::FormatPreview => decode::<PickerFormatPreviewRequest, PickerFormatPreviewResult>(turn),
+                ShellMethod::WhyFormat => decode::<PickerWhyFormatRequest, PickerWhyFormat>(turn),
+                ShellMethod::Peek => decode::<PickerPeekRequest, PickerPeek>(turn),
                 ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
                 ShellMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
                 ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
+                ShellMethod::DeliveryReceipt => decode::<PickerDeliveryReceiptRequest, DeliveryReceipt>(turn),
                 ShellMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
                 ShellMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
+                ShellMethod::SettingsAi => decode::<SettingsAiRequest, SettingsAiResult>(turn),
+                ShellMethod::SettingsAiChange => decode::<SettingsAiChangeRequest, SettingsAiResult>(turn),
                 ShellMethod::SettingsSearch => decode::<SearchRequest, SearchResult>(turn),
                 ShellMethod::SettingsFile => decode::<SettingsFileRequest, SettingsFile>(turn),
                 ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
@@ -218,7 +225,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert_eq!(both.citation[0].row.title, "Invented Lantern");
     let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver")).unwrap();
     assert_eq!(delivered.text, "[@lantern; @bridge]");
-    assert!(!delivered.paste);
+    assert_eq!(delivered.plan.action, DeliveryAction::Copy);
     // After the acknowledgement the citation is spent: the next search starts a new one.
     let after: PickerState = serde_json::from_value(turn("picker-deliver", 1)["result"].clone()).unwrap();
     assert_eq!(after.citation.len(), 1);
@@ -442,6 +449,12 @@ impl Validator<'_> {
                     let fits = match rule.as_str() {
                         Some("^[A-Za-z0-9_-]{1,64}$") => word(text, "_-"),
                         Some("^[A-Za-z0-9._+-]{1,64}$") => word(text, "._+-"),
+                        Some("^[0-9a-f]{64}$") => {
+                            text.len() == 64
+                                && text
+                                    .bytes()
+                                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                        }
                         Some("^[a-z-]+(/[a-z-]+)?$") => {
                             text.split('/').count() <= 2
                                 && text.split('/').all(|part| {

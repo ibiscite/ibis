@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Write the CycloneDX SBOMs for one target's packages (#50).
 
-    python3 scripts/sbom.py OUT TARGET VERSION
+    python3 scripts/sbom.py OUT TARGET VERSION [EXTRACTED_WINDOWS_PACKAGE]
     python3 scripts/sbom.py --check VERSION FILE...
 
-The Mac app and its standalone command line each have a CycloneDX SBOM.
-The build uses Cargo's normal and build dependency graph for TARGET, plus
-the vendored citation resources. The Nightly app also includes Sparkle.
-The workflow attests the final package bytes with their SBOMs.
+Each app and standalone CLI archive has a CycloneDX SBOM. It records Cargo's
+normal and build dependency graph and the vendored citation resources.
+The Windows zip also lists the packaged NuGet dependencies and runtimes.
+The Linux deb adds the GTK shell's crates from its own lockfile. The Mac
+Nightly includes Sparkle. Preview attests the final packages with their SBOMs.
 """
 
 import json
@@ -15,13 +16,17 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parent.parent
-# app target: (download name, the command line's target)
+# app target: download platform
 PLATFORMS = {
-    "aarch64-apple-darwin": ("macOS-Apple-silicon", "aarch64-apple-darwin"),
-    "x86_64-apple-darwin": ("macOS-Intel", "x86_64-apple-darwin"),
+    "aarch64-apple-darwin": "macOS-Apple-silicon",
+    "x86_64-apple-darwin": "macOS-Intel",
+    "x86_64-pc-windows-msvc": "Windows-x64",
+    "x86_64-unknown-linux-gnu": "Linux-x64",
 }
+GTK_MANIFEST = ROOT / "native/linux/Cargo.toml"
 # A fixed namespace, so the same inputs always give the same serial number.
 NAMESPACE = uuid.UUID("5f1b9c3e-7a51-4d1e-9a39-6b0b3c2f8e10")
 
@@ -31,9 +36,9 @@ def fail(message):
     sys.exit(1)
 
 
-def lock_checksums():
+def lock_checksums(lockfile):
     checksums, name, version = {}, None, None
-    for line in (ROOT / "Cargo.lock").read_text(encoding="utf-8").splitlines():
+    for line in lockfile.read_text(encoding="utf-8").splitlines():
         if line == "[[package]]":
             name = version = None
         elif line.startswith("name = "):
@@ -53,16 +58,20 @@ def workspace_crates():
 
 WORKSPACE = set()
 
-def crates(root_name, target):
+def crates(root_name, target, manifest=ROOT / "Cargo.toml"):
     """Third-party crates `root_name` links for `target` with the features a
     release build activates, as CycloneDX components (cargo tree, offline)."""
-    command = ["cargo", "tree", "--locked", "--offline", "-p", root_name, "--target", target, "-e", "normal,build",
-               "--prefix", "none", "--format", "{p}|{l}"]
+    command = ["cargo", "tree", "--locked", "--offline", "--manifest-path", str(manifest),
+               "-p", root_name, "--target", target, "-e", "normal,build", "--prefix", "none", "--format", "{p}|{l}"]
+    if manifest == GTK_MANIFEST:
+        command += ["--features", "nightly"]
     try:
         out = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True).stdout
-    except (OSError, subprocess.CalledProcessError) as error:
+    except subprocess.CalledProcessError as error:
+        fail(f"cargo tree failed for {root_name} on {target}: {error.stderr.strip()}")
+    except OSError as error:
         fail(f"cargo tree failed for {root_name} on {target}: {error}")
-    checksums = lock_checksums()
+    checksums = lock_checksums(manifest.with_name("Cargo.lock"))
     components = {}
     for line in out.splitlines():
         package, _, licence = line.removesuffix(" (*)").partition("|")
@@ -121,6 +130,33 @@ def vendored():
     return components
 
 
+def nuget(package):
+    """Read the restored package manifests and runtimes shipped in the zip."""
+    components = {}
+    for manifest in sorted((package / "notices/nuget").glob("*/*/*.nuspec")):
+        spec = ElementTree.parse(manifest).getroot()
+        name = spec.findtext("{*}metadata/{*}id")
+        version = spec.findtext("{*}metadata/{*}version")
+        if not name or not version:
+            fail(f"missing NuGet package identity in {manifest}")
+        component = {"type": "library", "name": name, "version": version, "purl": f"pkg:nuget/{name}@{version}"}
+        expression = spec.findtext("{*}metadata/{*}license[@type='expression']")
+        if expression:
+            component["licenses"] = [{"expression": expression.strip()}]
+        components[(name.lower(), version)] = component
+    if not any(name == "microsoft.windowsappsdk" for name, _ in components):
+        fail(f"{package} has no packaged Windows App SDK manifest")
+
+    runtime = json.loads((package / "IbisPicker.runtimeconfig.json").read_text(encoding="utf-8-sig"))
+    # SDK-supplied runtime packs can lack a NuGet manifest in the notices.
+    for framework in runtime["runtimeOptions"]["includedFrameworks"]:
+        name, version = framework["name"] + ".Runtime.win-x64", framework["version"]
+        components.setdefault((name.lower(), version), {
+            "type": "library", "name": name, "version": version, "purl": f"pkg:nuget/{name}@{version}",
+        })
+    return list(components.values())
+
+
 def bom(name, version, description, components):
     unique = {component["purl"]: component for component in components}
     ordered = [unique[purl] | {"bom-ref": purl} for purl in sorted(unique)]
@@ -168,24 +204,32 @@ def main():
     if len(args) >= 2 and args[0] == "--check":
         check(args[1], args[2:])
         return
-    if len(args) != 3:
+    if len(args) not in (3, 4):
         print(__doc__.strip(), file=sys.stderr)
         sys.exit(2)
-    out, target, version = Path(args[0]), *args[1:]
-    platform = PLATFORMS.get(target, (None,))[0] or fail(f"no packages are known for {target}")
-    WORKSPACE.update(workspace_crates())
+    out, target, version = Path(args[0]), *args[1:3]
+    platform = PLATFORMS.get(target) or fail(f"no packages are known for {target}")
+    windows_package = Path(args[3]) if len(args) == 4 else None
+    if (platform == "Windows-x64") != (windows_package is not None):
+        fail("pass the extracted Windows package directory for the Windows target only")
+    WORKSPACE.update(workspace_crates() | {"ibis-gtk"})
     out.mkdir(parents=True, exist_ok=True)
     cli = crates("ibis", target) + vendored()
     # The app bundles the same command line.
-    app = crates("ibis-native-ffi", target) + cli
-    if "-nightly." in version:
+    if platform == "Linux-x64":
+        app = crates("ibis-gtk", target, GTK_MANIFEST) + cli
+    else:
+        app = crates("ibis-native-ffi", target) + cli
+    if windows_package is not None:
+        app += nuget(windows_package)
+    macos = platform.startswith("macOS-")
+    if macos and "-nightly." in version:
         app.append({"type": "library", "name": "Sparkle", "version": "2.10.1",
                     "purl": "pkg:github/sparkle-project/sparkle@2.10.1",
                     "licenses": [{"license": {"id": "MIT"}}]})
-    files = {
-        f"Ibis-{platform}.cdx.json": bom("Ibis", version, f"The Ibis app for {platform}", app),
-        f"ibis-{platform}-cli.cdx.json": bom("ibis", version, f"The ibis command line for {platform}", cli),
-    }
+    files = {f"Ibis-{platform}.cdx.json": bom("Ibis", version, f"The Ibis app for {platform}", app)}
+    if macos:
+        files[f"ibis-{platform}-cli.cdx.json"] = bom("ibis", version, f"The ibis command line for {platform}", cli)
     for name, document in files.items():
         (out / name).write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
         print(f"{name}: {len(document['components'])} components")

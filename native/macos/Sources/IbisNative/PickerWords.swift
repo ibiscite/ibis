@@ -34,16 +34,9 @@ enum PickerWord {
     case closest
     case comfortable
     case compact
-    case copied
-    case copiedClipboardChanged
-    case copiedCtrlV
-    case copiedElevatedApp
     case copiedScreenshot
-    case copiedWithReason
-    case copiedWithReasonCtrlV
     case copyCitation
     case copyDiagnostics
-    case copyFailed
     case copyMode
     case copyVersion
     case dark
@@ -99,21 +92,8 @@ enum PickerWord {
     case page
     case panel
     case paste
-    case pasteAccessibilityRequired
-    case pasteCopyOnly
-    case pasteCtrlAndVHeld
-    case pasteCtrlHeld
     case pasteNeedsAccess
-    case pasteNoPermission
-    case pasteNoTarget
-    case pasteOff
-    case pasteSecureField
-    case pasteSecureInput
-    case pasteSelectionNotShown
-    case pasteTargetChanged
     case pasteTryAgain
-    case pasteUnavailable
-    case pasteVHeld
     case pasted
     case peek
     case practiceConfirm
@@ -129,6 +109,9 @@ enum PickerWord {
     case remove
     case removedToken
     case requestFailed
+    case resetConfirm
+    case resetConfirmButton
+    case resetConfirmLine
     case resetPosition
     case restoreShortcut
     case returnKey
@@ -147,6 +130,11 @@ enum PickerWord {
     case settingsSearch
     case settingsSearchResults
     case shortcutAltGr
+    case shortcutCardChange
+    case shortcutCardClose
+    case shortcutCardLine
+    case shortcutCardTaken
+    case shortcutCardTitle
     case shortcutInUse
     case shortcutInvalid
     case shortcutNeedsCtrlOrAlt
@@ -177,7 +165,29 @@ enum PickerWord {
     case wrongPeer
     case zoteroLibraryHint
     case zoteroPresenceUnknown
+    case aiAppsChangeFailed
+    case aiAppsChecking
+    case aiAppsCopied
+    case aiAppsCopy
+    case aiAppsCopyFailed
+    case aiAppsDescription
+    case aiAppsEmpty
+    case aiAppsGroup
+    case aiAppsManualSetup
+    case aiAppsReadFailed
+    case aiAppsRefresh
+    case aiAppsSetupDescription
+    case aiAppsSetupUnavailable
+    case aiAppsWords
     case appTraySettings
+    case citationsEditor
+    case citationsEditorAddress
+    case citationsEditorAddressDescription
+    case citationsEditorCopied
+    case citationsEditorCopy
+    case citationsEditorDescription
+    case citationsEditorLine
+    case citationsEditorWords
     case generalDensityComfortable
     case generalDensityCompact
     case generalLoginDescription
@@ -209,6 +219,9 @@ enum PickerWord {
     case onboardingProgress
     case onboardingShortcutLine
     case onboardingShortcutTitle
+    case onboardingShowKeys
+    case onboardingShowKeysLabel
+    case onboardingShowKeysLine
     case onboardingTitle
     case onboardingTryHelp
     case onboardingTryLabel
@@ -231,6 +244,7 @@ enum PickerWord {
     case pickerNativeNoticeDismiss
     case pickerNativeOpen
     case pickerNativeOpenSource
+    case pickerNativePaste
     case pickerNativePasteCopyMode
     case pickerNativeSettingsGiveBack
     case pickerNativeSettingsGiveBackDescription
@@ -250,6 +264,13 @@ enum PickerWord {
     case pickerReloadLibrary
     case pickerUndo
     case settingsAdvancedTitle
+    case settingsAi
+    case settingsAppDelivery
+    case settingsAppDeliveryCopyOnly
+    case settingsAppDeliveryEmpty
+    case settingsAppDeliveryForget
+    case settingsAppDeliveryHelp
+    case settingsAppDeliveryLine
     case settingsAppearanceWords
     case settingsDensityWords
     case settingsFile
@@ -271,6 +292,9 @@ enum PickerWord {
     case settingsPermissionWords
     case settingsPermissions
     case settingsPickerKeys
+    case settingsPreviewPanel
+    case settingsPreviewPanelLine
+    case settingsPreviewPanelWords
     case settingsResetAll
     case settingsResetAllButton
     case settingsResetAllLine
@@ -359,16 +383,9 @@ enum PickerWords {
             .closest: "Closest matches",
             .comfortable: "Comfortable",
             .compact: "Compact",
-            .copied: "Copied. Press ⌘V to paste.",
-            .copiedClipboardChanged: "Copied. The clipboard changed since. Copy the citation again.",
-            .copiedCtrlV: "Copied. Press Ctrl+V to paste.",
-            .copiedElevatedApp: "Copied. {IBIS_VALUE} runs as administrator; press Ctrl+V there.",
             .copiedScreenshot: "From your copied screenshot.",
-            .copiedWithReason: "Copied. {IBIS_VALUE} Press ⌘V to paste.",
-            .copiedWithReasonCtrlV: "Copied. {IBIS_VALUE} Press Ctrl+V to paste.",
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
-            .copyFailed: "The clipboard changed or could not be written.",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .copyVersion: "Copy Version",
             .dark: "Dark",
@@ -424,21 +441,8 @@ enum PickerWords {
             .page: "Page",
             .panel: "Ibis, citation picker",
             .paste: "Paste into {IBIS_VALUE}",
-            .pasteAccessibilityRequired: "Ibis needs Accessibility access to paste safely.",
-            .pasteCopyOnly: "Automatic paste is unavailable in this app.",
-            .pasteCtrlAndVHeld: "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
-            .pasteCtrlHeld: "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
             .pasteNeedsAccess: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
-            .pasteNoPermission: "Ibis needs your OK to paste.",
-            .pasteNoTarget: "There’s no app to paste into.",
-            .pasteOff: "Pasting is off in Settings.",
-            .pasteSecureField: "This field hides what you type.",
-            .pasteSecureInput: "Secure Keyboard Entry is on.",
-            .pasteSelectionNotShown: "Ibis replaces only text it showed you.",
-            .pasteTargetChanged: "The target app or window changed.",
             .pasteTryAgain: "Return to your document and open Ibis again. Press Return to try again.",
-            .pasteUnavailable: "Ibis couldn’t confirm where the text would go.",
-            .pasteVHeld: "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .practiceConfirm: "Practice Citation",
@@ -454,6 +458,9 @@ enum PickerWords {
             .remove: "Remove from Citation",
             .removedToken: "Removed {IBIS_VALUE}",
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
+            .resetConfirm: "Reset all settings?",
+            .resetConfirmButton: "Reset",
+            .resetConfirmLine: "Your preferences will return to their defaults. You can undo the reset for eight seconds.",
             .resetPosition: "Reset Picker Position",
             .restoreShortcut: "Use Default",
             .returnKey: "Return",
@@ -472,6 +479,11 @@ enum PickerWords {
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
             .shortcutAltGr: "Ctrl+Alt with a typing key is used for AltGr on Windows. Try another shortcut.",
+            .shortcutCardChange: "Change Shortcut",
+            .shortcutCardClose: "Close",
+            .shortcutCardLine: "This card closes when Ibis opens.",
+            .shortcutCardTaken: "Another app is using {IBIS_VALUE}.",
+            .shortcutCardTitle: "Press {IBIS_VALUE} to open Ibis",
             .shortcutInUse: "Another app or the system may be using that shortcut. Try another.",
             .shortcutInvalid: "Ibis cannot use that key combination. Try another shortcut.",
             .shortcutNeedsCtrlOrAlt: "Include Ctrl or Alt. Shift alone is not enough.",
@@ -502,7 +514,29 @@ enum PickerWords {
             .wrongPeer: "Ibis could not verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
+            .aiAppsChangeFailed: "Couldn’t confirm the connection change.",
+            .aiAppsChecking: "Checking AI apps…",
+            .aiAppsCopied: "Setup copied.",
+            .aiAppsCopy: "Copy Manual Setup",
+            .aiAppsCopyFailed: "Couldn’t copy setup. Try again.",
+            .aiAppsDescription: "Connect Ibis to the AI apps on this computer.",
+            .aiAppsEmpty: "No supported AI apps found on this computer.",
+            .aiAppsGroup: "Apps on this computer",
+            .aiAppsManualSetup: "Manual setup",
+            .aiAppsReadFailed: "Couldn’t check AI app connections. Refresh to try again.",
+            .aiAppsRefresh: "Refresh",
+            .aiAppsSetupDescription: "Paste the Ibis server entry into another MCP app’s settings.",
+            .aiAppsSetupUnavailable: "Install Ibis in a permanent location and reopen it to copy setup.",
+            .aiAppsWords: "agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
             .appTraySettings: "Settings…",
+            .citationsEditor: "Cite from your editor",
+            .citationsEditorAddress: "Address for your editor",
+            .citationsEditorAddressDescription: "Paste this into the editor’s Cite as You Write URL setting. Anyone with it can open the picker on this computer; switching off and on makes a new one.",
+            .citationsEditorCopied: "Copied",
+            .citationsEditorCopy: "Copy Address",
+            .citationsEditorDescription: "Lets an editor on this computer open the picker and receive the citation you choose, through Better BibTeX’s Cite as You Write. Web pages can’t use it, and nothing leaves this computer.",
+            .citationsEditorLine: "Lets a configured editor open Ibis and receive the citation you choose.",
+            .citationsEditorWords: "cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
             .generalLoginDescription: "Keeps the shortcut ready after a restart.",
@@ -534,12 +568,15 @@ enum PickerWords {
             .onboardingProgress: "Step {IBIS_VALUE} of {IBIS_COUNT}",
             .onboardingShortcutLine: "Press the shortcut wherever you write. Choose another if an app already uses it.",
             .onboardingShortcutTitle: "Open Ibis from any app",
+            .onboardingShowKeys: "Show the Keys",
+            .onboardingShowKeysLabel: "Try the shortcut",
+            .onboardingShowKeysLine: "The card stays in view as you switch apps.",
             .onboardingTitle: "Welcome to Ibis",
             .onboardingTryHelp: "Opens the picker so you can try a search.",
             .onboardingTryLabel: "Search your library",
-            .onboardingTryLine: "Type a few words of a title or an author, then press Return.",
+            .onboardingTryLine: "Switch to the app you write in. A floating card shows you which keys open Ibis there.",
             .onboardingTryShortcut: "Press {IBIS_VALUE} in any app.",
-            .onboardingTryTitle: "Try it",
+            .onboardingTryTitle: "Try where you write",
             .paletteActionsTitle: "Actions",
             .palettePeek: "Peek at Reference",
             .paletteWordsChooseSource: "library file bib zotero open switch change",
@@ -556,6 +593,7 @@ enum PickerWords {
             .pickerNativeNoticeDismiss: "Dismiss Notice",
             .pickerNativeOpen: "Open Ibis",
             .pickerNativeOpenSource: "Open Source",
+            .pickerNativePaste: "Paste",
             .pickerNativePasteCopyMode: "Ibis copies citations. Press ⌘V to paste.",
             .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
             .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis are not put back. An app that is slow to read a paste could get your earlier copy instead.",
@@ -575,6 +613,13 @@ enum PickerWords {
             .pickerReloadLibrary: "Reload Library",
             .pickerUndo: "Undo",
             .settingsAdvancedTitle: "Advanced",
+            .settingsAi: "AI & Integrations",
+            .settingsAppDelivery: "App delivery",
+            .settingsAppDeliveryCopyOnly: "Copy Only",
+            .settingsAppDeliveryEmpty: "Apps appear here after you deliver a citation.",
+            .settingsAppDeliveryForget: "Forget",
+            .settingsAppDeliveryHelp: "Choose what Enter does in each app. Forget removes the app’s saved choice.",
+            .settingsAppDeliveryLine: "Choose what Enter does in each app.",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsDensityWords: "rows spacing compact comfortable list size",
             .settingsFile: "Settings file",
@@ -596,6 +641,9 @@ enum PickerWords {
             .settingsPermissionWords: "permission accessibility privacy security allow access",
             .settingsPermissions: "Permissions",
             .settingsPickerKeys: "In the picker",
+            .settingsPreviewPanel: "Open Peek alongside the picker",
+            .settingsPreviewPanelLine: "Shows the highlighted reference’s citation and bibliography entry as you search.",
+            .settingsPreviewPanelWords: "preview panel citation bibliography peek quick look",
             .settingsResetAll: "Reset all settings",
             .settingsResetAllButton: "Reset All Settings",
             .settingsResetAllLine: "Puts every setting back as Ibis came, apart from your library.",

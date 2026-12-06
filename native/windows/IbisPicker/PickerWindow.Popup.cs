@@ -129,6 +129,7 @@ public sealed partial class PickerWindow
 
         if (!AppWindow.IsVisible)
         {
+            editorRequest = null;
             nint foreground = GetForegroundWindow();
             // Before showing: the app in front is where Return pastes.
             capture = NativePaste.Capture(Handle);
@@ -356,7 +357,10 @@ public sealed partial class PickerWindow
         AppWindow.Hide();
         // One end per showing: a paste counts the showing it was copied in.
         if (shown && !keepCapture)
+        {
+            editorRequest = null;
             NativePaste.Hidden();
+        }
     }
 
     private void ReleasePopupShortcut()

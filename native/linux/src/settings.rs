@@ -1,3 +1,4 @@
+mod ai;
 mod login;
 mod search;
 mod welcome;
@@ -9,7 +10,9 @@ use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::{PickerActionId, PickerFix};
-use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsFile, SettingsResult};
+use ibis_core::contract::settings::{
+    Preference, PreferenceValue, SettingsEditorEndpoint, SettingsFile, SettingsResult,
+};
 use ibis_core::destination::System;
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, Row};
@@ -28,20 +31,40 @@ pub struct Settings {
     toast: adw::ToastOverlay,
     /// The settings file row, whose line names settings Ibis leaves alone.
     file: Option<(adw::ActionRow, String)>,
-    file_act: Rc<dyn Fn(FileAct)>,
+    editor: Option<Rc<EditorRow>>,
+    settings_act: Rc<dyn Fn(SettingsAct)>,
+    // Keeps the connections pane alive while its widget callbacks are registered.
+    _ai_apps: Option<Rc<ai::AiApps>>,
 }
 
-/// What the Advanced rows ask of the settings file.
+/// Settings actions whose controls do not bind a portable preference.
 #[derive(Clone, Copy)]
-pub enum FileAct {
-    Open,
+pub enum SettingsAct {
+    OpenFile,
     Reset,
     Undo(u64),
+    SetEditorEndpoint(bool),
 }
 
 pub enum LibraryChoice {
     File(String),
     Zotero,
+}
+
+fn confirm_reset(window: &adw::Window, settings_act: Rc<dyn Fn(SettingsAct)>) {
+    let dialog = adw::AlertDialog::new(
+        Some(&word("settings-reset-all-confirm")),
+        Some(&word("settings-reset-all-confirm-line")),
+    );
+    dialog.add_responses(&[
+        ("cancel", &word("writing-cancel")),
+        ("reset", &word("settings-reset-all-confirm-button")),
+    ]);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
+    dialog.connect_response(Some("reset"), move |_, _| settings_act(SettingsAct::Reset));
+    dialog.present(Some(window));
 }
 
 #[derive(Default)]
@@ -57,7 +80,7 @@ impl Settings {
         select: impl Fn(LibraryChoice) + 'static,
         select_preference: impl Fn(Preference, PreferenceValue) + 'static,
         set_key: impl Fn(PickerActionId, Option<String>) + 'static,
-        file_act: impl Fn(FileAct) + 'static,
+        settings_act: impl Fn(SettingsAct) + 'static,
         allow_paste: impl Fn(&gtk::Window) + 'static,
     ) -> Self {
         let window = adw::Window::builder()
@@ -80,7 +103,9 @@ impl Settings {
         let allow_paste = Rc::new(allow_paste);
         let mut keys = Vec::new();
         let mut file = None;
-        let file_act: Rc<dyn Fn(FileAct)> = Rc::new(file_act);
+        let mut editor = None;
+        let settings_act: Rc<dyn Fn(SettingsAct)> = Rc::new(settings_act);
+        let mut ai_apps = None;
         let text = |id| declaration.words[id].as_str();
         let pages = adw::ViewStack::new();
         let mut targets = Vec::new();
@@ -121,6 +146,12 @@ impl Settings {
                             library = Some(view);
                             rendered
                         }
+                        Control::AiApps => {
+                            let view = ai::AiApps::new(action_row(row, &declaration.words), &section);
+                            let header = view.header.clone();
+                            ai_apps = Some(view);
+                            header
+                        }
                         Control::Toggle { .. }
                             if matches!(
                                 row.binding,
@@ -145,10 +176,10 @@ impl Settings {
                             let act = match row.binding {
                                 Binding::Action {
                                     key: Action::OpenSettingsFile,
-                                } => FileAct::Open,
+                                } => SettingsAct::OpenFile,
                                 Binding::Action {
                                     key: Action::ResetSettings,
-                                } => FileAct::Reset,
+                                } => SettingsAct::Reset,
                                 _ => continue,
                             };
                             let shown = action_row(row, &declaration.words);
@@ -158,11 +189,24 @@ impl Settings {
                                 .build();
                             shown.add_suffix(&press);
                             shown.set_activatable_widget(Some(&press));
-                            let file_act = Rc::clone(&file_act);
-                            press.connect_clicked(move |_| file_act(act));
-                            if matches!(act, FileAct::Open) {
+                            let settings_act = Rc::clone(&settings_act);
+                            press.connect_clicked(glib::clone!(
+                                #[weak]
+                                window,
+                                move |_| match act {
+                                    SettingsAct::Reset => confirm_reset(&window, Rc::clone(&settings_act)),
+                                    _ => settings_act(act),
+                                }
+                            ));
+                            if matches!(act, SettingsAct::OpenFile) {
                                 file = Some((shown.clone(), text(row.help_line).to_owned()));
                             }
+                            shown
+                        }
+                        Control::EditorEndpoint => {
+                            let endpoint = EditorRow::new(row, &declaration.words, settings_act.clone());
+                            let shown = endpoint.row.clone();
+                            editor = Some(endpoint);
                             shown
                         }
                         Control::Status { .. } if row.id == ibis_engine::settings::declaration::RowId::PasteAccess => {
@@ -171,7 +215,7 @@ impl Settings {
                             paste_access = Some(access);
                             shown
                         }
-                        Control::Status { .. } | Control::Text { .. } => continue,
+                        Control::Status { .. } | Control::Text { .. } | Control::AppDeliveries { .. } => continue,
                     };
                     section.add(&rendered);
                     if matches!(row.control, Control::Library)
@@ -227,7 +271,9 @@ impl Settings {
             keys,
             toast,
             file,
-            file_act,
+            editor,
+            settings_act,
+            _ai_apps: ai_apps,
         }
     }
 
@@ -273,14 +319,17 @@ impl Settings {
                 .timeout(undo.seconds)
                 .build();
             let token = undo.token;
-            let file_act = Rc::clone(&self.file_act);
-            toast.connect_button_clicked(move |_| file_act(FileAct::Undo(token)));
+            let settings_act = Rc::clone(&self.settings_act);
+            toast.connect_button_clicked(move |_| settings_act(SettingsAct::Undo(token)));
             self.toast.add_toast(toast);
         }
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
         }
         self.keys.saved(state);
+        if let Some(editor) = &self.editor {
+            editor.saved(&state.editor_endpoint);
+        }
         if let Some((row, line)) = &self.file {
             row.set_subtitle(state.file.note.as_deref().unwrap_or(line));
         }
@@ -298,6 +347,12 @@ impl Settings {
             preference.set_enabled(true);
         }
         self.keys.rejected();
+        if let Some(editor) = &self.editor
+            && !editor.toggle.is_sensitive()
+        {
+            editor.show_switch(editor.confirmed.get());
+            editor.row.set_subtitle(&word("settings-choice-failed"));
+        }
     }
 
     pub fn unavailable(&self) {
@@ -305,6 +360,10 @@ impl Settings {
             preference.set_enabled(false);
         }
         self.keys.set_enabled(false);
+        if let Some(editor) = &self.editor {
+            editor.toggle.set_sensitive(false);
+            editor.copy.set_visible(false);
+        }
         self.library.unavailable();
     }
 
@@ -312,6 +371,79 @@ impl Settings {
         if let Some(access) = &self.paste_access {
             access.update(enabled, ready);
         }
+    }
+}
+
+struct EditorRow {
+    row: adw::ActionRow,
+    toggle: gtk::Switch,
+    copy: gtk::Button,
+    address: RefCell<Option<String>>,
+    help: String,
+    applying: Cell<bool>,
+    confirmed: Cell<bool>,
+}
+
+impl EditorRow {
+    fn new(row: &Row, words: &BTreeMap<&'static str, String>, act: Rc<dyn Fn(SettingsAct)>) -> Rc<Self> {
+        let shown = action_row(row, words);
+        let toggle = gtk::Switch::builder()
+            .valign(gtk::Align::Center)
+            .sensitive(false)
+            .build();
+        toggle.update_property(&[gtk::accessible::Property::Label(&words[row.label])]);
+        let copy = gtk::Button::with_label(&words["citations-editor-copy"]);
+        copy.set_valign(gtk::Align::Center);
+        copy.set_tooltip_text(Some(&words["citations-editor-address-description"]));
+        copy.set_visible(false);
+        shown.add_suffix(&copy);
+        shown.add_suffix(&toggle);
+        shown.set_activatable_widget(Some(&toggle));
+        let editor = Rc::new(Self {
+            row: shown,
+            toggle,
+            copy,
+            address: RefCell::default(),
+            help: words[row.help_line].clone(),
+            applying: Cell::new(false),
+            confirmed: Cell::new(false),
+        });
+        editor.toggle.connect_active_notify(glib::clone!(
+            #[weak]
+            editor,
+            move |switch| {
+                if !editor.applying.get() {
+                    switch.set_sensitive(false);
+                    act(SettingsAct::SetEditorEndpoint(switch.is_active()));
+                }
+            }
+        ));
+        editor.copy.connect_clicked(glib::clone!(
+            #[weak]
+            editor,
+            move |button| {
+                if let Some(address) = editor.address.borrow().as_deref() {
+                    button.clipboard().set_text(address);
+                }
+            }
+        ));
+        editor
+    }
+
+    fn show_switch(&self, on: bool) {
+        self.applying.set(true);
+        self.toggle.set_active(on);
+        self.toggle.set_sensitive(true);
+        self.applying.set(false);
+    }
+
+    fn saved(&self, state: &SettingsEditorEndpoint) {
+        self.confirmed.set(state.on);
+        self.show_switch(state.on);
+        self.row
+            .set_subtitle(state.address.as_deref().or(state.note.as_deref()).unwrap_or(&self.help));
+        self.copy.set_visible(state.address.is_some());
+        self.address.replace(state.address.clone());
     }
 }
 
@@ -761,7 +893,10 @@ impl PreferenceRow {
             }
             Control::Shortcut { .. }
             | Control::Library
+            | Control::AppDeliveries { .. }
             | Control::Status { .. }
+            | Control::EditorEndpoint
+            | Control::AiApps
             | Control::Text { .. }
             | Control::Action { .. } => return None,
         };
@@ -935,6 +1070,7 @@ mod tests {
                     }
                     Control::Shortcut { .. } => settings.shortcut.title(),
                     Control::Library => settings.library.row.title(),
+                    Control::AiApps => settings._ai_apps.as_ref().unwrap().header.title(),
                     Control::Toggle { .. } if row.id == RowId::LoginItem => {
                         assert!(
                             declaration
@@ -947,6 +1083,7 @@ mod tests {
                     Control::Status { .. } if row.id == RowId::PasteAccess => {
                         settings.paste_access.as_ref().unwrap().row.title()
                     }
+                    Control::EditorEndpoint => settings.editor.as_ref().unwrap().row.title(),
                     Control::Toggle { .. } | Control::Choice { .. } => {
                         let Binding::Preference { key } = row.binding else {
                             panic!("{:?} saves no preference", row.id);

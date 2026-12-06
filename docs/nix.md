@@ -18,7 +18,8 @@ The default package is the CLI on every supported system. Explicitly selecting
 `#ibis` gives the same package, including Bash, Zsh and Fish completions. It
 works without the desktop app; see the [CLI reference](cli.md).
 
-Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+For the native desktop apps on Windows and Linux, see the
+[Nightly install instructions](../README.md#ibis-nightly-for-windows-and-linux).
 
 ## Which version is this?
 

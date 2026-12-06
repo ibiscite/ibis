@@ -67,8 +67,8 @@
   ],
   "nightly": [
     {
-      "text": "Nightly is Mac only for now",
-      "note": "Windows and Linux users can install Ibis 0.3.13 until native Nightlies are available."
+      "text": "Native Windows and Linux Nightlies",
+      "note": "Unpack the Windows x64 zip or install the Ubuntu 26.04 x64 package. Download the latest package to update."
     },
     {
       "text": "Automatic updates for Mac Nightly",

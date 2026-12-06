@@ -1,12 +1,15 @@
 """Check the dpkg-installed GTK picker through its desktop entry on X11."""
+from contextlib import suppress
 import importlib.util
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 import pyatspi
 from gi.repository import Gio
@@ -21,26 +24,54 @@ saved_preferences = bool(scenario)
 prefix = Path(installed)
 nightly = package == "ibis-nightly"
 assert not saved_preferences or nightly
-title = "Ibis Nightly" if nightly else "Ibis"
 app = prefix / "usr/lib" / package / "ibis-gtk"
 engine = app.with_name("ibis")
-expected = b"(Taylor 2026)" if saved_preferences else b"(Taylor, 2026)"
 
 
 def executable(pid):
     try:
         return Path(f"/proc/{pid}/exe").readlink()
-    except (FileNotFoundError, PermissionError):
+    except (FileNotFoundError, PermissionError, ProcessLookupError):
         return None
 
 
-def window_for_installed_app():
-    managed = check.output("xprop", "-root", "_NET_CLIENT_LIST").split()
-    for window in check.output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$").splitlines():
-        pid = int(check.output("xdotool", "getwindowpid", window))
-        if executable(pid) == app and hex(int(window)) in managed:
-            return window, pid
+def installed_processes():
+    return [int(process.name) for process in Path("/proc").iterdir()
+            if process.name.isdecimal() and executable(process.name) in (app, engine)]
+
+
+def windows_named(title):
+    with suppress(subprocess.CalledProcessError):
+        return check.output("xdotool", "search", "--onlyvisible", "--name", f"^{re.escape(title)}$").splitlines()
+    return []
+
+
+def window_for_installed_app(title):
+    managed = check.output("xprop", "-root", "_NET_CLIENT_LIST").replace(",", "").split()
+    for window in windows_named(title):
+        if hex(int(window)) in managed:
+            pid = int(check.output("xdotool", "getwindowpid", window))
+            if executable(pid) == app:
+                return window, pid
     return None
+
+
+def shown(root, label, role=None):
+    node = check.named(root, label, role)
+    return node if node and node.getState().contains(pyatspi.STATE_SHOWING) else None
+
+
+def frame_for_installed_app(desktop, title):
+    window, pid = check.wait(lambda: window_for_installed_app(title), f"the installed app did not show {title!r}")
+    check.output("xdotool", "windowactivate", "--sync", window)
+    frame = check.wait(lambda: shown(desktop, title, pyatspi.ROLE_FRAME), f"{title!r} was absent from AT-SPI")
+    return window, pid, frame
+
+
+def launch(desktop, title):
+    files = [] if nightly else [fixture]
+    subprocess.run(["gtk-launch", entry, *files], check=True, timeout=10)
+    return frame_for_installed_app(desktop, title)
 
 
 def engine_child(pid):
@@ -48,123 +79,135 @@ def engine_child(pid):
     return next((int(child) for child in children if executable(child) == engine), None)
 
 
-def clipboard():
-    return subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=5)
+def close_picker(pid):
+    child = check.wait(lambda: engine_child(pid), "the installed picker did not start its adjacent engine")
+    args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
+    assert args == [os.fsencode(engine), b"__picker_daemon", b""], "the adjacent engine was not a picker relay"
+    check.key("Alt+F4")
+    check.wait(lambda: executable(pid) != app and executable(child) != engine,
+               "closing the window left the installed picker or relay running")
 
 
-def choose_library(frame, desktop, path):
-    check.wait(lambda: (button := check.named(frame, "Choose Library…", pyatspi.ROLE_PUSH_BUTTON))
-               and button.getState().contains(pyatspi.STATE_FOCUSED)
-               and button.getState().contains(pyatspi.STATE_SENSITIVE), "no focused library choice")
-    check.key("Return")
-    dialog = check.wait(lambda: check.named(desktop, "Open library"), "the library dialog did not open")
-    dialog_window = check.wait(lambda: check.output(
-        "xdotool", "search", "--onlyvisible", "--name", "^Open library$"),
-        "the native library dialog did not map")
-    check.output("xdotool", "windowactivate", "--sync", dialog_window.splitlines()[0])
+def choose_library(desktop, frame, button_id, path):
+    check.click(frame, check.say(button_id))
+    title = check.say("picker-open-library")
+    windows = check.wait(lambda: windows_named(title), "the native library dialog did not map")
+    check.output("xdotool", "windowactivate", "--sync", windows[0])
+    dialog = check.wait(lambda: shown(desktop, title), "the library dialog was absent from AT-SPI")
     check.key("ctrl+l")
-    check.wait(lambda: next(
-        (entry for entry in check.walk(dialog) if
-         entry.getState().contains(pyatspi.STATE_EDITABLE) and
-         entry.getState().contains(pyatspi.STATE_FOCUSED)), None),
-        "the library location field did not receive focus")
-    check.type_text(path)
-    open_file = check.wait(lambda: (button := check.named(dialog, "Open", pyatspi.ROLE_PUSH_BUTTON))
-                           and button.getState().contains(pyatspi.STATE_SENSITIVE) and button,
-                           "the chooser did not offer to open the fixture")
-    assert open_file.queryAction().doAction(0)
-    check.wait(lambda: not dialog.getState().contains(pyatspi.STATE_SHOWING),
-               "the library dialog did not close")
+    check.wait(lambda: any(node.getState().contains(pyatspi.STATE_EDITABLE)
+                           and node.getState().contains(pyatspi.STATE_FOCUSED) for node in check.walk(dialog)),
+               "the library location field did not receive focus")
+    check.type_text(str(path))
+    check.click(dialog, "Open")  # The stock GTK file chooser button.
+    check.wait(lambda: not windows_named(title), "the library dialog did not close")
 
 
-def missing_library(frame):
-    return any(node.name and node.name.endswith(" can’t be found")
-               and node.getState().contains(pyatspi.STATE_SHOWING) for node in check.walk(frame))
+def shows_text(frame, text):
+    return any(node.getState().contains(pyatspi.STATE_SHOWING)
+               and (text in (node.name or "") or text in (node.description or ""))
+               for node in check.walk(frame))
+
+
+def first_run(desktop, title, selection):
+    invalid = selection.with_name("invalid-library.csv")
+    invalid.write_text("title\nInvented reference\n", encoding="utf-8")
+    _, _, welcome = launch(desktop, check.say("onboarding-title"))
+    choose = "picker-choose-library-menu"
+    choose_library(desktop, welcome, choose, invalid)
+    # The engine appends repair advice to the catalogue sentence.
+    check.wait(lambda: shows_text(welcome, check.say("reason-csv-template")),
+               "Welcome did not report the invalid library")
+    choose_library(desktop, welcome, choose, selection)
+    check.wait(lambda: shows_text(welcome, f"{selection.name} · "), "Welcome did not accept the valid library")
+    for step in range(2, 5):
+        check.click(welcome, check.say("onboarding-next"))
+        progress = check.say("onboarding-progress", value=str(step), count="4")
+        check.wait(lambda: shown(welcome, progress), f"Welcome did not reach step {step}")
+    check.click(welcome, check.say("picker-native-open"))
+    _, pid, _ = frame_for_installed_app(desktop, title)
+    close_picker(pid)
+    print("Welcome refused the invalid library and saved the valid one.", flush=True)
+
+
+def wait_for_search_focus(frame):
+    check.wait(lambda: (search := shown(frame, check.say("picker-search-label")))
+               and search.getState().contains(pyatspi.STATE_FOCUSED), "search did not receive focus")
+
+
+def cite_from_picker(desktop, title):
+    window, _, frame = launch(desktop, title)
+    wait_for_search_focus(frame)
+    reference = "Synthetic signals"
+    check.type_text(reference)
+    check.wait(lambda: check.selected(frame, reference), "the invented entry was not selected")
+    expected = b"(Taylor 2026)" if saved_preferences else b"(Taylor, 2026)"
+    check.wait(lambda: shown(frame, expected.decode()), "the engine preview was absent")
+    if saved_preferences:
+        format_label = check.say("picker-native-format-value", format=check.say("output-name-chicago-author-date"))
+        assert shown(frame, format_label), "the saved format was not selected"
+    check.output("import", "-window", window, str(Path(evidence) / "installed-picker.png"))
+    subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"installed clipboard sentinel",
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
+    check.key("Return")
+    check.wait(lambda: check.clipboard() == expected, "clipboard did not match the expected UTF-8 bytes")
+    print(f"Return copied {expected.decode()} byte for byte.", flush=True)
+
+    # Copy hides the window. Summon it again so Alt+F4 closes the picker.
+    check.wait(lambda: not windows_named(title), "Return did not hide the picker")
+    _, pid, _ = launch(desktop, title)
+    close_picker(pid)
+
+
+def recover_missing_library(desktop, title, selection):
+    selection.unlink()
+    _, pid, frame = launch(desktop, title)
+    warning = check.say("picker-native-library-missing", name=selection.name)
+    check.wait(lambda: shown(frame, warning), "the missing saved library was not reported")
+    choose_library(desktop, frame, "picker-native-locate-file", fixture)
+    check.wait(lambda: not shown(frame, warning), "the old library warning stayed visible")
+    wait_for_search_focus(frame)
+    close_picker(pid)
+    print("The picker recovered from the missing saved library.", flush=True)
 
 
 def prove():
     assert shutil.which("ibis") is None, "a CLI is available on PATH"
-    desktop = Gio.DesktopAppInfo.new(entry)
-    assert desktop and Path(desktop.get_filename()) == prefix / "usr/share/applications" / entry
+    launcher = Gio.DesktopAppInfo.new(entry)
+    assert launcher and Path(launcher.get_filename()) == prefix / "usr/share/applications" / entry
+    title = launcher.get_name()
 
     if nightly:
         old_login = subprocess.run([app, "--at-login"], capture_output=True, timeout=5)
         assert old_login.returncode != 0 and b"Usage:" in old_login.stderr, "the old login flag opened GTK"
 
-    pid = None
+    fresh_nightly = nightly and not saved_preferences
     with (tempfile.TemporaryDirectory(prefix="ibis-nightly-library-") as library,
           subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm):
-        selection = Path(library) / "nightly-selection.bib"
-        invalid = Path(library) / "invalid-library.bib"
-        if nightly:
-            shutil.copyfile(fixture, selection)
-            invalid.write_bytes(b"\xff")
         try:
             check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
                        "Openbox did not start")
-            for launch in range(3 if nightly and not saved_preferences else 1):
-                if nightly and launch == 2:
-                    selection.unlink()
-                files = [] if nightly else [fixture]
-                subprocess.run(["gtk-launch", entry, *files], check=True, timeout=10)
-                window, pid = check.wait(window_for_installed_app, "desktop entry did not open the installed picker")
-                child = check.wait(lambda: engine_child(pid), "installed picker did not start its adjacent engine")
-                args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
-                invocation = [os.fsencode(engine), b"__picker_daemon"]
-                assert args == [*invocation, b""]
+            desktop = pyatspi.Registry.getDesktop(0)
+            if fresh_nightly:
+                selection = Path(library) / "nightly-selection.bib"
+                shutil.copyfile(fixture, selection)
+                first_run(desktop, title, selection)
+            cite_from_picker(desktop, title)
+            if fresh_nightly:
+                recover_missing_library(desktop, title, selection)
 
-                check.output("xdotool", "windowactivate", "--sync", window)
-                desktop = pyatspi.Registry.getDesktop(0)
-                frame = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME), "no accessible Ibis window")
-                if nightly and launch == 2:
-                    check.wait(lambda: missing_library(frame), "the missing saved library was not reported")
-                if nightly and not saved_preferences and launch in (0, 2):
-                    if launch == 0:
-                        choose_library(frame, desktop, invalid)
-                    choose_library(frame, desktop, selection if launch == 0 else fixture)
-                    if launch == 2:
-                        check.wait(lambda: not missing_library(frame), "the old library warning stayed visible")
-
-                check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
-                           and search.getState().contains(pyatspi.STATE_FOCUSED), "search did not open focused")
-                check.type_text("Synthetic signals")
-                check.wait(lambda: check.selected(frame, "Synthetic signals"), "the invented entry was not selected")
-                check.wait(lambda: check.named(frame, expected.decode()), "the engine preview was absent")
-                if saved_preferences:
-                    assert check.named(frame, "Format, Chicago (author-date)"), "the saved format was not selected"
-                    assert not any(node.name == "Choose Library…" and node.getState().contains(pyatspi.STATE_SHOWING)
-                                   for node in check.walk(frame)), "the saved library triggered setup"
-                copy_text = expected
-                if nightly and launch == 2:
-                    format_control = check.wait(lambda: check.named(frame, "Format, APA"), "Format was not ready after recovery")
-                    check.open_format_control(format_control)
-                    pandoc = check.wait(
-                        lambda: next((item for item in check.walk(frame) if item.name == "Pandoc"
-                                      and item.getState().contains(pyatspi.STATE_FOCUSABLE)), None),
-                        "Pandoc was absent",
-                    )
-                    check.open_format_control(pandoc)
-                    copy_text = b"[@Example2026]"
-                    check.wait(lambda: check.named(frame, copy_text.decode()), "Pandoc preview is missing after recovery")
-                check.output("import", "-window", window, str(Path(evidence) / "installed-picker.png"))
-                subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"installed clipboard sentinel",
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
-                check.key("Return")
-                check.wait(lambda: clipboard() == copy_text, "clipboard did not match the expected UTF-8 bytes")
-                check.key("Alt+F4")
-                check.wait(lambda: executable(pid) != app and executable(child) != engine,
-                           "closing the window left an installed process running")
-            if saved_preferences:
-                print("The installed picker opened the saved Nightly library and Chicago author-date format without setup.")
-            elif nightly:
-                print("An invalid first choice could be retried. The valid choice survived a fresh desktop launch.")
-                print("A missing library recovered without a stale warning. The former login flag exited before GTK startup.")
-                print("After recovery, Format switched to Pandoc and copied [@Example2026] byte for byte.")
-            print(f"{entry} launched the installed picker and its adjacent ibis.")
-            print(f"Return copied {expected.decode()} byte for byte. Both processes exited.")
+            # The picker and relay exit on close. The detached daemon idles for 60 seconds.
+            print(f"{entry} launched the installed picker and its adjacent ibis. Waiting for the warm engine to exit.",
+                  flush=True)
+            deadline = time.monotonic() + 65
+            while (pids := installed_processes()) and time.monotonic() < deadline:
+                time.sleep(0.25)
+            assert not pids, f"installed processes still running after the engine idle timeout: {pids}"
+            print("No installed processes remain.")
         finally:
-            if pid and executable(pid) == app:
-                os.kill(pid, signal.SIGTERM)
+            for pid in installed_processes():
+                with suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGTERM)
             wm.terminate()
             wm.wait(timeout=5)
 

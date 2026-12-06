@@ -4,11 +4,18 @@ import Foundation
 /// The saved source, the picker's last engine observation and the shared chooser result.
 @MainActor
 final class LibrarySources: ObservableObject {
+    enum Choice {
+        case file(URL)
+        case zotero(restoreNightly: Bool)
+    }
+
     @Published private(set) var saved: SettingsLibrary?
     @Published private(set) var sessionFile: URL?
     @Published private(set) var opened: PickerOpenResult?
     @Published private(set) var isReplacing = false
     @Published private(set) var replacementProblem: String?
+    /// The inline engine refusal stays visible while another choice is checked.
+    @Published private(set) var replacementMessage: String?
     private(set) var hasSavedSnapshot = false
 
     init(sessionFile: URL? = nil) {
@@ -23,26 +30,38 @@ final class LibrarySources: ObservableObject {
             opened = nil
         }
         guard !hasSavedSnapshot || saved != source else { return }
+        // A source without a file is Zotero. Its status can change independently.
+        if saved?.file != source?.file || (saved == nil) != (source == nil) {
+            replacementMessage = nil
+        }
         hasSavedSnapshot = true
         saved = source
     }
 
     func confirmOpening(_ result: PickerOpenResult) { opened = result }
 
-    func beginReplacement() {
+    /// Validate a choice and update the shared row only after the engine saves it.
+    func replace(with choice: Choice, using engine: EngineClient) async throws -> SettingsResult {
         isReplacing = true
         replacementProblem = nil
-    }
-
-    func finishReplacement() { isReplacing = false }
-
-    func rejectReplacement(_ error: Error) { replacementProblem = pickerError(error) }
-
-    func confirmReplacement(_ source: SettingsLibrary?) {
-        sessionFile = nil
-        opened = nil
-        read(source)
-        replacementProblem = nil
+        defer { isReplacing = false }
+        do {
+            let result: SettingsResult
+            switch choice {
+            case let .file(file): result = try await engine.chooseLibrary(file)
+            case let .zotero(restoreNightly): result = try await engine.chooseZotero(restoreNightly: restoreNightly)
+            }
+            sessionFile = nil
+            opened = nil
+            read(result.libraries.first)
+            replacementMessage = nil
+            return result
+        } catch {
+            replacementProblem = pickerError(error)
+            // The engine's own words; a reply that never came keeps the picker's.
+            replacementMessage = (error as? EngineClient.Rejected)?.data.text ?? replacementProblem
+            throw error
+        }
     }
 
     var savedCondition: PickerLibraryCondition? {

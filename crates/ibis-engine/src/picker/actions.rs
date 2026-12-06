@@ -12,7 +12,7 @@ pub(super) struct ScreenInput<'a> {
     pub library_problem_detail: Option<&'a str>,
     pub practice: bool,
     pub presentation: &'a PickerPresentation,
-    pub paste_allowed: bool,
+    pub delivery_plan: DeliveryPlan,
     pub target_app: Option<&'a str>,
     pub query: &'a str,
     pub has_rows: bool,
@@ -66,33 +66,19 @@ impl ScreenInput<'_> {
             format_owner.as_deref(),
             remembered_format_owner.as_deref(),
         );
-        let shares_references = self
-            .format
-            .and_then(outputs::find)
-            .is_some_and(|format| format.exports_records);
-        let paste_target = self
-            .presentation
-            .target_name
-            .as_deref()
-            .filter(|_| self.can_deliver && self.paste_allowed && !shares_references);
-        let copy = w(if shares_references {
-            "picker-native-copy-references"
+        let editor = self.scope.is_some_and(|scope| scope.from == FormatFrom::Editor);
+        let copy = if self.delivery_plan.action == DeliveryAction::Paste {
+            super::delivery::copy_title(lang, false)
         } else {
-            "picker-native-copy-citation"
-        });
-        let bar_title =
-            paste_target.map_or_else(|| copy.clone(), |app| word(lang, "picker-bar-paste", &[("app", app)]));
-        let bar_short_title = w(if paste_target.is_some() {
-            "picker-native-paste-short"
-        } else {
-            "key-copy"
-        });
+            self.delivery_plan.title.clone()
+        };
+        let bar_title = self.delivery_plan.title.clone();
         let selected = self.highlight.is_some() && ready;
         let locate = self.library.is_some_and(|library| library.file.is_some() && !ready);
         let opens_zotero = self
             .library_problem
             .is_some_and(|problem| problem.fix == Some(PickerFix::OpenZotero));
-        let can_format = ready && self.scope.is_some_and(|scope| !scope.requires_bibliography);
+        let can_format = ready && !editor && self.scope.is_some_and(|scope| !scope.requires_bibliography);
         let (larger, smaller, reset) = (
             self.text_size != Size::Larger,
             self.text_size != Size::Smaller,
@@ -113,6 +99,7 @@ impl ScreenInput<'_> {
         let dismissible = self.notice.is_some_and(|notice| notice.dismissible);
         let can_clear = !self.query.trim().is_empty();
         let can_practice = self.library.is_none()
+            && !editor
             && !self.practice
             && self.presentation.zotero_presence == Some(ZoteroPresence::Absent)
             && !self.presentation.has_previous_zotero;
@@ -124,6 +111,7 @@ impl ScreenInput<'_> {
             (Page, w("picker-native-edit-page"), "palette-citation", !self.entries.is_empty(), Select, true),
             (Peek, w("palette-peek"), "palette-citation", selected, Select, false),
             (Format, w(PickerFix::ChooseFormat.label_id()), "palette-citation", can_format, LibraryRequired, false),
+            (WhyFormat, w(crate::keys::label_id(WhyFormat)), "palette-citation", can_format && self.format.and_then(outputs::find).is_some(), LibraryRequired, false),
             (KeepOrder, w("picker-keep-my-order"), "palette-citation", can_order, Order, false),
             (Undo, w("picker-undo"), "palette-citation", self.can_undo, NothingToUndo, false),
             (Redo, w(crate::keys::label_id(Redo)), "palette-citation", self.can_redo, NothingToRedo, false),
@@ -301,17 +289,19 @@ impl ScreenInput<'_> {
             remembered_format_owner,
             format_name,
             format_accessibility_label,
-            bar_title,
-            bar_short_title,
-            copy_short_title: w("key-copy"),
-            paste: paste_target.is_some(),
+            delivery_plan: self.delivery_plan.clone(),
+            copy_short_title: if editor {
+                self.delivery_plan.short_title.clone()
+            } else {
+                w("key-copy")
+            },
         }
     }
 
     fn refusal(&self, id: PickerActionId, reason: Refusal) -> PickerStatus {
         if matches!(
             id,
-            PickerActionId::Deliver | PickerActionId::Copy | PickerActionId::Format
+            PickerActionId::Deliver | PickerActionId::Copy | PickerActionId::Format | PickerActionId::WhyFormat
         ) && let Some(problem) = self.citation_problem
         {
             return problem.clone();
@@ -359,20 +349,25 @@ impl ScreenInput<'_> {
             )),
             FormatFrom::Yours => Some(w("picker-pick-heading-default", &[])),
             FormatFrom::Writing => None,
+            FormatFrom::Editor => Some(w("picker-editor-waiting", &[("format", name)])),
         }
     }
 
     /// An app's readable name: the shell's for the app in front, else the
     /// destination table's. An ID alone, such as a bundle ID, is never shown.
     fn owner_name(&self, id: &str) -> Option<String> {
-        if self.target_app.is_some_and(|app| app.eq_ignore_ascii_case(id))
-            && let Some(name) = &self.presentation.target_name
-        {
-            return Some(name.clone());
-        }
-        ibis_core::destination::lookup(&ibis_core::destination::AppId::named(id, crate::SYSTEM))
-            .map(|app| app.name.to_owned())
+        owner_name(self.target_app, self.presentation.target_name.as_deref(), id)
     }
+}
+
+pub(super) fn owner_name(target_app: Option<&str>, target_name: Option<&str>, id: &str) -> Option<String> {
+    if target_app.is_some_and(|app| app.eq_ignore_ascii_case(id))
+        && let Some(name) = target_name
+    {
+        return Some(name.to_owned());
+    }
+    ibis_core::destination::lookup(&ibis_core::destination::AppId::named(id, crate::SYSTEM))
+        .map(|app| app.name.to_owned())
 }
 
 enum Refusal {

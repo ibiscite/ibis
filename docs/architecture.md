@@ -79,6 +79,14 @@ hidden window opens again on its connection, so the warm engine checks the
 library and resumes the search; a connection that ended while hidden starts
 again once and resumes there, never replaying a copy or a settings change.
 
+An opt-in editor endpoint lives in the daemon. A shell waits on a separate
+picker connection, so search and delivery keep their ordered stream. A
+tokened loopback request binds the opening to the editor's chosen format
+and form. The same delivery turn checks the citation before returning it
+over HTTP, after the shell acknowledges any requested clipboard write.
+The last waiting shell's departure closes the listener.
+[Decision 0008](decisions/0008-offline-by-default.md).
+
 - Linux uses a `0700` directory at `$XDG_RUNTIME_DIR/ibis`. macOS uses a
   `0700` directory at `$TMPDIR/ibis-<uid>` with a short `/tmp` path when the
   socket name would exceed `sun_path`. Each end checks the peer UID with
@@ -128,16 +136,14 @@ that times out waiting for the delivery lock retries once if another writer
 saved during the wait.
 
 A shell that writes the clipboard itself, such as the
-[WinUI picker](../native/windows/README.md), starts `ibis __picker_daemon`.
-It authenticates the
-same-user socket or named pipe and relays one picker session, from search
-through Copy, to the warm engine. The engine checks the same preview ticket
-as on the private stream and waits for the shell's word on its clipboard
-write, which the relay passes on; a shell that never answers closes the
-connection. Such a connection copies only: the engine never grants it a
-paste, whatever it asks. While a delivery waits for that word, a drain for a
-newer build waits too. When no daemon can be reached or it is full, the relay
-serves the shell with an engine of its own, as `ibis __picker_stdio` does.
+[WinUI picker](../native/windows/README.md) or [GTK picker](../native/linux/README.md),
+starts `ibis __picker_daemon`. It authenticates the same-user socket or
+named pipe and relays the picker session to the warm engine. The engine checks
+the preview ticket and holds the delivery until the shell acknowledges the
+native write. A relay that can paste holds the delivery fence across that
+turn. A drain for a newer build waits for the acknowledgement or its
+deadline. If the daemon is unreachable or full, the relay serves the shell
+with an engine of its own, as `ibis __picker_stdio` does.
 The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
 
@@ -386,6 +392,15 @@ with one status line and at most one fix, a `PickerFix` id with its label.
 against the schema. Mac Settings search indexes the same rows as the form,
 including help and choice labels.
 
+The AI connections row reads `settings/ai` separately from Ibis preferences.
+`ibis_engine::agent_apps` shares discovery and edits with `ibis agents`. The
+reply gives each app's status, any proposed replacement and the request for
+its button, pinned to the observed connection by a revision. The shell sends
+that request once and displays the fresh reply. Direct file edits recheck the
+observed entry inside the writer lock before staging a private backup and
+replacement. The engine prepares the manual setup text and shells write it
+to the system clipboard on request.
+
 The engine chooses one output: the selected project, the app's remembered format, the person's
 format for its kind (keys or documents), then a suggestion, naming its source. Key formats come first: an app Ibis does not list is suggested the engine's default key output; Word, LibreOffice and other listed document apps a style.
 First run asks nothing; the first successful suggested paste remembers the
@@ -394,7 +409,12 @@ newer choices. Formats per app live in `settings.json`; paste choices live in
 `apps.json`. Nothing polls while hidden. Storage and data flows are documented
 in [PRIVACY.md](../PRIVACY.md).
 
-Native copy writes the prepared result. Paste uses a one-use proof tied to
+The picker screen's `DeliveryPlan` names the action, target and any reason
+for Copy. Return carries the plan that was shown. The engine can revoke an
+offered paste before granting the checked write, and a shown Copy stays Copy.
+After acknowledging the write, shells send a typed `DeliveryEffect` to
+`picker/delivery-receipt` for the wording. That read can be retried without
+repeating a clipboard write or paste. Paste uses a one-use proof tied to
 the target, picker presentation and clipboard generation:
 
 - **macOS:** requires Accessibility and paste-event authorization. Captured
@@ -406,7 +426,9 @@ the target, picker presentation and clipboard generation:
   surface are not fully detectable.
 - **Windows:** `ibis-native` owns the clipboard and guarded Ctrl+V. The guard
   checks target identity, clipboard sequence and held keys.
-- **Linux:** copies and reports why; the person pastes.
+- **Linux:** paste starts off. With paste enabled, GTK checks focus on X11
+  or uses the keyboard granted by the desktop's Wayland portal. It uses the
+  same held delivery turn with a desktop-wide permission and no app ID.
 
 Paste refusals do not retry; permission recovery needs a fresh summon and
 Enter. Platform coverage is in [compatibility](compatibility.md).

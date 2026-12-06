@@ -665,6 +665,21 @@ private struct Footer: View {
                 .accessibilityLabel(store.screen?.formatAccessibilityLabel ?? formatName)
                 .accessibilityHint(store.screen?.formatContext ?? "")
                 .anchor(.format)
+                .popover(isPresented: Binding(
+                    get: { store.explainingFormat != nil },
+                    set: { if !$0 { store.closeWhyFormat() } }
+                ), arrowEdge: .bottom) {
+                    if let explanation = store.explainingFormat {
+                        WhyFormatPopover(explanation: explanation, title: store.title(.whyFormat), grid: grid,
+                                         useOnce: { id in
+                                             store.closeWhyFormat()
+                                             store.useFormatOnce(id)
+                                         }, makeDefault: { request in
+                                             store.closeWhyFormat()
+                                             store.changeFormat(request)
+                                         })
+                    }
+                }
 
             CitationPreview(store: store, grid: grid, focus: focus)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -848,13 +863,13 @@ private struct DetailsPopover: View {
 enum CitationText {
     /// Runs owned by a pending entry take the quiet colour.
     static func styled(_ display: DisplayTree, fallback: String, grid: PickerGrid,
-                       quiet: Set<Int> = []) -> AttributedString {
+                       quiet: Set<Int> = [], singleLine: Bool = true) -> AttributedString {
         let runs = display.nodes.flatMap { node in node.content.map { (run: $0, item: node.item.map(Int.init)) } }
         guard !runs.isEmpty else { return AttributedString(fallback) }
         var text = AttributedString()
         for (run, item) in runs {
             let shift = run.script == .superscript ? 1 : (run.script == .`subscript` ? -1 : 0)
-            var part = AttributedString(run.text.replacingOccurrences(of: "\n", with: " "))
+            var part = AttributedString(singleLine ? run.text.replacingOccurrences(of: "\n", with: " ") : run.text)
             var font = grid.textFont(shift == 0 ? .citation : .citationScript, bold: run.bold == true)
             if run.italic == true { font = font.italic() }
             if run.smallCaps == true { font = font.lowercaseSmallCaps() }

@@ -21,14 +21,12 @@ public sealed partial class PickerWindow : Window
     private (double Display, double Text) limitsScale;
     private PickerEngine? engine;
     private PickerEmpty? libraryEmpty;
-    private string? copyConfirmation;
     // The latest showing's capture, and the one the engine last opened for:
     // Return pastes only while they are the same.
     private NativeCapture? capture;
     private NativeCapture? openedFor;
     // The capture a queued reopen is for, so a stale open does not queue another.
     private NativeCapture? reopenFor;
-    private bool pasteReady;
     private PickerLibrary? openedLibrary;
     private PickerOpenResult? catalog;
     private PickerState? shownState;
@@ -87,6 +85,7 @@ public sealed partial class PickerWindow : Window
             practiceEngine?.Dispose();
         };
         StartPollingSettings();
+        _ = WaitForEditors();
     }
 
     private void SetInitialSize()
@@ -174,7 +173,7 @@ public sealed partial class PickerWindow : Window
         PickerState? state = null;
         string? problem = null;
         NativeCapture? captured = capture;
-        pasteReady = false;
+        ulong? editor = editorRequest;
         try
         {
             openedFor = captured;
@@ -182,22 +181,18 @@ public sealed partial class PickerWindow : Window
             var choice = await CapturePolicy(client, target);
             if (captured is not null)
                 NativePaste.Choose(captured, choice);
+            CopyReason? reason = target is null ? CopyReason.NoTarget :
+                target.Refusal ?? (choice is null ? CopyReason.PasteUnavailable : null);
+            var presentation = new PickerPresentation(Copy: reason, TargetName: target?.Name,
+                NoticeSurface: PickerNoticeSurface.CopyOnlyStatus, PasteReady: reason is null);
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
-                app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned);
+                app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned, editor: editor,
+                presentation: editor is null ? presentation : null);
             if (closing.IsCancellationRequested)
                 return;
 
-            // Return pastes into the app captured for this showing, or the notice says why it copies.
-            PickerNoticeCopyReason? reason =
-                !opened.PasteEnabled || choice?.Enabled == false ? PickerNoticeCopyReason.PasteOff
-                : target is null ? PickerNoticeCopyReason.NoTarget
-                : choice is null ? PickerNoticeCopyReason.Unavailable
-                : choice.Preference == AppPaste.CopyOnly ? PickerNoticeCopyReason.CopyOnly
-                : null;
-            pasteReady = reason is null;
-            state = opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready
-                ? await client.SetCopyPresentationAsync(reason, closing.Token, target?.Name ?? target?.App)
-                : opened.Libraries.Length == 0 ? await PresentWithoutLibrary(client)
+            state = editor is null && opened.Libraries.Length == 0
+                ? await PresentWithoutLibrary(client, presentation)
                 : opened.State;
         }
         catch (PickerRequestException refusal)
@@ -209,8 +204,9 @@ public sealed partial class PickerWindow : Window
             return;
 
         opening = false;
+        if (editor is not null && editor != editorRequest)
+            return;
         bool ready = opened?.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready;
-        copyConfirmation = opened?.CopyConfirmation;
 
         if (captured != capture)
         {
@@ -223,6 +219,9 @@ public sealed partial class PickerWindow : Window
         {
             catalog = opened;
             SetAppearance(opened.Appearance);
+            previewPanel = opened.PreviewPanel;
+            if (summoned || shownState is null)
+                peekOverride = null;
             openedLibrary = opened.Libraries.FirstOrDefault();
             Search.IsEnabled = ready;
             ApplyReply(state, libraryRevision, inputRevision, libraryRecovery: opened.Status.FirstOrDefault(
@@ -250,12 +249,12 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>With no library, the engine offers practice only when no Zotero library is waiting to be used.</summary>
-    private async Task<PickerState> PresentWithoutLibrary(PickerEngine client)
+    private async Task<PickerState> PresentWithoutLibrary(PickerEngine client, PickerPresentation presentation)
     {
         var sources = await client.ReadSettingsAsync(closing.Token, discover: true);
-        return await client.ActAsync(new PickerIntentPresentation(new PickerPresentation(
-            HasPreviousZotero: sources.PreviousNightlyZotero is not null, NoticeSurface: PickerNoticeSurface.Delivery,
-            ZoteroPresence: sources.ZoteroPresence)), closing.Token);
+        return await client.ActAsync(new PickerIntentPresentation(presentation with {
+            HasPreviousZotero = sources.PreviousNightlyZotero is not null, ZoteroPresence = sources.ZoteroPresence
+        }), closing.Token);
     }
 
     private async Task<PasteChoice?> CapturePolicy(PickerEngine client, PasteTarget? target)
@@ -501,10 +500,11 @@ public sealed partial class PickerWindow : Window
         long source = libraryRevision;
         bool waiting = InputPending;
         var seen = shownState?.Highlight;
-        Enqueue(engine => Copy(engine, source, input, copyOnly, waiting, seen));
+        var shownPlan = shownState?.Screen.DeliveryPlan;
+        Enqueue(engine => Copy(engine, source, input, copyOnly, waiting, seen, shownPlan));
     }
 
-    private async Task Copy(PickerEngine engine, long source, long input, bool copyOnly, bool waiting, ItemRef? seen)
+    private async Task Copy(PickerEngine engine, long source, long input, bool copyOnly, bool waiting, ItemRef? seen, DeliveryPlan? shownPlan)
     {
         if (!IsCurrent(source, input) || preview is not { } selected || shownState is not { } state)
             return;
@@ -513,21 +513,30 @@ public sealed partial class PickerWindow : Window
             return;
 
         InvalidatePreview();
-        bool copied;
+        DeliveryReceipt? delivered;
         bool hidden = false;
-        Delivery? delivered = null;
+        bool toEditor = editorRequest is not null;
         // A summon since the engine opened retargets the picker: until it
         // reopens for the new app, Return only copies.
-        bool paste = pasteReady && !copyOnly && openedFor is not null && openedFor == capture;
-        uint request = NativePaste.Begin(paste ? openedFor : null);
-        string? targetName = paste ? openedFor?.Target is { } t ? t.Name ?? t.App : null : null;
+        bool sameCapture = openedFor is not null && openedFor == capture;
+        CopyReason? refusal = sameCapture || toEditor ? null : CopyReason.TargetChanged;
+        DeliveryIntent intent = copyOnly ? new DeliveryIntentCopy() : new DeliveryIntentReturn(
+            Refusal: refusal, Shown: shownPlan?.Action ?? DeliveryAction.Copy, ShownReason: shownPlan?.Reason);
+        uint request = toEditor ? 0 : NativePaste.Begin(sameCapture ? openedFor : null);
         try
         {
-            copied = await engine.DeliverAsync(selected, paste, grant =>
+            delivered = await engine.DeliverAsync(selected, intent, grant =>
             {
                 if (!active || !IsCurrent(source, input))
                     return 0;
-                uint receipt = NativePaste.Write(request, grant, grant.Paste);
+                bool pasting = grant.Plan.Action == DeliveryAction.Paste;
+                if (grant.Editor is { } editor)
+                {
+                    editorDelivering = true;
+                    uint copied = editor.Copy ? NativePaste.Write(NativePaste.Begin(null), grant, paste: false) : 0u;
+                    return grant.Plan.Action == DeliveryAction.SendToEditor ? 1u : copied;
+                }
+                uint receipt = NativePaste.Write(request, grant, pasting);
                 if (receipt == 0)
                     return 0;
 
@@ -536,34 +545,49 @@ public sealed partial class PickerWindow : Window
                 input = BeginInput();
                 SetSearchText("");
                 ShowCitation(null);
-                if (grant.Paste)
+                if (pasting)
                 {
                     // The paste waits for the captured window to come back in front.
                     hidden = true;
-                    HidePopup(returnFocus: true, forDelivery: true);
+                    HidePopup(returnFocus: pasting, forDelivery: true);
                 }
                 return receipt;
-            }, async receipt => delivered = await Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token);
+            }, receipt => Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token);
         }
-        catch (PickerRequestException)
+        catch (PickerRequestException refusalReply)
         {
+            if (editorDelivering)
+            {
+                editorRequest = null;
+                if (IsCurrent(source, input))
+                    ApplyReply(await engine.ActAsync(new PickerIntentType(inputQuery), closing.Token), source, input);
+            }
             if (!closing.IsCancellationRequested && input == inputRevision)
             {
                 SetNotice(null);
-                SetStatus("Nothing was copied. Search again.");
+                SetStatus(refusalReply.Error.Text);
             }
             return;
+        }
+        finally
+        {
+            editorDelivering = false;
         }
 
         if (!IsCurrent(source, input))
             return;
+        if (delivered is null)
+        {
+            HidePopup(forDelivery: true);
+            return;
+        }
 
-        if (!copied)
+        if (delivered.Effect is DeliveryEffectWriteFailed)
         {
             // The engine spent the ticket even though the clipboard refused it.
             ApplyReply(await engine.ReadPickerAsync(closing.Token), source, input);
             if (!closing.IsCancellationRequested && input == inputRevision)
-                SetStatus("Nothing was copied. Try again.");
+                SetStatus(delivered.Text);
             return;
         }
 
@@ -572,63 +596,13 @@ public sealed partial class PickerWindow : Window
             return;
         if (hidden)
         {
-            // A paste that became a copy says why, though the picker has gone.
-            string? held = delivered switch
-            {
-                Delivery.PastedCtrlHeld => "pasteCtrlHeld",
-                Delivery.PastedVHeld => "pasteVHeld",
-                Delivery.PastedCtrlAndVHeld => "pasteCtrlAndVHeld",
-                _ => null,
-            };
-            if (held is not null)
-                notificationArea?.Notify(SettingsDeclaration.Text(held));
-            else if (delivered is { } outcome && outcome != Delivery.Pasted)
-                notificationArea?.Notify(Copied(outcome, targetName));
+            notificationArea?.Notify(delivered.Text);
         }
         else if (input == inputRevision && active)
         {
-            SetNoticeBar(copyConfirmation, InfoBarSeverity.Success);
+            SetNoticeBar(delivered.Text, InfoBarSeverity.Success);
             Search.Focus(FocusState.Programmatic);
         }
-    }
-
-    /// <summary>The engine's words for a paste that only copied.</summary>
-    private string Copied(Delivery outcome, string? targetName = null)
-    {
-        // An app running as administrator refuses the paste; name it and its key.
-        if (outcome == Delivery.ElevatedApp && !string.IsNullOrWhiteSpace(targetName))
-            return SettingsDeclaration.Text("copiedElevatedApp").Replace("{IBIS_VALUE}", targetName);
-        string confirmation = copyConfirmation ?? SettingsDeclaration.Text("copiedCtrlV");
-        string? reason = outcome switch
-        {
-            Delivery.Copied => null,
-            Delivery.ClipboardChanged => null,
-            Delivery.PasteOff => "pasteOff",
-            Delivery.NoTarget => "pasteNoTarget",
-            Delivery.CopyOnly or Delivery.ElevatedApp => "pasteCopyOnly",
-            Delivery.TargetChanged => "pasteTargetChanged",
-            Delivery.SecureField => "pasteSecureField",
-            _ => "pasteUnavailable",
-        };
-        if (outcome == Delivery.ClipboardChanged)
-            return SettingsDeclaration.Text("copiedClipboardChanged");
-        if (reason is null)
-            return confirmation;
-
-        // The shared words name the Mac's paste key; the copy confirmation
-        // carries the engine's Windows key in the same place.
-        const string macKey = "⌘V";
-        string copied = SettingsDeclaration.Text("copiedCtrlV");
-        string withReason = SettingsDeclaration.Text("copiedWithReasonCtrlV").Replace("{IBIS_VALUE}", SettingsDeclaration.Text(reason));
-        int at = copied.IndexOf(macKey, StringComparison.Ordinal);
-        if (at >= 0 && confirmation.Length >= copied.Length - macKey.Length &&
-            confirmation.StartsWith(copied[..at], StringComparison.Ordinal) &&
-            confirmation.EndsWith(copied[(at + macKey.Length)..], StringComparison.Ordinal))
-        {
-            string key = confirmation[at..(confirmation.Length - (copied.Length - at - macKey.Length))];
-            return withReason.Replace(macKey, key);
-        }
-        return SettingsDeclaration.Text(reason) + " " + confirmation;
     }
 
     private async void Enqueue(Func<PickerEngine, Task> turn)

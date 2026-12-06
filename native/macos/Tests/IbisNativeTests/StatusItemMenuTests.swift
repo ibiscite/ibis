@@ -87,11 +87,11 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertFalse(startup.preferences.paste)
 
         _ = try await engine.setPreference(.paste, .boolean(true))
-        let chosen = try await engine.chooseLibrary(fixture.library)
+        var fromChoice = StatusItemMenu.State()
+        let chosen = try await fromChoice.libraries.replace(with: .file(fixture.library), using: engine)
         let opened = try await engine.open(fixture.opening)
 
-        var fromChoice = StatusItemMenu.State()
-        fromChoice.choseLibrary(chosen)
+        fromChoice.appliedSettings(chosen)
         fromChoice.seed(from: startup)
         XCTAssertEqual(fromChoice.library(selection: nil).summary, try XCTUnwrap(chosen.libraries.first).name)
         XCTAssertTrue(fromChoice.pasteEnabled)
@@ -169,7 +169,8 @@ final class StatusItemMenuTests: XCTestCase {
         menu.performActionForItem(at: menu.index(of: reset))
         XCTAssertEqual(actions.popLast(), .resetPosition)
 
-        state.choseLibrary(try await engine.chooseLibrary(fixture.library))
+        let chosen = try await state.libraries.replace(with: .file(fixture.library), using: engine)
+        state.appliedSettings(chosen)
         let store = PickerStore(engine: engine, file: fixture.library)
         defer { store.dismiss() }
         store.present(app: nil)
@@ -227,8 +228,8 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertEqual(statusItem.button?.accessibilityTitle(),
                        "\(PickerWords.text(.app)), \(PickerWords.text(.libraryMissing, fixture.library.lastPathComponent))")
 
-        let replacement = try await engine.chooseLibrary(moved)
-        state.choseLibrary(replacement)
+        let replacement = try await state.libraries.replace(with: .file(moved), using: engine)
+        state.appliedSettings(replacement)
         let actionsBeforeStaleFind = actions
         menu.performActionForItem(at: menu.index(of: find))
         XCTAssertEqual(actions, actionsBeforeStaleFind, "Locate cannot act on the library that was replaced.")
@@ -239,8 +240,8 @@ final class StatusItemMenuTests: XCTestCase {
         let invalid = fixture.root.appendingPathComponent("Invalid.csljson")
         try Data("not CSL JSON".utf8).write(to: invalid)
         let refused = try await fixture.client().open(PickerOpenRequest(
-            app: nil, file: invalid.path, identity: nil, language: PickerWords.language,
-            reload: nil, resume: nil, site: nil, summoned: nil
+            app: nil, editor: nil, file: invalid.path, identity: nil, language: PickerWords.language,
+            presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil
         ))
         XCTAssertEqual(refused.libraries.first?.condition, .unreadable)
         state.opened(refused)

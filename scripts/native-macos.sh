@@ -207,6 +207,7 @@ cp "$swift_bin/IbisNative" "$app/Contents/MacOS/IbisNative"
 cp -p "$rust_bin/ibis" "$app/Contents/MacOS/ibis"
 cp "$root/native/macos/icon.icns" "$app/Contents/Resources/"
 cp "$root/brand/exports/png/ibis-menu-bar.png" "$app/Contents/Resources/"
+cp "$root/brand/exports/png/"ibis-mark{,-on-dark}-512.png "$app/Contents/Resources/"
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
 if [[ "$mode" == package || "$mode" == package-app ]]; then
   plutil -replace CFBundleIdentifier -string "$identifier" "$plist"

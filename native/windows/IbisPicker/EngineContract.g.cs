@@ -24,6 +24,9 @@ internal static class EngineMethods
     /// <summary>Open the picker for a destination, or open it again after a reconnect.</summary>
     internal static EngineMethod<PickerOpenRequest, PickerOpenResult> PickerOpen { get; } =
         new("picker/open", true, EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
+    /// <summary>Wait on a separate connection for an editor to open or leave the picker.</summary>
+    internal static EngineMethod<PickerEditorWaitRequest, PickerEditorWaitResult> PickerEditorWait { get; } =
+        new("picker/editor-wait", true, EngineContractJson.Default.PickerEditorWaitRequest, EngineContractJson.Default.PickerEditorWaitResult);
     /// <summary>Open the practice, apart from any library.</summary>
     internal static EngineMethod<PickerPracticeOpenRequest, PickerPracticeResult> PickerPracticeOpen { get; } =
         new("picker/practice-open", true, EngineContractJson.Default.PickerPracticeOpenRequest, EngineContractJson.Default.PickerPracticeResult);
@@ -39,6 +42,12 @@ internal static class EngineMethods
     /// <summary>Display the current citation in a format being considered.</summary>
     internal static EngineMethod<PickerFormatPreviewRequest, PickerFormatPreviewResult> PickerFormatPreview { get; } =
         new("picker/format-preview", true, EngineContractJson.Default.PickerFormatPreviewRequest, EngineContractJson.Default.PickerFormatPreviewResult);
+    /// <summary>Explain and compare the current format and a useful alternative.</summary>
+    internal static EngineMethod<PickerWhyFormatRequest, PickerWhyFormat> PickerWhyFormat { get; } =
+        new("picker/why-format", true, EngineContractJson.Default.PickerWhyFormatRequest, EngineContractJson.Default.PickerWhyFormat);
+    /// <summary>Render one visible reference independently of the citation to deliver.</summary>
+    internal static EngineMethod<PickerPeekRequest, PickerPeek> PickerPeek { get; } =
+        new("picker/peek", true, EngineContractJson.Default.PickerPeekRequest, EngineContractJson.Default.PickerPeek);
     /// <summary>Remember or forget the format for the captured destination.</summary>
     internal static EngineMethod<PickerChangeFormatRequest, PickerState> PickerChangeFormat { get; } =
         new("picker/change-format", false, EngineContractJson.Default.PickerChangeFormatRequest, EngineContractJson.Default.PickerState);
@@ -48,12 +57,21 @@ internal static class EngineMethods
     /// <summary>Copy or paste the previewed citation; held open until the shell's native write ends.</summary>
     internal static EngineMethod<PickerDeliverRequest, PickerDeliverResult> PickerDeliver { get; } =
         new("picker/deliver", false, EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
+    /// <summary>The receipt for the native effect, in the picker's words.</summary>
+    internal static EngineMethod<PickerDeliveryReceiptRequest, DeliveryReceipt> PickerDeliveryReceipt { get; } =
+        new("picker/delivery-receipt", true, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineContractJson.Default.DeliveryReceipt);
     /// <summary>The settings, or the libraries Ibis can find.</summary>
     internal static EngineMethod<SettingsReadRequest, SettingsResult> SettingsRead { get; } =
         new("settings/read", true, EngineContractJson.Default.SettingsReadRequest, EngineContractJson.Default.SettingsResult);
     /// <summary>Change one setting or the library.</summary>
     internal static EngineMethod<SettingsChangeRequest, SettingsResult> SettingsChange { get; } =
         new("settings/change", false, EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
+    /// <summary>Observe local AI app connections and prepare manual setup.</summary>
+    internal static EngineMethod<SettingsAiRequest, SettingsAiResult> SettingsAi { get; } =
+        new("settings/ai", true, EngineContractJson.Default.SettingsAiRequest, EngineContractJson.Default.SettingsAiResult);
+    /// <summary>Change one AI app connection against the revision shown.</summary>
+    internal static EngineMethod<SettingsAiChangeRequest, SettingsAiResult> SettingsAiChange { get; } =
+        new("settings/ai-change", false, EngineContractJson.Default.SettingsAiChangeRequest, EngineContractJson.Default.SettingsAiResult);
     /// <summary>Settings rows matching typed words, ranked the same on every system.</summary>
     internal static EngineMethod<SettingsSearchRequest, SettingsSearchResult> SettingsSearch { get; } =
         new("settings/search", true, EngineContractJson.Default.SettingsSearchRequest, EngineContractJson.Default.SettingsSearchResult);
@@ -64,11 +82,12 @@ internal static class EngineMethods
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
         new("diagnostics/report", true, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-preview", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "settings/file", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/editor-wait", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-preview", "picker/why-format", "picker/peek", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "settings/search", "settings/file", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
 [JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]
+[JsonSerializable(typeof(DeliveryReceipt))]
 [JsonSerializable(typeof(DiagnosticsReport))]
 [JsonSerializable(typeof(DiagnosticsRequest))]
 [JsonSerializable(typeof(FormDetails))]
@@ -77,6 +96,9 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerChangeFormatRequest))]
 [JsonSerializable(typeof(PickerDeliverRequest))]
 [JsonSerializable(typeof(PickerDeliverResult))]
+[JsonSerializable(typeof(PickerDeliveryReceiptRequest))]
+[JsonSerializable(typeof(PickerEditorWaitRequest))]
+[JsonSerializable(typeof(PickerEditorWaitResult))]
 [JsonSerializable(typeof(PickerFormatPreviewRequest))]
 [JsonSerializable(typeof(PickerFormatPreviewResult))]
 [JsonSerializable(typeof(PickerFormatRequest))]
@@ -84,10 +106,17 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerIntent))]
 [JsonSerializable(typeof(PickerOpenRequest))]
 [JsonSerializable(typeof(PickerOpenResult))]
+[JsonSerializable(typeof(PickerPeek))]
+[JsonSerializable(typeof(PickerPeekRequest))]
 [JsonSerializable(typeof(PickerPracticeOpenRequest))]
 [JsonSerializable(typeof(PickerPracticeRequest))]
 [JsonSerializable(typeof(PickerPracticeResult))]
 [JsonSerializable(typeof(PickerState))]
+[JsonSerializable(typeof(PickerWhyFormat))]
+[JsonSerializable(typeof(PickerWhyFormatRequest))]
+[JsonSerializable(typeof(SettingsAiChangeRequest))]
+[JsonSerializable(typeof(SettingsAiRequest))]
+[JsonSerializable(typeof(SettingsAiResult))]
 [JsonSerializable(typeof(SettingsChangeRequest))]
 [JsonSerializable(typeof(SettingsFile))]
 [JsonSerializable(typeof(SettingsFileRequest))]
@@ -125,6 +154,12 @@ internal sealed class AnsweringEngineConverter : JsonConverter<AnsweringEngine>
     public override void Write(Utf8JsonWriter writer, AnsweringEngine value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record AppDelivery(
+    [property: JsonPropertyName("app"), JsonRequired] string App,
+    [property: JsonPropertyName("can_paste"), JsonRequired] bool CanPaste,
+    [property: JsonPropertyName("choice"), JsonRequired] AppPaste Choice,
+    [property: JsonPropertyName("name"), JsonRequired] string Name);
 
 [JsonConverter(typeof(AppPasteConverter))]
 public enum AppPaste { Paste, CopyOnly }
@@ -353,10 +388,125 @@ internal sealed class CitationFormConverter : JsonConverter<CitationForm>
         writer.WriteStringValue(Wire(value));
 }
 
+[JsonConverter(typeof(CopyReasonConverter))]
+public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, UnknownApp, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste }
+
+internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
+{
+    internal static CopyReason? Parse(string? wire) => wire switch
+    {
+        "paste-off" => CopyReason.PasteOff,
+        "unsupported-system" => CopyReason.UnsupportedSystem,
+        "no-target" => CopyReason.NoTarget,
+        "copy-only" => CopyReason.CopyOnly,
+        "target-changed" => CopyReason.TargetChanged,
+        "clipboard-changed" => CopyReason.ClipboardChanged,
+        "paste-expired" => CopyReason.PasteExpired,
+        "secure-field" => CopyReason.SecureField,
+        "elevated-app" => CopyReason.ElevatedApp,
+        "terminal" => CopyReason.Terminal,
+        "remote-desktop" => CopyReason.RemoteDesktop,
+        "virtual-machine" => CopyReason.VirtualMachine,
+        "nonstandard-shortcut" => CopyReason.NonstandardShortcut,
+        "no-permission" => CopyReason.NoPermission,
+        "unknown-app" => CopyReason.UnknownApp,
+        "secure-input" => CopyReason.SecureInput,
+        "paste-unavailable" => CopyReason.PasteUnavailable,
+        "accessibility-required" => CopyReason.AccessibilityRequired,
+        "selection-not-shown" => CopyReason.SelectionNotShown,
+        "citation-not-selected" => CopyReason.CitationNotSelected,
+        "prior-paste" => CopyReason.PriorPaste,
+        _ => null,
+    };
+
+    internal static string Wire(CopyReason value) => value switch
+    {
+        CopyReason.PasteOff => "paste-off",
+        CopyReason.UnsupportedSystem => "unsupported-system",
+        CopyReason.NoTarget => "no-target",
+        CopyReason.CopyOnly => "copy-only",
+        CopyReason.TargetChanged => "target-changed",
+        CopyReason.ClipboardChanged => "clipboard-changed",
+        CopyReason.PasteExpired => "paste-expired",
+        CopyReason.SecureField => "secure-field",
+        CopyReason.ElevatedApp => "elevated-app",
+        CopyReason.Terminal => "terminal",
+        CopyReason.RemoteDesktop => "remote-desktop",
+        CopyReason.VirtualMachine => "virtual-machine",
+        CopyReason.NonstandardShortcut => "nonstandard-shortcut",
+        CopyReason.NoPermission => "no-permission",
+        CopyReason.UnknownApp => "unknown-app",
+        CopyReason.SecureInput => "secure-input",
+        CopyReason.PasteUnavailable => "paste-unavailable",
+        CopyReason.AccessibilityRequired => "accessibility-required",
+        CopyReason.SelectionNotShown => "selection-not-shown",
+        CopyReason.CitationNotSelected => "citation-not-selected",
+        CopyReason.PriorPaste => "prior-paste",
+        _ => throw new JsonException($"Unknown CopyReason {value}"),
+    };
+
+    public override CopyReason Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CopyReason");
+
+    public override void Write(Utf8JsonWriter writer, CopyReason value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(DeliveryActionConverter))]
+public enum DeliveryAction { Copy, Paste, SendToEditor }
+
+internal sealed class DeliveryActionConverter : JsonConverter<DeliveryAction>
+{
+    internal static DeliveryAction? Parse(string? wire) => wire switch
+    {
+        "copy" => DeliveryAction.Copy,
+        "paste" => DeliveryAction.Paste,
+        "send-to-editor" => DeliveryAction.SendToEditor,
+        _ => null,
+    };
+
+    internal static string Wire(DeliveryAction value) => value switch
+    {
+        DeliveryAction.Copy => "copy",
+        DeliveryAction.Paste => "paste",
+        DeliveryAction.SendToEditor => "send-to-editor",
+        _ => throw new JsonException($"Unknown DeliveryAction {value}"),
+    };
+
+    public override DeliveryAction Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown DeliveryAction");
+
+    public override void Write(Utf8JsonWriter writer, DeliveryAction value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(DeliveryEffectCopied), "copied")]
+[JsonDerivedType(typeof(DeliveryEffectPasteSent), "paste-sent")]
+[JsonDerivedType(typeof(DeliveryEffectUnknown), "unknown")]
+[JsonDerivedType(typeof(DeliveryEffectWriteFailed), "write-failed")]
+public abstract partial record DeliveryEffect;
+public sealed partial record DeliveryEffectCopied(
+    [property: JsonPropertyName("reason")] CopyReason? Reason = null) : DeliveryEffect;
+public sealed partial record DeliveryEffectPasteSent : DeliveryEffect;
+public sealed partial record DeliveryEffectUnknown(
+    [property: JsonPropertyName("uncertainty"), JsonRequired] PasteUncertainty Uncertainty) : DeliveryEffect;
+public sealed partial record DeliveryEffectWriteFailed : DeliveryEffect;
+
 public sealed partial record DeliveryFact(
     [property: JsonPropertyName("app"), JsonRequired] string App,
     [property: JsonPropertyName("outcome"), JsonRequired] DeliveryOutcome Outcome,
     [property: JsonPropertyName("app_version")] string? AppVersion = null);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(DeliveryIntentCopy), "copy")]
+[JsonDerivedType(typeof(DeliveryIntentReturn), "return")]
+public abstract partial record DeliveryIntent;
+public sealed partial record DeliveryIntentCopy : DeliveryIntent;
+public sealed partial record DeliveryIntentReturn(
+    [property: JsonPropertyName("shown"), JsonRequired] DeliveryAction Shown,
+    [property: JsonPropertyName("refusal")] CopyReason? Refusal = null,
+    [property: JsonPropertyName("shown_reason")] CopyReason? ShownReason = null) : DeliveryIntent;
 
 [JsonConverter(typeof(DeliveryOutcomeConverter))]
 public enum DeliveryOutcome { Pasted, Copied, PasteOff, NoTarget, CopyOnly, TargetChanged, SecureField, SecureInput, PasteUnavailable, NoPermission, AccessibilityRequired, SelectionNotShown, ClipboardChanged, Failed }
@@ -407,6 +557,20 @@ internal sealed class DeliveryOutcomeConverter : JsonConverter<DeliveryOutcome>
     public override void Write(Utf8JsonWriter writer, DeliveryOutcome value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record DeliveryPlan(
+    [property: JsonPropertyName("action"), JsonRequired] DeliveryAction Action,
+    [property: JsonPropertyName("short_title"), JsonRequired] string ShortTitle,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("reason")] CopyReason? Reason = null,
+    [property: JsonPropertyName("recovery")] string? Recovery = null,
+    [property: JsonPropertyName("target_label")] string? TargetLabel = null);
+
+public sealed partial record DeliveryReceipt(
+    [property: JsonPropertyName("counts_for_login"), JsonRequired] bool CountsForLogin,
+    [property: JsonPropertyName("effect"), JsonRequired] DeliveryEffect Effect,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("fix")] PickerFix? Fix = null);
 
 [JsonConverter(typeof(DensityConverter))]
 public enum Density { Comfortable, Compact }
@@ -714,12 +878,13 @@ internal sealed class FormUnavailableConverter : JsonConverter<FormUnavailable>
 }
 
 [JsonConverter(typeof(FormatFromConverter))]
-public enum FormatFrom { Writing, App, Yours, Suggestion }
+public enum FormatFrom { Editor, Writing, App, Yours, Suggestion }
 
 internal sealed class FormatFromConverter : JsonConverter<FormatFrom>
 {
     internal static FormatFrom? Parse(string? wire) => wire switch
     {
+        "editor" => FormatFrom.Editor,
         "writing" => FormatFrom.Writing,
         "app" => FormatFrom.App,
         "yours" => FormatFrom.Yours,
@@ -729,6 +894,7 @@ internal sealed class FormatFromConverter : JsonConverter<FormatFrom>
 
     internal static string Wire(FormatFrom value) => value switch
     {
+        FormatFrom.Editor => "editor",
         FormatFrom.Writing => "writing",
         FormatFrom.App => "app",
         FormatFrom.Yours => "yours",
@@ -740,6 +906,32 @@ internal sealed class FormatFromConverter : JsonConverter<FormatFrom>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown FormatFrom");
 
     public override void Write(Utf8JsonWriter writer, FormatFrom value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(FormatKindConverter))]
+public enum FormatKind { Documents, Keys }
+
+internal sealed class FormatKindConverter : JsonConverter<FormatKind>
+{
+    internal static FormatKind? Parse(string? wire) => wire switch
+    {
+        "documents" => FormatKind.Documents,
+        "keys" => FormatKind.Keys,
+        _ => null,
+    };
+
+    internal static string Wire(FormatKind value) => value switch
+    {
+        FormatKind.Documents => "documents",
+        FormatKind.Keys => "keys",
+        _ => throw new JsonException($"Unknown FormatKind {value}"),
+    };
+
+    public override FormatKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown FormatKind");
+
+    public override void Write(Utf8JsonWriter writer, FormatKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 
@@ -959,6 +1151,36 @@ public sealed partial record PasteChoice(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
     [property: JsonPropertyName("preference")] AppPaste? Preference = null);
 
+[JsonConverter(typeof(PasteUncertaintyConverter))]
+public enum PasteUncertainty { PartialInput, CtrlHeld, VHeld, CtrlAndVHeld }
+
+internal sealed class PasteUncertaintyConverter : JsonConverter<PasteUncertainty>
+{
+    internal static PasteUncertainty? Parse(string? wire) => wire switch
+    {
+        "partial-input" => PasteUncertainty.PartialInput,
+        "ctrl-held" => PasteUncertainty.CtrlHeld,
+        "v-held" => PasteUncertainty.VHeld,
+        "ctrl-and-v-held" => PasteUncertainty.CtrlAndVHeld,
+        _ => null,
+    };
+
+    internal static string Wire(PasteUncertainty value) => value switch
+    {
+        PasteUncertainty.PartialInput => "partial-input",
+        PasteUncertainty.CtrlHeld => "ctrl-held",
+        PasteUncertainty.VHeld => "v-held",
+        PasteUncertainty.CtrlAndVHeld => "ctrl-and-v-held",
+        _ => throw new JsonException($"Unknown PasteUncertainty {value}"),
+    };
+
+    public override PasteUncertainty Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PasteUncertainty");
+
+    public override void Write(Utf8JsonWriter writer, PasteUncertainty value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record PickerAction(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
     [property: JsonPropertyName("id"), JsonRequired] PickerActionId Id,
@@ -968,7 +1190,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, Redo, StartOver, Library, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, LookupOnline, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, Library, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, LookupOnline, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -980,6 +1202,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "page" => PickerActionId.Page,
         "peek" => PickerActionId.Peek,
         "format" => PickerActionId.Format,
+        "why-format" => PickerActionId.WhyFormat,
         "keep-order" => PickerActionId.KeepOrder,
         "undo" => PickerActionId.Undo,
         "redo" => PickerActionId.Redo,
@@ -1024,6 +1247,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.Page => "page",
         PickerActionId.Peek => "peek",
         PickerActionId.Format => "format",
+        PickerActionId.WhyFormat => "why-format",
         PickerActionId.KeepOrder => "keep-order",
         PickerActionId.Undo => "undo",
         PickerActionId.Redo => "redo",
@@ -1074,31 +1298,52 @@ public sealed partial record PickerCapturePolicyRequest(
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PickerChangeFormatRequestRemember), "remember")]
 [JsonDerivedType(typeof(PickerChangeFormatRequestForget), "forget")]
+[JsonDerivedType(typeof(PickerChangeFormatRequestMakeUsual), "make-usual")]
 public abstract partial record PickerChangeFormatRequest;
 public sealed partial record PickerChangeFormatRequestRemember(
     [property: JsonPropertyName("expected"), JsonRequired] PickerFormatScope Expected,
     [property: JsonPropertyName("format"), JsonRequired] string Format) : PickerChangeFormatRequest;
 public sealed partial record PickerChangeFormatRequestForget(
     [property: JsonPropertyName("expected"), JsonRequired] PickerFormatScope Expected) : PickerChangeFormatRequest;
+public sealed partial record PickerChangeFormatRequestMakeUsual(
+    [property: JsonPropertyName("expected"), JsonRequired] PickerFormatScope Expected,
+    [property: JsonPropertyName("format"), JsonRequired] string Format) : PickerChangeFormatRequest;
 
 public sealed partial record PickerDeliverRequest(
     [property: JsonPropertyName("content_hash"), JsonRequired] string ContentHash,
     [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
-    [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
+    [property: JsonPropertyName("intent"), JsonRequired] DeliveryIntent Intent,
     [property: JsonPropertyName("ticket"), JsonRequired] string Ticket);
 
 public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("give_back"), JsonRequired] bool GiveBack,
-    [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
+    [property: JsonPropertyName("plan"), JsonRequired] DeliveryPlan Plan,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("editor")] PickerEditorDelivery? Editor = null,
     [property: JsonPropertyName("html")] string? Html = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null);
+
+public sealed partial record PickerDeliveryReceiptRequest(
+    [property: JsonPropertyName("attempted_paste"), JsonRequired] bool AttemptedPaste,
+    [property: JsonPropertyName("effect"), JsonRequired] DeliveryEffect Effect,
+    [property: JsonPropertyName("language"), JsonRequired] Language Language,
+    [property: JsonPropertyName("target_label")] string? TargetLabel = null);
 
 public sealed partial record PickerDetails(
     [property: JsonPropertyName("form")] CitationForm? Form = null,
     [property: JsonPropertyName("locator")] Locator? Locator = null,
     [property: JsonPropertyName("prefix")] string? Prefix = null,
     [property: JsonPropertyName("suffix")] string? Suffix = null);
+
+public sealed partial record PickerEditorDelivery(
+    [property: JsonPropertyName("copy"), JsonRequired] bool Copy);
+
+public sealed partial record PickerEditorWaitRequest(
+    [property: JsonPropertyName("after"), JsonRequired] ulong After);
+
+public sealed partial record PickerEditorWaitResult(
+    [property: JsonPropertyName("generation"), JsonRequired] ulong Generation,
+    [property: JsonPropertyName("request")] ulong? Request = null);
 
 public sealed partial record PickerEmpty(
     [property: JsonPropertyName("kind"), JsonRequired] PickerEmptyKind Kind,
@@ -1216,7 +1461,9 @@ public sealed partial record PickerFormatRequest;
 
 public sealed partial record PickerFormatScope(
     [property: JsonPropertyName("from"), JsonRequired] FormatFrom From,
+    [property: JsonPropertyName("kind"), JsonRequired] FormatKind Kind,
     [property: JsonPropertyName("requires_bibliography"), JsonRequired] bool RequiresBibliography,
+    [property: JsonPropertyName("usual_suggested"), JsonRequired] bool UsualSuggested,
     [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("project")] string? Project = null,
     [property: JsonPropertyName("remembered_for")] string? RememberedFor = null,
@@ -1386,48 +1633,6 @@ internal sealed class PickerNoticeActionConverter : JsonConverter<PickerNoticeAc
         writer.WriteStringValue(Wire(value));
 }
 
-[JsonConverter(typeof(PickerNoticeCopyReasonConverter))]
-public enum PickerNoticeCopyReason { PasteOff, NoTarget, CopyOnly, TargetChanged, SecureField, SecureInput, NoPermission, AccessibilityRequired, SelectionNotShown, Unavailable }
-
-internal sealed class PickerNoticeCopyReasonConverter : JsonConverter<PickerNoticeCopyReason>
-{
-    internal static PickerNoticeCopyReason? Parse(string? wire) => wire switch
-    {
-        "paste-off" => PickerNoticeCopyReason.PasteOff,
-        "no-target" => PickerNoticeCopyReason.NoTarget,
-        "copy-only" => PickerNoticeCopyReason.CopyOnly,
-        "target-changed" => PickerNoticeCopyReason.TargetChanged,
-        "secure-field" => PickerNoticeCopyReason.SecureField,
-        "secure-input" => PickerNoticeCopyReason.SecureInput,
-        "no-permission" => PickerNoticeCopyReason.NoPermission,
-        "accessibility-required" => PickerNoticeCopyReason.AccessibilityRequired,
-        "selection-not-shown" => PickerNoticeCopyReason.SelectionNotShown,
-        "unavailable" => PickerNoticeCopyReason.Unavailable,
-        _ => null,
-    };
-
-    internal static string Wire(PickerNoticeCopyReason value) => value switch
-    {
-        PickerNoticeCopyReason.PasteOff => "paste-off",
-        PickerNoticeCopyReason.NoTarget => "no-target",
-        PickerNoticeCopyReason.CopyOnly => "copy-only",
-        PickerNoticeCopyReason.TargetChanged => "target-changed",
-        PickerNoticeCopyReason.SecureField => "secure-field",
-        PickerNoticeCopyReason.SecureInput => "secure-input",
-        PickerNoticeCopyReason.NoPermission => "no-permission",
-        PickerNoticeCopyReason.AccessibilityRequired => "accessibility-required",
-        PickerNoticeCopyReason.SelectionNotShown => "selection-not-shown",
-        PickerNoticeCopyReason.Unavailable => "unavailable",
-        _ => throw new JsonException($"Unknown PickerNoticeCopyReason {value}"),
-    };
-
-    public override PickerNoticeCopyReason Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PickerNoticeCopyReason");
-
-    public override void Write(Utf8JsonWriter writer, PickerNoticeCopyReason value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
 [JsonConverter(typeof(PickerNoticeKindConverter))]
 public enum PickerNoticeKind { OnlineResult, Problem, Removal, Copy, ResumedDraft, Offer, Tip, Remark }
 
@@ -1495,8 +1700,10 @@ internal sealed class PickerNoticeSurfaceConverter : JsonConverter<PickerNoticeS
 public sealed partial record PickerOpenRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("app")] string? App = null,
+    [property: JsonPropertyName("editor")] ulong? Editor = null,
     [property: JsonPropertyName("file")] string? File = null,
     [property: JsonPropertyName("identity")] string? Identity = null,
+    [property: JsonPropertyName("presentation")] PickerPresentation? Presentation = null,
     [property: JsonPropertyName("reload")] bool? Reload = null,
     [property: JsonPropertyName("resume")] bool? Resume = null,
     [property: JsonPropertyName("site")] string? Site = null,
@@ -1504,7 +1711,6 @@ public sealed partial record PickerOpenRequest(
 
 public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
-    [property: JsonPropertyName("copy_confirmation"), JsonRequired] string CopyConfirmation,
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
     [property: JsonPropertyName("format_scope"), JsonRequired] PickerFormatScope FormatScope,
     [property: JsonPropertyName("formats"), JsonRequired] PickerFormat[] Formats,
@@ -1513,6 +1719,7 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("locators"), JsonRequired] PickerLocator[] Locators,
     [property: JsonPropertyName("paste_enabled"), JsonRequired] bool PasteEnabled,
+    [property: JsonPropertyName("preview_panel"), JsonRequired] bool PreviewPanel,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
     [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
@@ -1520,6 +1727,22 @@ public sealed partial record PickerOpenResult(
 public sealed partial record PickerPalette(
     [property: JsonPropertyName("action")] PickerActionId? Action = null,
     [property: JsonPropertyName("uri")] string? Uri = null);
+
+public sealed partial record PickerPeek(
+    [property: JsonPropertyName("heading"), JsonRequired] string Heading,
+    [property: JsonPropertyName("pending"), JsonRequired] bool Pending,
+    [property: JsonPropertyName("citation")] PickerPeekText? Citation = null,
+    [property: JsonPropertyName("entry")] PickerPeekText? Entry = null,
+    [property: JsonPropertyName("note")] string? Note = null);
+
+public sealed partial record PickerPeekRequest(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision);
+
+public sealed partial record PickerPeekText(
+    [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 public sealed partial record PickerPracticeOpenRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language);
@@ -1548,9 +1771,10 @@ public sealed partial record PickerPracticeResult(
     [property: JsonPropertyName("preview")] PickerPracticePreview? Preview = null);
 
 public sealed partial record PickerPresentation(
-    [property: JsonPropertyName("copy")] PickerNoticeCopyReason? Copy = null,
+    [property: JsonPropertyName("copy")] CopyReason? Copy = null,
     [property: JsonPropertyName("has_previous_zotero")] bool? HasPreviousZotero = null,
     [property: JsonPropertyName("notice_surface")] PickerNoticeSurface? NoticeSurface = null,
+    [property: JsonPropertyName("paste_ready")] bool? PasteReady = null,
     [property: JsonPropertyName("target_name")] string? TargetName = null,
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
@@ -1682,12 +1906,10 @@ internal sealed class PickerRowKindConverter : JsonConverter<PickerRowKind>
 
 public sealed partial record PickerScreen(
     [property: JsonPropertyName("actions"), JsonRequired] PickerAction[] Actions,
-    [property: JsonPropertyName("bar_short_title"), JsonRequired] string BarShortTitle,
-    [property: JsonPropertyName("bar_title"), JsonRequired] string BarTitle,
     [property: JsonPropertyName("copy_short_title"), JsonRequired] string CopyShortTitle,
+    [property: JsonPropertyName("delivery_plan"), JsonRequired] DeliveryPlan DeliveryPlan,
     [property: JsonPropertyName("format_accessibility_label"), JsonRequired] string FormatAccessibilityLabel,
     [property: JsonPropertyName("format_name"), JsonRequired] string FormatName,
-    [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
     [property: JsonPropertyName("empty")] PickerEmpty? Empty = null,
     [property: JsonPropertyName("format_context")] string? FormatContext = null,
     [property: JsonPropertyName("format_owner")] string? FormatOwner = null,
@@ -1790,9 +2012,29 @@ internal sealed class PickerStatusKindConverter : JsonConverter<PickerStatusKind
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record PickerUseOnce(
+    [property: JsonPropertyName("id")] string? Id = null);
+
 public sealed partial record PickerWarning(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("item")] ulong? Item = null);
+
+public sealed partial record PickerWhyFormat(
+    [property: JsonPropertyName("make_default_label"), JsonRequired] string MakeDefaultLabel,
+    [property: JsonPropertyName("options"), JsonRequired] PickerWhyOption[] Options,
+    [property: JsonPropertyName("reason"), JsonRequired] string Reason,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("use_once_label"), JsonRequired] string UseOnceLabel);
+
+public sealed partial record PickerWhyFormatRequest(
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision);
+
+public sealed partial record PickerWhyOption(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("make_default")] PickerChangeFormatRequest? MakeDefault = null,
+    [property: JsonPropertyName("text")] string? Text = null,
+    [property: JsonPropertyName("use_once")] PickerUseOnce? UseOnce = null);
 
 [JsonConverter(typeof(PreferenceValueConverter))]
 public abstract partial record PreferenceValue;
@@ -1881,10 +2123,61 @@ internal sealed class ScriptConverter : JsonConverter<Script>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record SettingsAiAction(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("request"), JsonRequired] SettingsAiChangeRequest Request);
+
+public sealed partial record SettingsAiApp(
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("status"), JsonRequired] string Status,
+    [property: JsonPropertyName("action")] SettingsAiAction? Action = null,
+    [property: JsonPropertyName("preview")] string? Preview = null);
+
+public sealed partial record SettingsAiChangeRequest(
+    [property: JsonPropertyName("app"), JsonRequired] string App,
+    [property: JsonPropertyName("operation"), JsonRequired] SettingsAiOperation Operation,
+    [property: JsonPropertyName("revision"), JsonRequired] string Revision);
+
+[JsonConverter(typeof(SettingsAiOperationConverter))]
+public enum SettingsAiOperation { Connect, Remove }
+
+internal sealed class SettingsAiOperationConverter : JsonConverter<SettingsAiOperation>
+{
+    internal static SettingsAiOperation? Parse(string? wire) => wire switch
+    {
+        "connect" => SettingsAiOperation.Connect,
+        "remove" => SettingsAiOperation.Remove,
+        _ => null,
+    };
+
+    internal static string Wire(SettingsAiOperation value) => value switch
+    {
+        SettingsAiOperation.Connect => "connect",
+        SettingsAiOperation.Remove => "remove",
+        _ => throw new JsonException($"Unknown SettingsAiOperation {value}"),
+    };
+
+    public override SettingsAiOperation Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown SettingsAiOperation");
+
+    public override void Write(Utf8JsonWriter writer, SettingsAiOperation value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record SettingsAiRequest;
+
+public sealed partial record SettingsAiResult(
+    [property: JsonPropertyName("apps"), JsonRequired] SettingsAiApp[] Apps,
+    [property: JsonPropertyName("outcome")] string? Outcome = null,
+    [property: JsonPropertyName("setup")] string? Setup = null);
+
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsChangeRequestSet), "set")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetShortcut), "set-shortcut")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetEditorEndpoint), "set-editor-endpoint")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetKey), "set-key")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetAppDelivery), "set-app-delivery")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
@@ -1896,9 +2189,14 @@ public sealed partial record SettingsChangeRequestSet(
     [property: JsonPropertyName("value"), JsonRequired] PreferenceValue Value) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetShortcut(
     [property: JsonPropertyName("binding")] string? Binding = null) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetEditorEndpoint(
+    [property: JsonPropertyName("on"), JsonRequired] bool On) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetKey(
     [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command,
     [property: JsonPropertyName("binding")] string? Binding = null) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetAppDelivery(
+    [property: JsonPropertyName("app"), JsonRequired] string App,
+    [property: JsonPropertyName("choice")] AppPaste? Choice = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
@@ -1906,6 +2204,11 @@ public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChang
 public sealed partial record SettingsChangeRequestResetAll : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestUndoReset(
     [property: JsonPropertyName("token"), JsonRequired] ulong Token) : SettingsChangeRequest;
+
+public sealed partial record SettingsEditorEndpoint(
+    [property: JsonPropertyName("on"), JsonRequired] bool On,
+    [property: JsonPropertyName("address")] string? Address = null,
+    [property: JsonPropertyName("note")] string? Note = null);
 
 public sealed partial record SettingsFile(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -1974,7 +2277,7 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 }
 
 [JsonConverter(typeof(SettingsPreferenceConverter))]
-public enum SettingsPreference { Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, Paste, OnlineActions, GiveBackClipboard }
+public enum SettingsPreference { Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, PreviewPanel, SmallSurprises, Paste, OnlineActions, GiveBackClipboard }
 
 internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
 {
@@ -1986,6 +2289,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         "row_authors" => SettingsPreference.RowAuthors,
         "row_year" => SettingsPreference.RowYear,
         "row_venue" => SettingsPreference.RowVenue,
+        "preview_panel" => SettingsPreference.PreviewPanel,
         "small_surprises" => SettingsPreference.SmallSurprises,
         "paste" => SettingsPreference.Paste,
         "online_actions" => SettingsPreference.OnlineActions,
@@ -2001,6 +2305,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         SettingsPreference.RowAuthors => "row_authors",
         SettingsPreference.RowYear => "row_year",
         SettingsPreference.RowVenue => "row_venue",
+        SettingsPreference.PreviewPanel => "preview_panel",
         SettingsPreference.SmallSurprises => "small_surprises",
         SettingsPreference.Paste => "paste",
         SettingsPreference.OnlineActions => "online_actions",
@@ -2021,6 +2326,7 @@ public sealed partial record SettingsPreferences(
     [property: JsonPropertyName("give_back_clipboard"), JsonRequired] bool GiveBackClipboard,
     [property: JsonPropertyName("online_actions"), JsonRequired] bool OnlineActions,
     [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
+    [property: JsonPropertyName("preview_panel"), JsonRequired] bool PreviewPanel,
     [property: JsonPropertyName("row_authors"), JsonRequired] bool RowAuthors,
     [property: JsonPropertyName("row_venue"), JsonRequired] bool RowVenue,
     [property: JsonPropertyName("row_year"), JsonRequired] bool RowYear,
@@ -2035,6 +2341,8 @@ public sealed partial record SettingsReadRequestRead : SettingsReadRequest;
 public sealed partial record SettingsReadRequestDiscover : SettingsReadRequest;
 
 public sealed partial record SettingsResult(
+    [property: JsonPropertyName("app_deliveries"), JsonRequired] AppDelivery[] AppDeliveries,
+    [property: JsonPropertyName("editor_endpoint"), JsonRequired] SettingsEditorEndpoint EditorEndpoint,
     [property: JsonPropertyName("file"), JsonRequired] SettingsFile File,
     [property: JsonPropertyName("keys"), JsonRequired] SettingsKey[] Keys,
     [property: JsonPropertyName("libraries"), JsonRequired] SettingsLibrary[] Libraries,
@@ -2049,7 +2357,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, OnlineActions, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SmallSurprises, SettingsFile, ResetSettings, OpenPicker, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, AppDeliveries, OnlineActions, GiveBackClipboard, PasteAccess, LoginItem, Library, AiApps, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, PreviewPanel, SmallSurprises, SettingsFile, ResetSettings, OpenPicker, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -2057,11 +2365,13 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
     {
         "shortcut" => SettingsRowId.Shortcut,
         "paste" => SettingsRowId.Paste,
+        "app-deliveries" => SettingsRowId.AppDeliveries,
         "online-actions" => SettingsRowId.OnlineActions,
         "give-back-clipboard" => SettingsRowId.GiveBackClipboard,
         "paste-access" => SettingsRowId.PasteAccess,
         "login-item" => SettingsRowId.LoginItem,
         "library" => SettingsRowId.Library,
+        "ai-apps" => SettingsRowId.AiApps,
         "updates" => SettingsRowId.Updates,
         "automatic-updates" => SettingsRowId.AutomaticUpdates,
         "appearance" => SettingsRowId.Appearance,
@@ -2070,10 +2380,13 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "row-authors" => SettingsRowId.RowAuthors,
         "row-year" => SettingsRowId.RowYear,
         "row-venue" => SettingsRowId.RowVenue,
+        "preview-panel" => SettingsRowId.PreviewPanel,
         "small-surprises" => SettingsRowId.SmallSurprises,
         "settings-file" => SettingsRowId.SettingsFile,
         "reset-settings" => SettingsRowId.ResetSettings,
         "open-picker" => SettingsRowId.OpenPicker,
+        "editor-endpoint" => SettingsRowId.EditorEndpoint,
+        "show-shortcut-card" => SettingsRowId.ShowShortcutCard,
         "key-page" => SettingsRowId.KeyPage,
         "key-peek" => SettingsRowId.KeyPeek,
         "key-format" => SettingsRowId.KeyFormat,
@@ -2102,11 +2415,13 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
     {
         SettingsRowId.Shortcut => "shortcut",
         SettingsRowId.Paste => "paste",
+        SettingsRowId.AppDeliveries => "app-deliveries",
         SettingsRowId.OnlineActions => "online-actions",
         SettingsRowId.GiveBackClipboard => "give-back-clipboard",
         SettingsRowId.PasteAccess => "paste-access",
         SettingsRowId.LoginItem => "login-item",
         SettingsRowId.Library => "library",
+        SettingsRowId.AiApps => "ai-apps",
         SettingsRowId.Updates => "updates",
         SettingsRowId.AutomaticUpdates => "automatic-updates",
         SettingsRowId.Appearance => "appearance",
@@ -2115,10 +2430,13 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.RowAuthors => "row-authors",
         SettingsRowId.RowYear => "row-year",
         SettingsRowId.RowVenue => "row-venue",
+        SettingsRowId.PreviewPanel => "preview-panel",
         SettingsRowId.SmallSurprises => "small-surprises",
         SettingsRowId.SettingsFile => "settings-file",
         SettingsRowId.ResetSettings => "reset-settings",
         SettingsRowId.OpenPicker => "open-picker",
+        SettingsRowId.EditorEndpoint => "editor-endpoint",
+        SettingsRowId.ShowShortcutCard => "show-shortcut-card",
         SettingsRowId.KeyPage => "key-page",
         SettingsRowId.KeyPeek => "key-peek",
         SettingsRowId.KeyFormat => "key-format",

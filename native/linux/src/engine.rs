@@ -2,15 +2,18 @@
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    DeliveryId, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId, PickerDeliverRequest,
-    PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerNoticeCopyReason,
+    DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
+    PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerEditorWaitRequest,
+    PickerEditorWaitResult, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
     PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPracticeOpenRequest, PickerPracticeRequest,
-    PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, ShellError,
+    PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, PickerWhyFormat,
+    PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
-    SettingsResult, ZoteroPresence,
+    Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest,
+    SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
+use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -38,6 +41,7 @@ impl Process {
                 input,
                 output,
                 id: 0,
+                editor: None,
                 zotero: None,
                 previous_zotero: false,
             },
@@ -71,6 +75,7 @@ pub struct Stream {
     input: ChildStdin,
     output: BufReader<ChildStdout>,
     id: u64,
+    editor: Option<u64>,
     zotero: Option<ZoteroPresence>,
     previous_zotero: bool,
 }
@@ -78,6 +83,7 @@ pub struct Stream {
 pub enum Turn {
     /// Open the picker, continuing any unfinished citation.
     Open {
+        editor: Option<u64>,
         file: Option<String>,
         reload: bool,
         summoned: bool,
@@ -85,6 +91,7 @@ pub enum Turn {
     },
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
+    SetEditorEndpoint(bool),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
     ResetSettings,
@@ -103,9 +110,11 @@ pub enum Turn {
     Highlight(ItemRef),
     UseFormat(String),
     FormatPreview(PickerFormatPreviewRequest),
+    WhyFormat(PickerWhyFormatRequest),
+    ChangeFormat(PickerChangeFormatRequest),
     RunPalette,
     Online(PickerActionId),
-    Copy(Preview, String, bool),
+    Copy(Preview, String, DeliveryIntent),
 }
 
 pub enum Reply {
@@ -117,6 +126,7 @@ pub enum Reply {
     Copy(ibis_core::contract::picker::PickerDeliverResult),
     Forms(ibis_core::contract::FormDetails),
     FormatPreview(PickerFormatPreviewRequest, PickerFormatPreviewResult),
+    WhyFormat(PickerWhyFormatRequest, PickerWhyFormat),
     Practice(Box<PickerPracticeResult>),
 }
 
@@ -138,15 +148,23 @@ fn date(date_text: Option<&str>) -> Option<&str> {
 }
 
 impl Stream {
+    pub fn ai_settings(&mut self, request: Option<&SettingsAiChangeRequest>) -> io::Result<SettingsAiResult> {
+        match request {
+            Some(request) => self.call::<shell_methods::SettingsAiChange>(request),
+            None => self.call::<shell_methods::SettingsAi>(&SettingsAiRequest {}),
+        }
+    }
+
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
             Turn::Open {
+                editor,
                 file,
                 reload,
                 summoned,
                 paste_ready,
             } => self
-                .open(file, reload, summoned, paste_ready)
+                .open(editor, file, reload, summoned, paste_ready)
                 .map(|opened| Reply::Opened(Box::new(opened), None)),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
@@ -154,6 +172,10 @@ impl Stream {
                 .map(Reply::Settings),
             Turn::SetPreference(key, value) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::Set { key, value })
+                .map(Box::new)
+                .map(Reply::Settings),
+            Turn::SetEditorEndpoint(on) => self
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetEditorEndpoint { on })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetKey(command, binding) => self
@@ -189,7 +211,7 @@ impl Stream {
                     _ => SettingsChangeRequest::ChooseZotero {},
                 };
                 let saved = self.call::<shell_methods::SettingsChange>(&request)?;
-                self.open(None, false, false, false)
+                self.open(self.editor, None, false, false, false)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Edit(intent) => self.act(&intent),
@@ -213,11 +235,18 @@ impl Stream {
             Turn::FormatPreview(request) => self
                 .call::<shell_methods::FormatPreview>(&request)
                 .map(|result| Reply::FormatPreview(request, result)),
-            Turn::Copy(preview, delivery, paste) => {
+            Turn::WhyFormat(request) => self
+                .call::<shell_methods::WhyFormat>(&request)
+                .map(|result| Reply::WhyFormat(request, result)),
+            Turn::ChangeFormat(request) => self
+                .call::<shell_methods::ChangeFormat>(&request)
+                .map(Box::new)
+                .map(Reply::State),
+            Turn::Copy(preview, delivery, intent) => {
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
                     ticket: preview.ticket,
                     content_hash: preview.content_hash,
-                    paste,
+                    intent,
                     delivery: DeliveryId::try_from(delivery).map_err(|_| io::ErrorKind::InvalidData)?,
                 })?;
                 Ok(Reply::Copy(grant))
@@ -227,39 +256,39 @@ impl Stream {
 
     fn open(
         &mut self,
+        editor: Option<u64>,
         file: Option<String>,
         reload: bool,
         summoned: bool,
         paste_ready: bool,
     ) -> io::Result<PickerOpenResult> {
-        let mut opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
+        let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
+            editor,
             file,
             app: None,
             identity: None,
             site: None,
             language: catalogue::language(),
+            presentation: editor.is_none().then_some(PickerPresentation {
+                copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
+                paste_ready,
+                notice_surface: PickerNoticeSurface::CopyOnlyStatus,
+                target_name: None,
+                zotero_presence: self.zotero,
+                has_previous_zotero: self.previous_zotero,
+            }),
             reload,
             resume: true,
             summoned: Some(summoned),
         })?;
-        let paste = opened.paste_enabled && paste_ready;
-        opened.state = self.call::<shell_methods::Act>(&PickerIntent::Presentation {
-            presentation: PickerPresentation {
-                copy: (!paste).then_some(PickerNoticeCopyReason::CopyOnly),
-                notice_surface: if paste {
-                    PickerNoticeSurface::Delivery
-                } else {
-                    PickerNoticeSurface::CopyOnlyStatus
-                },
-                target_name: paste.then(|| crate::word("picker-native-linux-paste-destination")),
-                zotero_presence: self.zotero,
-                has_previous_zotero: self.previous_zotero,
-            },
-        })?;
+        self.editor = editor;
         Ok(opened)
     }
 
     fn act(&mut self, intent: &PickerIntent) -> io::Result<Reply> {
+        if matches!(intent, PickerIntent::Dismiss) {
+            self.editor = None;
+        }
         self.call::<shell_methods::Act>(intent)
             .map(|state| Reply::State(Box::new(state)))
     }
@@ -268,14 +297,35 @@ impl Stream {
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });
         protocol::write_frame(&mut self.input, &request).map_err(io::Error::other)?;
+        self.read_reply()
+    }
+
+    fn read_reply<T: serde::de::DeserializeOwned>(&mut self) -> io::Result<T> {
         let reply = protocol::read_response_frame(&mut self.output)
             .map_err(io::Error::other)?
             .ok_or(io::ErrorKind::UnexpectedEof)?;
         decode(reply, self.id)
     }
 
-    pub fn acknowledge(&mut self, copied: bool) -> io::Result<()> {
-        protocol::write_frame(&mut self.input, &json!(copied)).map_err(io::Error::other)
+    pub fn wait_for_editor(&mut self, after: u64) -> io::Result<PickerEditorWaitResult> {
+        self.call::<shell_methods::EditorWait>(&PickerEditorWaitRequest { after })
+    }
+
+    pub fn acknowledge(
+        &mut self,
+        wrote: bool,
+        receipt: Option<PickerDeliveryReceiptRequest>,
+    ) -> io::Result<Option<DeliveryReceipt>> {
+        protocol::write_frame(&mut self.input, &json!(wrote)).map_err(io::Error::other)?;
+        if let Some(request) = receipt {
+            return self.call::<shell_methods::DeliveryReceipt>(&request).map(Some);
+        }
+        self.editor = None;
+        if self.read_reply::<bool>()? {
+            Ok(None)
+        } else {
+            Err(io::ErrorKind::InvalidData.into())
+        }
     }
 }
 
@@ -306,9 +356,10 @@ mod tests {
 
     #[test]
     fn library_warning_stays_visible_with_a_copyable_match() {
-        use ibis_core::contract::Language;
-        use ibis_core::contract::picker::{PickerIntent, PickerNoticeCopyReason, PickerPresentation};
-        use ibis_engine::picker::{PickerSession, open_result};
+        use ibis_core::contract::picker::PickerLibrary;
+        use ibis_core::contract::{Language, LibraryKind};
+        use ibis_engine::picker::{PickerOpening, PickerSession, read_format};
+        use ibis_engine::settings::Owner;
         use ibis_engine::{Cancellation, Engine};
 
         let path =
@@ -316,22 +367,21 @@ mod tests {
         let engine = Engine::new().unwrap().without_file_watches();
         engine.open_file_observed(&path, &Cancellation::default()).unwrap();
         let mut picker = PickerSession::default();
-        let source = ibis_engine::settings::LibrarySetting::Bibtex(path.clone());
-        open_result(
-            &path.with_extension("json"),
-            None,
-            None,
-            Some(&source),
-            None,
-            Language::English,
-            |scope, opening| picker.open(&engine, opening, scope.clone(), Vec::new(), Language::English, None),
-        );
+        let scope = read_format(&Owner::open(path.with_extension("json")), None, None).unwrap();
+        let mut opening = PickerOpening::default();
+        opening.library = Some(PickerLibrary {
+            name: path.file_name().unwrap().to_string_lossy().into_owned(),
+            kind: LibraryKind::File,
+            condition: PickerLibraryCondition::Ready,
+            file: Some(absolute_filename(path.as_os_str()).unwrap()),
+        });
+        picker.open(&engine, opening, scope, Vec::new(), Language::English, None);
         picker
             .act(
                 &engine,
                 PickerIntent::Presentation {
                     presentation: PickerPresentation {
-                        copy: Some(PickerNoticeCopyReason::CopyOnly),
+                        copy: Some(CopyReason::CopyOnly),
                         notice_surface: PickerNoticeSurface::CopyOnlyStatus,
                         ..PickerPresentation::default()
                     },
@@ -400,10 +450,14 @@ mod tests {
         for ((name, index), (method, id, reply)) in &turns {
             let decoded = match method.as_str() {
                 "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
+                "settings/ai" | "settings/ai-change" => decode::<SettingsAiResult>(reply.clone(), *id).map(drop),
                 "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
                 "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
+                "picker/editor-wait" => decode::<PickerEditorWaitResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
+                "picker/why-format" => decode::<PickerWhyFormat>(reply.clone(), *id).map(drop),
+                "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 _ => continue,
             };

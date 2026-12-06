@@ -646,7 +646,7 @@ mod picker {
             let preview = state.preview.as_ref().expect("a citation to deliver");
             self.deliveries += 1;
             let request = json!({"ticket": preview.ticket, "content_hash": preview.content_hash,
-                "paste": false, "delivery": format!("{:032x}", self.deliveries)});
+                "intent": {"action": "copy"}, "delivery": format!("{:032x}", self.deliveries)});
             matches!(
                 self.inner.answer(ShellMethod::Deliver, &request, |grant| {
                     assert_eq!(grant.text, preview.text);

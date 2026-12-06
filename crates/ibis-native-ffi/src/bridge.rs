@@ -475,6 +475,8 @@ enum IbisDelivery {
     AccessibilityRequired = 10,
     SelectionNotShown = 11,
     ClipboardChanged = 12,
+    PasteExpired = 17,
+    CitationNotSelected = 18,
 }
 
 impl From<CopyReason> for IbisDelivery {
@@ -493,11 +495,13 @@ impl From<CopyReason> for IbisDelivery {
             CopyReason::SecureInput => Self::SecureInput,
             CopyReason::NoPermission => Self::NoPermission,
             CopyReason::AccessibilityRequired => Self::AccessibilityRequired,
-            CopyReason::SelectionNotShown | CopyReason::CitationNotSelected => Self::SelectionNotShown,
+            CopyReason::SelectionNotShown => Self::SelectionNotShown,
+            CopyReason::CitationNotSelected => Self::CitationNotSelected,
             CopyReason::ClipboardChanged => Self::ClipboardChanged,
+            CopyReason::PasteExpired => Self::PasteExpired,
             CopyReason::UnsupportedSystem
-            | CopyReason::PasteExpired
             | CopyReason::ElevatedApp
+            | CopyReason::PriorPaste
             | CopyReason::PasteUnavailable => Self::PasteUnavailable,
         }
     }

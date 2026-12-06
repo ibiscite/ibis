@@ -17,6 +17,8 @@ mod highlight;
 mod notice;
 mod online;
 mod palette;
+mod peek;
+mod why_format;
 use highlight::{HighlightCard, HighlightRead};
 use ibis_core::search::query::palette_input;
 pub use notice::NoticeMemory;
@@ -47,6 +49,8 @@ enum PickerUndo {
 pub struct PickerSession {
     language: Language,
     opening: PickerOpening,
+    /// An editor opening never replaces the ordinary draft, even after delivery.
+    opened_for_editor: bool,
     practice: bool,
     presentation: PickerPresentation,
     recent: Vec<ItemRef>,
@@ -70,6 +74,7 @@ pub struct PickerSession {
     redo: Option<PickerUndo>,
     rendered: Option<(Vec<PickerEntry>, String, bool, PickerPreviewResult)>,
     format_previews: HashMap<String, Option<String>>,
+    peeks: peek::Peeks,
     problem: Option<PickerStatus>,
     screen_problem: Option<PickerStatus>,
     revision: u64,
@@ -112,7 +117,7 @@ impl PickerSession {
     pub fn open(
         &mut self,
         engine: &Engine,
-        opening: PickerOpening,
+        mut opening: PickerOpening,
         scope: PickerFormatScope,
         recent: Vec<ItemRef>,
         language: Language,
@@ -137,6 +142,8 @@ impl PickerSession {
         let ready = opening.ready();
         *self = Self {
             language,
+            opened_for_editor: opening.editor_form.is_some(),
+            presentation: std::mem::take(&mut opening.presentation),
             opening,
             recent,
             scope: Some(scope),
@@ -166,6 +173,34 @@ impl PickerSession {
             // A failed search keeps the old rows until the next one.
             let _ = self.search(engine);
         }
+    }
+
+    pub(super) fn delivery_refusal(&self) -> Option<ibis_core::destination::CopyReason> {
+        use ibis_core::destination::CopyReason;
+        let policy = self.opening.paste_refusal;
+        let native = self.presentation.copy;
+        match (policy, native) {
+            (Some(CopyReason::PasteOff | CopyReason::UnsupportedSystem), _) => policy,
+            (_, Some(CopyReason::ElevatedApp | CopyReason::SecureField | CopyReason::SecureInput)) => native,
+            _ => policy.or(native),
+        }
+    }
+
+    pub(super) fn paste_ready(&self) -> bool {
+        self.presentation.paste_ready
+    }
+
+    pub(super) fn captured_name(&self) -> Option<&str> {
+        self.presentation.target_name.as_deref()
+    }
+
+    pub(super) fn delivery_target(&self) -> Option<String> {
+        super::delivery::target_label(
+            self.language,
+            crate::SYSTEM,
+            self.opening.target_app.as_ref(),
+            self.captured_name(),
+        )
     }
 
     pub(super) fn choices(&self) -> &PickerChoices {
@@ -323,6 +358,7 @@ impl PickerSession {
     pub fn delivered(&mut self) {
         self.revision += 1;
         self.format_previews.clear();
+        self.peeks = peek::Peeks::default();
         self.clear_zotero_highlight();
         self.added.clear();
         self.undo = None;
@@ -361,6 +397,26 @@ impl PickerSession {
 
     pub fn scope(&self) -> Option<&PickerFormatScope> {
         self.scope.as_ref()
+    }
+
+    pub(super) fn is_editor(&self) -> bool {
+        self.opening.editor_form.is_some()
+    }
+
+    pub(super) fn keeps_draft(&self) -> bool {
+        !self.opened_for_editor
+    }
+
+    pub(super) fn answers_editor(&self, request: &super::editors::Request) -> bool {
+        self.opening.editor_form == Some(request.form)
+            && self.held.is_none()
+            && self.scope.as_ref().and_then(|scope| scope.format.as_deref()) == Some(request.format.id.as_str())
+    }
+
+    pub(super) fn end_editor(&mut self, scope: PickerFormatScope) {
+        self.opening.editor_form = None;
+        self.scope = Some(scope);
+        self.delivered();
     }
 
     /// A remembered format changed: the one used once gives way to it. The
@@ -555,7 +611,10 @@ impl PickerSession {
                 }
             }
             Details { item, details } => {
-                let details = tidy(details);
+                let mut details = tidy(details);
+                if self.is_editor() {
+                    details.form = None;
+                }
                 if let Some((_, current)) = self.added.iter_mut().find(|(row, _)| row.id == item) {
                     if *current != details {
                         self.redo = None;
@@ -575,6 +634,9 @@ impl PickerSession {
                 self.keep_order = on;
             }
             UseFormat { id } => {
+                if self.is_editor() {
+                    return Err(ErrorCode::Usage.into());
+                }
                 let known = id
                     .as_ref()
                     .is_none_or(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
@@ -931,6 +993,7 @@ impl PickerSession {
             .ok_or(ErrorCode::BadInput)?;
         if self.revision != revision
             || !self.opening.ready()
+            || self.is_editor()
             || self.scope.as_ref().is_some_and(|scope| scope.requires_bibliography)
             || self.blocked()
         {
@@ -985,6 +1048,7 @@ impl PickerSession {
         }
         self.revision += 1;
         self.format_previews.clear();
+        self.peeks = peek::Peeks::default();
         let language = self.language;
         let (pending, citation_decided) = self.pending_decided();
         let entries: Vec<PickerEntry> = pending
@@ -1009,7 +1073,7 @@ impl PickerSession {
                     .as_ref()
                     .is_some_and(|(drawn, id, order, _)| drawn == &entries && id == format && *order == keep_order);
                 if !unchanged {
-                    let result = preview(engine, &entries, format, keep_order, language);
+                    let result = preview(engine, &entries, format, keep_order, self.opening.editor_form, language);
                     self.rendered = Some((entries.clone(), format.clone(), keep_order, result));
                 }
                 self.rendered.as_ref().map(|(_, _, _, result)| result.clone())
@@ -1057,17 +1121,37 @@ impl PickerSession {
                 && !preview.text.is_empty()
         });
         let input = palette_input(&self.query);
-        let copy = self
-            .presentation
-            .copy
-            .filter(|_| can_deliver && input.is_none())
-            .map(|reason| notice::copy_notice(reason, language));
+        let shares = self.shares_references();
+        let delivery_plan = if self.is_editor() {
+            super::delivery::editor_plan(language)
+        } else {
+            super::delivery::plan(
+                language,
+                crate::SYSTEM,
+                self.delivery_target(),
+                if shares { None } else { self.delivery_refusal() },
+                !can_deliver || !self.paste_ready(),
+                shares,
+            )
+        };
+        let copy = if can_deliver && input.is_none() {
+            delivery_plan.recovery.as_ref().map(|text| {
+                notice::copy_notice(
+                    text.clone(),
+                    super::delivery::permission_fix(crate::SYSTEM, delivery_plan.reason),
+                )
+            })
+        } else {
+            None
+        };
         let reload = status
             .iter()
             .find(|status| status.fix == Some(PickerFix::ReloadLibrary))
             .cloned()
             .map(notice::problem);
-        let copy = if self.presentation.notice_surface == PickerNoticeSurface::CopyOnlyStatus {
+        let copy = if self.presentation.notice_surface == PickerNoticeSurface::CopyOnlyStatus
+            && delivery_plan.action == DeliveryAction::Copy
+        {
             let library_warning = status
                 .iter()
                 .find(|status| status.cause == PickerProblemKind::LibraryWarnings);
@@ -1151,9 +1235,8 @@ impl PickerSession {
             library_problem_detail: self.opening.problem_detail.as_deref(),
             practice: self.practice,
             presentation: &self.presentation,
-            paste_allowed: self.presentation.notice_surface == PickerNoticeSurface::Delivery
-                && self.presentation.copy.is_none(),
-            target_app: self.opening.target_app.as_deref(),
+            delivery_plan,
+            target_app: self.opening.target_app.as_ref().map(|app| app.id.as_str()),
             query: &self.query,
             has_rows: input.is_some() || self.rows().next().is_some(),
             palette: input.is_some(),
@@ -1250,7 +1333,7 @@ impl PickerSession {
             format_scope: self.scope.clone(),
             format,
             format_held: self.held.is_some(),
-            forms: self.forms(),
+            forms: if self.is_editor() { Vec::new() } else { self.forms() },
             preview,
             status,
         }

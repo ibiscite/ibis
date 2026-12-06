@@ -16,12 +16,13 @@ use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    NoticePrompt, PickerActionId, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition,
-    PickerLocator, PickerNoticeKind, PickerPalette, PickerPracticeRequest, PickerSection, PickerSectionKind,
-    PickerState,
+    DeliveryAction, DeliveryEffect, DeliveryIntent, NoticePrompt, PasteUncertainty, PickerActionId,
+    PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent,
+    PickerLibraryCondition, PickerLocator, PickerNoticeKind, PickerPalette, PickerPracticeRequest, PickerSection,
+    PickerSectionKind, PickerState,
 };
 use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsResult};
-use ibis_core::destination::PASTE_DEADLINE_MS;
+use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
 use ibis_native::shortcut_portal::{Event, Failure};
@@ -109,6 +110,7 @@ struct PickerApplication {
 impl PickerApplication {
     fn start(self: &Rc<Self>, app: &adw::Application) {
         icons::register();
+        self.wait_for_editors(app);
         let state = Rc::downgrade(self);
         let application = app.downgrade();
         glib::spawn_future_local(async move {
@@ -318,7 +320,80 @@ impl PickerApplication {
         });
     }
 
+    fn wait_for_editors(self: &Rc<Self>, app: &adw::Application) {
+        let owner = Rc::downgrade(self);
+        let app = app.downgrade();
+        glib::spawn_future_local(async move {
+            let mut connection = None;
+            let mut generation = 0;
+            let mut shown = None;
+            loop {
+                let reply = gio::spawn_blocking(move || {
+                    let (process, mut stream) = match connection {
+                        Some(connection) => connection,
+                        None => Process::start()?,
+                    };
+                    let reply = stream.wait_for_editor(generation)?;
+                    Ok::<_, std::io::Error>(((process, stream), reply))
+                })
+                .await;
+                let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) else {
+                    return;
+                };
+                let waiting = if let Ok(Ok((connected, reply))) = reply {
+                    connection = Some(connected);
+                    if generation == reply.generation && reply.request.is_none() {
+                        continue;
+                    }
+                    generation = reply.generation;
+                    reply.request
+                } else {
+                    connection = None;
+                    generation = 0;
+                    None
+                };
+                let current = owner.window.borrow().clone();
+                if let Some(window) = &current
+                    && let Some(editor) = window.picker.editor.get()
+                    && Some(editor) != waiting
+                    && !window.picker.editor_delivering.get()
+                {
+                    window.picker.editor.set(None);
+                    if window.window.is_visible() {
+                        window.window.close();
+                    }
+                }
+                if shown != waiting {
+                    shown = None;
+                    if let Some(request) = waiting
+                        && current.as_ref().is_none_or(|window| {
+                            !window.picker.settings.get().is_some_and(|view| view.is_visible())
+                                && !window.picker.welcome.get().is_some_and(|view| view.is_visible())
+                        })
+                    {
+                        owner.show_for(&app, None, None, false, Some(request));
+                        shown = waiting;
+                    }
+                }
+                if connection.is_none() {
+                    glib::timeout_future(Duration::from_secs(2)).await;
+                }
+            }
+        });
+    }
+
     fn show(self: &Rc<Self>, app: &adw::Application, file: Option<String>, token: Option<&str>, from_shortcut: bool) {
+        self.show_for(app, file, token, from_shortcut, None);
+    }
+
+    fn show_for(
+        self: &Rc<Self>,
+        app: &adw::Application,
+        file: Option<String>,
+        token: Option<&str>,
+        from_shortcut: bool,
+        editor: Option<u64>,
+    ) {
         let current = self.window.borrow().clone();
         match current {
             Some(window)
@@ -337,13 +412,20 @@ impl PickerApplication {
                         return;
                     }
                 }
-                window.picker.delivery.focus.capture(&window.window);
+                window.picker.editor.set(editor);
+                if editor.is_none() {
+                    window.picker.delivery.focus.capture(&window.window);
+                } else {
+                    window.picker.applying_query.set(true);
+                    window.picker.search.set_text("");
+                    window.picker.applying_query.set(false);
+                }
                 window.present(token);
                 window.picker.summoned();
             }
             _ => {
                 self.close();
-                let may_show_welcome = file.is_none();
+                let may_show_welcome = file.is_none() && editor.is_none();
                 let window = Rc::new(Picker::new_window(app, file));
                 window.set_shortcut_status(self.shortcut_status.borrow().as_deref());
                 let picker = Rc::clone(&window.picker);
@@ -351,6 +433,7 @@ impl PickerApplication {
                 window.window.connect_close_request(move |window| {
                     if let Some(state) = state.upgrade() {
                         if state.hold.borrow().is_some() {
+                            picker.editor.set(None);
                             picker.hide();
                             window.set_visible(false);
                             if !picker.practice.get() {
@@ -364,7 +447,10 @@ impl PickerApplication {
                     glib::Propagation::Proceed
                 });
                 self.window.replace(Some(window.clone()));
-                window.picker.delivery.focus.capture(&window.window);
+                window.picker.editor.set(editor);
+                if editor.is_none() {
+                    window.picker.delivery.focus.capture(&window.window);
+                }
                 if may_show_welcome {
                     let owner = Rc::downgrade(self);
                     let weak_window = Rc::downgrade(&window);
@@ -458,10 +544,11 @@ impl PickerWindow {
 
 enum Input {
     /// A summon of the open window: opens again on the same connection.
-    Open,
+    Open(Option<u64>),
     Reload,
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
+    SetEditorEndpoint(bool),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
     ResetSettings,
@@ -480,13 +567,15 @@ enum Input {
     Highlight(ItemRef),
     UseFormat(String),
     FormatPreview,
+    WhyFormat,
+    ChangeFormat(PickerChangeFormatRequest),
     Online(PickerActionId),
     /// Return or row activation, resolved after queued search and navigation.
     Submit {
         seen: Option<ItemRef>,
         activated_row: bool,
         copy_only: bool,
-        paste_shown: bool,
+        shown: Option<(DeliveryAction, Option<CopyReason>)>,
     },
 }
 
@@ -512,7 +601,7 @@ struct Picker {
     practice_can_complete: Cell<bool>,
     ordering: Cell<Option<bool>>,
     delivery: delivery::Delivery,
-    paste_shown: Cell<bool>,
+    delivery_shown: Cell<Option<(DeliveryAction, Option<CopyReason>)>>,
     copy_keys: RefCell<Vec<Binding>>,
     status: gtk::Label,
     empty_detail: gtk::Label,
@@ -531,6 +620,8 @@ struct Picker {
     first_open: RefCell<Option<FirstOpen>>,
     shown_notice: Cell<Option<(u64, NoticePrompt)>>,
     file: RefCell<Option<String>>,
+    editor: Cell<Option<u64>>,
+    editor_delivering: Cell<bool>,
     library_extensions: RefCell<Vec<String>>,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
@@ -693,7 +784,7 @@ impl Picker {
             practice_can_complete: Cell::default(),
             ordering: Cell::default(),
             delivery: delivery::Delivery::default(),
-            paste_shown: Cell::default(),
+            delivery_shown: Cell::default(),
             copy_keys: RefCell::default(),
             status,
             empty_detail,
@@ -712,6 +803,8 @@ impl Picker {
             first_open: RefCell::default(),
             shown_notice: Cell::default(),
             file: RefCell::new(file),
+            editor: Cell::new(None),
+            editor_delivering: Cell::new(false),
             library_extensions: RefCell::new(Vec::new()),
             process: RefCell::new(None),
             stream: Cell::new(None),
@@ -744,6 +837,7 @@ impl Picker {
                 self.process.replace(Some(process));
                 self.request(
                     Turn::Open {
+                        editor: self.editor.get(),
                         file: self.file.borrow().clone(),
                         reload: false,
                         summoned,
@@ -770,8 +864,12 @@ impl Picker {
             return;
         }
         let mut pending = self.pending.borrow_mut();
-        if !pending.iter().any(|input| matches!(input, Input::Open)) {
-            pending.push_back(Input::Open);
+        let editor = self.editor.get();
+        if !pending
+            .iter()
+            .any(|input| matches!(input, Input::Open(id) if *id == editor))
+        {
+            pending.push_back(Input::Open(editor));
         }
         drop(pending);
         self.next();
@@ -780,7 +878,12 @@ impl Picker {
     /// The connection ended: start once more when a summon found it gone,
     /// never replaying a copy or a settings change.
     fn connection_lost(self: &Rc<Self>, summoned: bool) {
-        let summoned = summoned || self.pending.borrow().iter().any(|input| matches!(input, Input::Open));
+        let summoned = summoned
+            || self
+                .pending
+                .borrow()
+                .iter()
+                .any(|input| matches!(input, Input::Open(_)));
         self.disconnected();
         if summoned && !self.restarted.replace(true) {
             self.start(true);
@@ -843,6 +946,12 @@ impl Picker {
         self.format.connect_select(move |id| {
             if let Some(picker) = picker.upgrade() {
                 picker.enqueue(Input::UseFormat(id));
+            }
+        });
+        let picker = Rc::downgrade(self);
+        self.format.connect_why(move || {
+            if let Some(picker) = picker.upgrade() {
+                picker.enqueue(Input::WhyFormat);
             }
         });
         self.start_over.connect_activate(glib::clone!(
@@ -1027,9 +1136,10 @@ impl Picker {
                     #[weak(rename_to = picker)]
                     self,
                     move |act| picker.enqueue(match act {
-                        settings::FileAct::Open => Input::OpenSettingsFile,
-                        settings::FileAct::Reset => Input::ResetSettings,
-                        settings::FileAct::Undo(token) => Input::UndoReset(token),
+                        settings::SettingsAct::OpenFile => Input::OpenSettingsFile,
+                        settings::SettingsAct::Reset => Input::ResetSettings,
+                        settings::SettingsAct::Undo(token) => Input::UndoReset(token),
+                        settings::SettingsAct::SetEditorEndpoint(on) => Input::SetEditorEndpoint(on),
                     })
                 ),
                 glib::clone!(
@@ -1143,7 +1253,7 @@ impl Picker {
             self.delivery.wanted.set(value == PreferenceValue::Switch(true));
             if value == PreferenceValue::Switch(false) {
                 self.delivery.stop();
-                self.paste_shown.set(false);
+                self.delivery_shown.set(None);
             }
         }
         self.enqueue(Input::SetPreference(key, value));
@@ -1183,7 +1293,7 @@ impl Picker {
             self.practice_status.set_visible(false);
             self.practice_button.set_visible(false);
             self.search.set_text("");
-            self.pending.borrow_mut().push_front(Input::Open);
+            self.pending.borrow_mut().push_front(Input::Open(self.editor.get()));
         }
     }
 
@@ -1260,6 +1370,7 @@ impl Picker {
     }
 
     fn search_changed(self: &Rc<Self>) {
+        self.format.dismiss();
         self.search_revision.set(self.search_revision.get().wrapping_add(1));
         self.accept_row_input.set(false);
         self.ticket.take();
@@ -1272,10 +1383,11 @@ impl Picker {
         self.pending.borrow_mut().retain(|input| {
             matches!(
                 input,
-                Input::Open
+                Input::Open(_)
                     | Input::Reload
                     | Input::ReadSettings
                     | Input::UseFormat(_)
+                    | Input::ChangeFormat(_)
                     | Input::ChooseLibrary(_)
                     | Input::ChooseZotero
                     | Input::Discover
@@ -1317,7 +1429,7 @@ impl Picker {
             seen,
             activated_row,
             copy_only,
-            paste_shown: self.paste_shown.get(),
+            shown: self.delivery_shown.get(),
         });
     }
 
@@ -1331,14 +1443,19 @@ impl Picker {
                 return;
             };
             let turn = match input {
-                Input::Open | Input::Reload => Turn::Open {
+                Input::Open(_) | Input::Reload => Turn::Open {
+                    editor: match input {
+                        Input::Open(editor) => editor,
+                        _ => self.editor.get(),
+                    },
                     file: self.file.borrow().clone(),
                     reload: matches!(input, Input::Reload),
-                    summoned: matches!(input, Input::Open),
+                    summoned: matches!(input, Input::Open(_)),
                     paste_ready: self.paste_ready(),
                 },
                 Input::ReadSettings => Turn::ReadSettings,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
+                Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
                 Input::OpenSettingsFile => Turn::OpenSettingsFile,
                 Input::ResetSettings => Turn::ResetSettings,
@@ -1415,6 +1532,13 @@ impl Picker {
                     };
                     Turn::FormatPreview(request)
                 }
+                Input::WhyFormat => {
+                    let Some(request) = self.format.why_request() else {
+                        continue;
+                    };
+                    Turn::WhyFormat(request)
+                }
+                Input::ChangeFormat(request) => Turn::ChangeFormat(request),
                 Input::Online(PickerActionId::CopyOnlineResult) => {
                     self.copy_online_result();
                     continue;
@@ -1424,7 +1548,7 @@ impl Picker {
                     seen,
                     activated_row,
                     mut copy_only,
-                    paste_shown,
+                    shown,
                 } => {
                     if self.practice.get() {
                         if !copy_only && self.practice_can_complete.get() {
@@ -1475,6 +1599,11 @@ impl Picker {
                                 self.format.button.popup();
                                 continue;
                             }
+                            Some(WhyFormat) if self.format.button.is_sensitive() => {
+                                self.format.button.popup();
+                                self.pending.borrow_mut().push_front(Input::WhyFormat);
+                                continue;
+                            }
                             Some(Reload) => {
                                 // Leave the palette in the engine before opening again with its
                                 // current query. A later search would clear the reload notice.
@@ -1507,11 +1636,17 @@ impl Picker {
                         self.announce_status();
                         continue;
                     };
-                    Turn::Copy(
-                        ticket,
-                        glib::uuid_string_random().replace('-', ""),
-                        !copy_only && paste_shown && self.paste_shown.get() && self.paste_ready(),
-                    )
+                    let (shown, shown_reason) = shown.unwrap_or((DeliveryAction::Copy, None));
+                    let intent = if copy_only {
+                        DeliveryIntent::Copy {}
+                    } else {
+                        DeliveryIntent::Return {
+                            shown,
+                            shown_reason,
+                            refusal: (!self.paste_ready()).then_some(CopyReason::PasteUnavailable),
+                        }
+                    };
+                    Turn::Copy(ticket, glib::uuid_string_random().replace('-', ""), intent)
                 }
             };
             self.request(turn, stream);
@@ -1525,9 +1660,8 @@ impl Picker {
         let summoning = matches!(turn, Turn::Open { summoned: true, .. });
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_) | Turn::ChooseZotero);
         let sets_query = matches!(turn, Turn::RunPalette | Turn::Edit(_));
-        let requested_paste = matches!(turn, Turn::Copy(_, _, true));
         let reading_settings = matches!(turn, Turn::ReadSettings | Turn::Discover);
-        let previewing_format = matches!(turn, Turn::FormatPreview(_));
+        let previewing_format = matches!(turn, Turn::FormatPreview(_) | Turn::WhyFormat(_));
         let editing = match &turn {
             Turn::Forms(request) => Some(request.item),
             _ => None,
@@ -1535,6 +1669,7 @@ impl Picker {
         let changing_preference = matches!(
             turn,
             Turn::SetPreference(..)
+                | Turn::SetEditorEndpoint(_)
                 | Turn::SetKey(..)
                 | Turn::OpenSettingsFile
                 | Turn::ResetSettings
@@ -1562,64 +1697,113 @@ impl Picker {
             };
             match reply {
                 Ok(Reply::Copy(grant)) => {
+                    let to_editor = grant.editor.is_some();
+                    picker.editor_delivering.set(to_editor);
+                    let pasting = grant.plan.action == DeliveryAction::Paste;
                     let text = grant.text;
                     // The engine holds its checked delivery only through the ack deadline.
-                    let copied = picker.presentation.get() == presentation
+                    let current = picker.presentation.get() == presentation
                         && picker.search_revision.get() == submitted_revision
-                        && started.elapsed() < Duration::from_millis(PASTE_DEADLINE_MS)
+                        && started.elapsed() < Duration::from_millis(PASTE_DEADLINE_MS);
+                    let copied = current
+                        && grant.editor.as_ref().is_none_or(|editor| editor.copy)
                         && !text.contains('\0')
                         && picker
                             .search
                             .clipboard()
                             .set_content(Some(&gdk::ContentProvider::for_value(&text.to_value())))
                             .is_ok();
-                    let mut pasted = false;
-                    if copied && let Some(window) = picker.search.root().and_downcast::<gtk::Window>() {
+                    let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
+                    let mut receipt_presentation = presentation;
+                    let mut hid = false;
+                    let mut effect = if copied {
+                        DeliveryEffect::Copied {
+                            reason: if pasting {
+                                Some(CopyReason::PasteUnavailable)
+                            } else {
+                                grant.plan.reason
+                            },
+                        }
+                    } else {
+                        DeliveryEffect::WriteFailed {}
+                    };
+                    if copied
+                        && pasting
+                        && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                    {
+                        picker.hide();
                         let keyboard = picker.delivery.keyboard.borrow().clone();
                         let display = picker.search.display();
-                        picker.hide();
                         picker.delivery.focus.handoff();
                         window.set_visible(false);
-                        let hidden_generation = picker.presentation.get();
-                        if grant.paste {
-                            pasted = picker
-                                .delivery
-                                .focus
-                                .paste(
-                                    &display,
-                                    keyboard.as_deref(),
-                                    started + Duration::from_millis(PASTE_DEADLINE_MS),
-                                    || {
-                                        !window.is_visible()
-                                            && !picker.closed.get()
-                                            && picker.delivery.enabled.get()
-                                            && picker.presentation.get() == hidden_generation
-                                    },
-                                )
-                                .await;
-                        }
+                        hid = true;
+                        receipt_presentation = picker.presentation.get();
+                        let pasted = picker
+                            .delivery
+                            .focus
+                            .paste(
+                                &display,
+                                keyboard.as_deref(),
+                                started + Duration::from_millis(PASTE_DEADLINE_MS),
+                                || {
+                                    !window.is_visible()
+                                        && !picker.closed.get()
+                                        && picker.delivery.enabled.get()
+                                        && picker.presentation.get() == receipt_presentation
+                                },
+                            )
+                            .await;
+                        effect = if pasted {
+                            DeliveryEffect::PasteSent {}
+                        } else {
+                            DeliveryEffect::Unknown {
+                                uncertainty: PasteUncertainty::PartialInput,
+                            }
+                        };
                     }
-                    let ack = gio::spawn_blocking(move || stream.acknowledge(copied).map(|()| stream)).await;
+                    let ack = gio::spawn_blocking(move || {
+                        let request = (!to_editor).then(|| PickerDeliveryReceiptRequest {
+                            effect,
+                            attempted_paste: pasting,
+                            target_label: grant.plan.target_label,
+                            language: catalogue::language(),
+                        });
+                        let receipt = stream.acknowledge(accepted, request);
+                        (stream, receipt)
+                    })
+                    .await;
                     if picker.closed.get() {
                         return;
                     }
-                    let same_presentation = picker.presentation.get() == presentation;
-                    if same_presentation {
-                        let message = if copied {
-                            "picker-copied"
-                        } else {
-                            "picker-native-request-failed"
-                        };
-                        picker.toast.add_toast(adw::Toast::new(&word(message)));
-                    }
-                    if copied && requested_paste && !pasted {
-                        let message = word("picker-native-paste-copy-only");
-                        picker.toast.add_toast(adw::Toast::new(&message));
-                        if let Some(app) = gio::Application::default() {
-                            let notice = gio::Notification::new(&word("picker-copied"));
-                            notice.set_body(Some(&message));
-                            app.send_notification(Some("paste-unavailable"), &notice);
+                    let same_presentation = picker.presentation.get() == receipt_presentation;
+                    if to_editor {
+                        picker.editor_delivering.set(false);
+                        picker.editor.set(None);
+                        match ack {
+                            Ok((stream, Ok(_))) => {
+                                if same_presentation
+                                    && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                                {
+                                    picker.hide();
+                                    window.set_visible(false);
+                                }
+                                if picker.search_revision.get() == submitted_revision {
+                                    picker.search.set_text("");
+                                }
+                                picker.stream.set(Some(stream));
+                                picker.next();
+                            }
+                            Ok((stream, Err(error))) if error.kind() == io::ErrorKind::InvalidInput => {
+                                if same_presentation {
+                                    picker.toast.add_toast(adw::Toast::new(&error.to_string()));
+                                    picker.search_changed();
+                                }
+                                picker.stream.set(Some(stream));
+                                picker.next();
+                            }
+                            _ => picker.connection_lost(false),
                         }
+                        return;
                     }
                     if picker.search_revision.get() == submitted_revision {
                         if copied && !submitted_query.is_empty() {
@@ -1631,7 +1815,18 @@ impl Picker {
                             picker.search.grab_focus();
                         }
                     }
-                    if let Ok(Ok(stream)) = ack {
+                    if let Ok((stream, Ok(receipt))) = ack {
+                        if same_presentation && let Some(receipt) = receipt {
+                            picker.toast.add_toast(adw::Toast::new(&receipt.text));
+                            if hid
+                                && !matches!(receipt.effect, DeliveryEffect::PasteSent {})
+                                && let Some(app) = gio::Application::default()
+                            {
+                                let notice = gio::Notification::new(&word("picker-native-app"));
+                                notice.set_body(Some(&receipt.text));
+                                app.send_notification(Some("delivery"), &notice);
+                            }
+                        }
                         picker.stream.set(Some(stream));
                         picker.next();
                     } else {
@@ -1668,6 +1863,7 @@ impl Picker {
                                 input,
                                 Input::ReadSettings
                                     | Input::SetPreference(..)
+                                    | Input::SetEditorEndpoint(_)
                                     | Input::SetKey(..)
                                     | Input::OpenSettingsFile
                                     | Input::ResetSettings
@@ -1781,6 +1977,26 @@ impl Picker {
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
+                Ok(Reply::WhyFormat(request, result)) => {
+                    if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
+                        picker.format.show_why(
+                            request,
+                            result,
+                            glib::clone!(
+                                #[weak]
+                                picker,
+                                move |id| picker.enqueue(Input::Edit(PickerIntent::UseFormat { id }))
+                            ),
+                            glib::clone!(
+                                #[weak]
+                                picker,
+                                move |request| picker.enqueue(Input::ChangeFormat(request))
+                            ),
+                        );
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
                 Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
                     picker.stream.set(Some(stream));
                     if let Some(index) = editing {
@@ -1839,7 +2055,10 @@ impl Picker {
                 .filter(|action| action.enabled)
                 .map(|_| state.keep_order),
         );
-        self.paste_shown.set(state.screen.paste);
+        self.delivery_shown.set(Some((
+            state.screen.delivery_plan.action,
+            state.screen.delivery_plan.reason,
+        )));
         let empty = state.screen.empty.as_ref();
         self.practice_action.replace(empty.and_then(|empty| {
             empty
@@ -2331,18 +2550,7 @@ fn make_row(row: &Row, palette: bool) -> gtk::ListBoxRow {
 }
 
 fn set_search_mark(search: &gtk::Entry, dark: bool) {
-    let position = gtk::EntryIconPosition::Primary;
-    let artwork: &[u8] = if dark {
-        include_bytes!("../../../brand/exports/png/ibis-mark-on-dark-512.png")
-    } else {
-        include_bytes!("../../../brand/exports/png/ibis-mark-512.png")
-    };
-    let bytes = glib::Bytes::from_static(artwork);
-    let stream = gio::MemoryInputStream::from_bytes(&bytes);
-    if let Ok(mark) = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(&stream, 32, 32, true, gio::Cancellable::NONE) {
-        let texture = gdk::Texture::for_pixbuf(&mark);
-        search.set_icon_from_paintable(position, Some(&texture));
-    }
+    search.set_icon_from_paintable(gtk::EntryIconPosition::Primary, Some(&icons::search_mark(dark)));
 }
 
 fn actions_menu(app: &adw::Application, start_over: &gio::SimpleAction) -> gtk::PopoverMenu {

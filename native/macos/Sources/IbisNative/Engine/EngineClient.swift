@@ -42,9 +42,25 @@ final class EngineClient: @unchecked Sendable {
         self.configuration = configuration
     }
 
-    /// The same daemon, with a private picker session for the sample exercise.
-    func practiceConnection() -> EngineClient {
+    /// An independent ordered stream to the same daemon, separate from the picker session.
+    func separateConnection() -> EngineClient {
         EngineClient(binary: binary, configuration: configuration)
+    }
+
+    func waitForEditor(after generation: UInt64) async throws -> PickerEditorWaitResult {
+        try await onQueue {
+            do {
+                return try self.read(PickerEditorWaitMethod.self, PickerEditorWaitRequest(after: generation),
+                                     restoring: false)
+            } catch {
+                self.socket = nil
+                throw error
+            }
+        }
+    }
+
+    func closeEditorWait() async {
+        try? await onQueue(cancellable: false) { self.socket = nil }
     }
 
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
@@ -52,7 +68,8 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
-        try await onQueue {
+        // A dismissal queued behind this opening must reach its request.
+        try await onQueue(cancellable: request.editor == nil) {
             self.lastOpening = request
             self.practicing = false
             let opened = try self.read(PickerOpenMethod.self, request, restoring: false)
@@ -157,6 +174,30 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// These read the revision on screen, so reconnecting to a new session cannot answer them.
+    func whyFormat(_ request: PickerWhyFormatRequest) async throws -> PickerWhyFormat {
+        try await readShown(PickerWhyFormatMethod.self, request)
+    }
+
+    func peek(_ request: PickerPeekRequest) async throws -> PickerPeek {
+        try await readShown(PickerPeekMethod.self, request)
+    }
+
+    private func readShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
+        try await onQueue {
+            guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
+            do {
+                return try self.exchange(method, request, on: socket)
+            } catch let error as Rejected {
+                throw error
+            } catch {
+                self.socket = nil
+                self.lastConnectionError = Diagnostics.connectionCode(error)
+                throw error
+            }
+        }
+    }
+
     func forms(_ request: PickerFormsRequest) async throws -> FormDetails {
         try await onQueue { try self.read(PickerFormsMethod.self, request) }
     }
@@ -181,6 +222,22 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
     }
 
+    func readAiSettings() async throws -> SettingsAiResult {
+        try await onQueue { try self.read(SettingsAiMethod.self, SettingsAiRequest(), restoring: false) }
+    }
+
+    func changeAiSettings(_ request: SettingsAiChangeRequest) async throws -> SettingsAiResult {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            do {
+                return try self.exchange(SettingsAiChangeMethod.self, request, on: link)
+            } catch {
+                self.socket = nil
+                throw error
+            }
+        }
+    }
+
     func setPreference(_ key: SettingsPreference, _ value: PreferenceValue) async throws -> SettingsResult {
         try await changeSettings(.set(key: key, value: value), confirming: { $0.preferences.value(key) == value })
     }
@@ -192,6 +249,12 @@ final class EngineClient: @unchecked Sendable {
     /// A refused key comes back with `keyRefusal` and changes nothing.
     func setKey(_ command: PickerActionId, _ binding: String?) async throws -> SettingsResult {
         try await changeSettings(.setKey(binding: binding, command: command))
+    }
+
+    func setAppDelivery(_ app: String, _ choice: AppPaste?) async throws -> SettingsResult {
+        try await changeSettings(.setAppDelivery(app: app, choice: choice), confirming: {
+            $0.appDeliveries.first { $0.app == app }?.choice == choice
+        })
     }
 
     func discoverZotero() async throws -> SettingsResult {
@@ -212,6 +275,9 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func resetSettings() async throws -> SettingsResult { try await changeSettings(.resetAll) }
+    func setEditorEndpoint(_ on: Bool) async throws -> SettingsResult {
+        try await changeSettings(.setEditorEndpoint(on: on), confirming: { $0.editorEndpoint.on == on })
+    }
     func undoSettingsReset(_ token: UInt64) async throws -> SettingsResult {
         try await changeSettings(.undoReset(token: token))
     }
@@ -242,25 +308,45 @@ final class EngineClient: @unchecked Sendable {
     func deliver(
         _ request: PickerDeliverRequest,
         write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32
-    ) async throws -> IbisDelivery? {
+    ) async throws -> DeliveryReceipt? {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
             let app = self.lastOpening?.app
             do {
-                let delivered = try socket.withDeliveryFence {
+                let facts: PickerDeliveryReceiptRequest? = try socket.withDeliveryFence {
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
                     let receipt = DispatchQueue.main.sync { socket.peerIsOpen ? write(grant) : 0 }
-                    let result: IbisDelivery? = receipt == 0 ? nil : (grant.paste ? Self.paste(receipt, on: socket) : IbisCopied)
+                    let pasting = grant.plan.action == .paste
+                    let result: IbisDelivery? = receipt == 0 ? nil : (pasting ? Self.paste(receipt, on: socket) : IbisCopied)
                     do {
                         try socket.send(Data((receipt != 0 ? "true" : "false").utf8))
                     } catch {
                         // The effect already happened. Reconnect on the next read.
                         self.socket = nil
+                        if grant.editor != nil { throw error }
                     }
-                    return result
+                    if grant.editor != nil {
+                        let completed = try Self.reply(Bool.self, id: self.nextID, from: socket.receive(), decoder: self.decoder)
+                        guard completed else { throw DaemonError.invalidFrame }
+                        self.lastOpening = nil
+                        return nil
+                    }
+                    self.deliveries.record(app: app, result: result)
+                    let effect: DeliveryEffect
+                    switch result {
+                    case nil: effect = .writeFailed
+                    case IbisPasted: effect = .pasteSent
+                    case let result?:
+                        effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : grant.plan.reason)
+                    }
+                    return PickerDeliveryReceiptRequest(attemptedPaste: pasting, effect: effect,
+                                                        language: self.lastOpening?.language ?? PickerWords.language,
+                                                        targetLabel: grant.plan.targetLabel)
                 }
-                self.deliveries.record(app: app, result: delivered)
-                return delivered
+                guard let facts else { return nil }
+                // Only the words are retryable. The clipboard and paste
+                // effects have ended, and the restart fence has been released.
+                return try self.read(PickerDeliveryReceiptMethod.self, facts, restoring: false)
             } catch is Rejected {
                 self.deliveries.record(app: app, result: nil)
                 throw DaemonError.changed
@@ -291,8 +377,8 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func onQueue<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
-        try Task.checkCancellation()
+    private func onQueue<T>(cancellable: Bool = true, _ body: @escaping @Sendable () throws -> T) async throws -> T {
+        if cancellable { try Task.checkCancellation() }
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { continuation.resume(with: Result(catching: body)) }
         }
@@ -335,10 +421,11 @@ final class EngineClient: @unchecked Sendable {
             // bypassed; anything later is retried through the endpoint.
             connected = try PrivateEngine(binary: binary, configuration: configuration)
         }
-        if restoring, let opening = lastOpening {
+        if restoring, let opening = lastOpening, opening.editor == nil {
             // The same opening continues, so the new engine takes back the saved citation.
-            let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
-                                              language: opening.language, reload: opening.reload, resume: true,
+            let continued = PickerOpenRequest(app: opening.app, editor: nil, file: opening.file, identity: opening.identity,
+                                              language: opening.language, presentation: opening.presentation,
+                                              reload: opening.reload, resume: true,
                                               site: opening.site, summoned: false)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)
             restoredSession = true
@@ -379,7 +466,12 @@ final class EngineClient: @unchecked Sendable {
     /// The reply frame to request `id`; the contract fixture tests decode through it too.
     static func reply<M: PickerRPC>(_ method: M.Type, id: UInt64, from frame: Data,
                                     decoder: JSONDecoder = JSONDecoder()) throws -> M.Reply {
-        let reply = try decoder.decode(Reply<M.Reply>.self, from: frame)
+        try reply(M.Reply.self, id: id, from: frame, decoder: decoder)
+    }
+
+    private static func reply<T: Decodable>(_ resultType: T.Type, id: UInt64, from frame: Data,
+                                             decoder: JSONDecoder) throws -> T {
+        let reply = try decoder.decode(Reply<T>.self, from: frame)
         guard reply.jsonrpc == "2.0", reply.id == id else { throw DaemonError.invalidFrame }
         if let error = reply.error { throw error }
         guard let result = reply.result else { throw DaemonError.invalidFrame }

@@ -18,11 +18,6 @@ struct IbisApplication {
 
 @MainActor
 private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
-    private enum LibraryChoice {
-        case file(URL)
-        case zotero(restoreNightly: Bool)
-    }
-
     private struct Launch {
         let file: URL?
         let show: Bool
@@ -59,7 +54,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         panel.openLibrary = { [weak self] in self?.showLibrary() }
         store.needsPasteAccess = { PermissionHelper.shared.showAtPaste() }
         store.didDeliver = { [weak self] in self?.nod() }
-        store.didCopy = { NoticeHUD.shared.show($0) }
+        store.didReceiveDelivery = { NoticeHUD.shared.show($0) }
         store.didSaveSettings = { [weak self] saved in
             guard let self else { return }
             settingsWindow?.didSave(saved)
@@ -72,6 +67,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return panel
     }()
     private var settingsWindow: NativeSettingsWindow?
+    private lazy var editorRequests = EditorRequests(engine: engine.separateConnection(), open: { [weak self] request in
+        guard let self, !updates.restarting else { return false }
+        return panel.summonForEditor(request)
+    }, ended: { [weak self] request in self?.panel.editorRequestEnded(request) })
 
     private var settings: NativeSettingsWindow {
         if let settingsWindow { return settingsWindow }
@@ -92,6 +91,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return window
     }
     private var welcomeWindow: WelcomeWindow?
+    private var shortcutCard: ShortcutCard?
     /// Accepted toggles, so a launch still reading settings yields to one.
     private var toggleCount = 0
 
@@ -115,6 +115,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     }
                     guard let self, !panel.pickerIsOpen else { return }
                     toggle()
+                }
+            },
+            showShortcutCard: { [weak self] in
+                guard let self, !updates.restarting else { return }
+                restoreAccessoryWhenPossible()
+                if shortcutCard == nil { shortcutCard = ShortcutCard() }
+                shortcutCard?.show(shortcuts: shortcuts) { [weak self] in
+                    self?.presentWelcome(startingAt: .shortcut)
                 }
             },
             applied: { [weak self] saved in
@@ -212,6 +220,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         requests.forEach { _ = answerToggle($0) }
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         updates.start()
+        if ReviewState.requested == nil { editorRequests.start() }
     }
 
     /// The menus follow the updater, and a staged update offers one picker notice.
@@ -280,13 +289,23 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     @objc private func showWelcome() {
+        presentWelcome(startingAt: nil)
+    }
+
+    private func presentWelcome(startingAt step: OnboardingStepId?) {
         guard !updates.restarting else { return }
+        shortcutCard?.hide()
         activateAppWindow()
-        welcome.showWindow(nil)
+        welcome.showWindow(nil, startingAt: step)
     }
 
     private func showPicker(for request: PickerOpening) {
         guard request.shouldShow, !updates.restarting, !panel.pickerIsOpen else { return }
+        summonPicker()
+    }
+
+    private func summonPicker() {
+        shortcutCard?.hide()
         panel.summon()
     }
 
@@ -309,6 +328,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if ReviewState.requested == nil { editorRequests.stop() }
         if let layoutObserver { DistributedNotificationCenter.default().removeObserver(layoutObserver) }
         if let windowObserver { NotificationCenter.default.removeObserver(windowObserver) }
     }
@@ -465,7 +485,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     @objc private func toggle() {
         guard !updates.restarting else { return }
         toggleCount += 1
-        if panel.pickerIsOpen { panel.dismiss() } else { panel.summon() }
+        if panel.pickerIsOpen { panel.dismiss() } else { summonPicker() }
     }
 
     private func chooseLibrary(missing: URL?, in window: NSWindow? = nil, fromPicker: Bool = false) {
@@ -500,7 +520,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         default: .zoteroLibraryHint
         }
         alert.informativeText = PickerWords.text(hint)
-        var zoteroChoices: [LibraryChoice] = []
+        var zoteroChoices: [LibrarySources.Choice] = []
         if sources.previousNightlyZotero == .available {
             alert.addButton(withTitle: PickerWords.text(.usePreviousZotero))
             zoteroChoices.append(.zotero(restoreNightly: true))
@@ -565,34 +585,25 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     /// The engine validates a chosen source before saving it.
-    private func useLibrary(_ choice: LibraryChoice, fromSettings: Bool) {
+    private func useLibrary(_ choice: LibrarySources.Choice, fromSettings: Bool) {
         guard !updates.restarting else { return }
         panel.choosingLibrary = true
-        libraries.beginReplacement()
         Task {
-            defer {
-                panel.choosingLibrary = false
-                libraries.finishReplacement()
-            }
+            defer { panel.choosingLibrary = false }
             do {
-                let saved: SettingsResult
-                switch choice {
-                case .file(let file): saved = try await engine.chooseLibrary(file)
-                case .zotero(let restoreNightly): saved = try await engine.chooseZotero(restoreNightly: restoreNightly)
-                }
-                menuState.choseLibrary(saved)
+                let saved = try await libraries.replace(with: choice, using: engine)
+                menuState.appliedSettings(saved)
                 statusMenu.update()
                 store.useSavedLibrary()
                 settingsWindow?.didSave(saved)
                 welcomeWindow?.didSave(saved)
                 if !fromSettings {
                     if panel.pickerIsOpen { panel.focusSearch() }
-                    else { panel.summon() }
+                    else { summonPicker() }
                 }
             } catch {
-                libraries.rejectReplacement(error)
                 if !fromSettings {
-                    if !panel.pickerIsOpen { panel.summon() }
+                    if !panel.pickerIsOpen { summonPicker() }
                     store.reportLibraryChoice(libraries)
                 }
             }

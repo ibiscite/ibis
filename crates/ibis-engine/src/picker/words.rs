@@ -2,8 +2,6 @@
 use ibis_core::contract::Language;
 use std::collections::BTreeMap;
 
-pub(super) const COPIED: &str = "picker-native-copied";
-
 pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
     let fixed = [
         ("app", "picker-native-app"),
@@ -52,6 +50,12 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("shortcutReserved", "shortcuts-refusal-app-shortcut"),
         ("shortcutInUse", "shortcuts-refusal-in-use"),
         ("shortcutNotSaved", "picker-native-shortcut-not-saved"),
+        ("shortcutCardChange", "onboarding-card-change"),
+        ("shortcutCardClose", "onboarding-card-close"),
+        ("shortcutCardLine", "onboarding-card-line"),
+        ("resetConfirm", "settings-reset-all-confirm"),
+        ("resetConfirmLine", "settings-reset-all-confirm-line"),
+        ("resetConfirmButton", "settings-reset-all-confirm-button"),
         ("quit", "picker-native-quit"),
         ("allowPaste", "picker-native-allow-paste"),
         ("openLibrary", "picker-native-open-library"),
@@ -123,21 +127,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("system", "look-system"),
         ("light", "look-light"),
         ("dark", "look-dark"),
-        ("copied", COPIED),
         ("moveEarlier", "picker-native-move-earlier"),
         ("moveLater", "picker-native-move-later"),
-        ("copyFailed", "picker-native-copy-failed"),
-        ("pasteOff", "picker-native-paste-off"),
-        ("pasteNoTarget", "picker-native-paste-no-target"),
-        ("pasteCopyOnly", "picker-native-paste-copy-only"),
-        ("pasteTargetChanged", "picker-native-paste-target-changed"),
-        ("pasteSecureField", "picker-native-paste-secure-field"),
-        ("pasteSecureInput", "picker-native-paste-secure-input"),
-        ("pasteUnavailable", "picker-native-paste-unavailable"),
-        ("pasteCtrlHeld", "picker-native-paste-ctrl-held"),
-        ("pasteVHeld", "picker-native-paste-v-held"),
-        ("pasteCtrlAndVHeld", "picker-native-paste-ctrl-and-v-held"),
-        ("pasteNoPermission", "picker-native-paste-no-permission"),
         ("searchFromScreen", "picker-native-search-from-screen"),
         ("snipNoText", "picker-native-snip-no-text"),
         ("snipUnavailable", "picker-native-snip-unavailable"),
@@ -152,11 +143,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
             ibis_core::contract::picker::PickerFix::UseCopiedScreenshot.label_id(),
         ),
         ("readingScreenText", "picker-native-reading-screen-text"),
-        (
-            "pasteAccessibilityRequired",
-            "picker-native-paste-accessibility-required",
-        ),
-        ("pasteSelectionNotShown", "picker-native-paste-selection-not-shown"),
         ("secureInputShortcut", "picker-native-secure-input-shortcut"),
         ("disconnected", "picker-native-engine-disconnected"),
         ("invalidFrame", "picker-native-engine-invalid"),
@@ -169,14 +155,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
     ];
     const VALUE: &str = "{IBIS_VALUE}";
     let with_args = [
-        ("copiedWithReason", "picker-native-copied-with-reason", "reason", VALUE),
-        (
-            "copiedClipboardChanged",
-            "copied-notice-reason",
-            "reason",
-            "clipboard-changed",
-        ),
-        ("copiedElevatedApp", "picker-native-copied-elevated-app", "app", VALUE),
         ("citedHere", "picker-recent-heading", "state", "cited"),
         ("recentlyAdded", "picker-recent-heading", "state", "added"),
         ("paste", "picker-bar-paste", "app", VALUE),
@@ -199,18 +177,10 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("pasteNeedsAccess", "general-paste-guide-why", "platform", "macos"),
         ("formatRememberFor", "picker-native-remember-format", "app", VALUE),
         ("formatHeld", "picker-format-held", "format", VALUE),
+        ("shortcutCardTitle", "onboarding-card-title", "value", VALUE),
+        ("shortcutCardTaken", "onboarding-card-taken", "value", VALUE),
         ("formatLibraryUsual", "picker-native-use-usual", "format", VALUE),
         ("formatForget", "picker-native-forget-format", "app", VALUE),
-    ];
-    // Windows writes Ctrl+V where the Mac writes ⌘V.
-    type Row<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
-    let windows: [Row; 2] = [
-        ("copiedCtrlV", COPIED, &[("platform", "windows")]),
-        (
-            "copiedWithReasonCtrlV",
-            "picker-native-copied-with-reason",
-            &[("reason", VALUE), ("platform", "windows")],
-        ),
     ];
     let login_item = [
         ("loginItemNeedsApproval", "general-login-needs-approval"),
@@ -224,11 +194,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
             with_args
                 .into_iter()
                 .map(|(key, id, name, value)| (key, super::word(language, id, &[(name, value)]))),
-        )
-        .chain(
-            windows
-                .into_iter()
-                .map(|(key, id, args)| (key, super::word(language, id, args))),
         )
         .chain(login_item.into_iter().map(|(key, id)| {
             (

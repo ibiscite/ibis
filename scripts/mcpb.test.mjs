@@ -63,7 +63,7 @@ test("a bundle holds the command, its notices, the icon and the manifest", { ski
     command("0.0.1-invented");
     assert.throws(() => bundle(out, VERSION, [archive]), /not ibis/);
     assert.equal(readFileSync(out, "utf8"), "earlier bundle");
-    command(VERSION);
+    command(`${VERSION}+abc1234`);
     assert.equal(bundle(out, VERSION, [archive]), "Linux");
     const files = unzipped(readFileSync(out));
     assert.deepEqual(Object.keys(files).sort(), ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt", "ibis", "icon.png", "manifest.json"]);

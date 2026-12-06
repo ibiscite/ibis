@@ -42,8 +42,9 @@ nothing that macOS already draws.
   against the search text, on its baseline and optical centre at every text
   size and in both directions, never by offsets tuned to one size. More
   appearance choices later, in the spirit of Alfred's themes.
-- **Menus and keys:** the format is a pop-up of formats only, and Actions
-  (⌘K) a pull-down menu with every command, unavailable ones dimmed. Each
+- **Menus and keys.** **Why this format?** opens the comparison from the
+  format pop-up or Actions (⌘K). Actions is a pull-down menu with every
+  command, unavailable ones dimmed. Each
   command shows its key in its menu, and a control names its key in its help
   tag; no control draws a key cap (the maintainer, 2026-12-03, [0066](../decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)).
 - **Layout:** the system's text styles, controls and padding set every

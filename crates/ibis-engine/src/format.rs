@@ -216,7 +216,7 @@ pub fn offers_projects_at(settings: &Settings, app: Option<&AppId>, site: Option
             .is_some_and(|saved| usual_at(settings, app, site).id.as_deref() != Some(saved.id.as_str()))
 }
 
-fn kind_of(output: &OutputSpec) -> FormatKind {
+pub(crate) fn kind_of(output: &OutputSpec) -> FormatKind {
     if matches!(output, OutputSpec::Key { .. }) {
         FormatKind::Keys
     } else {
