@@ -16,10 +16,10 @@ use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryIntent, NoticePrompt, PasteUncertainty, PickerActionId,
+    DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerActionId,
     PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent,
-    PickerLibraryCondition, PickerLocator, PickerNoticeKind, PickerPalette, PickerPracticeRequest, PickerSection,
-    PickerSectionKind, PickerState,
+    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerPalette, PickerPracticeRequest,
+    PickerSection, PickerSectionKind, PickerState,
 };
 use ibis_core::contract::settings::{Appearance, Density, Preference, PreferenceValue, SettingsResult, TextSize};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
@@ -579,6 +579,8 @@ impl PickerWindow {
             self.window.set_startup_id(token);
         }
         gtk::prelude::GtkWindowExt::set_focus(&self.window, Some(&self.picker.search));
+        // Each summon opens at the fitted height again, as the Mac's panel does.
+        self.picker.fit_height();
         self.window.present();
         self.picker.search.grab_focus();
     }
@@ -667,6 +669,10 @@ struct Picker {
     delivery_shown: Cell<Option<(DeliveryAction, Option<CopyReason>)>>,
     copy_keys: RefCell<Vec<Binding>>,
     status: gtk::Label,
+    /// The notice's one fix and its Dismiss, as on the Mac.
+    notice_fix: gtk::Button,
+    notice_dismiss: gtk::Button,
+    notice: RefCell<Option<PickerNotice>>,
     empty_title: gtk::Label,
     empty_detail: gtk::Label,
     hint: gtk::Label,
@@ -704,6 +710,11 @@ struct Picker {
     highlighted: RefCell<Option<ItemRef>>,
     /// A lost connection was started again and has not opened yet.
     restarted: Cell<bool>,
+    /// The look the results band was last measured for.
+    band: Cell<Option<(Density, TextSize)>>,
+    density: Cell<Density>,
+    /// The next opening is the first on a new engine connection.
+    new_connection: Cell<bool>,
     presentation: Cell<u64>,
 }
 
@@ -740,7 +751,8 @@ impl Picker {
             .child(&results)
             .can_focus(false)
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .min_content_height(120)
+            // Eight compact rows until the first results are measured.
+            .min_content_height(480)
             .vexpand(true)
             .build();
 
@@ -849,7 +861,22 @@ impl Picker {
             .build();
         content.append(&scrolled);
         content.append(&hint);
-        content.append(&status);
+        status.set_hexpand(true);
+        let notice_fix = gtk::Button::builder().valign(gtk::Align::Center).visible(false).build();
+        let dismiss = word("picker-native-notice-dismiss");
+        let notice_dismiss = gtk::Button::builder()
+            .icon_name("window-close-symbolic")
+            .tooltip_text(&dismiss)
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .css_classes(["flat", "circular"])
+            .build();
+        notice_dismiss.update_property(&[gtk::accessible::Property::Label(&dismiss)]);
+        let notice_line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        notice_line.append(&status);
+        notice_line.append(&notice_fix);
+        notice_line.append(&notice_dismiss);
+        content.append(&notice_line);
         content.append(&delivery);
         let shortcut_status = gtk::Label::builder()
             .wrap(true)
@@ -903,7 +930,6 @@ impl Picker {
                 "Ibis"
             })
             .default_width(600)
-            .default_height(480)
             .content(&toast)
             .build();
         window.add_action(&start_over);
@@ -912,6 +938,9 @@ impl Picker {
             results,
             preview,
             reference_count,
+            notice_fix,
+            notice_dismiss,
+            notice: RefCell::default(),
             details_button,
             details_popup: RefCell::default(),
             peek: RefCell::default(),
@@ -970,6 +999,9 @@ impl Picker {
             closed: Cell::new(false),
             highlighted: RefCell::default(),
             restarted: Cell::new(false),
+            band: Cell::new(None),
+            density: Cell::new(Density::Compact),
+            new_connection: Cell::new(false),
             presentation: Cell::new(0),
         });
         picker.bind(&window);
@@ -980,6 +1012,7 @@ impl Picker {
         match Process::start() {
             Ok((process, stream)) => {
                 self.process.replace(Some(process));
+                self.new_connection.set(true);
                 self.request(
                     Turn::Open {
                         editor: self.editor.get(),
@@ -1116,6 +1149,16 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |_, _| picker.enqueue(Input::Command(PickerActionId::StartOver))
+        ));
+        self.notice_fix.connect_clicked(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| picker.answer_notice()
+        ));
+        self.notice_dismiss.connect_clicked(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| picker.dismiss_notice()
         ));
         self.choose_library.connect_clicked(glib::clone!(
             #[weak]
@@ -2033,6 +2076,7 @@ impl Picker {
                             .map(|library| library.name.as_str()),
                     );
                     picker.restarted.set(false);
+                    let new_connection = picker.new_connection.replace(false);
                     // Settings open beside the picker show what the engine now reads.
                     let refresh = saved.is_none() && picker.settings.get().is_some_and(|view| view.is_visible());
                     let needs_library = opened
@@ -2089,14 +2133,23 @@ impl Picker {
                             picker.search.grab_focus();
                         }
                     }
-                    // A new connection resumes without the typed search: send it again.
+                    // A warm engine decides what an opening resumes, an old search or none.
+                    // A new connection lost the search, so it is sent again. Text typed
+                    // while it opened is the person's and is sent after.
                     let searching = picker
                         .pending
                         .borrow()
                         .iter()
                         .any(|input| matches!(input, Input::Search(_)));
                     if summoning && !searching && picker.search.text() != opened.state.query {
-                        picker.search_changed();
+                        if new_connection {
+                            picker.search_changed();
+                        } else {
+                            picker.applying_query.set(true);
+                            picker.search.set_text(&opened.state.query);
+                            picker.search.set_position(-1);
+                            picker.applying_query.set(false);
+                        }
                     }
                     if let Some(first_open) = picker.first_open.take() {
                         let no_library = opened.libraries.is_empty();
@@ -2338,6 +2391,7 @@ impl Picker {
         let remark = notice
             .as_ref()
             .is_some_and(|notice| matches!(notice.kind, PickerNoticeKind::Remark));
+        self.show_notice_controls(notice.as_ref());
         let notice = notice.map(|notice| notice.text).or(state.resumed);
         let highlight_changed = *self.highlighted.borrow() != state.highlight;
         self.highlighted.replace(state.highlight.clone());
@@ -2370,6 +2424,9 @@ impl Picker {
             }
             self.rows.replace(rows);
             self.marked.replace(marked);
+            if !palette {
+                self.fit_band();
+            }
         }
         let row = highlight.and_then(|index| self.results.row_at_index(index as i32));
         self.results.select_row(row.as_ref());
@@ -2529,6 +2586,63 @@ impl Picker {
         self.online_actions.set_visible(visible);
     }
 
+    /// A notice's fix, when it names a command this picker runs, and Dismiss when the engine allows it.
+    fn show_notice_controls(&self, notice: Option<&PickerNotice>) {
+        let fix = notice
+            .filter(|notice| notice.command.is_some_and(runs_from_notice))
+            .map(|notice| {
+                notice.action_label.clone().unwrap_or_else(|| {
+                    notice
+                        .command
+                        .map(|command| word(ibis_engine::keys::label_id(command)))
+                        .unwrap_or_default()
+                })
+            })
+            .filter(|label| !label.is_empty());
+        self.notice_fix.set_visible(fix.is_some());
+        if let Some(label) = fix {
+            self.notice_fix.set_label(&label);
+        }
+        let dismissible = notice.is_some_and(|notice| {
+            notice.dismissible && (notice.prompt.is_some() || matches!(notice.kind, PickerNoticeKind::OnlineResult))
+        });
+        self.notice_dismiss.set_visible(dismissible);
+        self.notice.replace(notice.cloned());
+    }
+
+    fn answer_notice(self: &Rc<Self>) {
+        let Some(notice) = self.notice.borrow().clone() else {
+            return;
+        };
+        if let Some(prompt) = notice.prompt {
+            self.enqueue(Input::Edit(PickerIntent::NoticeFeedback {
+                opening: notice.opening,
+                prompt,
+                feedback: NoticeFeedback::Answered,
+            }));
+        }
+        if let Some(command) = notice.command {
+            self.run_command(command);
+        }
+        self.search.grab_focus();
+    }
+
+    fn dismiss_notice(self: &Rc<Self>) {
+        let Some(notice) = self.notice.borrow().clone() else {
+            return;
+        };
+        if matches!(notice.kind, PickerNoticeKind::OnlineResult) {
+            self.enqueue(Input::Edit(PickerIntent::DismissOnlineResult));
+        } else if let Some(prompt) = notice.prompt {
+            self.enqueue(Input::Edit(PickerIntent::NoticeFeedback {
+                opening: notice.opening,
+                prompt,
+                feedback: NoticeFeedback::Dismissed,
+            }));
+        }
+        self.search.grab_focus();
+    }
+
     /// Run one engine command chosen from Actions, as its key would.
     fn run_command(self: &Rc<Self>, command: PickerActionId) {
         use PickerActionId::*;
@@ -2548,12 +2662,55 @@ impl Picker {
     }
 
     /// Appearance, row density and text size, as Settings saves them.
-    fn apply_look(&self, appearance: Appearance, density: Density, size: TextSize) {
+    /// Room for eight rows under two headings, whatever the results hold, so the
+    /// picker keeps one height while it is open and never ends on part of a row.
+    fn fit_band(&self) {
+        let look = (self.density.get(), self.text_size.get());
+        if self.band.get() == Some(look) || self.results.row_at_index(0).is_none() {
+            return;
+        }
+        let height = |widget: &gtk::Widget| widget.measure(gtk::Orientation::Vertical, -1).1;
+        let (mut rows, mut row, mut heading) = (0, i32::MAX, 0);
+        let mut index = 0;
+        while let Some(item) = self.results.row_at_index(index) {
+            let own = height(item.upcast_ref());
+            row = row.min(own);
+            rows += own;
+            if let Some(header) = item.header() {
+                heading = heading.max(height(&header));
+                rows += height(&header);
+            }
+            index += 1;
+        }
+        let inset = (height(self.results.upcast_ref()) - rows).max(0);
+        let band = 8 * row + 2 * heading.max(row / 2) + inset;
+        let Some(scrolled) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
+            return;
+        };
+        let scrolled = scrolled.downcast::<gtk::ScrolledWindow>().expect("results scroll");
+        self.band.set(Some(look));
+        if scrolled.min_content_height() != band {
+            scrolled.set_min_content_height(band);
+            self.fit_height();
+        }
+    }
+
+    /// Open at the band's height; a person who resizes keeps their size until the next summon.
+    fn fit_height(&self) {
+        if let Some(window) = self.search.root().and_downcast::<gtk::Window>() {
+            let width = window.default_width();
+            let height = window.measure(gtk::Orientation::Vertical, width).1;
+            window.set_default_size(width, height);
+        }
+    }
+
+    fn apply_look(self: &Rc<Self>, appearance: Appearance, density: Density, size: TextSize) {
         adw::StyleManager::default().set_color_scheme(match appearance {
             Appearance::System => adw::ColorScheme::Default,
             Appearance::Light => adw::ColorScheme::ForceLight,
             Appearance::Dark => adw::ColorScheme::ForceDark,
         });
+        self.density.set(density);
         if density == Density::Comfortable {
             self.results.add_css_class("ibis-comfortable");
         } else {
@@ -2579,10 +2736,26 @@ impl Picker {
             window.add_css_class(class);
         }
         // The window grows with its text, as the Mac's grid scales.
-        let size = ((600.0 * scale) as i32, (480.0 * scale) as i32);
-        if window.default_size() != size {
-            window.set_default_size(size.0, size.1);
+        let width = (600.0 * scale) as i32;
+        if window.default_width() != width {
+            window.set_default_size(width, -1);
         }
+        // Measure on the frame after the new look is styled.
+        let ticks = Cell::new(0);
+        window.add_tick_callback(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            #[upgrade_or]
+            glib::ControlFlow::Break,
+            move |_, _| {
+                ticks.set(ticks.get() + 1);
+                if ticks.get() < 2 {
+                    return glib::ControlFlow::Continue;
+                }
+                picker.fit_band();
+                glib::ControlFlow::Break
+            }
+        ));
     }
 
     /// Larger or smaller text, one step along the order Settings lists.
@@ -2913,7 +3086,17 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
         byline.to_owned()
     };
     let date = row_date(row);
-    let title = gtk::Label::builder().label(&row.title).wrap(true).xalign(0.0).build();
+    // Every result row keeps one height, as on the Mac: the title stays on one line.
+    let title = gtk::Label::builder()
+        .label(&row.title)
+        .wrap(palette)
+        .ellipsize(if palette {
+            pango::EllipsizeMode::None
+        } else {
+            pango::EllipsizeMode::End
+        })
+        .xalign(0.0)
+        .build();
     // The locator follows the people and venue, as on the Mac.
     let shown_byline = match note {
         Some(note) if byline.is_empty() => note.to_owned(),
@@ -2957,8 +3140,8 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
     let content = gtk::Box::builder()
         .accessible_role(gtk::AccessibleRole::Presentation)
         .orientation(gtk::Orientation::Vertical)
-        .margin_top(8)
-        .margin_bottom(8)
+        .margin_top(4)
+        .margin_bottom(4)
         .margin_start(12)
         .margin_end(12)
         .build();
@@ -3024,6 +3207,15 @@ fn citation_content(text: &str, html: Option<&str>, rtf: Option<&str>) -> gdk::C
         kinds.push(gdk::ContentProvider::for_bytes("application/rtf", &bytes));
     }
     gdk::ContentProvider::new_union(&kinds)
+}
+
+/// The notice fixes this picker runs itself.
+fn runs_from_notice(command: PickerActionId) -> bool {
+    use PickerActionId::*;
+    matches!(
+        command,
+        ChooseLibrary | LocateLibrary | Reload | ClearSearch | Format | Undo
+    )
 }
 
 /// The engine commands this picker runs from its Actions menu. Start Over,
