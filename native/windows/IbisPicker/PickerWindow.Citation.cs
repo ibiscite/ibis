@@ -54,10 +54,12 @@ public sealed partial class PickerWindow
         {
             CitationPreviewButton.Visibility = Visibility.Collapsed;
             Preview.Text = "";
+            ShowStatusLine();
             return;
         }
 
         CitationPreviewButton.Visibility = Visibility.Visible;
+        ShowStatusLine();
         AutomationProperties.SetName(CitationPreviewButton, SettingsDeclaration.Text("token", rendered.Text));
         ToolTipService.SetToolTip(CitationPreviewButton, rendered.Text);
         ShowDisplay(Preview, rendered.Display, rendered.Text, singleLine: true,

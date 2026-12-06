@@ -21,20 +21,27 @@ public sealed partial class SettingsWindow : Window
     private readonly Dictionary<SettingsPageId, (NavigationViewItem Item, StackPanel Content)> pages = [];
     private readonly Dictionary<SettingsRowId, SearchHit> rows = [];
     private readonly Func<string, Task<SettingsHit[]?>> search;
+    private readonly Func<Task<bool>> copyDiagnostics;
+    private readonly Dictionary<SettingsPageId, string> titles = [];
     private static SettingsPageId? lastPage;
     private long searchRevision;
     internal SettingsRows Rows { get; }
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile)
+        Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
+        Func<Task<bool>> copyDiagnostics)
     {
         InitializeComponent();
         this.search = search;
+        this.copyDiagnostics = copyDiagnostics;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile: openFile);
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
         AboutButton.Content = Text("about");
         BuildPages();
+        // About and the version fit only an open sidebar; folded to icons, the sidebar leaves them out.
+        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) =>
+            PaneFooterContent.Visibility = Navigation.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed);
         SystemBackdrop = new MicaBackdrop();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
         if (AppWindowTitleBar.IsCustomizationSupported())
@@ -62,10 +69,9 @@ public sealed partial class SettingsWindow : Window
         foreach (var page in SettingsDeclaration.Pages)
         {
             string title = Text(page.Title);
-            var content = new StackPanel { Padding = new Thickness(24, 12, 24, 24), Spacing = 4, MaxWidth = 1000 };
-            var heading = new TextBlock { Text = title, Style = Style("TitleTextBlockStyle"), Margin = new Thickness(0, 0, 0, 12) };
-            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level1);
-            content.Children.Add(heading);
+            // The page title stays above the scrolling rows, as Windows Settings pins it.
+            var content = new StackPanel { Padding = new Thickness(24, 0, 24, 24), Spacing = 4, MaxWidth = 1000 };
+            titles[page.Id] = title;
             foreach (var group in page.Groups)
             {
                 if (group.Title is { } groupTitle)
@@ -124,6 +130,7 @@ public sealed partial class SettingsWindow : Window
         if (args.SelectedItem is NavigationViewItem { Tag: SettingsPageId id })
         {
             lastPage = id;
+            PageTitle.Text = titles[id];
             Layout.Content = pages[id].Content;
             Layout.ChangeView(null, 0, null, disableAnimation: true);
         }
@@ -243,66 +250,40 @@ public sealed partial class SettingsWindow : Window
     private string? version;
     private string? buildCommit;
 
-    private async void ShowAbout(object sender, RoutedEventArgs args)
+    private void ShowAbout(object sender, RoutedEventArgs args) => ShowAbout();
+
+    private bool showingAbout;
+
+    internal async void ShowAbout()
     {
-        var icon = new Image
+        if (showingAbout || Navigation.XamlRoot is not { } root)
+            return;
+        showingAbout = true;
+        try
         {
-            Source = new BitmapImage(new Uri("ms-appx:///Assets/AboutIcon.png")),
-            Width = 80,
-            Height = 80,
-            HorizontalAlignment = HorizontalAlignment.Left,
-        };
-        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
-        var body = new StackPanel { Spacing = 8 };
-        body.Children.Add(icon);
-        if (version is not null)
-            body.Children.Add(new TextBlock { Text = Version.Text, TextWrapping = TextWrapping.Wrap });
-        await new ContentDialog
+            await AboutDialog.ShowAsync(root, Navigation.ActualTheme, version, buildCommit, copyDiagnostics);
+        }
+        finally
         {
-            XamlRoot = Navigation.XamlRoot,
-            RequestedTheme = Navigation.RequestedTheme,
-            Title = Text("about"),
-            CloseButtonText = Text("closeWindow"),
-            Content = body,
-        }.ShowAsync();
+            showingAbout = false;
+        }
+    }
+
+    /// <summary>About from the notification area: the window lays out first.</summary>
+    internal void ShowAboutWhenReady()
+    {
+        if (Navigation.IsLoaded)
+            ShowAbout();
+        else
+            Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(ShowAbout);
     }
 
     internal void ShowVersion(SettingsResult state)
     {
         string? shown = string.IsNullOrWhiteSpace(state.Version) ? null : state.Version;
-        // Settings rereads often; a fresh "Version copied." stays until the version changes.
-        if (shown == version && state.BuildCommit == buildCommit && Version.Text.Length > 0)
-            return;
         version = shown;
         buildCommit = state.BuildCommit;
-        Version.Text = version is null ? "" : $"Engine version {version}";
-        Version.Visibility = CopyVersionButton.Visibility = version is null ? Visibility.Collapsed : Visibility.Visible;
-        CopyVersionButton.Content = SettingsDeclaration.Text("copyVersion");
-    }
-
-    /// <summary>One line for a bug report, as the Mac's Copy Version gives.</summary>
-    private void CopyVersionClicked(object sender, RoutedEventArgs args)
-    {
-        if (version is null)
-            return;
-        bool copied;
-        try
-        {
-            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            string suffix = $"+{buildCommit}";
-            string text = version.EndsWith(suffix, StringComparison.Ordinal) ? version[..^suffix.Length] : version;
-            data.SetText(buildCommit is null ? version : $"{text} ({buildCommit})");
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-            copied = true;
-        }
-        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
-        {
-            copied = false;
-        }
-        string notice = SettingsDeclaration.Text(copied ? "versionCopied" : "versionCopyFailed");
-        CopyVersionButton.Content = notice;
-        if (Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(CopyVersionButton) is { } peer)
-            peer.RaiseNotificationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.ActionCompleted,
-                Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing.ImportantMostRecent, notice, "CopyVersion");
+        Version.Text = version is null ? "" : SettingsDeclaration.Text("aboutVersion", AboutDialog.VersionLine(version, buildCommit));
+        Version.Visibility = version is null ? Visibility.Collapsed : Visibility.Visible;
     }
 }

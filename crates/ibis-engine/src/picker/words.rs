@@ -152,6 +152,13 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("busy", "picker-native-engine-busy"),
         ("changed", "picker-native-engine-changed"),
         ("requestFailed", "picker-native-request-failed"),
+        ("aboutMission", "about-mission"),
+        ("aboutLinks", "about-links"),
+        ("aboutWebsite", "about-website"),
+        ("aboutSource", "about-source"),
+        ("aboutProblem", "about-problem"),
+        ("aboutFree", "about-free"),
+        ("whatsNew", "app-tray-whats-new"),
     ];
     const VALUE: &str = "{IBIS_VALUE}";
     let with_args = [
@@ -181,6 +188,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("shortcutCardTaken", "onboarding-card-taken", "value", VALUE),
         ("formatLibraryUsual", "picker-native-use-usual", "format", VALUE),
         ("formatForget", "picker-native-forget-format", "app", VALUE),
+        ("aboutVersion", "about-version", "version", VALUE),
     ];
     let login_item = [
         ("loginItemNeedsApproval", "general-login-needs-approval"),

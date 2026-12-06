@@ -116,6 +116,7 @@ public sealed partial class PickerWindow
     {
         string? citation = result.Completed ?? result.Preview?.Text;
         CitationPreviewButton.Visibility = citation is null ? Visibility.Collapsed : Visibility.Visible;
+        ShowStatusLine();
         Preview.Text = citation ?? "";
         if (citation is not null)
             AutomationProperties.SetName(CitationPreviewButton, citation);

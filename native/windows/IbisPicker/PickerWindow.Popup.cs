@@ -436,6 +436,18 @@ public sealed partial class PickerWindow
                         settings.ChooseLibraryWhenReady();
                 }
                 break;
+            case NotificationArea.Command.OpenLibrary:
+                OpenSource();
+                break;
+            case NotificationArea.Command.Welcome:
+                ReopenWelcome();
+                break;
+            case NotificationArea.Command.CopyDiagnostics:
+                CopyDiagnosticsFromTray();
+                break;
+            case NotificationArea.Command.About:
+                ShowAbout();
+                break;
             case NotificationArea.Command.Quit:
                 Close();
                 break;

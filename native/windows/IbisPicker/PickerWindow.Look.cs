@@ -16,9 +16,9 @@ public sealed partial class PickerWindow
     // A row's two lines, a heading's caption and the search box are the parts that grow with Windows' text size.
     private const double RowLines = 36;
     private const double HeadingLine = 16;
-    // Padding, the search box, the spacing between bands and the footer's two-line citation and status.
-    private const double Chrome = 132;
-    private const double ChromeText = 36;
+    // Padding, the search box, the spacing between bands and the footer's two-line citation.
+    private const double Chrome = 92;
+    private const double ChromeText = 56;
 
     private TextSize textSize = TextSize.Default;
     private Density density = Density.Compact;
@@ -36,6 +36,9 @@ public sealed partial class PickerWindow
     private double RowHeight(double text) => (density == Density.Compact ? 8 : 16) + RowLines * text;
 
     private static double HeadingHeight(double text) => 12 + HeadingLine * text;
+
+    /// <summary>The footer's band: two lines of the citation in its button.</summary>
+    private static double FooterHeight(double text) => 8 + 40 * text;
 
     // The chrome as laid out, once seen: everything but the results band, for this text scale.
     private (double Text, double Height)? measuredChrome;
@@ -56,7 +59,7 @@ public sealed partial class PickerWindow
             Results.Visibility != Visibility.Visible || HighlightCard.Visibility == Visibility.Visible ||
             NoticeBar.Visibility == Visibility.Visible || ReadsAs.Visibility == Visibility.Visible)
             return;
-        double band = Layout.RowDefinitions[2].ActualHeight;
+        double band = Results.ActualHeight;
         if (band <= 0)
             return;
         measuredChrome = (text, Layout.ActualHeight - band);
@@ -119,6 +122,8 @@ public sealed partial class PickerWindow
     {
         double scale = DisplayScale;
         double text = appearance.TextScaleFactor;
+        // The footer is one band tall enough for a two-line citation, whether one shows or not.
+        FooterRow.MinHeight = FooterHeight(text);
         ApplySizeLimits(scale, text);
         var before = AppWindow.Position;
         var old = AppWindow.Size;

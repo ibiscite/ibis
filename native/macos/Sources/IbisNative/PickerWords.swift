@@ -3,6 +3,13 @@ import Foundation
 
 enum PickerWord {
     case about
+    case aboutFree
+    case aboutLinks
+    case aboutMission
+    case aboutProblem
+    case aboutSource
+    case aboutVersion
+    case aboutWebsite
     case accessDrag
     case accessTitle
     case accessTurnOn
@@ -161,6 +168,7 @@ enum PickerWord {
     case useZotero
     case versionCopied
     case versionCopyFailed
+    case whatsNew
     case windowMenu
     case wrongPeer
     case zoteroLibraryHint
@@ -367,6 +375,13 @@ enum PickerWords {
     private static let words: [Language: [PickerWord: String]] = [
         .enUS: [
             .about: "About Ibis",
+            .aboutFree: "Free software under the AGPL 3.0",
+            .aboutLinks: "Links",
+            .aboutMission: "One shortcut to cite from your library in any app.",
+            .aboutProblem: "Report a Problem",
+            .aboutSource: "Source Code",
+            .aboutVersion: "Version {IBIS_VALUE}",
+            .aboutWebsite: "Website",
             .accessDrag: "Not there? Drag this icon in.",
             .accessTitle: "Allow {IBIS_VALUE} to paste",
             .accessTurnOn: "Turn on {IBIS_VALUE} in the list",
@@ -525,6 +540,7 @@ enum PickerWords {
             .useZotero: "Use Zotero",
             .versionCopied: "Version copied.",
             .versionCopyFailed: "The version could not be copied. Try again.",
+            .whatsNew: "What’s New",
             .windowMenu: "Window",
             .wrongPeer: "Ibis could not verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",

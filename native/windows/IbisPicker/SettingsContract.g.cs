@@ -550,6 +550,25 @@ internal static partial class SettingsDeclaration {
                     "picker",
                     [
                         new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.Appearance),
+                            SettingsCapability.PickerAppearance,
+                            new SettingsControl.Choice(
+                                "system",
+                                [
+                                    new SettingsOption("system", "look-system"),
+                                    new SettingsOption("light", "look-light"),
+                                    new SettingsOption("dark", "look-dark")
+                                ],
+                                SettingsChoiceStyle.Segmented
+                            ),
+                            null,
+                            "look-appearance-description",
+                            "look-appearance-description",
+                            SettingsRowId.Appearance,
+                            "look-appearance",
+                            ["settings-appearance-words"]
+                        ),
+                        new SettingsRow(
                             new SettingsBinding.Preference(SettingsPreference.Density),
                             SettingsCapability.Always,
                             new SettingsControl.Choice(
@@ -566,6 +585,25 @@ internal static partial class SettingsDeclaration {
                             SettingsRowId.Density,
                             "picker-native-density",
                             ["settings-density-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.TextSize),
+                            SettingsCapability.PickerAppearance,
+                            new SettingsControl.Choice(
+                                "default",
+                                [
+                                    new SettingsOption("smaller", "look-text-smaller"),
+                                    new SettingsOption("default", "look-default-text"),
+                                    new SettingsOption("larger", "look-larger-text")
+                                ],
+                                SettingsChoiceStyle.Segmented
+                            ),
+                            null,
+                            "look-text-size-description",
+                            "look-text-size-line",
+                            SettingsRowId.TextSize,
+                            "look-text-size",
+                            ["shortcuts-action-text-size", "settings-text-size-words"]
                         ),
                         new SettingsRow(
                             new SettingsBinding.Preference(SettingsPreference.RowAuthors),
@@ -816,6 +854,17 @@ internal static partial class SettingsDeclaration {
             ["general-rows-description"] = "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
             ["general-small-surprises-description"] = "Show a short note when you reach a milestone.",
             ["general-small-surprises-label"] = "Small surprises",
+            ["look-appearance"] = "Appearance",
+            ["look-appearance-description"] = "Follow the system, or choose Light or Dark for Ibis.",
+            ["look-dark"] = "Dark",
+            ["look-default-text"] = "Default",
+            ["look-larger-text"] = "Larger",
+            ["look-light"] = "Light",
+            ["look-system"] = "System",
+            ["look-text-size"] = "Text size",
+            ["look-text-size-description"] = "The size of the words in Ibis and in Settings, apart from the system’s own text size.",
+            ["look-text-size-line"] = "The size of words in the picker and in Settings.",
+            ["look-text-smaller"] = "Smaller",
             ["onboarding-back"] = "Back",
             ["onboarding-done"] = "Done",
             ["onboarding-next"] = "Continue",
@@ -865,6 +914,7 @@ internal static partial class SettingsDeclaration {
             ["settings-app-delivery-forget"] = "Forget",
             ["settings-app-delivery-help"] = "Choose what Enter does in each app. Forget removes the app’s saved choice.",
             ["settings-app-delivery-line"] = "Choose what Enter does in each app.",
+            ["settings-appearance-words"] = "dark mode light theme system",
             ["settings-density-words"] = "rows spacing compact comfortable list size",
             ["settings-file"] = "Settings file",
             ["settings-file-line"] = "Every setting lives in one text file you can edit.",
@@ -904,6 +954,7 @@ internal static partial class SettingsDeclaration {
             ["settings-startup"] = "Startup",
             ["settings-startup-words"] = "startup launch restart login",
             ["settings-surprises-words"] = "delight easter egg fun",
+            ["settings-text-size-words"] = "text size font bigger smaller larger zoom",
             ["settings-word"] = "Ibis pane in Word",
             ["settings-word-fields"] = "Editable citations in Word",
             ["settings-word-fields-line"] = "Enter puts in citations that update, as Zotero’s do; off pastes plain text.",
@@ -922,6 +973,7 @@ internal static partial class SettingsDeclaration {
             ["setup-samples"] = "Try Sample References",
             ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             ["setup-sources-title"] = "Where do your references live?",
+            ["shortcuts-action-text-size"] = "Make text larger or smaller",
             ["shortcuts-use-default"] = "Use Default",
             ["open"] = "Open Ibis",
             ["choose"] = "Choose Library…",
@@ -997,6 +1049,21 @@ internal static partial class SettingsDeclaration {
             ["formatForget"] = "Forget format for {IBIS_VALUE}",
             ["formatLibraryUsual"] = "Use {IBIS_VALUE} again",
             ["formatRememberFor"] = "Remember for {IBIS_VALUE}",
+            ["resetConfirm"] = "Reset all settings?",
+            ["resetConfirmLine"] = "Your preferences will return to their defaults. You can undo the reset for eight seconds.",
+            ["resetConfirmButton"] = "Reset",
+            ["cancel"] = "Cancel",
+            ["copyDiagnostics"] = "Copy Diagnostics",
+            ["diagnosticsCopied"] = "Diagnostics copied. They hold no titles, keys or file paths.",
+            ["app"] = "Ibis",
+            ["aboutMission"] = "One shortcut to cite from your library in any app.",
+            ["aboutLinks"] = "Links",
+            ["aboutWebsite"] = "Website",
+            ["aboutSource"] = "Source Code",
+            ["aboutProblem"] = "Report a Problem",
+            ["aboutFree"] = "Free software under the AGPL 3.0",
+            ["aboutVersion"] = "Version {IBIS_VALUE}",
+            ["whatsNew"] = "What’s New",
         },
     };
 }
