@@ -905,10 +905,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
         PageId::Ai => vec![group(
             "word",
             Some("settings-word-title"),
-            vec![
-                row(Preference::WordFields),
-                word_pane_row(),
-            ],
+            vec![row(Preference::WordFields), word_pane_row()],
         )],
         PageId::Citations => Vec::new(),
     }
@@ -1065,9 +1062,9 @@ impl Platform {
             Capability::Always => true,
             Capability::NativePaste | Capability::LoginItem => true,
             Capability::PastePermission => matches!(self, Self::MacOS | Self::Linux),
-            Capability::ClipboardRestore | Capability::PickerAppearance | Capability::Updates => {
-                matches!(self, Self::MacOS)
-            }
+            Capability::PickerAppearance => matches!(self, Self::MacOS | Self::Linux),
+            // GNOME lets only the focused app set the clipboard, so a hidden picker cannot put it back.
+            Capability::ClipboardRestore | Capability::Updates => matches!(self, Self::MacOS),
             Capability::SettingsFile => true,
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
         }
