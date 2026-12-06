@@ -197,7 +197,13 @@ public sealed partial class SettingsWindow : Window
     {
         Navigation.Loaded -= SizeOnOpen;
         double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
-        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(760 * scale), (int)Math.Ceiling(520 * scale)));
+        // Wide enough that a row's help sits on one line beside its control, as in Windows Settings.
+        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(980 * scale), work.Width),
+            Math.Min((int)Math.Ceiling(660 * scale), work.Height)));
+        var size = AppWindow.Size;
+        AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
+            work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
         FocusLayoutWhenNothingIs();
     }
 
