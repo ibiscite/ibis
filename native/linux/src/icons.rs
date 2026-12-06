@@ -26,7 +26,7 @@ pub fn mark(size: i32) -> gtk::Image {
 }
 
 pub fn tray_pixmaps() -> Vec<(i32, i32, Vec<u8>)> {
-    let path = format!("{THEME}/512x512/apps/{}.png", crate::application_id());
+    let path = format!("{THEME}/mark/ibis-mark-512.png");
     [16, 22, 24, 32, 48]
         .into_iter()
         .map(|size| {

@@ -10,6 +10,7 @@ The logo, app icon and other brand files for Ibis. Use the files in [`exports/`]
 | The logo where SVG is not accepted (slides, documents) | `exports/png/ibis-logo-800.png`, `exports/png/ibis-logo-on-dark-800.png` |
 | The bird alone | `exports/ibis-mark.svg`, `exports/ibis-mark-on-dark.svg` |
 | Mac app icon | `native/macos/icon.icns`, generated from the brand master |
+| Linux app icon | `exports/png/ibis-app-icon-512.png`, the same plated bird; the tray uses `native/linux/ibis-mark-symbolic.svg` |
 | One colour (print, stickers, monochrome) | `exports/ibis-mark-flat.svg`, `-black.svg`, `-white.svg` |
 | A profile picture (GitHub, social sites) | `exports/png/ibis-avatar-512.png` |
 | GitHub's link preview | `exports/png/github-social-preview.png`: repository Settings, General, Social preview, Edit, Upload |
