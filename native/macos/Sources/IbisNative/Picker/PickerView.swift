@@ -172,7 +172,7 @@ private struct SearchHeader: View {
         let label = PickerWords.text(.search)
         let placeholder = store.screen.map { $0.searchPrompt ?? "" } ?? label
         HStack(spacing: 0) {
-            SearchFieldGlyph(grid: grid)
+            SearchFieldGlyph(grid: grid, icon: store.searchIcon)
                 .contentShape(Rectangle())
                 .gesture(drag)
                 .simultaneousGesture(LongPressGesture().onEnded { _ in store.panel?.resetPosition() })
@@ -210,11 +210,14 @@ private struct SearchHeader: View {
 /// The search field's colour bird in the icon column, centred above the rows' symbols.
 struct SearchFieldGlyph: View {
     let grid: PickerGrid
+    var icon: SearchIcon = .bird
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Group {
-            if let image = PickerArt.image(scheme == .dark ? "pickerMark-dark" : "pickerMark") {
+            if icon == .magnifier {
+                Image(systemName: "magnifyingglass").font(.system(size: grid.query))
+            } else if icon == .bird, let image = PickerArt.image(scheme == .dark ? "pickerMark-dark" : "pickerMark") {
                 Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                     .frame(height: 28 * grid.s)
             }
@@ -286,7 +289,7 @@ private struct ResultsList: View {
         let view = ResultRow(row: row, highlighted: highlighted, emphasized: highlighted && store.isKey,
                          added: added, note: store.entry(row.id)?.note,
                          number: store.numbers && !store.inPalette ? layout.number(for: row.id) : nil,
-                         density: store.density, grid: grid, marksColumns: row.id == store.rows.first?.id,
+                         density: store.density, grid: grid, showItemType: store.showItemType, accentColor: store.accent.pickerColor, marksColumns: row.id == store.rows.first?.id,
                          actions: referenceActions ? RowActions(toggle: {
                                 if !added { store.reportButton(.toggle) }
                                 store.toggle(row.id)
@@ -316,7 +319,7 @@ private struct ResultsList: View {
             else { store.highlight(row.id) }
         } else if !store.practicing, event?.modifierFlags.contains(.command) == true {
             store.toggle(row.id)
-        } else if (event?.clickCount ?? 1) >= 2, row.id == store.highlight {
+        } else if store.doubleClickSends, (event?.clickCount ?? 1) >= 2, row.id == store.highlight {
             store.deliver()
             return
         } else {
@@ -357,6 +360,8 @@ struct ResultRow: View {
     let number: Int?
     let density: Density
     let grid: PickerGrid
+    var showItemType = true
+    var accentColor: Color?
     /// The first row records where its icon and title sit, so review shots can check the grid.
     var marksColumns = false
     var actions = RowActions()
@@ -364,7 +369,7 @@ struct ResultRow: View {
 
     // Each piece has its own type, so the compiler checks the row quickly.
     private var ink: Color { grid.textColor(.body, selected: emphasized) }
-    private var accent: Color { emphasized ? ink : Color.accentColor }
+    private var accent: Color { emphasized ? ink : (accentColor ?? Color.accentColor) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -392,7 +397,7 @@ struct ResultRow: View {
             Text(verbatim: "\(number)").monospacedDigit().pickerText(.key, grid, selected: emphasized)
         } else if added {
             Image(systemName: "checkmark.circle.fill").pickerSymbol(.added, grid).foregroundStyle(accent)
-        } else {
+        } else if showItemType {
             Image(systemName: row.kind.symbol).pickerSymbol(.kind, grid).foregroundStyle(grid.textColor(.quiet, selected: emphasized))
         }
     }
@@ -925,5 +930,11 @@ private extension View {
         background(GeometryReader { geometry in
             Color.clear.preference(key: AnchorFrames.self, value: recorded ? [anchor: geometry.frame(in: .global)] : [:])
         })
+    }
+}
+
+extension Accent {
+    var pickerColor: Color? {
+        self == .ibis ? Color(red: 194 / 255, green: 58 / 255, blue: 28 / 255) : nil
     }
 }

@@ -247,14 +247,16 @@ impl From<EngineError> for Refusal {
 
 /// A tool's answer, or the error an agent reads instead.
 #[allow(clippy::too_many_arguments)]
+pub(super) fn search_tool(name: Option<&str>) -> bool {
+    TOOLS.iter().any(|tool| Some(tool.name) == name)
+}
+
 pub(super) fn call(
     engine: &Engine,
-    problem: Option<&Refusal>,
-    formats: &Formats,
+    session: &super::Session,
     tool: &Tool,
     arguments: &Value,
     cancel: &Cancellation,
-    submission: Option<&ibis_engine::citations::ReservedCitation>,
     writing: Option<&Writing<'_>>,
 ) -> Value {
     let answered = match tool.answer {
@@ -265,7 +267,7 @@ pub(super) fn call(
             }
             (result.data, text)
         }),
-        _ => answer(engine, problem, formats, tool, arguments, cancel, submission, writing).map(|data| {
+        _ => answer(engine, session, tool, arguments, cancel, writing).map(|data| {
             let text = super::summary::text(tool.name, &data);
             (data, text)
         }),
@@ -310,15 +312,12 @@ pub(super) fn tool_error(
     json!({"content": [{"type": "text", "text": text}], "structuredContent": {"error":problem}, "isError": true})
 }
 
-#[allow(clippy::too_many_arguments)]
 fn answer(
     engine: &Engine,
-    problem: Option<&Refusal>,
-    formats: &Formats,
+    session: &super::Session,
     tool: &Tool,
     arguments: &Value,
     cancel: &Cancellation,
-    submission: Option<&ibis_engine::citations::ReservedCitation>,
     writing: Option<&Writing<'_>>,
 ) -> Result<Value, Refusal> {
     cancel.check()?;
@@ -327,7 +326,7 @@ fn answer(
         .ok_or_else(|| Refusal::bad(ToolProblem::Arguments, &[]))?;
     known(arguments, &(tool.input)(), tool.name)?;
     if (tool.reads_library)(arguments) {
-        if let Some(problem) = problem {
+        if let Some(problem) = &session.library_problem {
             return Err(problem.clone());
         }
         if engine.libraries()?.libraries.is_empty() {
@@ -335,8 +334,14 @@ fn answer(
         }
     }
     let data = match tool.answer {
-        _ if tool.name == "cite" => cite_submitted(engine, formats, arguments, cancel, submission)?,
-        Answer::Reads(answer) => answer(engine, formats, arguments, cancel)?,
+        _ if tool.name == "cite" => cite_submitted(
+            engine,
+            &session.formats,
+            arguments,
+            cancel,
+            session.submission.as_deref(),
+        )?,
+        Answer::Reads(answer) => answer(engine, &session.formats, arguments, cancel)?,
         Answer::Online(_) => return Err(EngineError::new(ErrorCode::Internal).into()),
         Answer::Proposes(answer) | Answer::Lists(answer) => {
             let writing = writing.ok_or_else(|| Refusal::bad(ToolProblem::Writes, &[]))?;

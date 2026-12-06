@@ -6,6 +6,10 @@ extension SettingsPane {
     /// The panes in the declaration's order; a pane appears once the engine declares it.
     static var allCases: [Self] { SettingsDeclaration.pages.map(\.id) }
 
+    var parent: Self? { page.parent }
+
+    var root: Self { parent?.root ?? self }
+
     var page: SettingsPage { SettingsDeclaration.pages.first { $0.id == self }! }
 
     var title: String { SettingsDeclaration.text(page.title) }
@@ -29,7 +33,7 @@ struct SettingsCapabilities: Equatable {
     func supports(_ row: SettingsRow) -> Bool {
         switch row.capability.rawValue {
         case "always", "native-paste", "per-app-paste", "paste-permission", "clipboard-restore", "login-item",
-             "picker-appearance", "preview-panel", "shortcut-card", "settings-file", "word-pane": true
+             "picker-appearance", "screen-reading", "preview-panel", "shortcut-card", "settings-file", "word-pane": true
         case "updates": updates
         default: false
         }

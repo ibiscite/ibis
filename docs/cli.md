@@ -476,13 +476,14 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 **`ibis agents`**: Connect Ibis to the AI apps on this computer, show them, or disconnect them
 
-**`ibis agents setup`**: Add Ibis's read-only MCP server to each AI app found here, after showing what it writes where
+**`ibis agents setup`**: Add Ibis's MCP server to each AI app found here, after showing what it writes where
 
 | Option | Does |
 | --- | --- |
 | `--client APP` | Only this app; repeat for several |
 | `--dry-run` | Show what would change and change nothing |
 | `--yes` | Do it without asking; needed when no one can answer, such as in a script |
+| `--allow-writes` | Allow the assistant to propose library changes for your approval |
 | `--replace` | Replace a different ibis entry without asking |
 
 **`ibis agents status`**: Show which AI apps have Ibis connected
@@ -500,6 +501,21 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--yes` | Do it without asking; needed when no one can answer, such as in a script |
 
 **`ibis settings`**: Back up the Ibis app's settings, or restore them on this or another computer
+
+**`ibis settings get`**: Read a setting by its settings-file key
+
+| Option | Does |
+| --- | --- |
+| `KEY` |  |
+| `--nightly` | Use Ibis Nightly's settings instead of the stable app's |
+
+**`ibis settings set`**: Set a preference by its settings-file key
+
+| Option | Does |
+| --- | --- |
+| `KEY` |  |
+| `VALUE` | A value such as true, compact or null |
+| `--nightly` | Use Ibis Nightly's settings instead of the stable app's |
 
 **`ibis settings export`**: Write a backup of the app's settings, without paste approvals or window places
 

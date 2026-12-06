@@ -781,10 +781,7 @@ fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connect
             })?;
         let input = loop {
             match decode(protocol::read_response_frame(&mut reader)) {
-                Ok(Some(Intent::StartMcp {
-                    allow_writes,
-                    library_problem,
-                })) => break Ok(Some((allow_writes, library_problem))),
+                Ok(Some(Intent::StartMcp(options))) => break Ok(Some(options)),
                 Ok(Some(request)) => {
                     if requests.try_send(request).is_err() {
                         break Err(io::ErrorKind::InvalidData.into());
@@ -801,15 +798,9 @@ fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connect
         working.join().map_err(|_| io::ErrorKind::BrokenPipe)??;
         input
     })?;
-    if let Some((allow_writes, library_problem)) = switch {
+    if let Some(options) = switch {
         connections.mcp_sessions.fetch_add(1, Ordering::Relaxed);
-        mcp::serve(
-            engine,
-            Framed { reader, writer },
-            allow_writes,
-            library_problem,
-            &connections.draining,
-        )?;
+        mcp::serve(engine, Framed { reader, writer }, options, &connections.draining)?;
     }
     Ok(())
 }

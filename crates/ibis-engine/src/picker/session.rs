@@ -57,6 +57,7 @@ pub struct PickerSession {
     scope: Option<PickerFormatScope>,
     held: Option<String>,
     query: String,
+    last_search: String,
     palette_source_query: String,
     palette_rows: Vec<ItemRef>,
     palette_highlight: Option<ItemRef>,
@@ -140,6 +141,7 @@ impl PickerSession {
         let notice_opening = std::mem::take(&mut self.notice_opening);
         let notice_generation = self.notice_generation;
         let ready = opening.ready();
+        let last_search = std::mem::take(&mut self.last_search);
         *self = Self {
             language,
             opened_for_editor: opening.editor_form.is_some(),
@@ -148,6 +150,7 @@ impl PickerSession {
             recent,
             scope: Some(scope),
             query,
+            last_search,
             highlight,
             chosen,
             resumed,
@@ -167,7 +170,17 @@ impl PickerSession {
     /// What settings choose for this picker. Rows already found take other
     /// details at once; the preview and its ticket stay as they are.
     pub fn set_choices(&mut self, engine: &Engine, choices: PickerChoices) {
-        let rows_changed = self.choices.details != choices.details;
+        let rows_changed =
+            self.choices.details != choices.details || self.choices.commands_in_search != choices.commands_in_search;
+        if self.choices.citation_locale != choices.citation_locale {
+            self.forget_preview();
+            engine.citations().invalidate(SessionId::PICKER);
+            self.format_previews.clear();
+            self.peeks = peek::Peeks::default();
+        }
+        if !choices.remember_search {
+            self.last_search.clear();
+        }
         self.choices = choices;
         if rows_changed && self.found.is_some() {
             // A failed search keeps the old rows until the next one.
@@ -201,6 +214,17 @@ impl PickerSession {
             self.opening.target_app.as_ref(),
             self.captured_name(),
         )
+    }
+
+    fn palette_input(&self) -> Option<&str> {
+        self.choices
+            .commands_in_search
+            .then(|| palette_input(&self.query))
+            .flatten()
+    }
+
+    pub(super) fn last_search(&self) -> Option<&str> {
+        (!self.last_search.trim().is_empty()).then_some(&self.last_search)
     }
 
     pub(super) fn choices(&self) -> &PickerChoices {
@@ -502,8 +526,11 @@ impl PickerSession {
                 self.notice_tip = None;
                 self.remark = None;
                 let previous = std::mem::replace(&mut self.query, query);
-                if palette_input(&self.query).is_none() {
+                if self.palette_input().is_none() {
                     self.online.dismiss();
+                    if self.choices.remember_search && self.opening.ready() && !self.is_editor() {
+                        self.last_search.clone_from(&self.query);
+                    }
                 } else if palette_input(&previous).is_none() {
                     self.palette_source_query = previous;
                 }
@@ -517,7 +544,7 @@ impl PickerSession {
                 }
             }
             Highlight { item } => {
-                if palette_input(&self.query).is_some() {
+                if self.palette_input().is_some() {
                     if self.palette_rows.contains(&item) {
                         self.palette_highlight = Some(item);
                     }
@@ -527,7 +554,7 @@ impl PickerSession {
                 }
             }
             Move { step } => {
-                if palette_input(&self.query).is_some() {
+                if self.palette_input().is_some() {
                     self.palette_highlight = moved(&self.palette_rows, self.palette_highlight.as_ref(), step);
                 } else {
                     let rows: Vec<_> = self.rows().map(|row| row.id.clone()).collect();
@@ -537,9 +564,9 @@ impl PickerSession {
                     }
                 }
             }
-            Add if palette_input(&self.query).is_none() => self.add_pending(engine, true)?,
+            Add if self.palette_input().is_none() => self.add_pending(engine, true)?,
             Add => {}
-            RunPalette { item } if palette_input(&self.query).is_some() => {
+            RunPalette { item } if self.palette_input().is_some() => {
                 return self.run_palette(engine, item.as_ref());
             }
             RunPalette { .. } => {}
@@ -633,6 +660,7 @@ impl PickerSession {
             }
             ClearSearch => {
                 self.query.clear();
+                self.last_search.clear();
                 self.palette_feedback = None;
                 self.online.dismiss();
                 self.search(engine)?;
@@ -640,6 +668,7 @@ impl PickerSession {
             Dismiss => self.dismiss_at(SystemTime::now()),
             StartOver => {
                 self.delivered();
+                self.last_search.clear();
                 self.palette_feedback = None;
                 self.online.dismiss();
                 self.search(engine)?;
@@ -668,7 +697,7 @@ impl PickerSession {
     fn search(&mut self, engine: &Engine) -> Result<(), EngineError> {
         self.problem = None;
         self.screen_problem = None;
-        if palette_input(&self.query).is_some() {
+        if self.palette_input().is_some() {
             return Ok(());
         }
         self.palette_rows.clear();
@@ -985,6 +1014,7 @@ impl PickerSession {
                 &id,
                 self.keep_order && entries.len() > 1,
             );
+            draft.output_locale.clone_from(&self.choices.citation_locale);
             for item in &mut draft.items {
                 item.form = item.form.filter(|form| output.forms.contains(form));
             }
@@ -1045,7 +1075,16 @@ impl PickerSession {
                     .as_ref()
                     .is_some_and(|(drawn, id, order, _)| drawn == &entries && id == format && *order == keep_order);
                 if !unchanged {
-                    let result = preview(engine, &entries, format, keep_order, self.opening.editor_form, language);
+                    let mut draft = super::citation_draft(
+                        entries.iter().map(|entry| (&entry.row, &entry.details)),
+                        format,
+                        keep_order,
+                    );
+                    if let Some(form) = self.opening.editor_form {
+                        draft.form = form;
+                    }
+                    draft.output_locale.clone_from(&self.choices.citation_locale);
+                    let result = preview(engine, &entries, draft, language);
                     self.rendered = Some((entries.clone(), format.clone(), keep_order, result));
                 }
                 self.rendered.as_ref().map(|(_, _, _, result)| result.clone())
@@ -1092,7 +1131,11 @@ impl PickerSession {
                 && !preview.content_hash.is_empty()
                 && !preview.text.is_empty()
         });
-        let input = palette_input(&self.query);
+        let input = self
+            .choices
+            .commands_in_search
+            .then(|| palette_input(&self.query))
+            .flatten();
         let shares = self.shares_references();
         let delivery_plan = if self.is_editor() {
             super::delivery::editor_plan(language)

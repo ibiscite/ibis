@@ -6,8 +6,10 @@
 use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{
-    SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest, SettingsFile,
-    SettingsFileRequest, SettingsReadRequest, SettingsResult,
+    SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest, SettingsBackupResult,
+    SettingsCatalogueRequest, SettingsCatalogueResult, SettingsChangeRequest, SettingsFile, SettingsFileRequest,
+    SettingsLicencesRequest, SettingsLicencesResult, SettingsReadRequest, SettingsResult, WelcomeLookupRequest,
+    WelcomeLookupResult,
 };
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
@@ -105,7 +107,13 @@ fn cover_every_method(fixtures: &[(&str, Vec<Turn>)]) {
         .map(|turn| turn.method.as_str())
         .collect();
     for method in schemas().keys() {
-        assert!(replied.contains(method.as_str()), "{method} has no captured reply");
+        // The capture runs offline. Welcome lookup exercises the no-consent refusal.
+        let covered = if method == "welcome/lookup" {
+            turns().any(|turn| turn.method == *method && turn.reply.get("error").is_some())
+        } else {
+            replied.contains(method.as_str())
+        };
+        assert!(covered, "{method} has no captured reply");
     }
     // A refusal in each family: the picker session, its practice and settings.
     for family in ["picker/deliver", "picker/practice", "settings/"] {
@@ -169,6 +177,12 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::SettingsAiChange => decode::<SettingsAiChangeRequest, SettingsAiResult>(turn),
                 ShellMethod::SettingsSearch => decode::<SearchRequest, SearchResult>(turn),
                 ShellMethod::SettingsFile => decode::<SettingsFileRequest, SettingsFile>(turn),
+                ShellMethod::SettingsCatalogue => decode::<SettingsCatalogueRequest, SettingsCatalogueResult>(turn),
+                ShellMethod::SettingsLicences => decode::<SettingsLicencesRequest, SettingsLicencesResult>(turn),
+                ShellMethod::SettingsImport | ShellMethod::SettingsExport => {
+                    decode::<SettingsBackupRequest, SettingsBackupResult>(turn)
+                }
+                ShellMethod::WelcomeLookup => decode::<WelcomeLookupRequest, WelcomeLookupResult>(turn),
                 ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
             };
             // Every field survives decoding: the engine type writes the same bytes back.

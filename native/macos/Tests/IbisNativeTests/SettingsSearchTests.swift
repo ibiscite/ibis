@@ -8,11 +8,11 @@ final class SettingsSearchTests: XCTestCase {
         try fixture.identifyDaemon()
         let model = SettingsModel(engine: fixture.client(), defaults: TestDefaults()) { _ in }
         model.query = "paste"
-        model.query = SettingsDeclaration.text(SettingsDeclaration.density.label)
+        model.query = try XCTUnwrap(SettingsDeclaration.density.settingsKey)
         try await eventually { !model.searching }
         XCTAssertEqual(model.matches.first?.id, SettingsDeclaration.density.id)
         model.revealHighlighted()
-        XCTAssertEqual(model.pane, .appearance)
+        XCTAssertEqual(model.pane, .picker)
         XCTAssertEqual(model.revealed?.row, SettingsDeclaration.density.id)
         XCTAssertEqual(model.query, "")
     }

@@ -66,11 +66,12 @@ public sealed partial class SettingsWindow : Window
 
     private void BuildPages()
     {
+        Rows.Navigate = ShowPage;
         foreach (var page in SettingsDeclaration.Pages)
         {
             string title = Text(page.Title);
             // The page title stays above the scrolling rows, as Windows Settings pins it.
-            var content = new StackPanel { Padding = new Thickness(24, 0, 24, 24), Spacing = 4, MaxWidth = 1000 };
+            var content = new StackPanel { Padding = new Thickness(24, 0, 24, 24), Spacing = 4, MaxWidth = 600 };
             titles[page.Id] = title;
             foreach (var group in page.Groups)
             {
@@ -118,7 +119,10 @@ public sealed partial class SettingsWindow : Window
                 Tag = page.Id,
                 Icon = new SymbolIcon(Enum.TryParse<Symbol>(page.Symbol, out var symbol) ? symbol : Symbol.Setting),
             };
-            Navigation.MenuItems.Add(item);
+            if (page.Id == SettingsPageId.About)
+                Navigation.FooterMenuItems.Add(item);
+            else if (page.Parent is null)
+                Navigation.MenuItems.Add(item);
             pages[page.Id] = (item, content);
         }
         Navigation.SelectedItem = lastPage is { } id && pages.TryGetValue(id, out var pageToShow)
@@ -138,8 +142,14 @@ public sealed partial class SettingsWindow : Window
 
     private void ShowPage(SettingsPageId id)
     {
-        if (pages.TryGetValue(id, out var page))
-            Navigation.SelectedItem = page.Item;
+        if (!pages.TryGetValue(id, out var page))
+            return;
+        var parent = SettingsDeclaration.Pages.First(p => p.Id == id).Parent;
+        Navigation.SelectedItem = parent is null ? page.Item : pages[parent.Value].Item;
+        lastPage = parent ?? id;
+        PageTitle.Text = titles[id];
+        Layout.Content = page.Content;
+        Layout.ChangeView(null, 0, null, disableAnimation: true);
     }
 
     /// <summary>The engine ranks the rows a search finds, the same way on every system.</summary>

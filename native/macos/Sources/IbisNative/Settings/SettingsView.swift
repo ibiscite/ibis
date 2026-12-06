@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The sidebar of panes with search, and the chosen pane beside it.
 struct SettingsRoot: View {
@@ -8,18 +10,23 @@ struct SettingsRoot: View {
     let libraries: LibrarySources
     let fixLibrary: (PickerFix) -> Void
     @FocusState private var searchFocus: Bool
+    @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             sidebar
-                .modifier(SettingsScale(size: model.saved?.preferences.textSize ?? .default))
+                .font(settingsFont)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
             VStack(spacing: 0) {
-                SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
+                if let destination = model.destination {
+                    SettingsDetailView(destination: destination, model: model, shortcuts: shortcuts,
+                                       loginItem: loginItem, libraries: libraries, fixLibrary: fixLibrary)
+                } else {
+                    SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
                                  libraries: libraries, fixLibrary: fixLibrary)
                     .id(model.pane)
-                    .modifier(SettingsScale(size: model.saved?.preferences.textSize ?? .default))
+                }
                 if let undo = model.resetUndo {
                     Divider()
                     HStack {
@@ -32,25 +39,72 @@ struct SettingsRoot: View {
                     .accessibilityElement(children: .contain)
                 }
             }
+            .font(settingsFont)
+            .toolbar {
+                if model.destination != nil || model.pane.parent != nil {
+                    ToolbarItem(placement: .navigation) {
+                        Button {
+                            if model.destination != nil {
+                                model.destination = nil
+                            } else if let parent = model.pane.parent {
+                                model.choose(parent)
+                            }
+                        } label: {
+                            let back = model.destination == nil ? model.pane.parent?.title : model.pane.title
+                            Label(back ?? model.pane.title, systemImage: "chevron.backward")
+                        }
+                        .keyboardShortcut("[", modifiers: .command)
+                    }
+                }
+            }
+        }
+        .background {
+            GeometryReader { geometry in
+                Color.clear.onChange(of: geometry.size.width, initial: true) { old, width in
+                    if width < 680 { columns = .detailOnly }
+                    else if old < 680 { columns = .all }
+                }
+            }
+        }
+        .sheet(item: $model.inspector) { inspector in
+            SettingsInspectorView(inspector: inspector, model: model)
         }
         .searchable(text: $model.query, placement: .sidebar, prompt: Text(PickerWords.text(.settingsSearch)))
         .searchFocused($searchFocus)
         .onSubmit(of: .search) { model.revealHighlighted() }
         .onChange(of: model.searchFocused) {
             guard model.searchFocused else { return }
+            columns = .all
             searchFocus = true
             model.searchFocused = false
         }
         .navigationTitle(model.pane.title)
     }
 
+    private var settingsFont: Font {
+        switch model.saved?.preferences.textSize ?? .default {
+        case .smaller: .callout
+        case .default: .body
+        case .larger: .title3
+        }
+    }
+
     @ViewBuilder private var sidebar: some View {
         if model.query.allSatisfy(\.isWhitespace) {
-            List(selection: Binding<SettingsPane?>(get: { model.pane }, set: { if let pane = $0 { model.choose(pane) } })) {
-                ForEach(SettingsPane.allCases.filter { pane in pane.page.groups.contains { $0.rows.contains(where: model.capabilities.supports) } },
-                        id: \.self) { pane in
-                    Label(pane.title, systemImage: pane.symbol).tag(pane)
+            VStack(spacing: 0) {
+                List(selection: Binding<SettingsPane?>(get: { model.pane.root }, set: { if let pane = $0 { model.choose(pane) } })) {
+                    ForEach(SettingsPane.allCases.filter { $0.parent == nil && $0 != .about }, id: \.self) { pane in
+                        Label(pane.title, systemImage: pane.symbol).tag(pane)
+                    }
                 }
+                Divider()
+                Button { model.choose(.about) } label: {
+                    Label(SettingsPane.about.title, systemImage: SettingsPane.about.symbol)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.borderless)
+                .padding(12)
+                .accessibilityAddTraits(model.pane == .about ? .isSelected : [])
             }
         } else {
             let matches = model.matches
@@ -88,30 +142,6 @@ struct SettingsRoot: View {
     }
 }
 
-/// Text Size scales a column's words, controls and spacing together, laid out in the space
-/// that stays visible after scaling. The Mac's own text size is separate.
-private struct SettingsScale: ViewModifier {
-    let size: TextSize
-
-    func body(content: Content) -> some View {
-        let scale: CGFloat = switch size {
-        case .smaller: 0.85
-        case .default: 1
-        case .larger: 1.25
-        }
-        if scale == 1 {
-            content
-        } else {
-            GeometryReader { viewport in
-                content
-                    .frame(width: viewport.size.width / scale, height: viewport.size.height / scale)
-                    .scaleEffect(scale, anchor: .topLeading)
-            }
-            .clipped()
-        }
-    }
-}
-
 /// One pane: a grouped form with a section per declared group.
 private struct SettingsPaneView: View {
     let pane: SettingsPane
@@ -121,6 +151,19 @@ private struct SettingsPaneView: View {
     @ObservedObject var libraries: LibrarySources
     let fixLibrary: (PickerFix) -> Void
     @State private var flashed: SettingsRowId?
+    @State private var confirmingPageReset = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var pageChanged: Bool {
+        let changed = model.saved?.changedRows ?? []
+        return pane.page.groups.contains { group in
+            group.rows.contains { row in
+                if row.binding == .native(key: .loginItem) { return loginItem.status.isOn }
+                if row.binding == .native(key: .automaticUpdates) { return model.updates?.automatic == false }
+                return changed.contains(row.id)
+            }
+        }
+    }
     @FocusState private var focused: SettingsRowId?
 
     /// Until the engine answers, only rows macOS itself knows can be shown.
@@ -143,6 +186,7 @@ private struct SettingsPaneView: View {
         ScrollViewReader { scroll in
             Form {
                 let saved = model.saved
+                if let notice = model.notice { Text(notice).foregroundStyle(NativeInk.quietText) }
                 if let problem = model.problem {
                     Section {
                         LabeledContent {
@@ -163,6 +207,7 @@ private struct SettingsPaneView: View {
                                                 libraries: libraries, fixLibrary: fixLibrary)
                                     .id(row.id)
                                     .focused($focused, equals: row.id)
+                                    .frame(minHeight: 48)
                                     .listRowBackground(row.id == flashed ? Color.accentColor.opacity(0.15) : nil)
                             }
                         } header: {
@@ -176,22 +221,32 @@ private struct SettingsPaneView: View {
                         }
                     }
                 }
-                if let saved, pane == .appearance {
+                if let saved, pane == .picker {
+                    Section { AppearancePreview(preferences: saved.preferences) }
+                }
+                if pageChanged {
                     Section {
-                        AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density)
+                        Button(SettingsDeclaration.text(pane.page.reset)) { confirmingPageReset = true }
+                            .disabled(model.busy || shortcuts.saving)
                     }
                 }
             }
             .formStyle(.grouped)
+            .alert(SettingsDeclaration.text("settings-reset-page-confirm"), isPresented: $confirmingPageReset) {
+                Button(SettingsDeclaration.text("settings-cancel"), role: .cancel) {}
+                Button(SettingsDeclaration.text(pane.page.reset), role: .destructive) {
+                    model.resetPage(pane, shortcuts: shortcuts, login: loginItem)
+                }
+            }
             // Waits for the row to exist, so a jump made while Settings still loads lands too.
             .task(id: revealable) {
                 guard let target = revealable else { return }
                 await Task.yield()
-                withAnimation { scroll.scrollTo(target.row, anchor: .center) }
+                withAnimation(reduceMotion ? nil : .default) { scroll.scrollTo(target.row, anchor: .center) }
                 flashed = target.row
                 focused = target.row
                 try? await Task.sleep(for: .seconds(2))
-                withAnimation { flashed = nil }
+                withAnimation(reduceMotion ? nil : .default) { flashed = nil }
                 if !Task.isCancelled, model.revealed == target { model.revealed = nil }
             }
         }
@@ -215,7 +270,14 @@ struct SettingsRowView: View {
 
     private var title: String { SettingsDeclaration.text(row.label) }
     private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
-    private var help: String { SettingsDeclaration.text(row.help) }
+    private var help: String {
+        [SettingsDeclaration.text(row.help), row.settingsKey].compactMap { $0 }.joined(separator: "\n")
+    }
+    private var changed: Bool {
+        if row.binding == .native(key: .loginItem) { return loginItem.status.isOn }
+        if row.binding == .native(key: .automaticUpdates) { return model.updates?.automatic == false }
+        return model.saved?.changedRows.contains(row.id) == true
+    }
     private var locked: Bool { model.busy || shortcuts.saving || libraries.isReplacing }
     /// The declaration dims a row until the switch it depends on is on.
     private var dependencyOff: Bool {
@@ -229,6 +291,18 @@ struct SettingsRowView: View {
         content
             .disabled(locked || dependencyOff)
             .help(help)
+            .overlay(alignment: .leading) {
+                if changed {
+                    Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+                        .offset(x: -9)
+                        .accessibilityLabel(SettingsDeclaration.text(model.pane.page.changedMarker))
+                }
+            }
+            .contextMenu {
+                if let key = row.settingsKey {
+                    Button(SettingsDeclaration.text("settings-copy-key")) { copy(key) }
+                }
+            }
             .accessibilityIdentifier("ibis.settings.\(row.id.rawValue)")
     }
 
@@ -274,24 +348,22 @@ struct SettingsRowView: View {
                 EditorEndpointDetail(endpoint: endpoint)
             }
         case .aiApps:
-            SettingsAiPane(title: title, helpLine: helpLine, model: model.aiApps)
+            SettingsAiPane(title: title, helpLine: helpLine, model: model.aiApps) { model.destination = .assistant($0) }
         case let .appDeliveries(copyOnly, empty, forget, paste):
             SettingsAppDeliveries(model: model, title: title, helpLine: helpLine, copyOnly: copyOnly,
                                   empty: empty, forget: forget, paste: paste)
         case let .status(states):
-            if let state = statusState(states) {
+            if row.binding == .native(key: .aiPermission) {
+                SettingsAiPermissions(model: model.aiApps) { app in
+                    model.choose(.ai)
+                    model.destination = .assistant(app)
+                } open: { model.choose(.ai) }
+            } else if let state = statusState(states) {
                 status(state).onAppear { if row.binding == .native(key: .wordPane) { word.refresh() } }
             }
         case let .action(button):
             if case let .action(key) = row.binding {
-                LabeledContent {
-                    Button(SettingsDeclaration.text(button)) { perform(key) }
-                } label: {
-                    Text(title).foregroundStyle(NativeInk.labelText)
-                    // The file's row says which settings Ibis leaves alone, or why it cannot read it.
-                    let line = key == .openSettingsFile ? model.file?.note ?? helpLine : helpLine
-                    if !line.isEmpty { Text(line).foregroundStyle(NativeInk.quietText) }
-                }
+                actionRow(key, button: button)
                 .alert(PickerWords.text(.resetConfirm), isPresented: $confirmingReset) {
                     Button(PickerWords.text(.cancel), role: .cancel) {}
                     Button(PickerWords.text(.resetConfirmButton), role: .destructive) { model.resetAll() }
@@ -302,6 +374,46 @@ struct SettingsRowView: View {
         case .text:
             // No Mac row declares free text yet; it draws once one does.
             EmptyView()
+        }
+    }
+
+    @ViewBuilder private func actionRow(_ key: SettingsAction, button: String) -> some View {
+        if key == .openAboutLinks {
+            ForEach(model.saved?.aboutLinks ?? [], id: \.url) { link in
+                if let destination = URL(string: link.url) { Link(link.label, destination: destination) }
+            }
+        } else if key == .editAppFormats {
+            SettingsAppFormats(model: model, title: title)
+        } else {
+            LabeledContent {
+                Button(SettingsDeclaration.text(key == .pauseAi && model.saved?.pauseAi == true ? "settings-resume-ai" : button)) {
+                    perform(key)
+                }
+            } label: {
+                if key == .copyVersion {
+                    if let icon = NSApp.applicationIconImage {
+                        Image(nsImage: icon).resizable().scaledToFit().frame(width: 64, height: 64)
+                            .accessibilityHidden(true)
+                    }
+                    Text(title).font(.title2)
+                    Text(SettingsDeclaration.text("settings-about-creator"))
+                    Text(helpLine)
+                    if let version = model.saved?.versionLabel {
+                        Text(version).foregroundStyle(NativeInk.quietText).textSelection(.enabled)
+                    }
+                } else {
+                    Text(title).foregroundStyle(NativeInk.labelText)
+                    let line = switch row.id {
+                    case .updateChannel: model.saved?.buildChannel ?? helpLine
+                    case .defaultFormat: model.saved?.defaultFormat ?? helpLine
+                    case .citationLocale: model.saved?.citationLocale ?? helpLine
+                    case .zoteroProfile: model.saved?.zoteroProfile ?? helpLine
+                    case .settingsFile: model.file?.note ?? helpLine
+                    default: helpLine
+                    }
+                    if !line.isEmpty { Text(line).foregroundStyle(NativeInk.quietText) }
+                }
+            }
         }
     }
 
@@ -383,23 +495,15 @@ struct SettingsRowView: View {
         }
     }
 
-    /// The saved library with the engine's status line and its one fix, or a way to replace it.
     private var library: some View {
-        let fix = libraries.saved?.fix
-        let title = fix?.label ?? PickerWords.text(libraries.saved == nil ? .choose : .settingsReplaceLibrary)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 12) {
-                SettingsLibrarySources(libraries: libraries)
-                Button(title) { fixLibrary(fix?.id ?? .chooseLibrary) }.fixedSize()
+        LabeledContent {
+            if libraries.saved != nil {
+                Button(SettingsDeclaration.text("settings-connection-open")) { model.destination = .library }
+            } else {
+                Button(PickerWords.text(.choose)) { fixLibrary(.chooseLibrary) }
             }
-            if let message = libraries.replacementMessage {
-                Text(verbatim: message)
-                    .font(.callout)
-                    .foregroundStyle(NativeInk.quietText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityHidden(true)
-            }
-            if libraries.isReplacing { ProgressView().controlSize(.small) }
+        } label: {
+            SettingsLibrarySources(libraries: libraries)
         }
     }
 
@@ -409,13 +513,30 @@ struct SettingsRowView: View {
         case .native(.pasteAccess):
             model.saved?.preferences.paste != true ? "copying" : model.pasteGranted ? "allowed" : "needed"
         case .native(.wordPane): word.state
+        case .native(.screenReading): model.screenGranted ? "allowed" : "needed"
+        case .native(.onlinePermission): model.saved?.preferences.onlineActions == true ? "allowed" : "needed"
+        case .native(.editorPermission):
+            model.saved?.editorEndpoint.on != true ? "needed" : model.saved?.editorEndpoint.address == nil ? "unavailable" : "allowed"
+        case .native(.aiPermission): "unknown"
         default: nil
         }
         return states.first { $0.id == id }
     }
 
-    private func status(_ state: SettingsStatusState) -> some View {
-        SettingsStatusLine(title: title, state: state, perform: perform)
+    @ViewBuilder private func status(_ state: SettingsStatusState) -> some View {
+        if model.pane == .permissions, row.binding == .native(key: .pasteAccess) {
+            LabeledContent {
+                Button(SettingsDeclaration.text("settings-permission-citing")) {
+                    model.choose(.citing)
+                    model.revealed = SettingsReveal(row: .pasteAccess)
+                }
+            } label: {
+                Text(title)
+                Text(SettingsDeclaration.text(state.text)).foregroundStyle(NativeInk.quietText)
+            }
+        } else {
+            SettingsStatusLine(title: title, state: state, perform: perform)
+        }
     }
 
     private func perform(_ action: SettingsAction) {
@@ -429,8 +550,62 @@ struct SettingsRowView: View {
         case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
         case .setUpWord: word.setUp()
         case .removeWord: word.remove()
+        case .reloadLibrary: fixLibrary(.reloadLibrary)
+        case .openPage: if let target = row.target { model.choose(target) }
+        case .openIntegrations: model.choose(row.target ?? .ai)
+        case .openOnline: model.choose(.online)
+        case .openShortcuts: model.choose(.shortcuts)
+        case .openCiting: model.choose(.citing)
+        case .showScreenAccess:
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                NSWorkspace.shared.open(url)
+            }
+        case .pauseAi: model.apply(.pauseAi(paused: model.saved?.pauseAi != true))
+        case .clearHistory: model.apply(.clearHistory)
+        case .resetPickerKeys: model.apply(.resetPickerKeys)
+        case .chooseDefaultFormat: model.inspector = .catalogue(.formats)
+        case .chooseCitationLocale: model.inspector = .catalogue(.locales)
+        case .chooseZoteroProfile: model.inspector = .catalogue(.zoteroProfiles)
+        case .managePinnedStyles: model.inspector = .catalogue(.styles)
+        case .manageCustomStyles:
+            if let path = model.saved?.file.path {
+                let folder = URL(fileURLWithPath: path).deletingLastPathComponent().appending(path: "styles")
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                NSWorkspace.shared.open(folder)
+            }
+        case .editAppFormats, .openAboutLinks: break
+        case .copyDiagnostics:
+            model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
+        case .copyVersion: if let version = model.saved?.versionLabel { copy(version) }
+        case .viewLicence: model.inspector = .licences(project: true)
+        case .openSourceLicences: model.inspector = .licences(project: false)
+        case .importSettings: model.inspector = .importBackup
+        case .exportSettings: chooseBackup()
+        case .installCli:
+            guard let window = NSApp.keyWindow else { return }
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.beginSheetModal(for: window) { response in
+                if response == .OK, let url = panel.url { model.installCLI(in: url) }
+            }
+        case .setUpLogin: loginItem.setEnabled(true)
         }
     }
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private func chooseBackup() {
+        guard let window = NSApp.keyWindow else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.beginSheetModal(for: window) { response in
+            if response == .OK, let url = panel.url { model.backup(url, importing: false) }
+        }
+    }
+
 }
 
 /// A status in the engine's words, with its one action while one is due.

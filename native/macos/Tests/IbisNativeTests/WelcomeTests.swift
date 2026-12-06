@@ -4,18 +4,9 @@ import XCTest
 @testable import IbisNative
 
 final class WelcomeTests: XCTestCase {
-    @MainActor
-    func testStepsFollowTheEngineAndKeepTheirOrder() {
-        let progress = WelcomeProgress(capabilities: SettingsCapabilities(updates: false))
-        XCTAssertEqual(progress.steps.map(\.id), [.library, .paste, .shortcut, .try])
-        XCTAssertEqual(progress.steps.map { $0.rows.map(\.id) },
-                       [[.library], [.paste, .pasteAccess], [.shortcut], [.showShortcutCard, .openPicker, .tryPractice, .wordPane]])
-        XCTAssertEqual(progress.step.id, .library)
-        progress.move(-1)
-        XCTAssertEqual(progress.index, 0, "Back stops at the first step")
-        progress.move(9)
-        XCTAssertTrue(progress.isLast, "Continue stops at the last step")
-        XCTAssertEqual(SettingsDeclaration.text(SettingsDeclaration.onboarding.title), "Welcome to Ibis")
+    func testOptionalSetupKeepsEveryAction() {
+        let actions = SettingsDeclaration.onboarding.optional.map(\.action)
+        XCTAssertEqual(actions, [.allowPaste, .setUpLogin, .setUpWord, .openIntegrations, .tryPractice, .showShortcutCard])
     }
 
     @MainActor
@@ -50,12 +41,10 @@ final class WelcomeTests: XCTestCase {
         var applied = 0
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}, tryPractice: {},
-                                    showShortcutCard: {}) { _ in applied += 1 }
-        welcome.progress.index = 2
+                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {},
+                                    showShortcutCard: {}, openAiSettings: {}, openOnlineSettings: {}) { _ in applied += 1 }
         welcome.showWindow(nil)
         defer { welcome.close() }
-        XCTAssertEqual(welcome.progress.index, 0, "The welcome opens at its first step")
         try await eventually { welcome.loadForReview() }
         XCTAssertGreaterThanOrEqual(applied, 1, "The welcome applies what the engine read")
 
@@ -79,8 +68,8 @@ final class WelcomeTests: XCTestCase {
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}, tryPractice: {},
-                                    showShortcutCard: {}) { _ in }
+                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {},
+                                    showShortcutCard: {}, openAiSettings: {}, openOnlineSettings: {}) { _ in }
         let window = try XCTUnwrap(welcome.window)
 
         shortcuts.beginRecording()

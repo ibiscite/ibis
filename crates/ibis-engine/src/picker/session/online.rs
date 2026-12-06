@@ -45,7 +45,7 @@ struct Inputs {
 
 impl PickerSession {
     fn online_inputs(&self, engine: &Engine) -> Inputs {
-        let query = if palette_input(&self.query).is_some() {
+        let query = if self.palette_input().is_some() {
             &self.palette_source_query
         } else {
             &self.query

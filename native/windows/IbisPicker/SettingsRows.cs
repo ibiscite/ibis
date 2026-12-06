@@ -66,11 +66,14 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal bool LibraryMenuOpen => libraryChoices.IsOpen;
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
+    internal bool HasLibrary => saved?.Libraries.Length > 0;
+    internal Action? OnSaved { get; set; }
+    internal Action<SettingsPageId>? Navigate { get; set; }
 
     internal RenderedRow? Add(SettingsRow row, Panel parent)
     {
         string label = Text(row.Label);
-        string help = Text(row.Help);
+        string help = row.SettingsKey is { } setting ? $"{Text(row.Help)}\n{setting}" : Text(row.Help);
         string helpLine = Text(row.HelpLine);
         var card = new SettingsCard { Header = label, Description = helpLine };
         AutomationProperties.SetHelpText(card, help);
@@ -80,6 +83,19 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         Control? focus = null;
         InfoBar? warning = null;
         var key = (row.Binding as SettingsBinding.Preference)?.Key;
+        if (row.SettingsKey is { } fileKey)
+        {
+            var menu = new MenuFlyout();
+            var copy = new MenuFlyoutItem { Text = Text("settings-copy-key") };
+            copy.Click += (_, _) =>
+            {
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                data.SetText(fileKey);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            };
+            menu.Items.Add(copy);
+            card.ContextFlyout = menu;
+        }
         row.Control.Match(
             onToggle: _ =>
             {
@@ -89,7 +105,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         card.Content = focus = LoginItemSwitch(card, label, helpLine);
                     return;
                 }
-                var toggle = new ToggleSwitch { IsEnabled = false };
+                var toggle = new ToggleSwitch { IsEnabled = false, OnContent = null, OffContent = null };
                 AutomationProperties.SetName(toggle, label);
                 toggle.Toggled += (_, _) => ChangePreference(preference, new PreferenceValueBoolean(toggle.IsOn));
                 preferences.Add(new PreferenceRow(row.EnabledWhen, toggle, state => toggle.IsOn = Flag(state, preference)));
@@ -148,6 +164,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             onText: _ => { },
             onAction: action =>
             {
+                if (row.Target is { } target && Navigate is { } navigate)
+                    card.Content = focus = Button(Text(action.Button), () => navigate(target));
                 if (row.Binding is SettingsBinding.Action { Key: SettingsAction.OpenPicker } && openPicker is not null)
                     card.Content = focus = Button(Text(action.Button), openPicker);
                 if (row.Binding is SettingsBinding.Action { Key: var actionKey }
@@ -240,7 +258,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private StackPanel EditorControls(SettingsCard card, string label, string helpLine, out Control focus)
     {
-        var toggle = new ToggleSwitch { IsEnabled = false };
+        var toggle = new ToggleSwitch { IsEnabled = false, OnContent = null, OffContent = null };
         AutomationProperties.SetName(toggle, label);
         toggle.Toggled += (_, _) =>
         {
@@ -575,6 +593,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         foreach (var button in fileActions)
             button.IsEnabled = connected;
         OfferRequestedChoice();
+        OnSaved?.Invoke();
     }
 
     private void UpdateLibrary()
@@ -751,7 +770,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private ToggleSwitch LoginItemSwitch(SettingsCard card, string label, string helpLine)
     {
-        var toggle = new ToggleSwitch { IsEnabled = false };
+        var toggle = new ToggleSwitch { IsEnabled = false, OnContent = null, OffContent = null };
         AutomationProperties.SetName(toggle, label);
         bool updating = false;
 
@@ -801,6 +820,15 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         SettingsPreference.RowVenue => state.RowVenue,
         SettingsPreference.PreviewPanel => state.PreviewPanel,
         SettingsPreference.SmallSurprises => state.SmallSurprises,
+        SettingsPreference.RecentCitations => state.RecentCitations,
+        SettingsPreference.SearchLibrary => state.SearchLibrary,
+        SettingsPreference.DoubleClickSends => state.DoubleClickSends,
+        SettingsPreference.CommandsInSearch => state.CommandsInSearch,
+        SettingsPreference.ShowItemType => state.ShowItemType,
+        SettingsPreference.RememberSearch => state.RememberSearch,
+        SettingsPreference.RowCitekey => state.RowCitekey,
+        SettingsPreference.RowDoi => state.RowDoi,
+        SettingsPreference.RowTags => state.RowTags,
         _ => false,
     };
 
@@ -809,6 +837,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         SettingsPreference.Appearance => AppearanceConverter.Wire(state.Appearance),
         SettingsPreference.Density => DensityConverter.Wire(state.Density),
         SettingsPreference.TextSize => TextSizeConverter.Wire(state.TextSize),
+        SettingsPreference.Accent => AccentConverter.Wire(state.Accent),
+        SettingsPreference.InterfaceLanguage => InterfaceLanguageConverter.Wire(state.InterfaceLanguage),
+        SettingsPreference.BibliographyFormat => BibliographyFormatConverter.Wire(state.BibliographyFormat),
+        SettingsPreference.SearchIcon => SearchIconConverter.Wire(state.SearchIcon),
+        SettingsPreference.PickerSize => PickerSizeConverter.Wire(state.PickerSize),
         _ => "",
     };
 }

@@ -298,7 +298,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let grid = PickerGrid(s: store.scale)
         constrainResize(to: display, grid: grid)
         let limit = PickerPlacement.openingLimit(in: display.visible)
-        let loading = CGSize(width: min(grid.width, limit.width), height: min(grid.header + grid.empty, limit.height))
+        let loading = CGSize(width: min(store.openingWidth(grid), limit.width), height: min(grid.header + grid.empty, limit.height))
         let next = placement.open(on: display, size: size ?? loading, header: grid.header, restore: restore)
         setFrame(next, display: true)
     }
@@ -310,7 +310,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         if fitsOpening {
             guard !store.isOpening, store.state == nil || store.state?.query == store.query else { return }
             let limit = PickerPlacement.openingLimit(in: display.visible)
-            let available = CGSize(width: min(grid.width, limit.width), height: limit.height)
+            let available = CGSize(width: min(store.openingWidth(grid), limit.width), height: limit.height)
             size = CGSize(width: available.width, height: store.openingHeight(grid, available: available))
             fitsOpening = false
         } else if fittedScale != grid.s {

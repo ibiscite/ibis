@@ -289,6 +289,11 @@ extension PickerStore {
             menu.menu.addItem(.sectionHeader(title: choices.suggestedLabel))
             addFormat(suggested, to: menu, remembering: remembering)
         }
+        let pinned = choices.pinned.compactMap { id in formats.first { $0.id == id } }
+        if !pinned.isEmpty {
+            menu.menu.addItem(.sectionHeader(title: choices.pinnedLabel))
+            for option in pinned { addFormat(option, to: menu, remembering: remembering) }
+        }
         let recent = choices.recent.compactMap { id in formats.first { $0.id == id } }
         if !recent.isEmpty {
             menu.menu.addItem(.sectionHeader(title: choices.recentLabel))

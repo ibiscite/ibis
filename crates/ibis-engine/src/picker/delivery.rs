@@ -330,10 +330,15 @@ pub(super) fn deliver<T>(
                 plan.action == DeliveryAction::Paste && word_fields && ibis_core::destination::takes_word_fields(app)
             })
             .and_then(|_| checked.citation().word_citation());
+        let plain_bibliography = checked.citation().request_form()
+            == ibis_core::contract::CitationForm::BibliographyOnly
+            && saved.is_some_and(|saved| {
+                saved.portable.bibliography_format() == ibis_core::contract::settings::BibliographyFormat::PlainText
+            });
         let result = write(PickerDeliverResult {
             text: content.text.to_owned(),
-            html: content.html.map(str::to_owned),
-            rtf: content.rtf.map(str::to_owned),
+            html: content.html.filter(|_| !plain_bibliography).map(str::to_owned),
+            rtf: content.rtf.filter(|_| !plain_bibliography).map(str::to_owned),
             plan,
             give_back,
             editor: context.editor,

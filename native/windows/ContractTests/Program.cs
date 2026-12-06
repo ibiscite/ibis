@@ -37,6 +37,11 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.SettingsAiChange.Name] = turn => Decode(EngineMethods.SettingsAiChange, turn),
     [EngineMethods.SettingsSearch.Name] = turn => Decode(EngineMethods.SettingsSearch, turn),
     [EngineMethods.SettingsFile.Name] = turn => Decode(EngineMethods.SettingsFile, turn),
+    [EngineMethods.SettingsCatalogue.Name] = turn => Decode(EngineMethods.SettingsCatalogue, turn),
+    [EngineMethods.SettingsLicences.Name] = turn => Decode(EngineMethods.SettingsLicences, turn),
+    [EngineMethods.SettingsImport.Name] = turn => Decode(EngineMethods.SettingsImport, turn),
+    [EngineMethods.SettingsExport.Name] = turn => Decode(EngineMethods.SettingsExport, turn),
+    [EngineMethods.WelcomeLookup.Name] = turn => Decode(EngineMethods.WelcomeLookup, turn),
     [EngineMethods.DiagnosticsReport.Name] = turn => Decode(EngineMethods.DiagnosticsReport, turn),
 };
 foreach (string method in EngineMethods.Names.Where(method => !decoders.ContainsKey(method)))
@@ -171,6 +176,11 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
     ["settings-ai.connections.json turn 2"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Connect),
     ["settings-ai.connections.json turn 3"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Remove),
     ["settings-file.json turn 0"] = (id, _) => Request(EngineMethods.SettingsFile, id, new SettingsFileRequest()),
+    ["settings-catalogue.json turn 0"] = (id, _) => Request(EngineMethods.SettingsCatalogue, id, new SettingsCatalogueRequestStyles()),
+    ["settings-licences.json turn 0"] = (id, _) => Request(EngineMethods.SettingsLicences, id, new SettingsLicencesRequestList()),
+    ["settings-import.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsImport, id, new SettingsBackupRequest((string)sent["file"]!)),
+    ["settings-export.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsExport, id, new SettingsBackupRequest((string)sent["file"]!)),
+    ["welcome-lookup.json turn 0"] = (id, sent) => Request(EngineMethods.WelcomeLookup, id, new WelcomeLookupRequest((string)sent["doi"]!)),
     ["settings-search.json turn 0"] = (id, _) => Request(EngineMethods.SettingsSearch, id, new SettingsSearchRequest("library")),
 };
 foreach (var turn in turns)

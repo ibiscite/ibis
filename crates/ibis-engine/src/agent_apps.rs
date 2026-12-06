@@ -362,38 +362,78 @@ impl Found {
     }
 }
 
-/// The entry setup writes, from any `ibis`: nothing added that removal would lose.
+/// Recognise the launch arguments Ibis writes so a permission change cannot
+/// replace a connection configured to run another command.
 fn ours(entry: &Value) -> bool {
     entry["command"]
         .as_str()
         .map(Path::new)
         .and_then(Path::file_stem)
         .is_some_and(|stem| stem.eq_ignore_ascii_case(COMMAND))
-        && entry["args"] == json!(ARGS)
+        && recognized_args(&entry["args"])
         && entry.as_object().is_some_and(|fields| {
             fields.iter().all(|(name, value)| match name.as_str() {
                 "command" | "args" => true,
                 "type" => value == "stdio",
                 "tools" => value == &json!(["*"]),
-                // Claude Code writes an empty `env` of its own.
                 "env" => value.as_object().is_some_and(serde_json::Map::is_empty),
                 _ => false,
             })
         })
 }
 
-/// The entry as written, in the order people read it: `serde_json` would sort its keys.
-fn entry(typed: bool, every_tool: bool, command: &str) -> String {
-    let args = ARGS.map(|arg| format!("\"{arg}\"")).join(",");
+fn recognized_args(args: &Value) -> bool {
+    let Some(args) = args.as_array() else { return false };
+    let Some((head, rest)) = args.split_at_checked(ARGS.len()) else {
+        return false;
+    };
+    if !head.iter().zip(ARGS).all(|(value, wanted)| value == wanted) {
+        return false;
+    }
+    match rest {
+        [] => true,
+        [flag] => flag == "--allow-writes",
+        [flag, app] | [flag, app, _] => {
+            flag == "--settings-client"
+                && app.as_str().is_some_and(|app| ids().any(|id| id == app))
+                && rest.get(2).is_none_or(|flag| flag == "--allow-writes")
+        }
+        _ => false,
+    }
+}
+
+fn connection_args(app: Option<&str>, writes: bool) -> Vec<&str> {
+    let mut args = ARGS.to_vec();
+    if let Some(app) = app {
+        args.extend(["--settings-client", app]);
+    }
+    if writes {
+        args.push("--allow-writes");
+    }
+    args
+}
+
+fn writes_flag(entry: Option<&Value>) -> bool {
+    entry
+        .and_then(|entry| entry["args"].as_array())
+        .is_some_and(|args| args.iter().any(|arg| arg == "--allow-writes"))
+}
+
+fn entry(typed: bool, every_tool: bool, command: &str, args: &[&str]) -> String {
+    let args = json!(args);
     let kind = if typed { "\"type\":\"stdio\"," } else { "" };
     let tools = if every_tool { ",\"tools\":[\"*\"]" } else { "" };
     let command = Value::String(command.to_owned());
-    format!("{{{kind}\"command\":{command},\"args\":[{args}]{tools}}}")
+    format!("{{{kind}\"command\":{command},\"args\":{args}{tools}}}")
 }
 
 /// The entry as a TOML table, as `toml_entry` writes it.
-fn toml_text(command: &str) -> String {
-    let args = ARGS.map(|arg| format!("\"{arg}\"")).join(", ");
+fn toml_text(command: &str, args: &[&str]) -> String {
+    let args = args
+        .iter()
+        .map(|arg| format!("\"{arg}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
     format!(
         "[mcp_servers.ibis]\ncommand = {}\nargs = [{args}]",
         Value::String(command.to_owned())
@@ -630,28 +670,30 @@ fn command(client: &Client, home: &Home) -> String {
 }
 
 /// The entry setup writes, as JSON: what status and replacement show.
-fn wanted(client: &Client, home: &Home) -> String {
+fn wanted(client: &Client, home: &Home, writes: bool) -> String {
+    let args = connection_args(Some(client.id), writes);
     match client.store {
-        Store::Json { typed, every_tool, .. } => entry(typed, every_tool, &command(client, home)),
-        _ => entry(false, false, &command(client, home)),
+        Store::Json { typed, every_tool, .. } => entry(typed, every_tool, &command(client, home), &args),
+        _ => entry(false, false, &command(client, home), &args),
     }
 }
 
 /// Where setup writes and what, in the app's own terms, so a person sees it
 /// before anything changes.
-fn preview(client: &Client, home: &Home) -> String {
+fn preview(client: &Client, home: &Home, writes: bool) -> String {
+    let args = connection_args(Some(client.id), writes);
     let command = command(client, home);
     match client.store {
         Store::Json { file, key, .. } => match file(home) {
             Some(path) => format!(
                 "in {}, under \"{key}\": \"ibis\": {}",
                 path.display(),
-                wanted(client, home)
+                wanted(client, home, writes)
             ),
             None => "its settings folder is unknown here".into(),
         },
-        Store::Toml { file } => format!("in {}:\n{}", file(home).display(), toml_text(&command)),
-        Store::Program { program, add, .. } => format!("runs: {program} {}", add_args(add, &command).join(" ")),
+        Store::Toml { file } => format!("in {}:\n{}", file(home).display(), toml_text(&command, &args)),
+        Store::Program { program, add, .. } => format!("runs: {program} {}", add_args(add, &command, &args).join(" ")),
     }
 }
 
@@ -668,12 +710,15 @@ fn removal(client: &Client, home: &Home) -> String {
 }
 
 /// An app's own add command, naming the command its connection starts.
-fn add_args<'a>(add: &'a [&'a str], command: &'a str) -> Vec<&'a str> {
-    let starts = add.iter().position(|arg| *arg == "--").map(|separator| separator + 1);
-    add.iter()
-        .enumerate()
-        .map(|(index, arg)| if Some(index) == starts { command } else { arg })
-        .collect()
+fn add_args<'a>(add: &'a [&'a str], command: &'a str, args: &[&'a str]) -> Vec<&'a str> {
+    let command_start = add
+        .iter()
+        .position(|arg| *arg == "--")
+        .map_or(add.len(), |separator| separator + 1);
+    let mut command_args = add[..command_start].to_vec();
+    command_args.push(command);
+    command_args.extend_from_slice(args);
+    command_args
 }
 
 fn missing_full_path(client: &Client, home: &Home) -> bool {
@@ -697,7 +742,7 @@ fn observe(client: &'static Client, home: &Home) -> AgentApp {
         (Found::Different(entry), _) => (AgentAppState::Different, format!("its ibis entry is {entry}")),
         (Found::Blocked(reason), _) => (AgentAppState::Blocked, reason.clone()),
     };
-    let wanted = wanted(client, home);
+    let wanted = wanted(client, home, writes_flag(planned.entry()));
     let diff = match &planned {
         Found::Different(old) | Found::Stale(old) => Some(format!("- \"ibis\": {old}\n+ \"ibis\": {wanted}")),
         _ => None,
@@ -765,23 +810,52 @@ fn settings_app(home: &Home, app: &AgentApp) -> SettingsAiApp {
         Stale => (ai_text("ai-apps-stale", &[]), Some((Connect, "ai-apps-repair"))),
         Different => (ai_text("ai-apps-different", &[]), Some((Connect, "ai-apps-replace"))),
     };
+    let writes_enabled = writes_flag(app.planned.entry());
+    let connected = matches!(app.state, Connected | Plugin);
+    let request = |operation, label| SettingsAiAction {
+        label: ai_text(label, &[]),
+        request: SettingsAiChangeRequest {
+            app: app.id.to_owned(),
+            operation,
+            revision: app.revision.clone(),
+        },
+    };
     let preview = (matches!(app.state, Different | Stale) && action.is_some()).then(|| match app.client.store {
-        Store::Toml { .. } => toml_text(&command(app.client, home)),
-        _ => wanted(app.client, home),
+        Store::Toml { .. } => toml_text(
+            &command(app.client, home),
+            &connection_args(Some(app.id), writes_enabled),
+        ),
+        _ => wanted(app.client, home, writes_enabled),
     });
     SettingsAiApp {
+        connected,
+        config: app
+            .client
+            .location(home)
+            .map(|path| path.to_string_lossy().into_owned()),
+        writes: (app.state == Connected && !program_missing).then(|| {
+            if writes_enabled {
+                request(SettingsAiOperation::RefuseWrites, "ai-apps-writes-disable")
+            } else {
+                request(SettingsAiOperation::AllowWrites, "ai-apps-writes-enable")
+            }
+        }),
+        writes_enabled,
+        search_enabled: connected,
+        managed: app
+            .planned
+            .entry()
+            .and_then(|entry| entry["args"].as_array())
+            .is_some_and(|args| {
+                args.windows(2)
+                    .any(|arg| arg[0] == "--settings-client" && arg[1] == app.id)
+            }),
+        activity: Vec::new(),
         id: app.id.to_owned(),
         name: app.name.to_owned(),
         status,
         preview,
-        action: action.map(|(operation, label)| SettingsAiAction {
-            label: ai_text(label, &[]),
-            request: SettingsAiChangeRequest {
-                app: app.id.to_owned(),
-                operation,
-                revision: app.revision.clone(),
-            },
-        }),
+        action: action.map(|(operation, label)| request(operation, label)),
     }
 }
 
@@ -797,8 +871,10 @@ pub(crate) fn settings(home: &Home) -> SettingsAiResult {
         .collect();
     // GUI clients may have a different PATH even when Ibis has one.
     let setup = match &home.ibis {
-        Some(IbisCommand::Installed(path)) if durable(path) => Some(entry(false, false, &command_for(home, true))),
-        Some(IbisCommand::Packaged(path)) => Some(entry(false, false, &path.to_string_lossy())),
+        Some(IbisCommand::Installed(path)) if durable(path) => {
+            Some(entry(false, false, &command_for(home, true), &ARGS))
+        }
+        Some(IbisCommand::Packaged(path)) => Some(entry(false, false, &path.to_string_lossy(), &ARGS)),
         _ => None,
     }
     .map(|entry| format!(r#"{{"mcpServers":{{"ibis":{entry}}}}}"#));
@@ -806,6 +882,20 @@ pub(crate) fn settings(home: &Home) -> SettingsAiResult {
         apps,
         setup,
         outcome: None,
+        reveal: ai_text("ai-apps-reveal-config", &[]),
+        search: ai_text("ai-apps-search-and-cite", &[]),
+        write: ai_text("ai-apps-propose-changes", &[]),
+        online: ai_text("ai-apps-online", &[]),
+        attachments: ai_text("ai-apps-attachments", &[]),
+        allow_once: ai_text("ai-apps-allow-once", &[]),
+        remember: ai_text("ai-apps-remember", &[]),
+        off: ai_text("settings-permission-off", &[]),
+        connect_for_controls: ai_text("ai-apps-connect-for-controls", &[]),
+        recent: ai_text("ai-apps-recent", &[]),
+        clear: ai_text("settings-clear-button", &[]),
+        queries: ai_text("ai-apps-log-queries", &[]),
+        log_queries: false,
+        libraries: Vec::new(),
     }
 }
 
@@ -818,16 +908,20 @@ pub(crate) fn change_settings(home: &Home, request: SettingsAiChangeRequest) -> 
     static CHANGE: Mutex<()> = Mutex::new(());
     let _change = CHANGE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let app = observe(client, home);
+    let shown = settings_app(home, &app);
+    let allowed = [shown.action, shown.writes]
+        .into_iter()
+        .flatten()
+        .any(|action| action.request.operation == request.operation);
     let outcome = if !visible(&app) || app.revision != request.revision {
         ai_text("ai-apps-changed", &[])
-    } else if !settings_app(home, &app)
-        .action
-        .is_some_and(|action| action.request.operation == request.operation)
-    {
+    } else if !allowed {
         ai_text("ai-apps-action-unavailable", &[])
     } else {
         let change = match request.operation {
-            SettingsAiOperation::Connect => app.connect(home, true, false, true),
+            SettingsAiOperation::Connect => app.connect(home, true, false, true, None),
+            SettingsAiOperation::AllowWrites => app.connect(home, true, false, true, Some(true)),
+            SettingsAiOperation::RefuseWrites => app.connect(home, true, false, true, Some(false)),
             SettingsAiOperation::Remove => app.disconnect(home, true, false),
         };
         match change.outcome {
@@ -877,14 +971,30 @@ pub fn ids() -> impl Iterator<Item = &'static str> {
     CLIENTS.iter().map(|client| client.id)
 }
 
+/// Recheck a managed client before proposing a write, including on an
+/// already connected server after its write grant is switched off.
+pub fn writes_allowed(id: &str) -> bool {
+    let Some(client) = CLIENTS.iter().find(|client| client.id == id) else {
+        return false;
+    };
+    Home::here().is_some_and(|home| {
+        let found = state(client, &home);
+        matches!(found, Found::Connected(_) | Found::Stale(_)) && writes_flag(found.entry())
+    })
+}
+
 impl AgentApp {
     /// What setup or removal would write, and where, for a person to read first.
-    pub fn plan_text(&self, home: &Home, setup: bool) -> String {
+    pub fn plan_text(&self, home: &Home, setup: bool, writes: bool) -> String {
         if setup {
-            preview(self.client, home)
+            preview(self.client, home, writes || self.writes_enabled())
         } else {
             removal(self.client, home)
         }
+    }
+
+    pub fn writes_enabled(&self) -> bool {
+        writes_flag(self.planned.entry())
     }
 
     pub fn would_change(&self, setup: bool) -> bool {
@@ -914,10 +1024,13 @@ impl AgentApp {
     }
 
     /// Replacement is explicit; operations never prompt.
-    pub fn connect(&self, home: &Home, write: bool, dry_run: bool, replace: bool) -> Change {
+    pub fn connect(&self, home: &Home, write: bool, dry_run: bool, replace: bool, writes: Option<bool>) -> Change {
         let client = self.client;
         let planned = &self.planned;
+        let current_writes = self.writes_enabled();
+        let writes = writes.unwrap_or(current_writes);
         let replacing = match planned {
+            Found::Connected(entry) if writes != current_writes => Some(entry),
             Found::Connected(_) => return Change::new(Outcome::Connected, "already connected".into()),
             Found::Plugin => {
                 return Change::new(
@@ -934,14 +1047,18 @@ impl AgentApp {
         if missing_full_path(client, home) {
             return Change::new(Outcome::Blocked, "Install the ibis command first".into());
         }
-        let wanted = wanted(client, home);
+        let wanted = wanted(client, home, writes);
+        let args = connection_args(Some(client.id), writes);
         let diff = replacing
             .as_ref()
             .map(|old| format!("- \"ibis\": {old}\n+ \"ibis\": {wanted}"));
         if dry_run {
             return match diff {
-                Some(diff) => Change::new(Outcome::WouldReplace, format!("{}\n{diff}", preview(client, home))),
-                None => Change::new(Outcome::WouldConnect, preview(client, home)),
+                Some(diff) => Change::new(
+                    Outcome::WouldReplace,
+                    format!("{}\n{diff}", preview(client, home, writes)),
+                ),
+                None => Change::new(Outcome::WouldConnect, preview(client, home, writes)),
             };
         }
         if !write {
@@ -963,7 +1080,12 @@ impl AgentApp {
             Store::Json { file, key, .. } => file(home)
                 .ok_or_else(|| "its settings folder is unknown here".to_owned())
                 .and_then(|path| edit_json(home, &path, key, planned.entry(), Some(wanted))),
-            Store::Toml { file } => edit_toml(home, &file(home), planned.entry(), Some(&command(client, home))),
+            Store::Toml { file } => edit_toml(
+                home,
+                &file(home),
+                planned.entry(),
+                Some((&command(client, home), &args)),
+            ),
             Store::Program {
                 program, add, remove, ..
             } => {
@@ -974,7 +1096,7 @@ impl AgentApp {
                 };
                 removed.and_then(|()| {
                     let command = command(client, home);
-                    run_program(home, program, &add_args(add, &command)).map_err(|reason| match &replacing {
+                    run_program(home, program, &add_args(add, &command, &args)).map_err(|reason| match &replacing {
                         Some(old) => {
                             format!("{reason}. The previous Ibis connection was removed.{RESTORE_ENTRY}\"ibis\": {old}")
                         }
@@ -1115,7 +1237,12 @@ fn edit_json(
 
 /// Put setup's `[mcp_servers.ibis]` table naming `command`, or take it out
 /// when it is `None`, keeping every other line, comment and table.
-fn edit_toml(home: &Home, path: &Path, expected: Option<&Value>, command: Option<&str>) -> Result<(), String> {
+fn edit_toml(
+    home: &Home,
+    path: &Path,
+    expected: Option<&Value>,
+    command: Option<(&str, &[&str])>,
+) -> Result<(), String> {
     edit_file(home, path, |text| {
         if toml_servers(text)?.get(COMMAND) != expected {
             return Err(CHANGED.to_owned());
@@ -1127,19 +1254,19 @@ fn edit_toml(home: &Home, path: &Path, expected: Option<&Value>, command: Option
             table.set_implicit(true);
             toml_edit::Item::Table(table)
         });
-        let args = || ARGS.into_iter().collect::<toml_edit::Array>();
+        let values = |args: &[&str]| args.iter().copied().collect::<toml_edit::Array>();
         // `mcp_servers = { ... }` is as valid as `[mcp_servers]`; keep its form.
         match (servers, command) {
-            (toml_edit::Item::Table(servers), Some(command)) => {
+            (toml_edit::Item::Table(servers), Some((command, args))) => {
                 let mut table = toml_edit::Table::new();
                 table.insert("command", toml_edit::value(command));
-                table.insert("args", toml_edit::value(args()));
+                table.insert("args", toml_edit::value(values(args)));
                 servers.insert(COMMAND, toml_edit::Item::Table(table));
             }
-            (toml_edit::Item::Value(toml_edit::Value::InlineTable(servers)), Some(command)) => {
+            (toml_edit::Item::Value(toml_edit::Value::InlineTable(servers)), Some((command, args))) => {
                 let mut table = toml_edit::InlineTable::new();
                 table.insert("command", command.into());
-                table.insert("args", toml_edit::Value::Array(args()));
+                table.insert("args", toml_edit::Value::Array(values(args)));
                 servers.insert(COMMAND, toml_edit::Value::InlineTable(table));
             }
             (servers, None) if servers.is_table_like() => {

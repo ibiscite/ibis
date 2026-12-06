@@ -182,10 +182,10 @@ final class UpdateStatusTests: XCTestCase {
     @MainActor
     func testUpdatesRowsShowOnlyInBuildsWithAnUpdater() {
         let rows = SettingsDeclaration.pages.flatMap(\.groups).flatMap(\.rows).filter { $0.capability.rawValue == "updates" }
-        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(Set(rows.map(\.id)), [.updates, .automaticUpdates, .aboutUpdates])
         XCTAssertFalse(rows.contains(where: SettingsCapabilities().supports))
         XCTAssertTrue(rows.allSatisfy(SettingsCapabilities(updates: true).supports))
-        let hit = SettingsHit(page: .updates, row: SettingsDeclaration.automaticUpdates.id)
+        let hit = SettingsHit(page: .general, row: SettingsDeclaration.automaticUpdates.id)
         XCTAssertNil(SettingsMatch(hit, capabilities: SettingsCapabilities()))
         XCTAssertEqual(SettingsMatch(hit, capabilities: SettingsCapabilities(updates: true))?.row.id, hit.row)
     }

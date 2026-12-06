@@ -10,10 +10,7 @@ use crate::service::{
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::{
-    SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest, SettingsFileRequest,
-    SettingsReadRequest, SettingsResult,
-};
+use ibis_core::contract::settings::*;
 use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails, SnapshotObject};
 use ibis_sources::SourceCapability;
 use schemars::{JsonSchema, schema_for};
@@ -545,6 +542,16 @@ rows! {
         SettingsSearch "settings/search": crate::settings::declaration::SearchRequest => crate::settings::declaration::SearchResult { turn: Read }
         /// The settings file, made if missing, and a note when Ibis cannot use it.
         SettingsFile "settings/file": SettingsFileRequest => ibis_core::contract::settings::SettingsFile { turn: Read }
+        /// Format, locale and local Zotero profile choices for Settings.
+        SettingsCatalogue "settings/catalogue": SettingsCatalogueRequest => SettingsCatalogueResult { turn: Read }
+        /// The bundled project licence and individual third-party licences.
+        SettingsLicences "settings/licences": SettingsLicencesRequest => SettingsLicencesResult { turn: Read }
+        /// Import portable settings from a file chosen by the person.
+        SettingsImport "settings/import": SettingsBackupRequest => SettingsBackupResult { turn: Change }
+        /// Export portable settings to a file chosen by the person.
+        SettingsExport "settings/export": SettingsBackupRequest => SettingsBackupResult { turn: Change }
+        /// Cite a public DOI from Welcome using the person's online setting.
+        WelcomeLookup "welcome/lookup": WelcomeLookupRequest => WelcomeLookupResult { turn: Read }
         /// The diagnostics report, with the shell's own facts.
         Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport { turn: Read }
     }

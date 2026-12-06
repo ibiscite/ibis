@@ -78,6 +78,11 @@ final class PickerStore: ObservableObject {
     @Published private(set) var revealRequest: CGFloat?
     @Published var appearance: Appearance = .system
     @Published var density: Density = .compact
+    @Published var doubleClickSends = true
+    @Published var showItemType = true
+    @Published var searchIcon: SearchIcon = .bird
+    @Published var pickerSize: PickerSize = .standard
+    @Published var accent: Accent = .system
     @Published var textSize: TextSize = .default
     /// The size the engine last confirmed, and the newest size step still waiting for it.
     private var savedSize: TextSize = .default
@@ -358,6 +363,14 @@ final class PickerStore: ObservableObject {
         return min(ceil(fixed + results), available.height)
     }
 
+    func openingWidth(_ grid: PickerGrid) -> CGFloat {
+        switch pickerSize {
+        case .compact: grid.width * 0.85
+        case .standard: grid.width
+        case .large: grid.width * 1.20
+        }
+    }
+
     func emptyViewport(in size: CGSize, grid: PickerGrid) -> CGFloat {
         max(0, size.height - upperBands(grid) - 1 - lowerBands(grid, width: size.width))
     }
@@ -493,6 +506,11 @@ final class PickerStore: ObservableObject {
                 }
                 catalog = opened
                 appearance = opened.appearance
+                accent = opened.accent
+                doubleClickSends = opened.doubleClickSends
+                showItemType = opened.showItemType
+                searchIcon = opened.searchIcon
+                pickerSize = opened.pickerSize
                 density = opened.density
                 textSize = opened.textSize
                 savedSize = opened.textSize
@@ -594,6 +612,11 @@ final class PickerStore: ObservableObject {
     func applySettings(_ settings: SettingsResult) {
         appearance = settings.preferences.appearance
         density = settings.preferences.density
+        doubleClickSends = settings.preferences.doubleClickSends
+        showItemType = settings.preferences.showItemType
+        searchIcon = settings.preferences.searchIcon
+        pickerSize = settings.preferences.pickerSize
+        accent = settings.preferences.accent
         textSize = settings.preferences.textSize
         savedSize = settings.preferences.textSize
         if previewPanel != settings.preferences.previewPanel {

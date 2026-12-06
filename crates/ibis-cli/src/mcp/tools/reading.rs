@@ -58,7 +58,9 @@ fn settings(formats: &Formats) -> Option<ibis_engine::settings::Settings> {
 
 /// Whether some open library lets AI apps read its attachment text.
 fn offered(engine: &Engine, formats: &Formats) -> bool {
-    let Some(settings) = settings(formats).filter(|settings| !settings.device.attachment_text.is_empty()) else {
+    let Some(settings) = settings(formats).filter(|settings| {
+        !settings.device.attachment_text.is_empty() || !settings.device.attachment_text_once.is_empty()
+    }) else {
         return false;
     };
     engine.libraries().is_ok_and(|listed| {
@@ -70,11 +72,12 @@ fn offered(engine: &Engine, formats: &Formats) -> bool {
 }
 
 /// The tools this session offers under the current settings.
-pub(in crate::mcp) fn offered_list(engine: &Engine, formats: &Formats, writes: bool) -> Value {
+pub(in crate::mcp) fn offered_list(engine: &Engine, formats: &Formats, writes: bool, search: bool) -> Value {
     let reading = offered(engine, formats);
     let enabled = engine.online_actions_enabled();
     let tools = TOOLS
         .iter()
+        .filter(|_| search)
         .chain(READING_TOOLS.iter().filter(|_| reading))
         .chain(online::TOOLS.iter().filter(|_| enabled))
         .chain(super::writing::WRITING_TOOLS.iter().filter(|_| writes));
@@ -103,9 +106,16 @@ pub(in crate::mcp) fn resolve_tool(
 }
 
 /// Refused unless the person lets AI apps read `library`'s attachment text.
-fn permit(engine: &Engine, formats: &Formats, library: &ibis_core::contract::LibraryId) -> Result<Engine, Refusal> {
-    if let Some(settings) = settings(formats)
+fn permit(
+    engine: &Engine,
+    formats: &Formats,
+    library: &ibis_core::contract::LibraryId,
+    reads_text: bool,
+) -> Result<Engine, Refusal> {
+    if let Formats::File(path) = formats
+        && let Some(settings) = settings(formats)
         && engine.attachment_text_allowed(&settings, library)?
+        && (!reads_text || ibis_engine::settings::agent_access::take_attachment_grant(path, library)?)
     {
         return Ok(engine
             .clone()
@@ -286,7 +296,7 @@ fn outline(
         return Err(EngineError::new(ErrorCode::NotFound).into());
     }
     let id = found.object.id().clone();
-    let engine = permit(engine, formats, &id.library)?;
+    let engine = permit(engine, formats, &id.library, false)?;
     let outlined = engine.outline(
         &OutlineRequest {
             item: ItemSelector::Id(id),
@@ -310,7 +320,7 @@ fn read(
         last_page: page_argument(arguments, "last_page")?,
         offset: number_argument(arguments, "offset")?.map(|offset| usize::try_from(offset).unwrap_or(usize::MAX)),
     };
-    let engine = permit(engine, formats, &engine.attachment_library(attachment)?)?;
+    let engine = permit(engine, formats, &engine.attachment_library(attachment)?, true)?;
     let read = engine.read_attachment(&request, cancel)?;
     answered(&engine, read, ATTACHMENT_PROVENANCE, None)
 }
@@ -326,7 +336,7 @@ fn find_in(
         attachment: attachment.to_owned(),
         query: text_argument(arguments, "query")?.to_owned(),
     };
-    let engine = permit(engine, formats, &engine.attachment_library(attachment)?)?;
+    let engine = permit(engine, formats, &engine.attachment_library(attachment)?, true)?;
     let found = engine.find_in(&request, cancel)?;
     answered(&engine, found, ATTACHMENT_PROVENANCE, None)
 }
@@ -352,7 +362,7 @@ fn quote(
         style: optional_text("style")?,
         expected_cite: None,
     };
-    let engine = permit(engine, formats, &engine.attachment_library(attachment)?)?;
+    let engine = permit(engine, formats, &engine.attachment_library(attachment)?, true)?;
     let quoted = engine.quote(&request, cancel)?;
     answered(&engine, quoted, ATTACHMENT_PROVENANCE, None)
 }

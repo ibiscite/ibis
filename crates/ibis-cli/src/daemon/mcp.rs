@@ -89,12 +89,12 @@ impl Write for Output {
 pub(super) fn serve(
     engine: Engine,
     mut framed: Framed,
-    allow_writes: bool,
-    library_problem: Option<EngineError>,
+    options: crate::headless::McpOptions,
     draining: &AtomicBool,
 ) -> io::Result<()> {
-    let library_problem = library_problem.map(mcp::Refusal::startup);
-    let (session, missing_writes) = crate::mcp_session(allow_writes, library_problem);
+    let library_problem = options.library_problem.map(mcp::Refusal::startup);
+    let (session, missing_writes) =
+        crate::mcp_session(options.allow_writes, options.client.as_deref(), library_problem);
     framed.send(&Ok::<_, EngineError>(missing_writes))?;
     let mut input = Input::new(framed.reader);
     input.draining = Some(draining);
@@ -130,16 +130,12 @@ impl<'scope> Relay<'scope> {
         remote: &mut Remote,
         output: &'scope Mutex<W>,
         pending: &'scope Pending,
-        allow_writes: bool,
-        library_problem: Option<EngineError>,
+        options: &crate::headless::McpOptions,
         initialize: Option<&[u8]>,
     ) -> io::Result<(Self, bool)> {
         let connection = remote.connect().map_err(|_| io::ErrorKind::NotConnected)?;
         let missing_writes = connection
-            .exchange::<Result<bool, EngineError>>(Intent::StartMcp {
-                allow_writes,
-                library_problem,
-            })?
+            .exchange::<Result<bool, EngineError>>(Intent::StartMcp(options.clone()))?
             .map_err(|_| io::ErrorKind::NotConnected)?;
         let connection = remote.connection.take().ok_or(io::ErrorKind::NotConnected)?;
         let mut from_daemon = BufReader::new(Input::new(connection.framed.reader));
@@ -275,16 +271,13 @@ pub(crate) fn relay<R: BufRead, W: Write + Send>(
     remote: &mut Remote,
     mut reader: R,
     writer: W,
-    allow_writes: bool,
-    library_problem: Option<EngineError>,
+    options: crate::headless::McpOptions,
     unavailable_writes: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<Option<Resume>> {
     let output = Mutex::new(writer);
     let pending = Pending::default();
     thread::scope(|scope| {
-        let Ok((connection, missing_writes)) =
-            Relay::start(scope, remote, &output, &pending, allow_writes, library_problem, None)
-        else {
+        let Ok((connection, missing_writes)) = Relay::start(scope, remote, &output, &pending, &options, None) else {
             return Ok(Some(Resume::default()));
         };
         let mut connection = Some(connection);
@@ -318,15 +311,9 @@ pub(crate) fn relay<R: BufRead, W: Write + Send>(
             // write failed partway, the reply pump settles its outstanding id.
             for attempt in 0..2 {
                 if connection.is_none() {
-                    let Ok((resumed, _)) = Relay::start(
-                        scope,
-                        remote,
-                        &output,
-                        &pending,
-                        allow_writes,
-                        library_problem,
-                        initialize.as_deref(),
-                    ) else {
+                    let Ok((resumed, _)) =
+                        Relay::start(scope, remote, &output, &pending, &options, initialize.as_deref())
+                    else {
                         return Ok(Some(Resume {
                             initialize,
                             unsent: line,

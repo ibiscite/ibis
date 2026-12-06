@@ -86,10 +86,14 @@ pub(super) enum Intent {
         nightly: bool,
         plan: Box<backup::Plan>,
     },
-    StartMcp {
-        allow_writes: bool,
-        library_problem: Option<EngineError>,
-    },
+    StartMcp(McpOptions),
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct McpOptions {
+    pub allow_writes: bool,
+    pub client: Option<String>,
+    pub library_problem: Option<EngineError>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -347,7 +351,7 @@ impl Host {
                     .map(|_| ())
                     .map_err(settings_backup::RestoreProblem::from),
             ),
-            Intent::StartMcp { .. } => Err(EngineError::new(ErrorCode::Usage)),
+            Intent::StartMcp(_) => Err(EngineError::new(ErrorCode::Usage)),
         }
     }
 }

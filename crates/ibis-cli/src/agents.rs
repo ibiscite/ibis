@@ -31,13 +31,15 @@ pub(crate) fn command() -> Command {
         .arg_required_else_help(true)
         .subcommand(
             Command::new("setup")
-                .about("Add Ibis's read-only MCP server to each AI app found here, after showing what it writes where")
+                .about("Add Ibis's MCP server to each AI app found here, after showing what it writes where")
                 .after_help(format!(
                     "Other servers and settings are kept. A different ibis entry is shown and replaced only if you agree (or with --replace).\nUndo with: ibis agents remove\nBy hand: {GUIDE}"
                 ))
                 .arg(clients.clone())
                 .arg(dry_run.clone())
                 .arg(yes.clone())
+                .arg(Arg::new("allow-writes").long("allow-writes").action(ArgAction::SetTrue)
+                    .help("Allow the assistant to propose library changes for your approval"))
                 .arg(
                     Arg::new("replace")
                         .long("replace")
@@ -107,11 +109,15 @@ fn run_in<R: BufRead, E: Write>(
         }
         "setup" | "remove" => {
             let setup = action == "setup";
-            let changes = apps.iter().filter(|app| app.would_change(setup)).count();
+            let writes = setup && flag("allow-writes");
+            let changing = |app: &&AgentApp| {
+                app.would_change(setup) || (writes && app.state == AgentAppState::Connected && !app.writes_enabled())
+            };
+            let changes = apps.iter().filter(changing).count();
             // A person reads exactly what would be written before saying yes.
             if interactive && !dry_run && !yes && changes > 0 {
-                for app in apps.iter().filter(|app| app.would_change(setup)) {
-                    let _ = writeln!(errors, "{}: {}", app.name, app.plan_text(home, setup));
+                for app in apps.iter().filter(changing) {
+                    let _ = writeln!(errors, "{}: {}", app.name, app.plan_text(home, setup, writes));
                 }
             }
             let go = dry_run
@@ -148,7 +154,7 @@ fn run_in<R: BufRead, E: Write>(
                     );
                 }
                 let change = if setup {
-                    app.connect(home, go && !dry_run, dry_run, replace)
+                    app.connect(home, go && !dry_run, dry_run, replace, writes.then_some(true))
                 } else {
                     app.disconnect(home, go && !dry_run, dry_run)
                 };

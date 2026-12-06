@@ -537,7 +537,14 @@ impl<'a> Connection<'a> {
                 if editors.is_none() && matches!(request, SettingsChangeRequest::SetEditorEndpoint { on: true }) {
                     return Err(ErrorCode::SourceUnavailable.into());
                 }
-                let endpoint_change = matches!(request, SettingsChangeRequest::SetEditorEndpoint { .. });
+                let clear_history = matches!(request, SettingsChangeRequest::ClearHistory {});
+                let endpoint_change = matches!(
+                    request,
+                    SettingsChangeRequest::SetEditorEndpoint { .. }
+                        | SettingsChangeRequest::ResetPage {
+                            page: ibis_core::contract::settings::SettingsPageId::Editors
+                        }
+                );
                 let engine = self.services.engine;
                 let mut checked = None;
                 let opened = self.opened();
@@ -545,7 +552,22 @@ impl<'a> Connection<'a> {
                     settings::native::change_settings(request, &self.owner(), opened.as_ref(), |library| {
                         // Validate a replacement off to the side so the current picker ticket stays usable.
                         let engine = engine()?;
-                        super::open_library(&engine, library, false, &Cancellation::default())?;
+                        let saved = self.owner().read();
+                        let profile = saved.settings.device.zotero_profile.as_deref();
+                        if let settings::LibrarySetting::Bibtex(path) = library {
+                            let candidate = path.clone();
+                            let first_folder = ibis_sources::inspect_io(move || {
+                                candidate.is_dir() && !candidate.join(ibis_sources::folder::LIBRARY_FILE).exists()
+                            })
+                            .ok_or(ErrorCode::SourceUnavailable)?;
+                            if first_folder {
+                                let proposals = crate::write::Proposals::beside(&self.settings);
+                                let cancel = Cancellation::default();
+                                crate::write::Kept::gather(|skip| engine.keep_folder(&proposals, path, skip, &cancel))
+                                    .map_err(|error| error.category())?;
+                            }
+                        }
+                        super::open_library(&engine, library, false, profile, &Cancellation::default())?;
                         let (snapshot, _) = engine.health()?;
                         let references = crate::health::counts(&snapshot).values().sum();
                         checked = Some((library.clone(), Ok(references)));
@@ -565,6 +587,11 @@ impl<'a> Connection<'a> {
                     }
                     None => edit()?,
                 };
+                let history = self.history();
+                history.enabled(&self.settings);
+                if clear_history {
+                    history.refs.forget().map_err(|_| ErrorCode::SourceUnavailable)?;
+                }
                 if checked.is_some() {
                     self.checked = checked;
                 }
@@ -582,15 +609,47 @@ impl<'a> Connection<'a> {
             }
             ShellMethod::SettingsAi => answer::<shell_methods::SettingsAi>(params, |_| {
                 let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
-                Ok(crate::agent_apps::settings(&home))
+                self.ai_settings(crate::agent_apps::settings(&home))
             }),
             ShellMethod::SettingsAiChange => answer::<shell_methods::SettingsAiChange>(params, |request| {
                 let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
-                crate::agent_apps::change_settings(&home, request)
+                self.ai_settings(crate::agent_apps::change_settings(&home, request)?)
             }),
             ShellMethod::SettingsFile => {
                 answer::<shell_methods::SettingsFile>(params, |_request| settings::native::settings_file(&self.owner()))
             }
+            ShellMethod::SettingsCatalogue => {
+                answer::<shell_methods::SettingsCatalogue>(params, settings::native::settings_catalogue)
+            }
+            ShellMethod::SettingsLicences => answer::<shell_methods::SettingsLicences>(params, crate::about::licences),
+            ShellMethod::SettingsImport => answer::<shell_methods::SettingsImport>(params, |request| {
+                settings::native::settings_backup(request, &self.owner(), true)
+            }),
+            ShellMethod::SettingsExport => answer::<shell_methods::SettingsExport>(params, |request| {
+                settings::native::settings_backup(request, &self.owner(), false)
+            }),
+            ShellMethod::WelcomeLookup => answer::<shell_methods::WelcomeLookup>(params, |request| {
+                if !self
+                    .owner()
+                    .read()
+                    .cites()
+                    .is_ok_and(|saved| saved.portable.online_actions())
+                {
+                    return Err(crate::online::off());
+                }
+                let identifier = ibis_core::identifier::public_doi(&request.doi).ok_or(ErrorCode::BadInput)?;
+                let answer = crate::online::lookup(
+                    &self.engine,
+                    crate::online::LookupRequest {
+                        identifier,
+                        style: None,
+                    },
+                    &Cancellation::default(),
+                )?;
+                Ok(ibis_core::contract::settings::WelcomeLookupResult {
+                    citation: answer.data.citation,
+                })
+            }),
             ShellMethod::Diagnostics => {
                 answer::<shell_methods::Diagnostics>(params, |request| self.diagnostics(request))
             }
@@ -691,7 +750,12 @@ impl<'a> Connection<'a> {
             )
         };
         let fresh = editor.is_none() && request.summoned.unwrap_or(!request.resume);
-        let resume = if editor.is_some() {
+        let saved = settings::load(&self.settings);
+        let profile = saved
+            .cites()
+            .ok()
+            .and_then(|saved| saved.device.zotero_profile.as_deref());
+        let mut resume = if editor.is_some() {
             continuing_editor
                 .then(|| self.session.take_resume(request.resume))
                 .flatten()
@@ -706,6 +770,15 @@ impl<'a> Connection<'a> {
         } else {
             None
         };
+        if fresh
+            && saved.cites().is_ok_and(|saved| saved.portable.remember_search())
+            && let Some(query) = self.session.last_search()
+        {
+            let resumed = resume.get_or_insert_with(PickerResume::default);
+            if resumed.query.is_empty() {
+                resumed.query = query.to_owned();
+            }
+        }
         let mut error = None;
         if request.reload || source != self.source {
             self.stop_check();
@@ -720,7 +793,7 @@ impl<'a> Connection<'a> {
             let cancel = Cancellation::default();
             let open = |engine: &Engine| {
                 source.as_ref().map_or(Ok(()), |source| {
-                    super::open_library(engine, source, request.reload, &cancel)
+                    super::open_library(engine, source, request.reload, profile, &cancel)
                 })
             };
             // A cancelled check that published first retires this read once.
@@ -746,10 +819,11 @@ impl<'a> Connection<'a> {
         }
         let recent = self.history().recent(&self.settings, self.target.as_ref());
         // Each opening reads what settings choose for the picker.
-        let saved = settings::load(&self.settings);
-        if let Ok(saved) = saved.cites() {
-            self.session.set_choices(&self.engine, saved.portable.picker_choices());
-        }
+        let choices = saved
+            .cites()
+            .map(|saved| saved.portable.picker_choices())
+            .unwrap_or_default();
+        self.session.set_choices(&self.engine, choices);
         let refusal = if editor.is_none() {
             delivery::opening_refusal(
                 &self.settings,
@@ -1026,13 +1100,80 @@ impl<'a> Connection<'a> {
                 .formats
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let loaded = self.owner().read();
+            let pinned = loaded
+                .cites()
+                .map_or(&[][..], |saved| saved.portable.pinned_styles.as_slice());
             state.format_choices = Some(super::format_scope::menu_choices(
                 self.language,
                 self.target.as_ref(),
                 self.site.as_ref(),
                 &formats,
+                pinned,
             ));
         }
+    }
+
+    fn ai_settings(
+        &self,
+        mut result: ibis_core::contract::settings::SettingsAiResult,
+    ) -> Result<ibis_core::contract::settings::SettingsAiResult, EngineError> {
+        use ibis_core::contract::settings::{SettingsAiLibrary, SettingsAttachmentGrant as Grant};
+        let loaded = self.owner().read();
+        let saved = loaded.cites().map_err(crate::settings_backup::settings_code)?;
+        result.log_queries = saved.device.ai_log_queries;
+        for app in &mut result.apps {
+            app.activity = settings::agent_access::activity(&self.settings, &app.id);
+            app.search_enabled = app.connected && !saved.device.ai_search_denied.contains(&app.id);
+        }
+        let names = |library: &crate::LibraryInfo| {
+            self.engine
+                .picker_library_name(&library.id)
+                .unwrap_or_else(|| library.id.as_str().to_owned())
+        };
+        let library_grant = |id, name| {
+            let grant = if saved.device.attachment_text.contains(&id) {
+                Grant::Remember
+            } else if saved.device.attachment_text_once.contains(&id) {
+                Grant::Once
+            } else {
+                Grant::Off
+            };
+            SettingsAiLibrary { id, name, grant }
+        };
+        result.libraries = self
+            .engine
+            .libraries()?
+            .libraries
+            .into_iter()
+            .filter(|library| {
+                library
+                    .capabilities
+                    .contains(&ibis_sources::SourceCapability::AttachmentText)
+            })
+            .map(|library| {
+                let name = names(&library);
+                library_grant(library.id, name)
+            })
+            .collect();
+        if let Some(settings::LibrarySetting::Bibtex(path)) = &saved.portable.library
+            && let Ok(absolute) = std::path::absolute(path)
+        {
+            let library_file = ibis_sources::inspect_io(move || ibis_sources::folder::library_file(&absolute));
+            let Some(library_file) = library_file else {
+                return Ok(result);
+            };
+            let id = ibis_sources::library_id(&library_file);
+            if !result.libraries.iter().any(|library| library.id == id) {
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                result.libraries.push(library_grant(id, name));
+            }
+        }
+        Ok(result)
     }
 
     fn diagnostics(

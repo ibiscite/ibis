@@ -23,6 +23,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case openLibrary(LibrarySelection)
         case recover(Recovery)
         case allowPaste
+        case pauseAi(Bool)
         case settings
         case about
         /// The updater's item, with the action its title named when the menu showed it.
@@ -92,12 +93,14 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         let library: Library
         let pasteEnabled: Bool
         let pasteGranted: Bool
+        var aiPaused = false
     }
 
     /// State from settings and picker operations the app already performs.
     @MainActor struct State {
         let libraries: LibrarySources
         private var confirmedPaste: Bool?
+        private(set) var aiPaused = false
 
         init(libraries: LibrarySources? = nil) { self.libraries = libraries ?? LibrarySources() }
 
@@ -106,6 +109,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         mutating func seed(from saved: SettingsResult) {
             if !libraries.hasSavedSnapshot, libraries.opened == nil { libraries.read(saved.libraries.first) }
             if confirmedPaste == nil { confirmedPaste = saved.preferences.paste }
+            aiPaused = saved.pauseAi
         }
 
         mutating func opened(_ result: PickerOpenResult) {
@@ -113,7 +117,10 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             confirmedPaste = result.pasteEnabled
         }
 
-        mutating func appliedSettings(_ saved: SettingsResult) { confirmedPaste = saved.preferences.paste }
+        mutating func appliedSettings(_ saved: SettingsResult) {
+            confirmedPaste = saved.preferences.paste
+            aiPaused = saved.pauseAi
+        }
 
         func library(selection: LibrarySelection?) -> Library {
             if let opened = libraries.opened { return Library(opened: opened, selection: selection) }
@@ -187,6 +194,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
         if state.pasteEnabled, !state.pasteGranted { add(PickerWords.text(.allowPaste), action: .allowPaste) }
+        add(SettingsDeclaration.text(state.aiPaused ? "settings-resume-ai" : "settings-pause-ai"),
+            action: .pauseAi(!state.aiPaused))
         add(PickerWords.text(.settings), action: .settings, key: ",", modifiers: .command)
         if let entry = updateEntry() { add(entry.title, action: .update(entry.action)).isEnabled = entry.isEnabled }
         add(PickerWords.text(.about), action: .about)

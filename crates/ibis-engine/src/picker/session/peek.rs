@@ -110,10 +110,11 @@ impl PickerSession {
             let (send, received) = mpsc::sync_channel(1);
             let engine = engine.clone();
             let initial = peek.clone();
+            let locale = self.choices.citation_locale.clone();
             if std::thread::Builder::new()
                 .name("ibis-picker-peek".into())
                 .spawn(move || {
-                    let rendered = render(&engine, lang, initial, &row, output, &worker);
+                    let rendered = render(&engine, lang, initial, &row, output, locale.as_deref(), &worker);
                     let _ = send.send(rendered);
                 })
                 .is_ok()
@@ -134,6 +135,7 @@ fn render(
     mut peek: PickerPeek,
     row: &ibis_core::contract::picker::PickerRow,
     output: &OutputInfo,
+    locale: Option<&str>,
     cancel: &Cancellation,
 ) -> PickerPeek {
     let w = |id| word(lang, id, &[]);
@@ -141,6 +143,7 @@ fn render(
         cancel.check().ok()?;
         let mut draft = citation_draft([(row, &PickerDetails::default())], &output.id, false);
         draft.form = form;
+        draft.output_locale = locale.map(str::to_owned);
         let request = crate::citations::draft_request(draft).ok()?;
         let result = engine.cite(&request, cancel).ok()?;
         result.copy_content(1)?;

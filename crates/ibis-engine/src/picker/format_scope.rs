@@ -69,16 +69,24 @@ pub(super) fn menu_choices(
     app: Option<&AppId>,
     site: Option<&AppId>,
     recent: &[String],
+    pinned: &[String],
 ) -> PickerFormatChoices {
     let suggested = format::usual_at(&Settings::default(), app, site).id;
-    let recent = recent
+    let pinned: Vec<_> = pinned
         .iter()
         .filter(|id| Some(*id) != suggested.as_ref())
+        .cloned()
+        .collect();
+    let recent = recent
+        .iter()
+        .filter(|id| Some(*id) != suggested.as_ref() && !pinned.contains(id))
         .take(3)
         .cloned()
         .collect();
     PickerFormatChoices {
         suggested,
+        pinned,
+        pinned_label: super::word(language, "settings-pinned-styles", &[]),
         recent,
         suggested_label: super::word(language, "picker-why-suggested-label", &[]),
         recent_label: super::word(language, "palette-recent", &[]),

@@ -383,7 +383,7 @@ impl Engine {
             .libraries
             .get(library)
             .is_some_and(|info| info.capabilities.contains(&SourceCapability::AttachmentText))
-            && settings.attachment_text(library))
+            && (settings.attachment_text(library) || settings.device.attachment_text_once.contains(library)))
     }
 
     pub(super) fn owner(&self, state: &State, parent: &SnapshotObject) -> Result<Owner, EngineError> {

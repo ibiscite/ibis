@@ -18,21 +18,14 @@ struct SettingsAppDeliveries: View {
                     Text(SettingsDeclaration.text(empty)).foregroundStyle(NativeInk.quietText)
                 }
                 ForEach(apps, id: \.app) { app in
-                    LabeledContent(app.name) {
-                        if app.canPaste {
-                            Picker(app.name, selection: Binding(
-                                get: { app.choice },
-                                set: { model.setAppDelivery(app.app, $0) }
-                            )) {
-                                Text(SettingsDeclaration.text(paste)).tag(AppPaste.paste)
-                                Text(SettingsDeclaration.text(copyOnly)).tag(AppPaste.copyOnly)
-                            }
-                            .pickerStyle(.menu)
-                            .labelsHidden()
-                        } else {
-                            Text(SettingsDeclaration.text(copyOnly)).foregroundStyle(NativeInk.quietText)
-                        }
+                    LabeledContent {
+                        Button(SettingsDeclaration.text("settings-connection-open")) { model.destination = .delivery(app.app) }
                         Button(SettingsDeclaration.text(forget)) { model.setAppDelivery(app.app, nil) }
+                    } label: {
+                        Text(app.name)
+                        Text(SettingsDeclaration.text("settings-app-remembered-format",
+                                                      SettingsDeclaration.text(app.choice == .paste ? paste : copyOnly)))
+                            .foregroundStyle(NativeInk.quietText)
                     }
                 }
             }

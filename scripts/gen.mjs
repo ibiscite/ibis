@@ -17,7 +17,7 @@ import { contractShapes } from "./gen-contract.mjs";
 import { csharpBindings } from "./gen-csharp.mjs";
 import { OUTPUTS, PARITY_PAGE } from "./generated-paths.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
-import { swiftBindings, swiftWords } from "./gen-swift.mjs";
+import { fieldName, swiftBindings, swiftWords } from "./gen-swift.mjs";
 import { readLedger, renderLedger } from "./native-parity.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -66,16 +66,24 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const settingsSchema = JSON.parse(made("settings-schema.json"));
   const pickerWords = JSON.parse(made("picker-words.json"));
   for (const [language, words] of Object.entries(macWords)) {
+    const swiftNames = new Map(Object.entries(pickerWords[language]).map(([id, text]) => [fieldName(id), text]));
     for (const [id, value] of Object.entries(words)) {
-      if (Object.hasOwn(pickerWords[language], id)) throw new Error(`duplicate picker word ${id}`);
-      pickerWords[language][id] = value;
+      const name = fieldName(id);
+      if (swiftNames.has(name)) {
+        if (swiftNames.get(name) !== value) throw new Error(`different translations for picker word ${id}`);
+      } else {
+        pickerWords[language][id] = value;
+        swiftNames.set(name, value);
+      }
     }
   }
   const windowsWords = settingsWords("windows");
   for (const [language, words] of Object.entries(windowsWords)) {
     for (const id of WINDOWS_PICKER_WORDS) {
       const label = pickerWords[language][id];
-      if (typeof label !== "string" || Object.hasOwn(words, id)) throw new Error(`expected one picker word for ${language}: ${id}`);
+      if (typeof label !== "string" || (Object.hasOwn(words, id) && words[id] !== label)) {
+        throw new Error(`expected one picker word for ${language}: ${id}`);
+      }
       words[id] = label;
     }
   }
