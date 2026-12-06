@@ -18,7 +18,7 @@ public sealed partial class PickerWindow : Window
     private readonly UISettings appearance = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private XamlRoot? layoutRoot;
-    private (double Display, double Text) limitsScale;
+    private (double Display, double Text, double Zoom) limitsScale;
     private PickerEngine? engine;
     private PickerEmpty? libraryEmpty;
     // The latest showing's capture, and the one the engine last opened for:
@@ -61,7 +61,8 @@ public sealed partial class PickerWindow : Window
         ConfigureCommands();
         ConfigureCitation();
         ConfigureFormats();
-        SetInitialSize();
+        ConfigureLook();
+        Resize();
         Layout.Loaded += LayoutLoaded;
         appearance.TextScaleFactorChanged += TextScaleChanged;
         Activated += (_, args) =>
@@ -89,20 +90,6 @@ public sealed partial class PickerWindow : Window
         _ = WaitForEditors();
     }
 
-    private void SetInitialSize()
-    {
-        var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        double scale = Math.Max(1, GetDpiForWindow(handle) / 96.0);
-        double text = appearance.TextScaleFactor;
-        ApplySizeLimits(scale, text);
-        AppWindow.ResizeClient(new SizeInt32(Pixels(640, scale), Pixels(ClientHeight(text), scale)));
-    }
-
-    // Room for about seven two-line rows under their heading, like the Mac's eight-row band.
-    private static double ClientHeight(double text) => 520 + 240 * (text - 1);
-
-    private static double MinimumHeight(double text) => 284 + 144 * (text - 1);
-
     private static int Pixels(double effective, double scale) => (int)Math.Ceiling(effective * scale);
 
     private void ViewportChanged(XamlRoot sender, XamlRootChangedEventArgs args) => RefreshSizeLimits();
@@ -117,9 +104,9 @@ public sealed partial class PickerWindow : Window
 
     private void ApplySizeLimits(double scale, double text)
     {
-        if (limitsScale == (scale, text))
+        if (limitsScale == (scale, text, Zoom))
             return;
-        limitsScale = (scale, text);
+        limitsScale = (scale, text, Zoom);
 
         var window = AppWindow;
         if (window.Presenter is not OverlappedPresenter presenter)
@@ -128,8 +115,8 @@ public sealed partial class PickerWindow : Window
         // The presenter limits include the native title bar and frame.
         var client = window.ClientSize;
         var frame = window.Size;
-        int width = Pixels(360 + 40 * (text - 1), scale);
-        int height = Pixels(MinimumHeight(text), scale);
+        int width = Pixels((360 + 40 * (text - 1)) * Zoom, scale);
+        int height = Pixels(MinimumHeight(text) * Zoom, scale);
         presenter.PreferredMinimumWidth = width + frame.Width - client.Width;
         presenter.PreferredMinimumHeight = height + frame.Height - client.Height;
 
@@ -189,6 +176,7 @@ public sealed partial class PickerWindow : Window
                 target.Refusal ?? (choice is null ? CopyReason.PasteUnavailable : null);
             var presentation = new PickerPresentation(Copy: reason, TargetName: target?.Name,
                 NoticeSurface: PickerNoticeSurface.CopyOnlyStatus, PasteReady: reason is null);
+            lastPresentation = editor is null ? presentation : null;
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
                 app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned, editor: editor,
                 presentation: editor is null ? presentation : null);
@@ -223,6 +211,7 @@ public sealed partial class PickerWindow : Window
         {
             catalog = opened;
             SetAppearance(opened.Appearance);
+            ApplyLook(opened.TextSize, opened.Density);
             previewPanel = opened.PreviewPanel;
             if (summoned || shownState is null)
                 peekOverride = null;
@@ -279,6 +268,8 @@ public sealed partial class PickerWindow : Window
     private void OpenForTarget(bool summoned = true)
     {
         reopenFor = capture;
+        if (summoned)
+            highlightCardHidden = false;
         BeginLibraryOpen();
         Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned));
     }
@@ -315,6 +306,11 @@ public sealed partial class PickerWindow : Window
 
         inputQuery = Search.Text;
         CancelResultAnnouncement();
+        if (!highlightCardHidden)
+        {
+            highlightCardHidden = true;
+            ShowHighlightCard(null);
+        }
         long input = ++inputRevision;
         InvalidatePreview();
         if (pendingSearch is { } queued)
@@ -396,34 +392,50 @@ public sealed partial class PickerWindow : Window
 
     private void FocusPicker()
     {
-        Control focus = EmptyPrimary.IsEnabled && libraryEmpty is not null ? EmptyPrimary :
+        Control focus = EmptyPrimary.IsEnabled && LibraryScreen ? EmptyPrimary :
             Search.IsEnabled ? Search : OpenSettingsButton;
         focus.Focus(FocusState.Programmatic);
     }
 
+    /// <summary>A library screen stands alone: no library yet, a practice offer, a missing or unreadable file.</summary>
+    private bool LibraryScreen => libraryEmpty?.Kind is PickerEmptyKind.Choose or PickerEmptyKind.PracticeOffer
+        or PickerEmptyKind.Missing or PickerEmptyKind.Unreadable;
+
+    /// <summary>
+    /// The engine's empty state where the results go, with its own actions, as on the Mac. A search with
+    /// nothing to show keeps the search and the footer; a library screen stands alone.
+    /// </summary>
     private void SetLibraryEmpty(PickerEmpty? empty)
     {
-        libraryEmpty = empty?.Primary?.Id is PickerActionId.ChooseLibrary or PickerActionId.LocateLibrary
-            or PickerActionId.Practice ? empty : null;
-        bool show = libraryEmpty is not null;
+        string? shown = libraryEmpty?.Title;
+        libraryEmpty = empty;
+        bool show = empty is not null;
         EmptyLibrary.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        SearchArea.Visibility = Results.Visibility = CitationFooter.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
-        if (libraryEmpty is { Primary: { } action } screen)
-        {
-            EmptyTitle.Text = screen.Title;
-            EmptyDetail.Text = screen.Detail ?? "";
-            EmptyDetail.Visibility = screen.Detail is null ? Visibility.Collapsed : Visibility.Visible;
-            EmptyPrimary.Content = action.Label;
-            EmptyPrimary.IsEnabled = action.Enabled;
-            AutomationProperties.SetName(EmptyPrimary, action.Label);
-            EmptySecondary.Visibility = screen.Secondary is null ? Visibility.Collapsed : Visibility.Visible;
-            if (screen.Secondary is { } secondary)
-            {
-                EmptySecondary.Content = secondary.Label;
-                EmptySecondary.IsEnabled = secondary.Enabled;
-                AutomationProperties.SetName(EmptySecondary, secondary.Label);
-            }
-        }
+        Results.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        SearchArea.Visibility = CitationFooter.Visibility = LibraryScreen ? Visibility.Collapsed : Visibility.Visible;
+        if (empty is null)
+            return;
+        EmptyTitle.Text = empty.Title;
+        EmptyTitle.Style = (Style)Application.Current.Resources[LibraryScreen ? "SubtitleTextBlockStyle" : "BodyStrongTextBlockStyle"];
+        EmptyDetail.Text = empty.Detail ?? "";
+        EmptyDetail.Visibility = empty.Detail is null ? Visibility.Collapsed : Visibility.Visible;
+        ShowEmptyAction(EmptyPrimary, empty.Primary);
+        ShowEmptyAction(EmptySecondary, empty.Secondary);
+        // A search's empty state is read out where it appears; a library screen's title goes to the status.
+        if (!LibraryScreen && shown != empty.Title && AppWindow.IsVisible)
+            FrameworkElementAutomationPeer.CreatePeerForElement(EmptyTitle)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    private static void ShowEmptyAction(Button button, PickerAction? action)
+    {
+        button.Visibility = action is null ? Visibility.Collapsed : Visibility.Visible;
+        if (action is null)
+            return;
+        button.Content = action.Label;
+        button.IsEnabled = action.Enabled;
+        AutomationProperties.SetName(button, action.Label);
+        string? key = PickerKeys.Shown(action);
+        ToolTipService.SetToolTip(button, key is null ? null : $"{action.Label} ({key})");
     }
 
     private void CopyClicked(object sender, RoutedEventArgs args) => SubmitCopy();
@@ -682,8 +694,9 @@ public sealed partial class PickerWindow : Window
                 CopyCitation.Content = deliver.Label;
                 AutomationProperties.SetHelpText(CopyCitation, deliver.Refusal?.Text ?? "");
                 SetLibraryEmpty(state.Screen.Empty);
+                ShowHighlightCard(state);
                 SetNotice(state.Notice, libraryRecovery, state.Screen.Empty?.Primary);
-                if (state.Screen.Empty is { } empty)
+                if (state.Screen.Empty is { } empty && LibraryScreen)
                     SetStatus(empty.Title);
                 else
                     Status.Text = state.CountLabel ?? "";
@@ -695,6 +708,8 @@ public sealed partial class PickerWindow : Window
             {
                 applying = false;
             }
+            if (measuredChrome?.Text != appearance.TextScaleFactor)
+                dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, LearnChrome);
         }
         AnnounceState(state, intent);
     }

@@ -283,6 +283,7 @@ public sealed partial class PickerWindow
             return;
         savedSettings = state;
         SetAppearance(state.Preferences.Appearance);
+        ApplyLook(state.Preferences.TextSize, state.Preferences.Density);
         if (previewPanel != state.Preferences.PreviewPanel)
         {
             previewPanel = state.Preferences.PreviewPanel;

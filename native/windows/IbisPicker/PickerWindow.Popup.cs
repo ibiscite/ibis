@@ -151,6 +151,8 @@ public sealed partial class PickerWindow
     {
         pendingScreenLines = screenLines;
         targetWindow = foreground;
+        // Whole rows at the current density and text size; the frame then holds while the picker is open.
+        Resize();
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
         AppWindow.Show();
