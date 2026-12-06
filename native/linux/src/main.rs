@@ -503,6 +503,9 @@ struct Picker {
     applying_query: Cell<bool>,
     practice: Cell<bool>,
     practice_action: RefCell<Option<(PickerActionId, bool)>>,
+    /// Try Sample References, the empty list's primary action.
+    sample_button: gtk::Button,
+    /// Practice Citation, the bar's action while practising.
     practice_button: gtk::Button,
     practice_status: gtk::Label,
     practice_can_complete: Cell<bool>,
@@ -634,16 +637,34 @@ impl Picker {
             .margin_top(12)
             .margin_bottom(12)
             .build();
+        let sample_button = gtk::Button::builder()
+            .halign(gtk::Align::Center)
+            .margin_top(6)
+            .visible(false)
+            .css_classes(["pill", "suggested-action"])
+            .build();
         placeholder.append(&empty_title);
         placeholder.append(&empty_detail);
+        placeholder.append(&sample_button);
         placeholder.append(&choose_library);
         results.set_placeholder(Some(&placeholder));
+        let practice_button = gtk::Button::builder()
+            .visible(false)
+            .valign(gtk::Align::Center)
+            .css_classes(["suggested-action"])
+            .build();
+        let practice_status = gtk::Label::builder()
+            .wrap(true)
+            .xalign(0.0)
+            .hexpand(true)
+            .visible(false)
+            .build();
         let delivery = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         delivery.append(&format.button);
         delivery.append(&details_button);
+        delivery.append(&practice_status);
         delivery.append(&copy);
-        let practice_button = gtk::Button::builder().visible(false).build();
-        let practice_status = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
+        delivery.append(&practice_button);
 
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -657,8 +678,6 @@ impl Picker {
         content.append(&hint);
         content.append(&status);
         content.append(&delivery);
-        content.append(&practice_status);
-        content.append(&practice_button);
         let shortcut_status = gtk::Label::builder()
             .wrap(true)
             .xalign(0.0)
@@ -726,6 +745,7 @@ impl Picker {
             applying_query: Cell::default(),
             practice: Cell::default(),
             practice_action: RefCell::default(),
+            sample_button,
             practice_button,
             practice_status,
             practice_can_complete: Cell::default(),
@@ -841,6 +861,20 @@ impl Picker {
             move |_| picker.citation_clicked()
         ));
         self.practice_button.connect_clicked(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| {
+                if picker.practice.get() && !picker.practice_can_complete.get() {
+                    // After the practice citation, the bar's next step is your own library.
+                    picker.choose_library.emit_clicked();
+                } else if picker.practice.get() {
+                    picker.submit(None, false);
+                } else {
+                    picker.enqueue(Input::StartPractice);
+                }
+            }
+        ));
+        self.sample_button.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
             move |_| {
@@ -1215,6 +1249,7 @@ impl Picker {
         if self.practice.replace(false) {
             self.practice_status.set_visible(false);
             self.practice_button.set_visible(false);
+            self.sample_button.set_visible(false);
             self.search.set_text("");
             self.pending.borrow_mut().push_front(Input::Open);
         }
@@ -1383,10 +1418,11 @@ impl Picker {
                 Input::ChooseZotero => Turn::ChooseZotero,
                 Input::Discover => Turn::Discover,
                 Input::StartPractice => {
-                    if self.practice.get() || !self.practice_button.is_visible() {
+                    if self.practice.get() || !self.sample_button.is_visible() {
                         continue;
                     }
                     self.practice.set(true);
+                    self.sample_button.set_visible(false);
                     self.applying_query.set(true);
                     self.search.set_text("");
                     self.applying_query.set(false);
@@ -1791,10 +1827,13 @@ impl Picker {
                         picker.practice_status.set_visible(true);
                         let can_complete = result.preview.is_some() && result.completed.is_none();
                         picker.practice_can_complete.set(can_complete);
-                        picker
-                            .practice_button
-                            .set_label(&word("picker-native-practice-confirm"));
-                        picker.practice_button.set_visible(can_complete);
+                        let done = result.completed.is_some();
+                        picker.practice_button.set_label(&word(if done {
+                            "setup-own-library"
+                        } else {
+                            "picker-native-practice-confirm"
+                        }));
+                        picker.practice_button.set_visible(can_complete || done);
                         picker.choose_library.set_label(&word("setup-own-library"));
                         picker.choose_library.set_visible(true);
                     }
@@ -1884,9 +1923,9 @@ impl Picker {
             let sample = empty
                 .and_then(|empty| empty.primary.as_ref())
                 .filter(|primary| primary.id == PickerActionId::Practice);
-            self.practice_button.set_visible(sample.is_some());
+            self.sample_button.set_visible(sample.is_some());
             if let Some(sample) = sample {
-                self.practice_button.set_label(&sample.label);
+                self.sample_button.set_label(&sample.label);
             }
             let choose = empty
                 .into_iter()
@@ -2050,8 +2089,10 @@ impl Picker {
         }
         let ticket = state.preview.filter(|_| copy.is_some_and(|copy| copy.enabled));
         self.copy.set_sensitive(ticket.is_some());
-        self.copy.set_visible(!self.practice.get());
-        self.format.button.set_visible(!self.practice.get());
+        // Before any library, the empty list holds the choices; the bar has nothing to send.
+        let bar = !self.practice.get() && !self.sample_button.is_visible();
+        self.copy.set_visible(bar);
+        self.format.button.set_visible(bar);
         self.ticket.replace(ticket);
         self.stream.set(Some(stream));
         self.next();

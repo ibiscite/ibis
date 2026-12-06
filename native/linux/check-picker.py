@@ -244,11 +244,12 @@ def move_then_copy(frame, citation, _reopen):
 
 
 def open_format_control(control):
-    for _ in range(40):
+    # The format menu opens on the current format, so a choice may lie either way.
+    for step in ["Tab"] * 40 + ["shift+Tab"] * 80:
         if any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(control)):
             key("space")
             return
-        key("Tab")
+        key(step)
         time.sleep(0.05)
     raise AssertionError(f"Tab did not reach {control.name}")
 
@@ -285,6 +286,13 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     format_button = wait(lambda: named(frame, "Format, APA"), "the native format button is absent")
     open_format_control(format_button)
     wait(lambda: named(frame, key_formats) and named(frame, unbracketed), "format menu labels are missing")
+    wait(lambda: (choice := format_choice(frame, "APA")) and choice.getState().contains(pyatspi.STATE_FOCUSED),
+         "the format menu did not open on the current format")
+    for _ in range(30):
+        if format_choice(frame, "Pandoc").getState().contains(pyatspi.STATE_FOCUSED):
+            break
+        key("shift+Tab")
+        time.sleep(0.05)
     wait(lambda: named(frame, pandoc, pyatspi.ROLE_LABEL), "the focused Pandoc choice had no preview")
     key("Tab")
     wait(lambda: named(frame, "@reed2025maps", pyatspi.ROLE_LABEL), "moving focus did not preview unbracketed Pandoc")
