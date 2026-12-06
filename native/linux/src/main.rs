@@ -2144,7 +2144,10 @@ impl Picker {
         if !self.details_button.is_mapped() {
             return;
         }
-        let popup = gtk::Popover::builder().child(child).build();
+        let popup = gtk::Popover::builder()
+            .child(child)
+            .position(gtk::PositionType::Top)
+            .build();
         popup.set_parent(&self.details_button);
         popup.connect_closed(glib::clone!(
             #[weak(rename_to = picker)]

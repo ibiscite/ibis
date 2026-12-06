@@ -66,8 +66,8 @@ impl Settings {
             .destroy_with_parent(true)
             .hide_on_close(true)
             .modal(true)
-            .default_width(540)
-            .default_height(420)
+            .default_width(760)
+            .default_height(520)
             .build();
         window.set_application(parent.application().as_ref());
 
@@ -200,8 +200,15 @@ impl Settings {
                                 .title(word(ibis_engine::keys::label_id(redo)))
                                 .build();
                             for binding in keys.iter().filter_map(|key| crate::keys::accelerator(key)) {
-                                let shortcut = gtk::ShortcutLabel::new(&binding);
-                                shortcut.set_valign(gtk::Align::Center);
+                                // A fixed key reads as text, as GTK writes keys in menus.
+                                let shown = gtk::accelerator_parse(&binding)
+                                    .map(|(key, modifiers)| gtk::accelerator_get_label(key, modifiers).to_string())
+                                    .unwrap_or(binding);
+                                let shortcut = gtk::Label::builder()
+                                    .label(shown)
+                                    .valign(gtk::Align::Center)
+                                    .css_classes(["dim-label"])
+                                    .build();
                                 row.add_suffix(&shortcut);
                             }
                             section.add(&row);
@@ -917,8 +924,19 @@ mod tests {
             |_| panic!("opening Settings acted on the settings file"),
             |_| panic!("opening Settings asked for paste access"),
         );
-        let redo = descendant::<gtk::ShortcutLabel>(settings.window.upcast_ref()).unwrap();
-        assert_eq!(redo.accelerator().as_deref(), Some("<Control><Shift>z"));
+        fn labels(widget: &gtk::Widget, found: &mut Vec<gtk::Label>) {
+            if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+                found.push(label.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(widget) = child {
+                labels(&widget, found);
+                child = widget.next_sibling();
+            }
+        }
+        let mut found = Vec::new();
+        labels(settings.window.upcast_ref(), &mut found);
+        let redo = found.iter().find(|label| label.text() == "Shift+Ctrl+Z").unwrap();
         assert_eq!(
             redo.ancestor(adw::ActionRow::static_type())
                 .and_downcast::<adw::ActionRow>()
@@ -971,8 +989,17 @@ mod tests {
             }
         }
 
-        let toolbar = settings.toast.child().and_downcast::<adw::ToolbarView>().unwrap();
-        let search = descendant::<gtk::SearchEntry>(toolbar.upcast_ref()).unwrap();
+        let split = settings
+            .toast
+            .child()
+            .and_downcast::<adw::NavigationSplitView>()
+            .unwrap();
+        let search = descendant::<gtk::SearchEntry>(split.upcast_ref()).unwrap();
+        let toolbar = split
+            .content()
+            .and_then(|page| page.child())
+            .and_downcast::<adw::ToolbarView>()
+            .unwrap();
         assert!(gtk::test_accessible_has_property(
             &search,
             gtk::AccessibleProperty::Label

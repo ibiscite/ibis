@@ -20,13 +20,14 @@ impl Selector {
     pub fn new(search: &gtk::Entry) -> Rc<Self> {
         let button = gtk::MenuButton::builder()
             .label(crate::word("picker-native-format"))
+            .direction(gtk::ArrowType::Up)
             .sensitive(false)
             .build();
         let action = gio::SimpleAction::new_stateful("choice", Some(glib::VariantTy::STRING), &"".to_variant());
         let actions = gio::SimpleActionGroup::new();
         actions.add_action(&action);
         button.insert_action_group("format", Some(&actions));
-        let choices = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let choices = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let (_, line_height) = search.create_pango_layout(Some("Mg")).pixel_size();
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&choices)
@@ -68,6 +69,24 @@ impl Selector {
             highlighted: RefCell::default(),
             revision: Cell::default(),
         });
+        // Open on the current format, so the arrow keys start from it.
+        selector.popover.connect_show(glib::clone!(
+            #[weak]
+            selector,
+            move |_| {
+                let mut child = selector.choices.first_child();
+                while let Some(widget) = child {
+                    if widget
+                        .downcast_ref::<gtk::CheckButton>()
+                        .is_some_and(|option| option.is_active())
+                    {
+                        widget.grab_focus();
+                        break;
+                    }
+                    child = widget.next_sibling();
+                }
+            }
+        ));
         selector.popover.connect_closed(glib::clone!(
             #[weak]
             selector,
@@ -128,11 +147,13 @@ impl Selector {
                 let label = gtk::Label::builder()
                     .label(&entry.group)
                     .xalign(0.0)
-                    .css_classes(["heading"])
+                    .accessible_role(gtk::AccessibleRole::Heading)
+                    .css_classes(["caption-heading", "dim-label", "ibis-menu-heading"])
                     .build();
                 self.choices.append(&label);
             }
             let option = gtk::CheckButton::with_label(&entry.name);
+            option.add_css_class("ibis-menu-item");
             option.set_action_name(Some("format.choice"));
             option.set_action_target_value(Some(&entry.id.to_variant()));
             self.track_choice(&option, &entry.id, &preview);

@@ -5,25 +5,53 @@ use ibis_core::contract::picker::{PickerEntry, PickerForm, PickerIntent, PickerL
 use ibis_core::contract::{CitationForm, Locator};
 use std::rc::Rc;
 
+/// The references in a citation, drawn as a GTK menu: each reference opens its
+/// own page of actions, the way a submenu slides in, with Back at its top.
 pub fn menu(
     entries: &[PickerEntry],
     keep_order: Option<bool>,
     edit: impl Fn(usize) + 'static,
     send: impl Fn(PickerIntent) + 'static,
-) -> gtk::Box {
+) -> gtk::Stack {
     let edit = Rc::new(edit);
     let send = Rc::new(send);
-    let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let pages = gtk::Stack::builder()
+        .transition_type(gtk::StackTransitionType::SlideLeftRight)
+        .hhomogeneous(false)
+        .vhomogeneous(false)
+        .interpolate_size(true)
+        .build();
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    pages.add_named(&list, Some("references"));
     for (index, entry) in entries.iter().enumerate() {
         let title = match &entry.note {
             Some(note) => format!("{} · {note}", entry.row.title),
             None => entry.row.title.clone(),
         };
-        let row = gtk::Expander::builder()
-            .label(&title)
-            .expanded(entries.len() == 1)
-            .build();
+        let page_name = format!("reference-{index}");
+        let open = item(&title, Some("go-next-symbolic"));
+        open.connect_clicked(glib::clone!(
+            #[weak]
+            pages,
+            #[strong]
+            page_name,
+            move |_| pages.set_visible_child_name(&page_name)
+        ));
+        list.append(&open);
+
         let actions = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let back = item(&title, Some("go-previous-symbolic"));
+        back.add_css_class("ibis-submenu-title");
+        back.update_property(&[gtk::accessible::Property::Label(&word("palette-back"))]);
+        back.connect_clicked(glib::clone!(
+            #[weak]
+            pages,
+            move |_| pages.set_visible_child_name("references")
+        ));
+        if entries.len() > 1 {
+            actions.append(&back);
+            actions.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        }
         let edit = Rc::clone(&edit);
         add_button(&actions, "picker-native-edit-page", move || edit(index));
         if entry.added {
@@ -46,20 +74,52 @@ pub fn menu(
                 send(PickerIntent::Remove { item: item.clone() })
             });
         }
-        row.set_child(Some(&actions));
-        list.append(&row);
+        pages.add_named(&actions, Some(&page_name));
     }
     if let Some(on) = keep_order {
-        let check = gtk::CheckButton::with_label(&word("picker-keep-my-order"));
-        check.set_active(on);
+        list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let check = gtk::CheckButton::builder()
+            .label(word("picker-keep-my-order"))
+            .active(on)
+            .css_classes(["ibis-menu-item"])
+            .build();
         check.connect_toggled(move |check| send(PickerIntent::KeepOrder { on: check.is_active() }));
         list.append(&check);
     }
-    list
+    if entries.len() == 1 {
+        pages.set_visible_child_name("reference-0");
+    }
+    pages
+}
+
+/// A row drawn as GTK draws a menu item, with an optional arrow.
+fn item(name: &str, arrow: Option<&str>) -> gtk::Button {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    if arrow == Some("go-previous-symbolic") {
+        row.append(&gtk::Image::from_icon_name("go-previous-symbolic"));
+    }
+    row.append(
+        &gtk::Label::builder()
+            .label(name)
+            .hexpand(true)
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(40)
+            .build(),
+    );
+    if arrow == Some("go-next-symbolic") {
+        row.append(&gtk::Image::from_icon_name("go-next-symbolic"));
+    }
+    let button = gtk::Button::builder()
+        .css_classes(["flat", "ibis-menu-item"])
+        .child(&row)
+        .build();
+    button.update_property(&[gtk::accessible::Property::Label(name)]);
+    button
 }
 
 fn add_button(parent: &gtk::Box, label: &str, perform: impl Fn() + 'static) {
-    let button = gtk::Button::with_label(&word(label));
+    let button = item(&word(label), None);
     button.connect_clicked(move |_| perform());
     parent.append(&button);
 }
