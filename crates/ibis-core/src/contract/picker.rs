@@ -68,9 +68,14 @@ pub struct PickerOpenResult {
     pub library_extensions: Vec<String>,
     pub paste_enabled: bool,
     pub appearance: Appearance,
+    pub accent: super::settings::Accent,
     pub density: Density,
     pub text_size: TextSize,
     pub preview_panel: bool,
+    pub double_click_sends: bool,
+    pub show_item_type: bool,
+    pub picker_size: super::settings::PickerSize,
+    pub search_icon: super::settings::SearchIcon,
     /// The session as it opens, drawn before the first key.
     pub state: PickerState,
 }
@@ -797,6 +802,8 @@ pub struct PickerPaletteEffect {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerFormatChoices {
     pub suggested: Option<String>,
+    pub pinned: Vec<String>,
+    pub pinned_label: String,
     pub recent: Vec<String>,
     pub suggested_label: String,
     pub recent_label: String,

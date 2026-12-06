@@ -3,14 +3,18 @@ import SwiftUI
 /// The picker's own search line and two of its rows, one selected and one
 /// plain, so the preview shows exactly what the settings above it change.
 struct AppearancePreview: View {
-    let appearance: Appearance
-    let density: Density
+    let preferences: SettingsPreferences
 
     var body: some View {
-        let grid = PickerGrid(s: 0.78)
+        let textScale: CGFloat = switch preferences.textSize {
+        case .smaller: 0.7
+        case .default: 0.78
+        case .larger: 0.94
+        }
+        let grid = PickerGrid(s: textScale)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                SearchFieldGlyph(grid: grid).padding(.trailing, grid.title - grid.edge - grid.icon)
+                SearchFieldGlyph(grid: grid, icon: preferences.searchIcon).padding(.trailing, grid.title - grid.edge - grid.icon)
                 Text(verbatim: "shoreline").font(.system(size: grid.query))
                 Spacer(minLength: 0)
             }
@@ -18,12 +22,13 @@ struct AppearancePreview: View {
             .frame(height: grid.header * 0.7)
             ForEach(Array(Self.rows.enumerated()), id: \.offset) { index, row in
                 ResultRow(row: row, highlighted: index == 0, emphasized: index == 0, added: false,
-                          note: index == 1 ? "p. 417" : nil, number: nil, density: density, grid: grid)
+                          note: index == 1 ? "p. 417" : nil, number: nil, density: preferences.density, grid: grid, showItemType: preferences.showItemType, accentColor: preferences.accent.pickerColor)
             }
         }
         .padding(.vertical, grid.resultsInset)
         .systemGlass(corner: 20)
         .environment(\.colorScheme, scheme ?? systemScheme)
+        .tint(preferences.accent.pickerColor)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -31,7 +36,7 @@ struct AppearancePreview: View {
     @Environment(\.colorScheme) private var systemScheme
 
     private var scheme: ColorScheme? {
-        switch appearance {
+        switch preferences.appearance {
         case .system: nil
         case .light: .light
         case .dark: .dark

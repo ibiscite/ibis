@@ -50,6 +50,9 @@ libc = "0.2.191"
 # Safe directory handles and file identity for keeping a folder's PDFs.
 winsafe = { version = "0.0.29", default-features = false, features = ["kernel"] }
 
+[build-dependencies]
+serde_json = "1.0.154"
+
 [dev-dependencies]
 # Property tests over invented library entries.
 proptest = "1.12.0"

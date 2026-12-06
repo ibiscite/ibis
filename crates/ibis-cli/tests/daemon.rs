@@ -1132,7 +1132,7 @@ fn shell_replies_are_captured_for_the_shells() {
             .as_array()
             .unwrap()
             .len(),
-        3
+        6
     );
     let chosen = json!({"operation":"choose-file","file":library});
     transcripts.push((
@@ -1160,6 +1160,34 @@ fn shell_replies_are_captured_for_the_shells() {
     let key = json!({"operation":"set-key","command":"peek","binding":"F8"});
     transcripts.push(("settings-change.set-key", shell_turn(engine, "settings/change", key)));
     transcripts.push(("settings-file", shell_turn(engine, "settings/file", json!({}))));
+    let formats = shell_turn(engine, "settings/catalogue", json!({"catalogue":"styles"}));
+    assert!(
+        reply(&formats)["result"]["options"]
+            .as_array()
+            .is_some_and(|options| options.iter().any(|style| style["id"] == "apa")),
+        "{formats:?}"
+    );
+    transcripts.push(("settings-catalogue", formats));
+    let licences = shell_turn(engine, "settings/licences", json!({"operation":"list"}));
+    assert!(
+        reply(&licences)["result"]["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|component| component["name"] == "serde")
+    );
+    transcripts.push(("settings-licences", licences));
+    let backup_file = home.0.path().join("invented-backup.json");
+    let export = shell_turn(engine, "settings/export", json!({"file":backup_file}));
+    assert!(backup_file.is_file());
+    transcripts.push(("settings-export", export));
+    transcripts.push((
+        "settings-import",
+        shell_turn(engine, "settings/import", json!({"file":backup_file})),
+    ));
+    let lookup = shell_turn(engine, "welcome/lookup", json!({"doi":"10.9999/invented"}));
+    assert_eq!(reply(&lookup)["error"]["data"]["reason"], "online-actions-off");
+    transcripts.push(("welcome-lookup", lookup));
     let reset = json!({"operation":"reset-all"});
     let turn = shell_turn(engine, "settings/change", reset);
     assert_eq!(

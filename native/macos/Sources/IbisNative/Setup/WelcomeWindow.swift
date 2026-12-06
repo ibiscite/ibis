@@ -1,25 +1,19 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// The Welcome window: the engine's onboarding steps, one at a time. Each step's rows
-/// are Settings rows, drawn by the same views, so their status and fix come from the
-/// engine as they do in Settings. It opens on first run and from Help.
 @MainActor
 final class WelcomeWindow: NSWindowController, NSWindowDelegate {
-    let progress: WelcomeProgress
     private let model: SettingsModel
     private let shortcuts: OpeningShortcuts
     private let loginItem: LoginItem
+    private let setup = WelcomeSetup()
 
-    /// `chooseLibrary` and `reloadLibrary` are the ones Settings uses; `applied`
-    /// tells the app what changed, as Settings does.
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem, libraries: LibrarySources,
-         updates: UpdateStatus?,
-         chooseLibrary: @escaping (NSWindow, URL?) -> Void,
-         reloadLibrary: @escaping () -> Void,
-         openPicker: @escaping () -> Void,
-         tryPractice: @escaping () -> Void,
-         showShortcutCard: @escaping () -> Void,
+         updates: UpdateStatus?, chooseLibrary: @escaping (NSWindow, URL?) -> Void,
+         openPicker: @escaping () -> Void, tryPractice: @escaping () -> Void,
+         showShortcutCard: @escaping () -> Void, openAiSettings: @escaping () -> Void,
+         openOnlineSettings: @escaping () -> Void,
          applied: @escaping (SettingsResult) -> Void) {
         let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts] saved in
             shortcuts?.restore(saved.shortcut)
@@ -28,98 +22,71 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         self.model = model
         self.shortcuts = shortcuts
         self.loginItem = loginItem
-        let progress = WelcomeProgress(capabilities: model.capabilities)
-        self.progress = progress
         let window = WelcomeHostWindow(shortcuts: shortcuts)
         window.title = SettingsDeclaration.text(SettingsDeclaration.onboarding.title)
-        window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         super.init(window: window)
-        let close: () -> Void = { [weak self] in self?.close() }
-        let view = WelcomeView(
-            progress: progress, model: model, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
-            fixLibrary: { [weak self, weak model] fix in
-                guard let window = self?.window else { return }
-                switch fix {
-                case .reloadLibrary:
-                    reloadLibrary()
-                    model?.read()
-                case .locateLibrary: chooseLibrary(window, libraries.missingFile)
-                default: chooseLibrary(window, nil)
+        window.delegate = self
+        window.contentViewController = NSHostingController(rootView: WelcomeView(
+            model: model, setup: setup, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
+            choose: { [weak window] in if let window { chooseLibrary(window, nil) } },
+            create: { [weak window] in
+                guard let window else { return }
+                let panel = NSSavePanel()
+                panel.allowedContentTypes = [UTType(filenameExtension: "bib") ?? .plainText]
+                panel.nameFieldStringValue = SettingsDeclaration.text("settings-welcome-filename")
+                panel.beginSheetModal(for: window) { response in
+                    if response == .OK, let file = panel.url {
+                        model.apply(.createFile(file: file.path))
+                    }
                 }
             },
-            perform: { action in
-                close()
-                switch action {
-                case .showShortcutCard: showShortcutCard()
-                case .openPicker: openPicker()
-                case .tryPractice: tryPractice()
-                default: break
-                }
-            }, done: close)
-        window.contentViewController = NSHostingController(rootView: view)
-        window.delegate = self
+            open: { [weak self, setup] in
+                self?.close()
+                if setup.sample { tryPractice() } else { openPicker() }
+            },
+            showShortcutCard: { [weak self] in self?.close(); showShortcutCard() },
+            openAiSettings: openAiSettings, openOnlineSettings: openOnlineSettings
+        ))
     }
 
     required init?(coder: NSCoder) { nil }
 
-    /// Opens at the first step, with the engine's current settings.
     override func showWindow(_ sender: Any?) {
-        showWindow(sender, startingAt: nil)
-    }
-
-    func showWindow(_ sender: Any?, startingAt step: OnboardingStepId?) {
-        if window?.isVisible != true {
-            progress.index = 0
-            window?.center()
-        }
-        if let step, let index = progress.steps.firstIndex(where: { $0.id == step }) {
-            progress.index = index
-        }
+        if window?.isVisible != true { window?.center() }
         super.showWindow(sender)
         window?.makeKeyAndOrderFront(sender)
         refreshFacts()
-        model.read()
+        model.discoverLibrary()
     }
+
+    func expandSetup() { setup.expanded = true }
+    func recordShortcut() { shortcuts.beginRecording() }
 
     private func refreshFacts() {
         model.refreshPasteAccess()
         loginItem.refresh()
-    }
-
-    /// Settings may have changed a row while the welcome was behind it.
-    func windowDidBecomeKey(_ notification: Notification) {
-        refreshFacts()
         model.read()
     }
+
+    func windowDidBecomeKey(_ notification: Notification) { refreshFacts() }
     func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
-
-    func completeShortcutTrial() {
-        if window?.isVisible == true, progress.isLast { close() }
-    }
-    /// Escape closes the welcome; the Help menu brings it back.
     override func cancelOperation(_ sender: Any?) { close() }
-
-    /// A library chosen anywhere shows here too.
     func didSave(_ saved: SettingsResult) { model.confirmSaved(saved) }
 
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
-
-    /// First run: no library is saved yet.
     static func isFirstRun(_ saved: SettingsResult) -> Bool { saved.libraries.isEmpty }
-
     func loadForReview() -> Bool { !model.busy && model.saved != nil }
 }
 
-/// While the shortcut recorder listens, every key in the window goes to it.
 @MainActor
 private final class WelcomeHostWindow: NSWindow {
     private let shortcuts: OpeningShortcuts
 
     init(shortcuts: OpeningShortcuts) {
         self.shortcuts = shortcuts
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 560, height: 440),
-                   styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 520, height: 400),
+                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -133,117 +100,200 @@ private final class WelcomeHostWindow: NSWindow {
     }
 }
 
-/// Which step shows. Steps whose rows this Mac cannot offer keep their words.
 @MainActor
-final class WelcomeProgress: ObservableObject {
-    @Published var index = 0
-    let steps: [OnboardingStep]
-
-    init(capabilities: SettingsCapabilities) {
-        steps = SettingsDeclaration.onboarding.steps.map { step in
-            OnboardingStep(id: step.id, line: step.line, rows: step.rows.filter(capabilities.supports), title: step.title)
-        }
-    }
-
-    var step: OnboardingStep { steps[index] }
-    var isLast: Bool { index == steps.count - 1 }
-
-    func move(_ by: Int) { index = min(max(index + by, 0), steps.count - 1) }
+private final class WelcomeSetup: ObservableObject {
+    @Published var expanded = false
+    @Published var sample = false
+    @Published var shortcutCardShown = false
 }
 
 private struct WelcomeView: View {
-    @ObservedObject var progress: WelcomeProgress
     @ObservedObject var model: SettingsModel
+    @ObservedObject var setup: WelcomeSetup
     @ObservedObject var shortcuts: OpeningShortcuts
-    let loginItem: LoginItem
-    let libraries: LibrarySources
-    let fixLibrary: (PickerFix) -> Void
-    let perform: (SettingsAction) -> Void
-    let done: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject var loginItem: LoginItem
+    @ObservedObject var libraries: LibrarySources
+    @ObservedObject private var word = WordPane.shared
+    let choose: () -> Void
+    let create: () -> Void
+    let open: () -> Void
+    let showShortcutCard: () -> Void
+    let openAiSettings: () -> Void
+    let openOnlineSettings: () -> Void
+    @State private var practiceQuery = ""
+    @State private var practiceText: String?
+    @State private var practiceCompleted = false
+    @State private var doiShown = false
+    @State private var doi = ""
+    @State private var doiCitation: String?
+    @State private var doiProblem: String?
+    @State private var checkingDoi = false
 
-    private var words: Onboarding { SettingsDeclaration.onboarding }
+    private var declaration: Onboarding { SettingsDeclaration.onboarding }
+    private var text: (String) -> String { SettingsDeclaration.text }
 
     var body: some View {
-        let step = progress.step
-        let rows = step.rows
         VStack(spacing: 0) {
-            VStack(spacing: 10) {
-                if let mark = NSImage(named: colorScheme == .dark ? "ibis-mark-on-dark-512" : "ibis-mark-512") {
-                    Image(nsImage: mark).renderingMode(.original).resizable().scaledToFit()
-                        .frame(height: 52).accessibilityHidden(true)
-                }
-                Text(SettingsDeclaration.text(step.title))
-                    .font(.title.weight(.semibold))
-                    .foregroundStyle(NativeInk.labelText)
-                    .accessibilityAddTraits(.isHeader)
-                Text(SettingsDeclaration.text(step.line))
-                    .foregroundStyle(NativeInk.quietText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .multilineTextAlignment(.center)
-            .padding(.top, 36)
-            .padding(.horizontal, 48)
-            Form {
-                if !progress.isLast, let problem = model.problem, model.saved == nil {
-                    Section {
-                        LabeledContent {
-                            Button(PickerWords.text(.tryAgain)) { model.read() }
-                        } label: {
-                            Text(problem).foregroundStyle(NativeInk.labelText)
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(text(declaration.job)).font(.headline)
+                    if let source = libraries.saved {
+                        LabeledContent(source.name, value: source.status)
                     }
-                } else if !progress.isLast && model.saved == nil {
-                    ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-                } else if !rows.isEmpty {
-                    Section {
-                        ForEach(rows, id: \.id) { row in
-                            SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                                            libraries: libraries, fixLibrary: fixLibrary, welcomeAction: perform)
+                    if let problem = model.problem ?? libraries.replacementMessage {
+                        Text(problem).foregroundStyle(NativeInk.quietText)
+                    }
+                    libraryChoices
+                    if model.previousNightlyZotero == .available, libraries.saved == nil {
+                        Button(PickerWords.text(.usePreviousZotero)) { model.apply(.restoreNightly) }
+                    }
+                    practice
+                    DisclosureGroup(text(declaration.optionalTitle), isExpanded: $setup.expanded) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(declaration.optional.filter { model.capabilities.supports($0.row) }, id: \.row.id) { item in
+                                optional(item)
+                            }
                         }
+                        .padding(.top, 8)
                     }
                 }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            .id(step.id)
             Divider()
-            footer
+            HStack {
+                Text(shortcuts.recording ? PickerWords.text(.recordShortcut)
+                     : shortcuts.active?.label ?? PickerWords.text(.shortcutNotAssigned))
+                    .monospaced()
+                Button(text(declaration.change)) { shortcuts.beginRecording() }
+                Spacer()
+                Button(text(declaration.open), action: open)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled((libraries.saved == nil && !setup.sample) || model.busy || libraries.isReplacing)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
         }
-        .frame(width: 560, height: 440)
+        .frame(width: 520, height: 400)
     }
 
-    private var footer: some View {
-        let count = progress.steps.count
-        let place = SettingsDeclaration.text(words.progress, "\(progress.index + 1)")
-            .replacingOccurrences(of: "{IBIS_COUNT}", with: "\(count)")
-        return HStack(spacing: 12) {
-            HStack(spacing: 6) {
-                ForEach(0..<count, id: \.self) { index in
-                    Circle()
-                        .fill(index == progress.index ? Color.accentColor : Color.secondary.opacity(0.35))
-                        .frame(width: 7, height: 7)
+    private var libraryChoices: some View {
+        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+            GridRow {
+                if let presence = model.zoteroPresence, presence != .absent {
+                    Button(text(declaration.zotero)) { setup.sample = false; model.apply(.chooseZotero) }
                 }
+                Button(text(declaration.file)) { setup.sample = false; choose() }
             }
-            .accessibilityHidden(true)
-            Text(place).foregroundStyle(NativeInk.quietText)
-            Spacer()
-            if progress.index > 0 {
-                Button(SettingsDeclaration.text(words.back)) { progress.move(-1) }
-                    .keyboardShortcut(.leftArrow, modifiers: .command)
-            }
-            if progress.isLast {
-                Button(SettingsDeclaration.text(words.done), action: done)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-            } else {
-                Button(SettingsDeclaration.text(words.next)) { progress.move(1) }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+            GridRow {
+                Button(text(declaration.create)) { setup.sample = false; create() }
+                Button(text(declaration.sample)) { chooseSample() }
             }
         }
-        .controlSize(.large)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        .disabled(model.busy || libraries.isReplacing)
+    }
+
+    private var practice: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(text(declaration.practice)).font(.headline)
+                Spacer()
+                Button(text(declaration.doi)) { doiShown.toggle() }
+            }
+            TextField(text("settings-welcome-practice-prompt"), text: $practiceQuery)
+                .onSubmit { practiceCompleted = practiceText != nil }
+                .task(id: practiceQuery) {
+                    practiceCompleted = false
+                    practiceText = nil
+                    guard !practiceQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    do {
+                        let preview = try await model.practiceCitation(practiceQuery)
+                        if !Task.isCancelled { practiceText = preview }
+                    } catch {}
+                }
+            if let practiceText { Text(practiceText).textSelection(.enabled) }
+            if doiShown { doiLookup }
+        }
+    }
+
+    private var doiLookup: some View {
+        VStack(alignment: .leading) {
+            if model.saved?.preferences.onlineActions == true {
+                HStack {
+                    TextField(text("settings-doi-field"), text: $doi).onSubmit(lookup)
+                    Button(text("settings-doi-lookup"), action: lookup).disabled(checkingDoi || doi.isEmpty)
+                }
+                if let doiCitation {
+                    LabeledContent {
+                        Button(PickerWords.text(.copyCitation)) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(doiCitation, forType: .string)
+                        }
+                    } label: { Text(doiCitation).textSelection(.enabled) }
+                }
+                if let doiProblem { Text(doiProblem).foregroundStyle(NativeInk.quietText) }
+            } else {
+                Text(text("settings-doi-enable"))
+                Button(text("settings-permission-online"), action: openOnlineSettings)
+            }
+        }
+    }
+
+    private func lookup() {
+        guard !checkingDoi, !doi.isEmpty else { return }
+        let value = doi
+        checkingDoi = true
+        doiProblem = nil
+        doiCitation = nil
+        Task {
+            defer { checkingDoi = false }
+            do { doiCitation = try await model.engine.welcomeLookup(value) }
+            catch { doiProblem = pickerError(error) }
+        }
+    }
+
+    private func chooseSample() {
+        setup.sample = true
+        practiceQuery = "lantern"
+    }
+
+    private func optional(_ item: OnboardingAction) -> some View {
+        let completed = switch item.action {
+        case .allowPaste: model.pasteGranted
+        case .setUpLogin: loginItem.status.isOn
+        case .setUpWord: word.state == "ready"
+        case .openIntegrations: model.aiApps.result?.apps.contains(where: \.connected) == true
+        case .tryPractice: practiceCompleted
+        case .showShortcutCard: setup.shortcutCardShown
+        default: false
+        }
+        return LabeledContent {
+            if completed {
+                Image(systemName: "checkmark.circle")
+                    .accessibilityLabel(text(declaration.done))
+            } else {
+                Button(text(item.button)) { perform(item.action) }
+            }
+        } label: {
+            Text(text(item.row.label))
+            Text(text(item.row.helpLine)).foregroundStyle(NativeInk.quietText)
+        }
+        .onAppear {
+            if item.action == .setUpWord { word.refresh() }
+            if item.action == .openIntegrations { model.aiApps.refresh() }
+        }
+    }
+
+    private func perform(_ action: SettingsAction) {
+        switch action {
+        case .allowPaste: model.openPasteAccess()
+        case .setUpLogin: loginItem.setEnabled(true)
+        case .setUpWord: word.setUp()
+        case .openIntegrations: openAiSettings()
+        case .tryPractice: practiceQuery = "lantern"
+        case .showShortcutCard: setup.shortcutCardShown = true; showShortcutCard()
+        default: break
+        }
     }
 }

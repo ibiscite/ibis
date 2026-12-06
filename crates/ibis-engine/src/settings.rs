@@ -12,9 +12,13 @@
 //! kept per system. [`backup`] makes and restores a backup file from it.
 
 use ibis_os::sync::MutexExt;
+pub mod agent_access;
 pub mod backup;
 pub mod declaration;
-use ibis_core::contract::settings::{Appearance, Density, TextSize};
+pub use ibis_core::contract::settings::Accent;
+use ibis_core::contract::settings::{
+    Appearance, BibliographyFormat, Density, InterfaceLanguage, PickerSize, SearchIcon, TextSize,
+};
 pub mod native;
 mod owner;
 pub use owner::{Owner, Pending, Waited, Watching};
@@ -317,6 +321,13 @@ pub struct Defaults {
     pub row_authors: bool,
     pub row_year: bool,
     pub row_venue: bool,
+    pub row_citekey: bool,
+    pub row_doi: bool,
+    pub row_tags: bool,
+    pub search_library: bool,
+    pub double_click_sends: bool,
+    pub commands_in_search: bool,
+    pub remember_search: bool,
     pub preview_panel: bool,
 }
 pub const DEFAULTS: Defaults = Defaults {
@@ -330,11 +341,22 @@ pub const DEFAULTS: Defaults = Defaults {
     row_authors: true,
     row_year: true,
     row_venue: true,
+    row_citekey: false,
+    row_doi: false,
+    row_tags: false,
+    search_library: true,
+    double_click_sends: true,
+    commands_in_search: true,
+    remember_search: false,
     preview_panel: false,
 };
 
 pub const fn paste_default(linux: bool) -> bool {
     DEFAULTS.paste && !linux
+}
+
+pub const fn show_item_type_default(macos: bool) -> bool {
+    macos
 }
 
 /// A choice as the file stores it: nothing when it is the default.
@@ -354,6 +376,18 @@ macro_rules! resolved {
             pub fn row_authors(&self) -> bool { self.row_authors.unwrap_or(DEFAULTS.row_authors) }
             pub fn row_year(&self) -> bool { self.row_year.unwrap_or(DEFAULTS.row_year) }
             pub fn row_venue(&self) -> bool { self.row_venue.unwrap_or(DEFAULTS.row_venue) }
+            pub fn row_citekey(&self) -> bool { self.row_citekey.unwrap_or(DEFAULTS.row_citekey) }
+            pub fn row_doi(&self) -> bool { self.row_doi.unwrap_or(DEFAULTS.row_doi) }
+            pub fn row_tags(&self) -> bool { self.row_tags.unwrap_or(DEFAULTS.row_tags) }
+            pub fn search_library(&self) -> bool { self.search_library.unwrap_or(DEFAULTS.search_library) }
+            pub fn interface_language(&self) -> InterfaceLanguage { self.interface_language.as_deref().and_then(InterfaceLanguage::from_id).unwrap_or_default() }
+            pub fn bibliography_format(&self) -> BibliographyFormat { self.bibliography_format.unwrap_or_default() }
+            pub fn double_click_sends(&self) -> bool { self.double_click_sends.unwrap_or(DEFAULTS.double_click_sends) }
+            pub fn commands_in_search(&self) -> bool { self.commands_in_search.unwrap_or(DEFAULTS.commands_in_search) }
+            pub fn show_item_type(&self) -> bool { self.show_item_type.unwrap_or(show_item_type_default(cfg!(target_os = "macos"))) }
+            pub fn remember_search(&self) -> bool { self.remember_search.unwrap_or(DEFAULTS.remember_search) }
+            pub fn picker_size(&self) -> PickerSize { self.picker_size.unwrap_or_default() }
+            pub fn search_icon(&self) -> SearchIcon { self.search_icon.unwrap_or_default() }
             pub fn preview_panel(&self) -> bool { self.preview_panel.unwrap_or(DEFAULTS.preview_panel) }
             pub fn give_back_clipboard(&self) -> bool {
                 self.give_back_clipboard.unwrap_or(DEFAULTS.give_back_clipboard)
@@ -403,14 +437,6 @@ pub struct Delights {
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum Accent {
-    #[default]
-    System,
-    Ibis,
 }
 
 /// Default picker placement on the active display; a deliberate move wins there.
@@ -494,6 +520,34 @@ pub struct Portable {
     pub row_year: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row_venue: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_citekey: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_doi: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_tags: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search_library: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interface_language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bibliography_format: Option<BibliographyFormat>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pinned_styles: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub double_click_sends: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commands_in_search: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_item_type: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remember_search: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picker_size: Option<PickerSize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search_icon: Option<SearchIcon>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub citation_locale: Option<String>,
     /// Whether Peek opens alongside the picker when a reference is highlighted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_panel: Option<bool>,
@@ -525,6 +579,15 @@ pub struct Portable {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Device {
+    /// Stops requests from assistant connections that use this profile.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pause_ai: bool,
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub ai_search_denied: std::collections::BTreeSet<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ai_log_queries: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub attachment_text_once: Vec<ibis_core::contract::LibraryId>,
     #[serde(skip_serializing_if = "crate::picker::NoticeMemory::is_empty")]
     pub picker_notices: crate::picker::NoticeMemory,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -630,10 +693,16 @@ impl Portable {
         crate::picker::PickerChoices {
             keys: crate::keys::picker_keys(crate::SYSTEM, self.shortcut.here(), &self.keys_here()),
             text_size: self.text_size(),
+            commands_in_search: self.commands_in_search(),
+            remember_search: self.remember_search(),
+            citation_locale: self.citation_locale.clone(),
             details: crate::picker::RowDetails {
                 authors: self.row_authors(),
                 year: self.row_year(),
                 venue: self.row_venue(),
+                citekey: self.row_citekey(),
+                doi: self.row_doi(),
+                tags: self.row_tags(),
             },
         }
     }
@@ -662,6 +731,21 @@ impl Default for Portable {
             row_authors: None,
             row_year: None,
             row_venue: None,
+            row_citekey: None,
+            row_doi: None,
+            row_tags: None,
+            search_library: None,
+            interface_language: None,
+            bibliography_format: None,
+            pinned_styles: Vec::new(),
+            double_click_sends: None,
+            commands_in_search: None,
+            show_item_type: None,
+            remember_search: None,
+            picker_size: None,
+            search_icon: None,
+            citation_locale: None,
+
             preview_panel: None,
             paste: None,
             give_back_clipboard: None,
@@ -733,6 +817,18 @@ pub struct Interface {
     pub row_authors: Option<bool>,
     pub row_year: Option<bool>,
     pub row_venue: Option<bool>,
+    pub row_citekey: Option<bool>,
+    pub row_doi: Option<bool>,
+    pub row_tags: Option<bool>,
+    pub search_library: Option<bool>,
+    pub interface_language: Option<String>,
+    pub bibliography_format: Option<BibliographyFormat>,
+    pub double_click_sends: Option<bool>,
+    pub commands_in_search: Option<bool>,
+    pub show_item_type: Option<bool>,
+    pub remember_search: Option<bool>,
+    pub picker_size: Option<PickerSize>,
+    pub search_icon: Option<SearchIcon>,
     pub preview_panel: Option<bool>,
     pub paste: Option<bool>,
     pub give_back_clipboard: Option<bool>,
@@ -759,6 +855,19 @@ impl From<&Settings> for Interface {
             row_authors: portable.row_authors,
             row_year: portable.row_year,
             row_venue: portable.row_venue,
+            row_citekey: portable.row_citekey,
+            row_doi: portable.row_doi,
+            row_tags: portable.row_tags,
+            search_library: portable.search_library,
+            interface_language: portable.interface_language.clone(),
+            bibliography_format: portable.bibliography_format,
+            double_click_sends: portable.double_click_sends,
+            commands_in_search: portable.commands_in_search,
+            show_item_type: portable.show_item_type,
+            remember_search: portable.remember_search,
+            picker_size: portable.picker_size,
+            search_icon: portable.search_icon,
+
             preview_panel: portable.preview_panel,
             paste: portable.paste,
             give_back_clipboard: portable.give_back_clipboard,

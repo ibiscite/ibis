@@ -83,6 +83,11 @@ final class ContractFixtureTests: XCTestCase {
         case SettingsAiChangeMethod.name: return try reply(SettingsAiChangeMethod.self)
         case SettingsSearchMethod.name: return try reply(SettingsSearchMethod.self)
         case SettingsFileMethod.name: return try reply(SettingsFileMethod.self)
+        case SettingsCatalogueMethod.name: return try reply(SettingsCatalogueMethod.self)
+        case SettingsLicencesMethod.name: return try reply(SettingsLicencesMethod.self)
+        case SettingsImportMethod.name: return try reply(SettingsImportMethod.self)
+        case SettingsExportMethod.name: return try reply(SettingsExportMethod.self)
+        case WelcomeLookupMethod.name: return try reply(WelcomeLookupMethod.self)
         case DiagnosticsReportMethod.name: return try reply(DiagnosticsReportMethod.self)
         default: throw UnknownMethod()
         }

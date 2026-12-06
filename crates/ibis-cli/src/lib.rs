@@ -743,6 +743,12 @@ pub fn command() -> Command {
                         .long("allow-writes")
                         .action(ArgAction::SetTrue)
                         .help("Also offer tools that propose library changes; you apply or reject each one in the Ibis app"),
+                )
+                .arg(
+                    Arg::new("settings-client")
+                        .long("settings-client")
+                        .hide(true)
+                        .value_parser(ibis_engine::agent_apps::ids().collect::<Vec<_>>()),
                 ),
         )
         .subcommand(
@@ -1502,6 +1508,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
         }
         let allow_writes = args.get_flag("allow-writes");
+        let settings_client = args.get_one::<String>("settings-client").map(String::as_str);
         let mut warned = false;
         let mut missing_writes = || {
             if std::mem::replace(&mut warned, true) {
@@ -1520,8 +1527,11 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
                     &mut remote,
                     &mut *input,
                     &mut *output,
-                    allow_writes,
-                    problem,
+                    crate::headless::McpOptions {
+                        allow_writes,
+                        client: settings_client.map(str::to_owned),
+                        library_problem: problem,
+                    },
                     &mut missing_writes,
                 )
             }
@@ -1534,7 +1544,8 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
                 } else {
                     startup
                 };
-                let (session, missing) = mcp_session(allow_writes, startup.as_ref().map(Failure::refusal));
+                let (session, missing) =
+                    mcp_session(allow_writes, settings_client, startup.as_ref().map(Failure::refusal));
                 if missing {
                     missing_writes()
                         .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
@@ -1578,8 +1589,14 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     run_method(&backend, matches, name, args, names, input, mode)
 }
 
-fn mcp_session(allow_writes: bool, startup: Option<crate::mcp::Refusal>) -> (crate::mcp::Session, bool) {
-    let session = startup.map_or_else(crate::mcp::Session::default, crate::mcp::Session::without_libraries);
+fn mcp_session(
+    allow_writes: bool,
+    settings_client: Option<&str>,
+    startup: Option<crate::mcp::Refusal>,
+) -> (crate::mcp::Session, bool) {
+    let session = startup
+        .map_or_else(crate::mcp::Session::default, crate::mcp::Session::without_libraries)
+        .with_settings_client(settings_client);
     // `for_app` follows the same settings as `cite --for-app`. Proposals live beside them.
     match settings_backup::settings_file(false) {
         Ok((_, path)) if allow_writes => (

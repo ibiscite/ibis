@@ -558,18 +558,24 @@ fn parse_format(
     previous: Option<&Snapshot>,
 ) -> Result<(PathBuf, ibis_core::contract::LibraryId, Format, crate::ParsedLibrary), SourceError> {
     let source = std::path::absolute(path).map_err(|_| SourceError::Unavailable)?;
-    let library = if crate::folder::is_folder_library(&source) {
-        crate::folder::library_id(&source)
-    } else {
-        crate::identity::library_id(
-            ibis_core::contract::LibraryKind::File,
-            &[source.as_os_str().as_encoded_bytes()],
-        )
-    };
+    let library = library_id(&source);
     let text = text.trim_start_matches('\u{feff}');
     let format = Format::of(&source, text)?;
     let parsed = format.parse(&library, text, budget, previous)?;
     Ok((source, library, format, parsed))
+}
+
+/// Identity for an absolute, native library file path. This is also used to
+/// show and edit its permissions before the picker has read the library.
+pub fn library_id(absolute: &Path) -> ibis_core::contract::LibraryId {
+    if crate::folder::is_folder_library(absolute) {
+        crate::folder::library_id(absolute)
+    } else {
+        crate::identity::library_id(
+            ibis_core::contract::LibraryKind::File,
+            &[absolute.as_os_str().as_encoded_bytes()],
+        )
+    }
 }
 
 /// Read library text a caller already holds, such as one piped in, with the

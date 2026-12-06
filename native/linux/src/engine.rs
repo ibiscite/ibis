@@ -450,6 +450,7 @@ mod tests {
     /// this picker's own types, and refusals reach it as refusals.
     #[test]
     fn captured_shell_replies_decode_into_the_picker_types() {
+        use ibis_core::contract::settings::{SettingsBackupResult, SettingsCatalogueResult, SettingsLicencesResult, WelcomeLookupResult};
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shell-replies");
         let files = std::fs::read_dir(&folder)
             .unwrap_or_else(|error| panic!("no captured shell replies in {}: {error}", folder.display()));
@@ -483,6 +484,10 @@ mod tests {
                 "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
                 "settings/ai" | "settings/ai-change" => decode::<SettingsAiResult>(reply.clone(), *id).map(drop),
                 "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
+                "settings/catalogue" => decode::<SettingsCatalogueResult>(reply.clone(), *id).map(drop),
+                "settings/licences" => decode::<SettingsLicencesResult>(reply.clone(), *id).map(drop),
+                "settings/import" | "settings/export" => decode::<SettingsBackupResult>(reply.clone(), *id).map(drop),
+                "welcome/lookup" => decode::<WelcomeLookupResult>(reply.clone(), *id).map(drop),
                 "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
                 "picker/editor-wait" => decode::<PickerEditorWaitResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),

@@ -188,6 +188,7 @@ enum PickerWord {
     case wrongPeer
     case zoteroLibraryHint
     case zoteroPresenceUnknown
+    case aboutLicences
     case aiAppsChangeFailed
     case aiAppsChecking
     case aiAppsCopied
@@ -210,6 +211,7 @@ enum PickerWord {
     case citationsEditorCopy
     case citationsEditorDescription
     case citationsEditorLine
+    case citationsEditorUnavailable
     case citationsEditorWords
     case generalDensityComfortable
     case generalDensityCompact
@@ -234,26 +236,14 @@ enum PickerWord {
     case lookTextSizeDescription
     case lookTextSizeLine
     case lookTextSmaller
-    case onboardingBack
-    case onboardingDone
-    case onboardingNext
-    case onboardingPasteLine
-    case onboardingPasteTitle
     case onboardingPracticeButton
     case onboardingPracticeHelp
     case onboardingPracticeLabel
-    case onboardingProgress
-    case onboardingShortcutLine
-    case onboardingShortcutTitle
     case onboardingShowKeys
     case onboardingShowKeysLabel
     case onboardingShowKeysLine
     case onboardingTitle
-    case onboardingTryHelp
-    case onboardingTryLabel
-    case onboardingTryLine
     case onboardingTryShortcut
-    case onboardingTryTitle
     case paletteActionsTitle
     case palettePeek
     case paletteWordsChooseSource
@@ -264,9 +254,11 @@ enum PickerWord {
     case pickerKeepMyOrder
     case pickerLibraryRegion
     case pickerNativeCopyCitation
+    case pickerNativeCopyDiagnostics
     case pickerNativeDensity
     case pickerNativeEditPage
     case pickerNativeLocateFile
+    case pickerNativeLoginOfferTurnOn
     case pickerNativeNoticeDismiss
     case pickerNativeOpen
     case pickerNativeOpenSource
@@ -276,7 +268,6 @@ enum PickerWord {
     case pickerNativeSettingsGiveBackDescription
     case pickerNativeSettingsGiveBackLine
     case pickerNativeSettingsGiveBackWords
-    case pickerNativeSettingsLibraries
     case pickerNativeSettingsLibraryDescription
     case pickerNativeSettingsPasteAccess
     case pickerNativeSettingsPasteAccessNeeded
@@ -289,49 +280,203 @@ enum PickerWord {
     case pickerNativeTextSmaller
     case pickerReloadLibrary
     case pickerUndo
+    case pickerUseZotero
+    case settingsAboutAppName
+    case settingsAboutCopyVersion
+    case settingsAboutCreator
+    case settingsAboutLicence
+    case settingsAboutLicenceLine
+    case settingsAboutLinks
+    case settingsAboutLinksButton
+    case settingsAboutLinksLine
+    case settingsAboutOpenSource
+    case settingsAboutOpenSourceLine
+    case settingsAboutTitle
+    case settingsAccent
+    case settingsAccentIbis
+    case settingsAccentLine
     case settingsAdvancedTitle
-    case settingsAi
     case settingsAppDelivery
     case settingsAppDeliveryCopyOnly
     case settingsAppDeliveryEmpty
     case settingsAppDeliveryForget
     case settingsAppDeliveryHelp
     case settingsAppDeliveryLine
+    case settingsAppFormats
+    case settingsAppFormatsEmpty
+    case settingsAppFormatsLine
+    case settingsAppRememberedFormat
     case settingsAppearanceWords
+    case settingsBibliographyFormat
+    case settingsBibliographyFormatLine
+    case settingsBibliographyPlainText
+    case settingsBibliographyRichText
+    case settingsCancel
+    case settingsChanged
+    case settingsChoose
+    case settingsCitationLocale
+    case settingsCitationLocaleLine
+    case settingsCitationStyleDefault
+    case settingsCiting
+    case settingsCitingFormats
+    case settingsClearButton
+    case settingsClearHistory
+    case settingsClearHistoryLine
+    case settingsCommandsInSearch
+    case settingsCommandsInSearchLine
+    case settingsCommandsInSearchWords
+    case settingsConnectionOpen
+    case settingsConnectionServices
+    case settingsConnectionWriting
+    case settingsConnections
+    case settingsCopyKey
+    case settingsCustomStyles
+    case settingsCustomStylesLine
+    case settingsDefaultFormat
+    case settingsDefaultFormatLine
     case settingsDensityWords
+    case settingsDiagnostics
+    case settingsDiagnosticsLine
+    case settingsDoi
+    case settingsDoiEnable
+    case settingsDoiField
+    case settingsDoiLine
+    case settingsDoiLookup
+    case settingsDoubleClick
+    case settingsDoubleClickLine
+    case settingsDoubleClickWords
+    case settingsEditAppFormats
+    case settingsEditorTitle
+    case settingsExport
+    case settingsExportButton
+    case settingsExportLine
     case settingsFile
     case settingsFileLine
     case settingsFileOpen
-    case settingsFileWords
+    case settingsFormatDefault
     case settingsGeneral
+    case settingsImport
+    case settingsImportButton
+    case settingsImportConfirm
+    case settingsImportConfirmLine
+    case settingsImportLine
+    case settingsInstallCli
+    case settingsInstallCliButton
+    case settingsInstallCliFailed
+    case settingsInstallCliLine
+    case settingsInterfaceLanguage
+    case settingsInterfaceLanguageLine
+    case settingsItemType
+    case settingsItemTypeLine
+    case settingsItemTypeWords
     case settingsKeyHelp
     case settingsKeyLine
     case settingsKeyNoticeAction
     case settingsKeyWords
-    case settingsLook
+    case settingsKeysCiting
+    case settingsKeysHelp
+    case settingsKeysLibrary
+    case settingsKeysNavigation
+    case settingsKeysOpening
+    case settingsKeysView
+    case settingsLanguageEnglish
+    case settingsLibraries
+    case settingsLibraryDetails
+    case settingsLibraryInclude
+    case settingsLibraryIncludeLine
+    case settingsLibraryPath
+    case settingsLibraryReload
+    case settingsLibraryReloadLine
+    case settingsLibrarySource
+    case settingsLibreoffice
+    case settingsLibreofficeLine
+    case settingsLicenceNoText
+    case settingsLicencesEmpty
+    case settingsLicencesSearch
+    case settingsLinks
+    case settingsLinksLine
+    case settingsMore
+    case settingsOnline
     case settingsOnlineActions
     case settingsOnlineActionsHelp
     case settingsOnlineActionsWords
     case settingsOpenFailed
+    case settingsOpenFolder
+    case settingsPageResetDone
     case settingsPasteAccessLine
     case settingsPasteWords
+    case settingsPauseAi
+    case settingsPauseAiLine
+    case settingsPermissionAiLine
+    case settingsPermissionAiNeeded
+    case settingsPermissionAiReady
+    case settingsPermissionCiting
+    case settingsPermissionConnections
+    case settingsPermissionEditorLine
+    case settingsPermissionEditorReady
+    case settingsPermissionEditorUnavailable
+    case settingsPermissionOff
+    case settingsPermissionOn
+    case settingsPermissionOnline
+    case settingsPermissionOnlineLine
+    case settingsPermissionReview
+    case settingsPermissionScreenOpen
     case settingsPermissionWords
     case settingsPermissions
-    case settingsPickerKeys
+    case settingsPickerAppearance
+    case settingsPickerBehaviour
+    case settingsPickerCompact
+    case settingsPickerLarge
+    case settingsPickerRowFields
+    case settingsPickerSize
+    case settingsPickerSizeLine
+    case settingsPickerSizeWords
+    case settingsPickerStandard
+    case settingsPinnedStyles
+    case settingsPinnedStylesLine
+    case settingsPracticeDone
     case settingsPreviewPanel
     case settingsPreviewPanelLine
     case settingsPreviewPanelWords
+    case settingsRecentCitations
+    case settingsRecentCitationsLine
+    case settingsRememberSearch
+    case settingsRememberSearchLine
+    case settingsRememberSearchWords
     case settingsResetAll
     case settingsResetAllButton
     case settingsResetAllLine
-    case settingsResetAllWords
+    case settingsResetKeysButton
+    case settingsResetPage
+    case settingsResetPageConfirm
+    case settingsResetPageLine
+    case settingsResetPickerKeys
+    case settingsResetPickerKeysLine
+    case settingsResumeAi
+    case settingsRetractions
+    case settingsRetractionsLine
     case settingsRowAuthors
     case settingsRowAuthorsLine
+    case settingsRowCitekey
+    case settingsRowCitekeyLine
     case settingsRowDetailsWords
+    case settingsRowDoi
+    case settingsRowDoiLine
+    case settingsRowTags
+    case settingsRowTagsLine
     case settingsRowVenue
     case settingsRowVenueLine
     case settingsRowYear
     case settingsRowYearLine
+    case settingsScreenAccess
+    case settingsScreenAccessLine
+    case settingsSearchIcon
+    case settingsSearchIconBird
+    case settingsSearchIconLine
+    case settingsSearchIconMagnifier
+    case settingsSearchIconNone
+    case settingsSearchIconWords
+    case settingsSettingsFiles
     case settingsShortcutLine
     case settingsShortcutWords
     case settingsShortcuts
@@ -339,6 +484,10 @@ enum PickerWord {
     case settingsStartupWords
     case settingsSurprisesWords
     case settingsTextSizeWords
+    case settingsToolInstalled
+    case settingsTroubleshooting
+    case settingsUpdateChannel
+    case settingsUpdateChannelLine
     case settingsUpdates
     case settingsUpdatesAutomatic
     case settingsUpdatesAutomaticDescription
@@ -356,6 +505,19 @@ enum PickerWord {
     case settingsUpdatesReady
     case settingsUpdatesRestart
     case settingsUpdatesWords
+    case settingsViewLicence
+    case settingsViewLicences
+    case settingsWelcomeChange
+    case settingsWelcomeCreate
+    case settingsWelcomeDoi
+    case settingsWelcomeDone
+    case settingsWelcomeFile
+    case settingsWelcomeFilename
+    case settingsWelcomeOptional
+    case settingsWelcomePractice
+    case settingsWelcomePracticePrompt
+    case settingsWelcomeSetup
+    case settingsWelcomeShortcutCardDone
     case settingsWord
     case settingsWordFields
     case settingsWordFieldsLine
@@ -371,9 +533,10 @@ enum PickerWord {
     case settingsWordTitle
     case settingsWordWords
     case settingsWordWorking
+    case settingsZoteroProfile
+    case settingsZoteroProfileDefault
+    case settingsZoteroProfileLine
     case setupSamples
-    case setupSourcesLine
-    case setupSourcesTitle
     case shortcutsActionTextSize
     case shortcutsDescription
     case shortcutsUseDefault
@@ -578,6 +741,7 @@ enum PickerWords {
             .wrongPeer: "Ibis could not verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
+            .aboutLicences: "Licences",
             .aiAppsChangeFailed: "Couldn’t confirm the connection change.",
             .aiAppsChecking: "Checking AI apps…",
             .aiAppsCopied: "Setup copied.",
@@ -600,6 +764,7 @@ enum PickerWords {
             .citationsEditorCopy: "Copy Address",
             .citationsEditorDescription: "Lets an editor on this computer open the picker and receive the citation you choose, through Better BibTeX’s Cite as You Write. Web pages can’t use it, and nothing leaves this computer.",
             .citationsEditorLine: "Lets a configured editor open Ibis and receive the citation you choose.",
+            .citationsEditorUnavailable: "The editor address is unavailable. Try opening Ibis again.",
             .citationsEditorWords: "cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
@@ -624,26 +789,14 @@ enum PickerWords {
             .lookTextSizeDescription: "The size of the words in Ibis and in Settings, apart from the Mac’s own text size.",
             .lookTextSizeLine: "The size of words in the picker and in Settings.",
             .lookTextSmaller: "Smaller",
-            .onboardingBack: "Back",
-            .onboardingDone: "Done",
-            .onboardingNext: "Continue",
-            .onboardingPasteLine: "macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.",
-            .onboardingPasteTitle: "Let Ibis paste for you",
             .onboardingPracticeButton: "Try It",
             .onboardingPracticeHelp: "Try a search and citation inside Ibis.",
             .onboardingPracticeLabel: "Practice with sample references",
-            .onboardingProgress: "Step {IBIS_VALUE} of {IBIS_COUNT}",
-            .onboardingShortcutLine: "Press the shortcut wherever you write. Choose another if an app already uses it.",
-            .onboardingShortcutTitle: "Open Ibis from any app",
             .onboardingShowKeys: "Show the Keys",
             .onboardingShowKeysLabel: "Try the shortcut",
             .onboardingShowKeysLine: "The card stays in view as you switch apps.",
             .onboardingTitle: "Welcome to Ibis",
-            .onboardingTryHelp: "Opens the picker so you can try a search.",
-            .onboardingTryLabel: "Search your library",
-            .onboardingTryLine: "Switch to the app you write in. A floating card shows you which keys open Ibis there.",
             .onboardingTryShortcut: "Press {IBIS_VALUE} in any app.",
-            .onboardingTryTitle: "Try where you write",
             .paletteActionsTitle: "Actions",
             .palettePeek: "Peek at Reference",
             .paletteWordsChooseSource: "library file bib zotero open switch change",
@@ -654,9 +807,11 @@ enum PickerWords {
             .pickerKeepMyOrder: "Keep My Order",
             .pickerLibraryRegion: "Library",
             .pickerNativeCopyCitation: "Copy Citation",
+            .pickerNativeCopyDiagnostics: "Copy Diagnostics",
             .pickerNativeDensity: "Row density",
             .pickerNativeEditPage: "Edit Page or Locator",
             .pickerNativeLocateFile: "Find File…",
+            .pickerNativeLoginOfferTurnOn: "Turn On",
             .pickerNativeNoticeDismiss: "Dismiss Notice",
             .pickerNativeOpen: "Open Ibis",
             .pickerNativeOpenSource: "Open Source",
@@ -666,7 +821,6 @@ enum PickerWords {
             .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis are not put back. An app that is slow to read a paste could get your earlier copy instead.",
             .pickerNativeSettingsGiveBackLine: "Puts back what you had copied, a second after a paste.",
             .pickerNativeSettingsGiveBackWords: "clipboard restore earlier history manager",
-            .pickerNativeSettingsLibraries: "Libraries",
             .pickerNativeSettingsLibraryDescription: "Choose the library Ibis searches.",
             .pickerNativeSettingsPasteAccess: "Paste access",
             .pickerNativeSettingsPasteAccessNeeded: "Not allowed · Ibis copies instead",
@@ -679,49 +833,203 @@ enum PickerWords {
             .pickerNativeTextSmaller: "Smaller Text",
             .pickerReloadLibrary: "Reload Library",
             .pickerUndo: "Undo",
+            .pickerUseZotero: "Use Zotero",
+            .settingsAboutAppName: "Ibis",
+            .settingsAboutCopyVersion: "Copy Version",
+            .settingsAboutCreator: "Created by Diyanko Bhowmik",
+            .settingsAboutLicence: "Ibis licence",
+            .settingsAboutLicenceLine: "Read the GNU Affero General Public License, version 3 or later.",
+            .settingsAboutLinks: "Links",
+            .settingsAboutLinksButton: "View Links",
+            .settingsAboutLinksLine: "Find project information and report a problem.",
+            .settingsAboutOpenSource: "Open Source Licences",
+            .settingsAboutOpenSourceLine: "Browse the packages included in this build and their licences.",
+            .settingsAboutTitle: "About",
+            .settingsAccent: "Accent",
+            .settingsAccentIbis: "Ibis",
+            .settingsAccentLine: "Choose the picker’s accent colour.",
             .settingsAdvancedTitle: "Advanced",
-            .settingsAi: "AI & Integrations",
             .settingsAppDelivery: "App delivery",
             .settingsAppDeliveryCopyOnly: "Copy Only",
             .settingsAppDeliveryEmpty: "Apps appear here after you deliver a citation.",
             .settingsAppDeliveryForget: "Forget",
             .settingsAppDeliveryHelp: "Choose what Enter does in each app. Forget removes the app’s saved choice.",
             .settingsAppDeliveryLine: "Choose what Enter does in each app.",
+            .settingsAppFormats: "App formats",
+            .settingsAppFormatsEmpty: "No app or site formats remembered yet.",
+            .settingsAppFormatsLine: "Manage formats you remembered for individual apps and sites.",
+            .settingsAppRememberedFormat: "{IBIS_VALUE}, remembered for this app or site.",
             .settingsAppearanceWords: "dark mode light theme system",
+            .settingsBibliographyFormat: "Bibliography format",
+            .settingsBibliographyFormatLine: "Choose how Ibis copies bibliography entries from the picker.",
+            .settingsBibliographyPlainText: "Plain Text",
+            .settingsBibliographyRichText: "Rich Text",
+            .settingsCancel: "Cancel",
+            .settingsChanged: "Changed from default",
+            .settingsChoose: "Choose…",
+            .settingsCitationLocale: "Citation language",
+            .settingsCitationLocaleLine: "Use this language for terms, dates and punctuation in formatted citations.",
+            .settingsCitationStyleDefault: "Use the style’s language",
+            .settingsCiting: "Citing",
+            .settingsCitingFormats: "Formats",
+            .settingsClearButton: "Clear",
+            .settingsClearHistory: "Clear citation history",
+            .settingsClearHistoryLine: "Remove the recent references Ibis has saved.",
+            .settingsCommandsInSearch: "Open commands with >",
+            .settingsCommandsInSearchLine: "Start a search with > to find picker commands.",
+            .settingsCommandsInSearchWords: "greater-than command palette actions",
+            .settingsConnectionOpen: "Open Details",
+            .settingsConnectionServices: "Assistants and online services",
+            .settingsConnectionWriting: "Writing apps",
+            .settingsConnections: "Connections",
+            .settingsCopyKey: "Copy Setting Key",
+            .settingsCustomStyles: "Custom CSL styles",
+            .settingsCustomStylesLine: "Open the folder for your own .csl files.",
+            .settingsDefaultFormat: "Default citation and bibliography format",
+            .settingsDefaultFormatLine: "Set the usual style for citations and bibliographies in documents.",
             .settingsDensityWords: "rows spacing compact comfortable list size",
+            .settingsDiagnostics: "Diagnostics",
+            .settingsDiagnosticsLine: "Copy an offline report for a problem you want to share.",
+            .settingsDoi: "DOI and PubMed lookup",
+            .settingsDoiEnable: "Allow online lookups in Settings to cite by DOI.",
+            .settingsDoiField: "DOI",
+            .settingsDoiLine: "Looks up a DOI or PubMed identifier when you ask.",
+            .settingsDoiLookup: "Look Up",
+            .settingsDoubleClick: "Send on double-click",
+            .settingsDoubleClickLine: "Double-click a selected reference to perform the same action as Return.",
+            .settingsDoubleClickWords: "mouse click paste copy citation",
+            .settingsEditAppFormats: "Manage Formats",
+            .settingsEditorTitle: "Editors",
+            .settingsExport: "Export settings",
+            .settingsExportButton: "Export…",
+            .settingsExportLine: "Save a backup of your portable settings.",
             .settingsFile: "Settings file",
             .settingsFileLine: "Every setting lives in one text file you can edit.",
             .settingsFileOpen: "Open Settings File",
-            .settingsFileWords: "settings file json text edit editor config configuration advanced",
+            .settingsFormatDefault: "Suggested format",
             .settingsGeneral: "General",
+            .settingsImport: "Import settings",
+            .settingsImportButton: "Import…",
+            .settingsImportConfirm: "Import Settings?",
+            .settingsImportConfirmLine: "This applies the choices in the selected backup to Ibis.",
+            .settingsImportLine: "Apply portable choices from an Ibis settings backup.",
+            .settingsInstallCli: "Install Command Line Tool",
+            .settingsInstallCliButton: "Install…",
+            .settingsInstallCliFailed: "Ibis could not create the link. Choose a writable folder without an existing ibis command.",
+            .settingsInstallCliLine: "Choose a folder on your PATH for the ibis command.",
+            .settingsInterfaceLanguage: "Interface language",
+            .settingsInterfaceLanguageLine: "Choose the language of Ibis’s menus and messages.",
+            .settingsItemType: "Show item type",
+            .settingsItemTypeLine: "Show an icon for each reference’s type beside its title.",
+            .settingsItemTypeWords: "icon book article kind type row fields",
             .settingsKeyHelp: "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             .settingsKeyLine: "Works while the picker is open.",
             .settingsKeyNoticeAction: "Notice Action",
             .settingsKeyWords: "shortcut key keyboard hotkey accelerator binding",
-            .settingsLook: "Appearance",
+            .settingsKeysCiting: "Citing",
+            .settingsKeysHelp: "Help and commands",
+            .settingsKeysLibrary: "Library",
+            .settingsKeysNavigation: "Navigation",
+            .settingsKeysOpening: "Opening Ibis",
+            .settingsKeysView: "View",
+            .settingsLanguageEnglish: "English",
+            .settingsLibraries: "Libraries",
+            .settingsLibraryDetails: "Library details",
+            .settingsLibraryInclude: "Include in picker search",
+            .settingsLibraryIncludeLine: "Search this saved library when opening Ibis.",
+            .settingsLibraryPath: "Path",
+            .settingsLibraryReload: "Reload Library",
+            .settingsLibraryReloadLine: "Read the latest references from your library.",
+            .settingsLibrarySource: "Source",
+            .settingsLibreoffice: "LibreOffice",
+            .settingsLibreofficeLine: "Use the picker to copy or paste citations into LibreOffice.",
+            .settingsLicenceNoText: "No licence text was supplied with this package.",
+            .settingsLicencesEmpty: "No matching licences.",
+            .settingsLicencesSearch: "Search Licences",
+            .settingsLinks: "Link checks and Wayback Machine",
+            .settingsLinksLine: "Checks a link or asks the Wayback Machine for an archived copy when you ask.",
+            .settingsMore: "More options",
+            .settingsOnline: "Online",
             .settingsOnlineActions: "Online actions",
             .settingsOnlineActionsHelp: "Send only the DOI, PMID, or link needed when you ask.",
             .settingsOnlineActionsWords: "privacy internet network PubMed Crossref Wayback retraction lookup check links archive",
             .settingsOpenFailed: "Ibis could not open the settings file.",
+            .settingsOpenFolder: "Open Folder",
+            .settingsPageResetDone: "Page reset.",
             .settingsPasteAccessLine: "Lets Ibis press ⌘V in the app you came from.",
             .settingsPasteWords: "paste copy clipboard Enter",
+            .settingsPauseAi: "Pause All AI Access",
+            .settingsPauseAiLine: "Stop assistant requests across Ibis until you resume access.",
+            .settingsPermissionAiLine: "Lets connected AI apps make requests to Ibis on this computer.",
+            .settingsPermissionAiNeeded: "No AI apps connected",
+            .settingsPermissionAiReady: "An AI app is connected",
+            .settingsPermissionCiting: "Review Pasting",
+            .settingsPermissionConnections: "Manage Connections",
+            .settingsPermissionEditorLine: "Lets local editors request a citation through Ibis.",
+            .settingsPermissionEditorReady: "Listening for local requests",
+            .settingsPermissionEditorUnavailable: "Enabled · listener unavailable",
+            .settingsPermissionOff: "Off",
+            .settingsPermissionOn: "Allowed",
+            .settingsPermissionOnline: "Review Online Settings",
+            .settingsPermissionOnlineLine: "Allows selected lookups to send a reference identifier to a service.",
+            .settingsPermissionReview: "Review Access",
+            .settingsPermissionScreenOpen: "Open Screen Recording Settings",
             .settingsPermissionWords: "permission accessibility privacy security allow access",
-            .settingsPermissions: "Permissions",
-            .settingsPickerKeys: "In the picker",
+            .settingsPermissions: "Privacy and Permissions",
+            .settingsPickerAppearance: "Appearance",
+            .settingsPickerBehaviour: "Behaviour",
+            .settingsPickerCompact: "Compact",
+            .settingsPickerLarge: "Large",
+            .settingsPickerRowFields: "Result details",
+            .settingsPickerSize: "Picker size",
+            .settingsPickerSizeLine: "Choose how much space the picker takes on screen.",
+            .settingsPickerSizeWords: "window width height compact large",
+            .settingsPickerStandard: "Standard",
+            .settingsPinnedStyles: "Pinned styles",
+            .settingsPinnedStylesLine: "Put favourite citation styles first in the picker’s Format menu.",
+            .settingsPracticeDone: "Practice completed",
             .settingsPreviewPanel: "Open Peek alongside the picker",
             .settingsPreviewPanelLine: "Shows the highlighted reference’s citation and bibliography entry as you search.",
             .settingsPreviewPanelWords: "preview panel citation bibliography peek quick look",
+            .settingsRecentCitations: "Citation history",
+            .settingsRecentCitationsLine: "Remember recently cited references on this computer.",
+            .settingsRememberSearch: "Remember last search",
+            .settingsRememberSearchLine: "Reuse the last search while Ibis is running.",
+            .settingsRememberSearchWords: "reopen previous query history",
             .settingsResetAll: "Reset all settings",
             .settingsResetAllButton: "Reset All Settings",
             .settingsResetAllLine: "Puts every setting back as Ibis came, apart from your library.",
-            .settingsResetAllWords: "reset defaults restore clear start over",
+            .settingsResetKeysButton: "Reset Picker Keys",
+            .settingsResetPage: "Reset This Page",
+            .settingsResetPageConfirm: "Reset this page to its defaults?",
+            .settingsResetPageLine: "Restore the defaults for the settings on this page.",
+            .settingsResetPickerKeys: "Reset all picker keys",
+            .settingsResetPickerKeysLine: "Restore the default keys for all picker commands on this computer.",
+            .settingsResumeAi: "Resume AI Access",
+            .settingsRetractions: "Crossref",
+            .settingsRetractionsLine: "Checks Crossref for retractions when you ask.",
             .settingsRowAuthors: "Show authors",
             .settingsRowAuthorsLine: "Each result names who wrote it under its title.",
+            .settingsRowCitekey: "Show citation key",
+            .settingsRowCitekeyLine: "Show each reference’s citation key in the results.",
             .settingsRowDetailsWords: "row details byline authors year date journal venue website site show hide",
+            .settingsRowDoi: "Show DOI",
+            .settingsRowDoiLine: "Show the DOI when a reference has one.",
+            .settingsRowTags: "Show tags",
+            .settingsRowTagsLine: "Show the tags stored with each reference.",
             .settingsRowVenue: "Show journal or site",
             .settingsRowVenueLine: "Each result names where it appeared, such as its journal or website.",
             .settingsRowYear: "Show year",
             .settingsRowYearLine: "Each result shows its date at the end of its row.",
+            .settingsScreenAccess: "Screen reading",
+            .settingsScreenAccessLine: "Allows Ibis to read text from a screen capture you take.",
+            .settingsSearchIcon: "Search icon",
+            .settingsSearchIconBird: "Ibis bird",
+            .settingsSearchIconLine: "Choose the symbol beside the picker search field.",
+            .settingsSearchIconMagnifier: "Magnifier",
+            .settingsSearchIconNone: "None",
+            .settingsSearchIconWords: "bird magnifier logo none header",
+            .settingsSettingsFiles: "Settings files",
             .settingsShortcutLine: "Opens Ibis from any app.",
             .settingsShortcutWords: "keyboard hotkey keybinding",
             .settingsShortcuts: "Shortcuts",
@@ -729,6 +1037,10 @@ enum PickerWords {
             .settingsStartupWords: "startup launch restart login",
             .settingsSurprisesWords: "delight easter egg fun",
             .settingsTextSizeWords: "text size font bigger smaller larger zoom",
+            .settingsToolInstalled: "Command-line tool installed.",
+            .settingsTroubleshooting: "Troubleshooting",
+            .settingsUpdateChannel: "Update channel",
+            .settingsUpdateChannelLine: "See the channel and build of this copy of Ibis.",
             .settingsUpdates: "Updates",
             .settingsUpdatesAutomatic: "Keep Ibis up to date",
             .settingsUpdatesAutomaticDescription: "Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.",
@@ -746,6 +1058,19 @@ enum PickerWords {
             .settingsUpdatesReady: "Ibis {IBIS_VALUE} is ready",
             .settingsUpdatesRestart: "Restart to Update",
             .settingsUpdatesWords: "update upgrade version new release nightly",
+            .settingsViewLicence: "View Licence",
+            .settingsViewLicences: "View Open Source Licences",
+            .settingsWelcomeChange: "Change…",
+            .settingsWelcomeCreate: "Start a References File…",
+            .settingsWelcomeDoi: "Cite by DOI now",
+            .settingsWelcomeDone: "Done",
+            .settingsWelcomeFile: "Choose Library File…",
+            .settingsWelcomeFilename: "references.bib",
+            .settingsWelcomeOptional: "More setup (optional)",
+            .settingsWelcomePractice: "Try a citation here",
+            .settingsWelcomePracticePrompt: "Try searching for lantern",
+            .settingsWelcomeSetup: "Choose a library",
+            .settingsWelcomeShortcutCardDone: "Shortcut card shown",
             .settingsWord: "Ibis pane in Word",
             .settingsWordFields: "Editable citations in Word",
             .settingsWordFieldsLine: "Enter puts in citations that update, as Zotero’s do; off pastes plain text.",
@@ -761,9 +1086,10 @@ enum PickerWords {
             .settingsWordTitle: "Microsoft Word",
             .settingsWordWords: "word microsoft office add-in addin pane plugin bibliography fields zotero docx",
             .settingsWordWorking: "Setting up · Confirm the security prompt, which may be behind this window",
+            .settingsZoteroProfile: "Zotero profile",
+            .settingsZoteroProfileDefault: "Ask when needed",
+            .settingsZoteroProfileLine: "Choose the library Ibis reads when Zotero is closed.",
             .setupSamples: "Try Sample References",
-            .setupSourcesLine: "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
-            .setupSourcesTitle: "Where do your references live?",
             .shortcutsActionTextSize: "Make text larger or smaller",
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",

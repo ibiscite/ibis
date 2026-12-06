@@ -77,18 +77,14 @@ enum ReviewState: String, CaseIterable {
         if settingsPane != nil { return .settings }
         switch self {
         case .choose, .practice, .permission, .permissionGuide: return .firstRun
-        default: return welcomeStep == nil ? .picker : .firstRun
+        default: return showsWelcome ? .firstRun : .picker
         }
     }
 
-    /// The Welcome window's step a state shows.
-    private var welcomeStep: OnboardingStepId? {
+    private var showsWelcome: Bool {
         switch self {
-        case .welcomeLibrary: .library
-        case .welcomePaste: .paste
-        case .welcomeShortcut: .shortcut
-        case .welcomeTry: .try
-        default: nil
+        case .welcomeLibrary, .welcomePaste, .welcomeShortcut, .welcomeTry: true
+        default: false
         }
     }
 
@@ -103,7 +99,7 @@ enum ReviewState: String, CaseIterable {
         }
     }
 
-    private var capture: Capture { settingsPane == nil && welcomeStep == nil ? .rect : .window }
+    private var capture: Capture { settingsPane == nil && !showsWelcome ? .rect : .window }
 
     static let requested: ReviewState? = {
         let arguments = CommandLine.arguments
@@ -145,9 +141,9 @@ enum ReviewState: String, CaseIterable {
         switch self {
         case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
              .settingsSearch: .general
-        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .appearance
+        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .picker
         case .settingsLibrary, .settingsLibraryLarger: .libraries
-        case .settingsUpdates, .settingsUpdatesReady: .updates
+        case .settingsUpdates, .settingsUpdatesReady: .general
         default: nil
         }
     }
@@ -211,12 +207,12 @@ enum ReviewState: String, CaseIterable {
             }
             return
         }
-        if let welcomeStep {
+        if showsWelcome {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
             let welcome = welcome()
             welcome.showWindow(nil)
-            welcome.progress.index = welcome.progress.steps.firstIndex { $0.id == welcomeStep } ?? 0
+            if self != .welcomeLibrary { welcome.expandSetup() }
             guard let window = welcome.window else { return }
             if let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,

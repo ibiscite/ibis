@@ -92,7 +92,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return window
     }
     private var welcomeWindow: WelcomeWindow?
-    private var aboutWindow: NSWindowController?
     private var shortcutCard: ShortcutCard?
     /// Accepted toggles, so a launch still reading settings yields to one.
     private var toggleCount = 0
@@ -102,8 +101,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let window = WelcomeWindow(
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
-            chooseLibrary: { [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window) },
-            reloadLibrary: { [weak self] in self?.store.reload() },
+            chooseLibrary: { [weak self] window, missing in self?.chooseLibraryFile(missing: missing, in: window) },
             openPicker: { [weak self] in
                 // The welcome has closed. Once Ibis has stepped back, the picker opens over that app,
                 // as the shortcut does; with another Ibis window open, Ibis stays in front.
@@ -128,9 +126,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 restoreAccessoryWhenPossible()
                 if shortcutCard == nil { shortcutCard = ShortcutCard() }
                 shortcutCard?.show(shortcuts: shortcuts) { [weak self] in
-                    self?.presentWelcome(startingAt: .shortcut)
+                    self?.presentWelcome(recordingShortcut: true)
                 }
             },
+            openAiSettings: { [weak self] in self?.settings.show(.ai) },
+            openOnlineSettings: { [weak self] in self?.settings.show(.online) },
             applied: { [weak self] saved in
                 guard let self else { return }
                 store.applySettings(saved)
@@ -161,7 +161,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: PermissionHelper.shared.secureInputEnabled,
               library: menuState.library(selection: store.librarySelection), pasteEnabled: menuState.pasteEnabled,
-              pasteGranted: PermissionHelper.shared.isGranted)
+              pasteGranted: PermissionHelper.shared.isGranted, aiPaused: menuState.aiPaused)
     }, updateEntry: { [weak self] in
         self?.updates.status?.menuEntry
     }, perform: { [weak self] action in self?.runStatusAction(action) })
@@ -169,7 +169,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         guard let self else { return }
         if shortcuts.recording { shortcuts.cancelRecording() }
         else {
-            welcomeWindow?.completeShortcutTrial()
             toggle()
         }
     }, updateMenu: { [weak self] _ in self?.statusMenu.update() })
@@ -300,14 +299,15 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     @objc private func showWelcome() {
-        presentWelcome(startingAt: nil)
+        presentWelcome()
     }
 
-    private func presentWelcome(startingAt step: OnboardingStepId?) {
+    private func presentWelcome(recordingShortcut: Bool = false) {
         guard !updates.restarting else { return }
         shortcutCard?.hide()
         activateAppWindow()
-        welcome.showWindow(nil, startingAt: step)
+        welcome.showWindow(nil)
+        if recordingShortcut { welcome.recordShortcut() }
     }
 
     private func showPicker(for request: PickerOpening) {
@@ -481,6 +481,15 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         case let .recover(.locate(_, file)): chooseLibrary(missing: file)
         case .allowPaste:
             PermissionHelper.shared.show(ifEnabled: menuState.pasteEnabled)
+        case let .pauseAi(paused):
+            Task {
+                do {
+                    let saved = try await engine.changeSettings(.pauseAi(paused: paused))
+                    menuState.appliedSettings(saved)
+                    settingsWindow?.didSave(saved)
+                    statusMenu.update()
+                } catch { NoticeHUD.shared.show(pickerError(error)) }
+            }
         case .settings: showSettings()
         case .about: showAbout()
         case let .update(action): updates.status?.performMenuEntry(action)
@@ -490,17 +499,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     @objc private func showAbout() {
         activateAppWindow()
-        if aboutWindow?.window?.isVisible != true {
-            let view = AboutView(engine: engine, icon: NSApp.applicationIconImage, notes: updates.releaseNotes,
-                                 copyVersion: { [weak self] in self?.copyVersion() })
-            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = PickerWords.text(.about)
-            window.styleMask = [.titled, .closable]
-            window.isReleasedWhenClosed = false
-            window.center()
-            aboutWindow = NSWindowController(window: window)
-        }
-        aboutWindow?.showWindow(nil)
+        settings.show(.about)
     }
 
     private func item(_ title: String, action: Selector, key: String = "") -> NSMenuItem {
@@ -589,7 +588,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func chooseLibraryFile(missing: URL?, in window: NSWindow?, extensions: [String]? = nil) {
         let chooser = NSOpenPanel()
         chooser.prompt = PickerWords.text(.openLibrary)
-        chooser.canChooseDirectories = false
+        chooser.canChooseDirectories = window != nil && window === welcomeWindow?.window
         chooser.allowsMultipleSelection = false
         chooser.directoryURL = missing?.deletingLastPathComponent()
         // Settings and the welcome know the extensions once they have read.

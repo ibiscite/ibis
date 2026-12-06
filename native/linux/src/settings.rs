@@ -173,6 +173,28 @@ impl Settings {
                             preferences.push(preference);
                             rendered
                         }
+                        Control::Action { button } if let Some(target) = row.target => {
+                            let shown = action_row(row, &declaration.words);
+                            let press = gtk::Button::with_label(text(button));
+                            press.set_valign(gtk::Align::Center);
+                            let target = declaration
+                                .pages
+                                .iter()
+                                .find(|page| page.id == target)
+                                .map(|page| page.title);
+                            press.connect_clicked(glib::clone!(
+                                #[weak]
+                                pages,
+                                move |_| {
+                                    if let Some(target) = target {
+                                        pages.set_visible_child_name(target);
+                                    }
+                                }
+                            ));
+                            shown.add_suffix(&press);
+                            shown.set_activatable_widget(Some(&press));
+                            shown
+                        }
                         Control::Action { button } => {
                             let act = match row.binding {
                                 Binding::Action {
@@ -262,7 +284,7 @@ impl Settings {
                 }
                 shown.add(&section);
             }
-            pages.add_titled_with_icon(&shown, None, text(page.title), page.symbol);
+            pages.add_titled_with_icon(&shown, Some(page.title), text(page.title), page.symbol);
         }
 
         let keys = KeyRows::new(keys, &window, set_key);
@@ -645,10 +667,14 @@ impl LibraryRow {
 }
 
 fn action_row(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionRow {
+    let help = match &row.settings_key {
+        Some(key) => format!("{}\n{key}", words[row.help]),
+        None => words[row.help].clone(),
+    };
     adw::ActionRow::builder()
         .title(&words[row.label])
         .subtitle(&words[row.help_line])
-        .tooltip_text(&words[row.help])
+        .tooltip_text(&help)
         .use_markup(false)
         .build()
 }

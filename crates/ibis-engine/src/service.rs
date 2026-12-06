@@ -638,6 +638,14 @@ impl Engine {
         names.sort();
         Ok(names)
     }
+    /// The source's display name, with no parent folder or private URL.
+    pub(crate) fn picker_library_name(&self, id: &LibraryId) -> Option<String> {
+        let state = self.state().ok()?;
+        let info = state.libraries.get(id)?;
+        let sources = self.shared.sources.recover_lock();
+        Some(library_name(info, sources.file_path(id).as_deref()))
+    }
+
     pub fn libraries(&self) -> Result<LibrariesResult, EngineError> {
         Ok(self.libraries_checked()?.value)
     }

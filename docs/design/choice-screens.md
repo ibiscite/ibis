@@ -2,36 +2,13 @@
 
 ## Welcome window
 
-On first run, when no library is saved yet, every shell opens the Welcome
-window instead of the picker (the maintainer, 2026-12-04, choice A; decision
-[0071](../decisions/0071-native-consolidation.md) point 3). On Mac, Help ›
-**Welcome to Ibis** opens it again at its first step. A library file given at launch is a
-library, so it does not welcome.
+When no library is saved, Ibis opens Welcome. Help › **Welcome to Ibis** opens it again. A library given at launch counts as a library.
 
-The engine declares the steps in `onboarding` beside the Settings panes, so
-every shell shows the same four in the same order, each a title, a line and
-Settings rows drawn by the Settings renderers. A row's status and fix come
-from the engine there as in Settings, and a step whose rows a system cannot
-offer keeps its words.
+Welcome is a single window. It shows what Ibis does and how to get started. On the Mac it offers **Use Zotero** when found, **Choose Library File** for an existing source or a folder of PDFs, **Start a References File** to make a new BibTeX file, and **Try Sample References**. **Open Ibis** is enabled after a library or the sample is chosen. The bottom row shows the working shortcut with **Change**. Escape closes the window.
 
-1. **Where do your references live?** The library row: choose Zotero or a file,
-   or see the saved library's status and its one fix.
-2. **Let Ibis paste for you.** On the Mac, the paste switch and paste access:
-   **Open System Settings** opens the guide, and nothing asks macOS by
-   appearing. Off, or not yet allowed, Ibis copies and you press ⌘V. On Windows
-   and Linux the step explains copying with Ctrl+V.
-3. **Open Ibis from any app.** On the Mac, record a shortcut or use **Open Ibis** beside it.
-4. **Try where you write.** On macOS, **Show the Keys** closes Welcome and
-   floats the working shortcut over the writing app. The card follows the
-   front app to its display and closes when the picker opens. If the chosen
-   shortcut is taken, **Change Shortcut** returns to the recorder. **Open Ibis**
-   opens the normal picker, and **Try It** opens sample references for a citation
-   exercise inside Ibis. **Done** closes Welcome. Windows and Linux show their
-   shortcut in Welcome. With no library yet, opening the picker offers practice
-   with sample references.
+The practice field renders a sample citation in Welcome using the same engine exercise as the picker. **Cite by DOI now** opens an explicit lookup using the Online permission. When Online is off, the lookup links to the setting that grants it.
 
-Continue and Back move between steps. Escape closes the window. The progress
-line shows the current step.
+**More setup (optional)** collects paste access, open at login, Word, AI apps, sample practice and **Show the Keys**. A row has its own action and a completion mark when ready. The floating shortcut card follows the writing app's display and offers to change the key if it is taken. The optional actions use the same permission and registration flow as Settings.
 
 ## The picker's first opening
 
@@ -64,7 +41,7 @@ Open at login is enabled or pending approval.
 - Rows are a list box: ↓ from search enters, arrows move, Enter or a click chooses. Choice screens hide the result heading, the bar's citation and its action.
 - A superseded source search or file request reports nothing.
 - A newer library choice proceeds while an obsolete read is still waiting. Retained Zotero reloads change neither searchable references nor source health until the current request accepts them. A current read that detects Zotero has changed retires old citations immediately, until the new read is accepted.
-- **Welcome**: the whole window, with no search header. The mark, a title, the line "Ibis finds a reference and pastes its citation where you're typing. It only reads your library, never changes it.", then four starts as a 2 × 2 grid of tiles (Zotero, a .bib file, Find Them on This Computer, Try Sample References). Every tile is the same height and puts its glyph in the same place, level with its title; a fact such as "Found on this Mac" replaces the help line rather than adding one. The note names the registered shortcut ("After this, open Ibis from any app with ⇧⌘Y."), or says **No shortcut is set** with how to open Ibis instead. Esc dismisses a menu, then hides.
+- **Welcome** uses the separate window described above.
 - **Opening a library**: nothing for 400 ms, then the mark, "Opening example.bib…", "Reading your library. Zotero can stay closed." and a thin progress bar. Rows kept from before stay instead.
 - **No library**: "Where do your references live?" with the welcome grid; nothing is searched until Find is chosen.
 - **Zotero found**: Ibis still asks. When Zotero is running or its library is on this computer, the welcome screen keeps every start and highlights Zotero, so Enter takes it. Only that look happens first; no library is read until it is chosen.

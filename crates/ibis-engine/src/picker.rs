@@ -54,7 +54,15 @@ pub fn open_library_setting(
         .file
         .as_ref()
         .map(|file| settings::LibrarySetting::Bibtex(PathBuf::from(file)))
-        .or_else(|| settings::load(path).cites().ok()?.portable.library.clone());
+        .or_else(|| {
+            let loaded = settings::load(path);
+            let saved = loaded.cites().ok()?;
+            saved
+                .portable
+                .search_library()
+                .then(|| saved.portable.library.clone())
+                .flatten()
+        });
     if matches!(&library, Some(settings::LibrarySetting::Bibtex(file)) if !file.is_absolute()) {
         return Err(ErrorCode::BadInput.into());
     }
@@ -84,13 +92,14 @@ pub fn open_library(
     engine: &Engine,
     source: &settings::LibrarySetting,
     reload: bool,
+    profile: Option<&str>,
     cancel: &Cancellation,
 ) -> Result<(), EngineError> {
     use settings::LibrarySetting;
     match source {
         LibrarySetting::Bibtex(path) => engine.open_file_id(path, cancel).map(|_| ()),
         LibrarySetting::Zotero(libraries) => engine
-            .prepare_zotero_reload(reload, Some(libraries.libraries()), None, cancel)
+            .prepare_zotero_reload(reload, Some(libraries.libraries()), profile, cancel)
             .and_then(|prepared| engine.accept_zotero_reload(prepared)),
     }
 }
@@ -240,9 +249,14 @@ fn open_result(
         paste_enabled: editor_form.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         appearance: settings.portable.appearance(),
+        accent: settings.portable.accent(),
         density: settings.portable.density(),
         text_size: settings.portable.text_size(),
         preview_panel: settings.portable.preview_panel(),
+        double_click_sends: settings.portable.double_click_sends(),
+        show_item_type: settings.portable.show_item_type(),
+        picker_size: settings.portable.picker_size(),
+        search_icon: settings.portable.search_icon(),
     }
 }
 
@@ -278,7 +292,7 @@ fn word(language: Language, id: &str, args: &[(&str, &str)]) -> String {
     catalogue::text_in(language, id, None, args).unwrap_or_else(|| id.to_owned())
 }
 
-fn output_name(output: &outputs::OutputInfo, language: Language) -> String {
+pub(crate) fn output_name(output: &outputs::OutputInfo, language: Language) -> String {
     let id = output
         .id
         .strip_prefix("china-national-standard-gb-t-7714-2025-")
@@ -319,12 +333,28 @@ pub struct PickerOpening {
 
 /// What settings choose for the picker, read at each opening and after each
 /// settings change.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PickerChoices {
     /// Each command's keys; a command missing here has its default keys.
     pub keys: std::collections::BTreeMap<PickerActionId, Vec<String>>,
     pub text_size: settings_contract::TextSize,
     pub details: RowDetails,
+    pub commands_in_search: bool,
+    pub remember_search: bool,
+    pub citation_locale: Option<String>,
+}
+
+impl Default for PickerChoices {
+    fn default() -> Self {
+        Self {
+            keys: Default::default(),
+            text_size: Default::default(),
+            details: RowDetails::default(),
+            commands_in_search: settings::DEFAULTS.commands_in_search,
+            remember_search: settings::DEFAULTS.remember_search,
+            citation_locale: None,
+        }
+    }
 }
 
 /// Which details a result row shows beside its title. Rows keep every
@@ -334,6 +364,9 @@ pub struct RowDetails {
     pub authors: bool,
     pub year: bool,
     pub venue: bool,
+    pub citekey: bool,
+    pub doi: bool,
+    pub tags: bool,
 }
 
 impl Default for RowDetails {
@@ -342,6 +375,9 @@ impl Default for RowDetails {
             authors: settings::DEFAULTS.row_authors,
             year: settings::DEFAULTS.row_year,
             venue: settings::DEFAULTS.row_venue,
+            citekey: settings::DEFAULTS.row_citekey,
+            doi: settings::DEFAULTS.row_doi,
+            tags: settings::DEFAULTS.row_tags,
         }
     }
 }
@@ -551,7 +587,7 @@ fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option
     } else {
         &[]
     };
-    let (full_byline, bylines) = bylines(authors, date_text.as_deref(), venue, site, language);
+    let (mut full_byline, mut bylines) = bylines(authors, date_text.as_deref(), venue, site, language);
     let kind_label = if item_type == "article-journal" {
         word(language, "picker-native-journal-article", &[])
     } else {
@@ -578,6 +614,30 @@ fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option
                     .to_owned(),
             )
         });
+    let metadata = [
+        citation_key.clone().filter(|_| details.citekey),
+        details.doi.then(|| csl_text(csl, "DOI")).flatten(),
+        details.tags.then(|| csl_text(csl, "keyword")).flatten(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|text| !text.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ");
+    if !metadata.is_empty() {
+        let with_metadata = |byline: &str| {
+            if byline.is_empty() {
+                metadata.clone()
+            } else {
+                format!("{byline} · {metadata}")
+            }
+        };
+        full_byline = with_metadata(&full_byline);
+        let mut choices = bylines.iter().map(|line| with_metadata(line)).collect::<Vec<_>>();
+        choices.push(metadata);
+        choices.extend(bylines);
+        bylines = choices;
+    }
     let title = summary
         .title
         .filter(|title| !title.trim().is_empty())
@@ -869,19 +929,9 @@ fn citation_draft<'a>(
 pub(crate) fn preview(
     engine: &Engine,
     entries: &[PickerEntry],
-    format: &str,
-    keep_order: bool,
-    editor_form: Option<CitationForm>,
+    draft: Draft,
     language: Language,
 ) -> PickerPreviewResult {
-    let mut draft = citation_draft(
-        entries.iter().map(|entry| (&entry.row, &entry.details)),
-        format,
-        keep_order,
-    );
-    if let Some(form) = editor_form {
-        draft.form = form;
-    }
     let result = engine
         .citations()
         .preview(SessionId::PICKER, draft, Cancellation::default())

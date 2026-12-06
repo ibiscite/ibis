@@ -49,7 +49,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         // The pane names the window; the toolbar stays AppKit's, with no sidebar button, as System Settings has.
         host.sceneBridgingOptions = [.title]
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 720, height: 520))
+        window.setContentSize(NSSize(width: 760, height: 540))
         window.find = { [weak model] in model?.searchFocused = true }
         window.arrow = { [weak model] step in model?.moveHighlight(step) ?? false }
         window.delegate = self
@@ -78,7 +78,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     }
 
     func show(_ pane: SettingsPane) {
-        model.pane = pane
+        model.choose(pane)
         showWindow(nil)
     }
 
@@ -115,10 +115,10 @@ private final class SettingsHostWindow: NSWindow {
 
     init(shortcuts: OpeningShortcuts) {
         self.shortcuts = shortcuts
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 760, height: 540),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
-        contentMinSize = NSSize(width: 640, height: 420)
+        contentMinSize = NSSize(width: 560, height: 400)
         contentMaxSize = NSSize(width: 1000, height: 1000)
         // Icons only: the default mode keeps a band for item labels above every pane.
         let toolbar = NSToolbar(identifier: "Settings")
@@ -163,6 +163,12 @@ struct SettingsReveal: Equatable {
 final class SettingsModel: ObservableObject {
     @Published private(set) var saved: SettingsResult?
     @Published private(set) var busy = false
+    @Published var destination: SettingsDestination?
+    @Published var notice: String?
+    @Published var screenGranted = false
+    @Published var zoteroPresence: ZoteroPresence?
+    @Published var previousNightlyZotero: PreviousNightlyZotero?
+    @Published var inspector: SettingsInspector?
     @Published private(set) var problem: String?
     @Published private(set) var resetUndo: SettingsUndo?
     private var undoExpiry: Task<Void, Never>?
@@ -183,7 +189,8 @@ final class SettingsModel: ObservableObject {
     private static let paneKey = "SettingsPane"
     /// Counts saves made outside this window, so an older reply here reads again.
     private var savedElsewhere = 0
-    private let engine: EngineClient
+    let engine: EngineClient
+    private lazy var practiceEngine = engine.separateConnection()
     private lazy var searchEngine = engine.separateConnection()
     lazy var aiApps = SettingsAiModel(engine: engine.separateConnection())
     private let libraries: LibrarySources
@@ -241,6 +248,7 @@ final class SettingsModel: ObservableObject {
     func choose(_ pane: SettingsPane) {
         self.pane = pane
         revealed = nil
+        destination = nil
         defaults.set(["pane": pane.rawValue], forKey: Self.paneKey)
     }
 
@@ -265,7 +273,66 @@ final class SettingsModel: ObservableObject {
 
     func read() { send { [engine] in try await engine.readSettings() } }
 
-    func refreshPasteAccess() { pasteGranted = pasteAccess() }
+    func refreshPasteAccess() {
+        pasteGranted = pasteAccess()
+        screenGranted = CGPreflightScreenCaptureAccess()
+    }
+
+    func practiceCitation(_ query: String) async throws -> String? {
+        _ = try await practiceEngine.openPractice(.enUS)
+        try Task.checkCancellation()
+        return try await practiceEngine.practice(.type(query: query)).preview?.text
+    }
+
+    func discoverLibrary() {
+        Task {
+            guard let found = try? await engine.discoverZotero() else { return }
+            zoteroPresence = found.zoteroPresence
+            previousNightlyZotero = found.previousNightlyZotero
+        }
+    }
+
+    func apply(_ request: SettingsChangeRequest) {
+        send { [engine] in try await engine.changeSettings(request) }
+    }
+
+    func resetPage(_ pane: SettingsPane, shortcuts: OpeningShortcuts, login: LoginItem) {
+        if pane == .shortcuts || pane == .general, shortcuts.hasCustomShortcut {
+            shortcuts.useDefault()
+        }
+        if pane == .general {
+            if login.status.isOn { login.setEnabled(false) }
+            if let updates, !updates.automatic { updates.automatic = true }
+        }
+        apply(.resetPage(page: pane))
+    }
+
+    func backup(_ file: URL, importing: Bool) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                notice = try await engine.backupSettings(file, importing: importing)
+                if importing { useSaved(try await engine.readSettings()) }
+            } catch { problem = pickerError(error) }
+        }
+    }
+
+    func copyDiagnostics(shortcutRegistered: Bool) {
+        let facts = Diagnostics.facts(shortcutRegistered: shortcutRegistered, updates: nil)
+        Task {
+            Diagnostics.copy(await engine.diagnostics(facts))
+            notice = PickerWords.text(.diagnosticsCopied)
+        }
+    }
+
+    func installCLI(in directory: URL) {
+        do {
+            try FileManager.default.createSymbolicLink(at: directory.appending(path: "ibis"), withDestinationURL: engine.binary)
+            notice = SettingsDeclaration.text("settings-tool-installed")
+        } catch { problem = SettingsDeclaration.text("settings-install-cli-failed") }
+    }
 
     func openPasteAccess() {
         refreshPasteAccess()

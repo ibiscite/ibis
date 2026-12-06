@@ -1020,6 +1020,38 @@
           "setup": {
             "aliases": [],
             "arguments": {
+              "allow-writes": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Allow the assistant to propose library changes for your approval",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "allow-writes",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--allow-writes",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
               "client": {
                 "action": "Append",
                 "allowHyphenValues": false,
@@ -1221,7 +1253,7 @@
               }
             },
             "argumentsRequiredElseHelp": false,
-            "description": "Add Ibis's read-only MCP server to each AI app found here, after showing what it writes where",
+            "description": "Add Ibis's MCP server to each AI app found here, after showing what it writes where",
             "groups": {},
             "hidden": false,
             "longFlag": null,
@@ -5260,6 +5292,77 @@
             "short": "h",
             "shortAliases": [],
             "spelling": "--help",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "settings-client": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": null,
+            "hidden": true,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "settings-client",
+            "longAliases": [],
+            "possibleValues": {
+              "claude-code": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "claude-desktop": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "codex": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "cursor": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "gemini": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "lm-studio": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "vscode": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
+              "windsurf": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              }
+            },
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--settings-client SETTINGS-CLIENT",
             "terminator": null,
             "trailingVarArg": false,
             "valueNames": []
@@ -9689,6 +9792,113 @@
             "subcommandRequired": false,
             "subcommands": {}
           },
+          "get": {
+            "aliases": [],
+            "arguments": {
+              "help": {
+                "action": "Help",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Print help",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "help",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": "h",
+                "shortAliases": [],
+                "spelling": "--help",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
+              "key": {
+                "action": "Set",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 1,
+                  "min": 1
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": null,
+                "hidden": false,
+                "ignoreCase": false,
+                "index": 1,
+                "last": false,
+                "long": null,
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": true,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "KEY",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
+              "nightly": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Use Ibis Nightly's settings instead of the stable app's",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "nightly",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--nightly",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              }
+            },
+            "argumentsRequiredElseHelp": false,
+            "description": "Read a setting by its settings-file key",
+            "groups": {},
+            "hidden": false,
+            "longFlag": null,
+            "longFlagAliases": [],
+            "shortFlag": null,
+            "shortFlagAliases": [],
+            "subcommandRequired": false,
+            "subcommands": {}
+          },
           "import": {
             "aliases": [],
             "arguments": {
@@ -9821,6 +10031,143 @@
             },
             "argumentsRequiredElseHelp": false,
             "description": "Restore a backup into the app's settings, keeping the replaced settings as settings.json.bak",
+            "groups": {},
+            "hidden": false,
+            "longFlag": null,
+            "longFlagAliases": [],
+            "shortFlag": null,
+            "shortFlagAliases": [],
+            "subcommandRequired": false,
+            "subcommands": {}
+          },
+          "set": {
+            "aliases": [],
+            "arguments": {
+              "help": {
+                "action": "Help",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Print help",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "help",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": "h",
+                "shortAliases": [],
+                "spelling": "--help",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
+              "key": {
+                "action": "Set",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 1,
+                  "min": 1
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": null,
+                "hidden": false,
+                "ignoreCase": false,
+                "index": 1,
+                "last": false,
+                "long": null,
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": true,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "KEY",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
+              "nightly": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Use Ibis Nightly's settings instead of the stable app's",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "nightly",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--nightly",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
+              "value": {
+                "action": "Set",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 1,
+                  "min": 1
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "A value such as true, compact or null",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": 2,
+                "last": false,
+                "long": null,
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": true,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "VALUE",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              }
+            },
+            "argumentsRequiredElseHelp": false,
+            "description": "Set a preference by its settings-file key",
             "groups": {},
             "hidden": false,
             "longFlag": null,

@@ -403,7 +403,12 @@ fn row_details_hide_only_the_shown_lines() {
             .rows[0]
             .clone()
     };
-    let shown = |authors, year, venue| RowDetails { authors, year, venue };
+    let shown = |authors, year, venue| RowDetails {
+        authors,
+        year,
+        venue,
+        ..RowDetails::default()
+    };
 
     let article = inspect("lantern survey", shown(false, true, true));
     assert_eq!(article.bylines[0], "Journal of Imaginary Quays 12(3)");

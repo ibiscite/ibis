@@ -122,12 +122,18 @@ function literal(type, value, models, windows, name, depth = 2) {
 }
 
 function swiftAccessors(pages) {
-  const access = (name, path) => `    static let ${swift(name)} = ${path}`;
+  const seen = new Set();
+  const access = (name, path) => {
+    const property = swift(name);
+    if (seen.has(property)) return [];
+    seen.add(property);
+    return [`    static let ${property} = ${path}`];
+  };
   return pages.flatMap((page, pageIndex) => {
     const pagePath = `pages[${pageIndex}]`;
     return [
-      access(`${page.id}-page`, pagePath),
-      ...page.groups.flatMap((group, groupIndex) => group.rows.map((row, rowIndex) =>
+      ...access(`${page.id}-page`, pagePath),
+      ...page.groups.flatMap((group, groupIndex) => group.rows.flatMap((row, rowIndex) =>
         access(row.id, `${pagePath}.groups[${groupIndex}].rows[${rowIndex}]`))),
     ];
   });

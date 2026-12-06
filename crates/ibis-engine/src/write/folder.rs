@@ -42,6 +42,26 @@ pub struct Kept {
     pub cut_short: bool,
 }
 
+impl Kept {
+    /// Collect every batch in one keep, giving temporarily unreadable PDFs a
+    /// chance on the next run instead of retrying them in the same run.
+    pub fn gather<E>(mut keep: impl FnMut(&BTreeSet<String>) -> Result<Self, E>) -> Result<Self, E> {
+        let mut total = Self::default();
+        let mut skip = BTreeSet::new();
+        loop {
+            let batch = keep(&skip)?;
+            total.kept += batch.kept;
+            total.unread += batch.unread;
+            total.cut_short |= batch.cut_short;
+            skip.extend(batch.retried.iter().cloned());
+            total.retried.extend(batch.retried);
+            if batch.waiting == 0 {
+                return Ok(total);
+            }
+        }
+    }
+}
+
 impl Engine {
     /// Keep up to [`KEEP_BATCH`] of `folder`'s unkept PDFs in its
     /// `ibis-references.bib`, creating the file if it is missing. PDFs are

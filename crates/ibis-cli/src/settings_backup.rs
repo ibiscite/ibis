@@ -25,6 +25,23 @@ pub(crate) fn command() -> clap::Command {
     Command::new("settings")
         .about("Back up the Ibis app's settings, or restore them on this or another computer")
         .subcommand_required(true)
+        .subcommand(
+            Command::new("get")
+                .about("Read a setting by its settings-file key")
+                .arg(Arg::new("key").required(true))
+                .arg(nightly.clone()),
+        )
+        .subcommand(
+            Command::new("set")
+                .about("Set a preference by its settings-file key")
+                .arg(Arg::new("key").required(true))
+                .arg(
+                    Arg::new("value")
+                        .required(true)
+                        .help("A value such as true, compact or null"),
+                )
+                .arg(nightly.clone()),
+        )
         .arg_required_else_help(true)
         .subcommand(
             Command::new("export")
@@ -98,8 +115,27 @@ pub(crate) fn run(matches: &ArgMatches, backend: &crate::headless::Backend<'_>) 
     match matches.subcommand() {
         Some(("export", args)) => export(args),
         Some(("import", args)) => import(args, backend),
+        Some(("get" | "set", args)) => setting_value(args),
         _ => Err(Failure::new(ErrorCode::Usage, cli("cli-settings-action-needed", &[]))),
     }
+}
+
+fn setting_value(args: &ArgMatches) -> Result<DispatchResult, Failure> {
+    let (_, path) = settings_file(args.get_flag("nightly"))?;
+    let key = args
+        .get_one::<String>("key")
+        .ok_or_else(|| Failure::from(ibis_core::contract::EngineError::new(ErrorCode::BadInput)))?;
+    let owner = ibis_engine::settings::Owner::open(path);
+    use ibis_engine::settings::native::{get_key, set_key};
+    if let Some(value) = args.try_get_one::<String>("value").ok().flatten() {
+        let value = serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.clone()));
+        set_key(&owner, key, value)
+            .map_err(|error| Failure::explained(error, cli("cli-settings-key-value", &[("key", key)])))?;
+    }
+    let value = get_key(&owner, key)
+        .map_err(|error| Failure::explained(error, cli("cli-settings-key-value", &[("key", key)])))?;
+    let text = format!("{}\n", value.as_str().map_or_else(|| value.to_string(), str::to_owned));
+    Ok(result(json!({"key": key, "value": value}), Some(text)))
 }
 
 fn export(args: &ArgMatches) -> Result<DispatchResult, Failure> {

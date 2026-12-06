@@ -22,7 +22,7 @@ extension SettingsPreferences {
 /// Reads may reconnect and replay the opening. Picker intents and clipboard
 /// writes never replay.
 final class EngineClient: @unchecked Sendable {
-    private let binary: URL
+    let binary: URL
     private let configuration: URL?
     private let queue = DispatchQueue(label: "Ibis engine", qos: .userInitiated)
     private let encoder = JSONEncoder()
@@ -222,6 +222,33 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
     }
 
+    func welcomeLookup(_ doi: String) async throws -> String {
+        try await onQueue {
+            try self.read(WelcomeLookupMethod.self, WelcomeLookupRequest(doi: doi), restoring: false).citation
+        }
+    }
+
+    func settingsCatalogue(_ request: SettingsCatalogueRequest) async throws -> [SettingsCatalogueOption] {
+        try await onQueue {
+            try self.read(SettingsCatalogueMethod.self, request, restoring: false).options
+        }
+    }
+
+    func settingsLicences(_ request: SettingsLicencesRequest) async throws -> SettingsLicencesResult {
+        try await onQueue { try self.read(SettingsLicencesMethod.self, request, restoring: false) }
+    }
+
+    func backupSettings(_ file: URL, importing: Bool) async throws -> String {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            let request = SettingsBackupRequest(file: file.path)
+            if importing {
+                return try self.exchange(SettingsImportMethod.self, request, on: link).message
+            }
+            return try self.exchange(SettingsExportMethod.self, request, on: link).message
+        }
+    }
+
     func searchSettings(_ query: String) async throws -> [SettingsHit] {
         try await onQueue {
             try self.read(SettingsSearchMethod.self, SettingsSearchRequest(query: query), restoring: false).hits
@@ -288,7 +315,7 @@ final class EngineClient: @unchecked Sendable {
         try await changeSettings(.undoReset(token: token))
     }
 
-    private func changeSettings(
+    func changeSettings(
         _ request: SettingsChangeRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
     ) async throws -> SettingsResult {
         try await onQueue {
