@@ -1,6 +1,7 @@
 mod about;
 mod delivery;
 mod desktop_focus;
+mod fitted;
 mod details;
 mod engine;
 mod format;
@@ -3334,12 +3335,21 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
         Some(note) => format!("{byline} · {note}"),
         None => byline.clone(),
     };
-    let byline_label = gtk::Label::builder()
-        .label(&shown_byline)
-        .ellipsize(pango::EllipsizeMode::End)
-        .xalign(0.0)
-        .css_classes(["dim-label"])
-        .build();
+    // The longest author and venue line that fits, as on the Mac; the locator stays on each.
+    let options = if palette {
+        vec![shown_byline.clone()]
+    } else {
+        row.bylines
+            .iter()
+            .map(|byline| match note {
+                Some(note) if byline.is_empty() => note.to_owned(),
+                Some(note) => format!("{byline} · {note}"),
+                None => byline.clone(),
+            })
+            .collect()
+    };
+    let byline_label = fitted::FittedLabel::new(if options.is_empty() { vec![shown_byline.clone()] } else { options });
+    byline_label.add_css_class("dim-label");
     // Why the row matched, in italics after the byline, as on the Mac.
     let reasons = row.match_reasons.join(" · ");
     let reasons_label = gtk::Label::builder()
@@ -3893,6 +3903,7 @@ mod tests {
                 .last_child()
                 .unwrap()
                 .first_child()
+                .and_then(|fitted| fitted.first_child())
                 .and_downcast::<gtk::Label>()
                 .unwrap();
             assert_eq!(byline.text(), label);
