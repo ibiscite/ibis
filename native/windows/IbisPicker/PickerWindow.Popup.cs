@@ -151,7 +151,8 @@ public sealed partial class PickerWindow
     {
         pendingScreenLines = screenLines;
         targetWindow = foreground;
-        // Whole rows at the current density and text size; the frame then holds while the picker is open.
+        // A fresh open starts at the empty height, or the full one when a draft is still waiting.
+        expanded = shownState?.Citation.Any(entry => entry.Added) == true;
         Resize();
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
@@ -159,8 +160,6 @@ public sealed partial class PickerWindow
         if (EnsureEngine())
             OpenForTarget();
     }
-
-    private void ScreenSearchClicked(object sender, RoutedEventArgs args) => SearchFromScreen(Handle);
 
     private async void SearchFromScreen(nint previous)
     {
@@ -304,9 +303,11 @@ public sealed partial class PickerWindow
         int width = work.Right - work.Left;
         int height = work.Bottom - work.Top;
         var popup = AppWindow.Size;
+        // Centred across the target app's display, with the search field's midpoint a quarter of the way down.
+        int search = Pixels(28 * Zoom, DisplayScale) + (popup.Height - AppWindow.ClientSize.Height);
         AppWindow.Move(new PointInt32(
             work.Left + Math.Max(0, (width - popup.Width) / 2),
-            work.Top + Math.Max(0, Math.Min(height - popup.Height, height / 3 - popup.Height / 2))));
+            work.Top + Math.Max(0, Math.Min(height - popup.Height, height / 4 - search))));
     }
 
     private void HideIfInactive()

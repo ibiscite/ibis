@@ -28,6 +28,12 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     internal string? Note { get; } = note;
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
+    /// <summary>The active row's accent pill, drawn over the Fluent selection fill.</summary>
+    public Visibility ActiveVisibility { get; private set; } = Visibility.Collapsed;
+    /// <summary>A reference row can be added or removed with the mouse; a command row cannot.</summary>
+    internal bool Toggles { get; } = commands is null;
+    public string ToggleLabel => SettingsDeclaration.Text(AddedVisibility == Visibility.Visible ? "remove" : "add");
+    public string ToggleGlyph => AddedVisibility == Visibility.Visible ? "" : "";
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void MarkAdded(bool added)
@@ -36,7 +42,22 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         if (AddedVisibility == visibility)
             return;
         AddedVisibility = visibility;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AddedVisibility)));
+        Changed(nameof(AddedVisibility), nameof(ToggleLabel), nameof(ToggleGlyph));
+    }
+
+    internal void MarkActive(bool active)
+    {
+        var visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        if (ActiveVisibility == visibility)
+            return;
+        ActiveVisibility = visibility;
+        Changed(nameof(ActiveVisibility));
+    }
+
+    private void Changed(params string[] names)
+    {
+        foreach (string name in names)
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
     internal bool Matches(PickerRow next, string? nextNote) => Row.Id == next.Id && Row.Title == next.Title &&
@@ -91,6 +112,7 @@ public sealed partial class RowByline : Panel
         TextTrimming = TextTrimming.CharacterEllipsis,
         FontStyle = italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
         Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+        FontSize = 13,
     };
 
     private static void Changed(DependencyObject owner, DependencyPropertyChangedEventArgs args)
@@ -199,6 +221,7 @@ public sealed partial class PickerWindow
         foreach (var row in resultGroups.SelectMany(group => group))
         {
             row.MarkAdded(added.Contains(row.Row.Id));
+            row.MarkActive(row.Row.Id == state.Highlight);
             if (row.Row.Id == state.Highlight)
                 selected = row;
         }
@@ -260,6 +283,36 @@ public sealed partial class PickerWindow
             : Task.CompletedTask);
     }
 
+    /// <summary>A row's Add or Remove target, at the trailing edge, for the mouse; search keeps the keyboard.</summary>
+    private void RowToggleClicked(object sender, RoutedEventArgs args)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not PickerResult { Toggles: true } result || !Search.IsEnabled)
+            return;
+        SubmitAct(new PickerIntentToggle(result.Row.Id));
+        Search.Focus(FocusState.Programmatic);
+    }
+
+    private readonly HashSet<ListViewItem> hoverRows = [];
+
+    /// <summary>The target shows while the pointer is over the row or the row has focus.</summary>
+    private void TrackRowHover(ListViewItem container)
+    {
+        if (!hoverRows.Add(container))
+            return;
+        bool over = false;
+        void Show()
+        {
+            var target = (container.ContentTemplateRoot as FrameworkElement)?.FindName("RowToggle") as UIElement;
+            if (target is not null)
+                target.Opacity = (over || container.FocusState != FocusState.Unfocused) &&
+                    container.Content is PickerResult { Toggles: true } ? 1 : 0;
+        }
+        container.PointerEntered += (_, _) => { over = true; Show(); };
+        container.PointerExited += (_, _) => { over = false; Show(); };
+        container.PointerCanceled += (_, _) => { over = false; Show(); };
+        container.GotFocus += (_, _) => Show();
+        container.LostFocus += (_, _) => Show();
+    }
     private void HighlightCiteClicked(object sender, RoutedEventArgs args)
     {
         if (shownState?.ZoteroHighlight is null || !Search.IsEnabled)
