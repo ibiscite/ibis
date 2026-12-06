@@ -222,11 +222,11 @@ public sealed partial class PickerWindow
         }
     }
 
+    // The picker is hidden by now, so the report, success or not, comes from the notification area.
     private async Task RunWordCommand(PickerActionId id, string? format)
     {
-        string? problem = await WordPane.DocumentAsync(id, format);
-        if (problem is not null)
-            notificationArea?.Notify(problem);
+        string report = await WordPane.DocumentAsync(id, format);
+        notificationArea?.Notify(report);
     }
 
     // PreviewKeyDown sees Backspace before the search box handles text editing.
