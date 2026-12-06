@@ -88,11 +88,10 @@ impl Settings {
             .transient_for(parent)
             .destroy_with_parent(true)
             .hide_on_close(true)
-            .modal(true)
             .default_width(760)
-            .default_height(520)
-            .width_request(360)
-            .height_request(320)
+            .default_height(540)
+            .width_request(560)
+            .height_request(400)
             .build();
         window.set_application(parent.application().as_ref());
 
@@ -1164,7 +1163,7 @@ mod tests {
         let page = pages.visible_child().and_downcast::<adw::PreferencesPage>().unwrap();
         assert_eq!(page.title(), result.subtitle().unwrap());
 
-        settings.window.set_default_size(550, 320);
+        settings.window.set_default_size(600, 400);
         settings.window.present();
         let ctrl_f = gtk::ShortcutTrigger::parse_string("<Control>f").unwrap().to_str();
         let search_shortcut = settings

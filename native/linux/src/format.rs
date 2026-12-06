@@ -63,7 +63,7 @@ impl Selector {
             .build();
         find.update_property(&[gtk::accessible::Property::Label(&crate::word("palette-search-formats"))]);
         let why = gtk::Button::builder()
-            .icon_name("dialog-question-symbolic")
+            .icon_name("help-about-symbolic")
             .valign(gtk::Align::Center)
             .css_classes(["flat", "circular"])
             .build();
@@ -174,6 +174,12 @@ impl Selector {
             #[weak]
             selector,
             move |_| {
+                // Start at the button's leading edge, as the bar's other menus do, so the popover
+                // stays over the picker rather than hanging past its side.
+                let width = selector.popover.measure(gtk::Orientation::Horizontal, -1).1;
+                let shift = (width - selector.button.width()).max(0) / 2;
+                let rtl = WidgetExt::direction(&selector.button) == gtk::TextDirection::Rtl;
+                selector.popover.set_offset(if rtl { -shift } else { shift }, 0);
                 if let Some(root) = selector.button.root() {
                     let room = root.height() - 10 * selector.line_height;
                     selector
