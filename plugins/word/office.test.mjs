@@ -94,9 +94,46 @@ class Field {
   }
   // Only fields of the main text are selected.
   select(mode) {
-    assert.equal(mode, "End");
-    this.story.word.caret = this.story.indexOf(this) + 1;
+    assert.ok(mode === "Start" || mode === "End", mode);
+    this.story.word.caret = this.story.indexOf(this) + (mode === "End" ? 1 : 0);
   }
+}
+
+// The range of what was just put in the main text, to put more after it.
+function placed(story, item) {
+  const after = (where, piece) => {
+    assert.equal(where, "After");
+    story.splice(story.indexOf(item) + 1, 0, piece);
+    return placed(story, piece);
+  };
+  return {
+    fields: { getFirst: () => item },
+    insertText: (text, where) => after(where, new TextRange(story, text, (index) => story.word.noteAt(index))),
+    insertOoxml: (xml, where) => after(where, made(story, xml)),
+  };
+}
+
+// The main text is one paragraph: what comes before a place is the item just
+// before it, and a space at the end of typed text is the space before the place.
+function upTo(story, index) {
+  const previous = story[index - 1];
+  const text = previous ? previous.result?.text ?? previous.text ?? "\u0002" : "";
+  const first = (where, piece) => {
+    assert.equal(where, "End");
+    story.splice(previous ? story.indexOf(previous) + 1 : 0, 0, piece);
+    return placed(story, piece);
+  };
+  return {
+    load() {},
+    text,
+    search(pattern) {
+      assert.equal(pattern, " ");
+      const trailing = previous instanceof TextRange && previous.text.endsWith(" ");
+      return { load() {}, items: trailing ? [{ delete: () => { previous.text = previous.text.slice(0, -1); } }] : [] };
+    },
+    insertText: (words, where) => first(where, new TextRange(story, words, (at) => story.word.noteAt(at))),
+    insertOoxml: (xml, where) => first(where, made(story, xml)),
+  };
 }
 
 // Ibis makes each field from Open XML: one empty Addin field with a result.
@@ -187,14 +224,17 @@ class Word {
         // As in Word, a field or note made at the selection leaves the caret
         // in front of it until Ibis selects past it.
         getSelection: () => ({
-          paragraphs: { getFirst: () => ({ load() {}, text: "" }) },
+          paragraphs: { getFirst: () => ({ load() {}, text: "", getRange: (where) => {
+            assert.equal(where, "Start");
+            return { expandTo: () => upTo(this.main, this.caret) };
+          } }) },
           insertOoxml: (xml, where) => {
             assert.equal(where, "End");
             const field = made(this.main, xml);
             this.main.splice(this.caret, 0, field);
             field.select = (mode) => {
-              assert.equal(mode, "End");
-              this.caret = this.main.indexOf(field) + 1;
+              assert.ok(mode === "Start" || mode === "End", mode);
+              this.caret = this.main.indexOf(field) + (mode === "End" ? 1 : 0);
             };
             return inserted(field);
           },
@@ -212,16 +252,13 @@ class Word {
         assert.equal(mode, "End");
         this.caret = this.main.indexOf(note) + 1;
       },
-      // Text typed just before the reference mark, in the main text.
-      getRange: (where) => {
-        assert.equal(where, "Start");
-        return { insertText: (text, at) => {
-          assert.equal(at, "Start");
-          const range = new TextRange(this.main, text, (index) => this.noteAt(index));
-          this.main.splice(this.main.indexOf(note), 0, range);
-          return range;
-        } };
-      },
+      // Word takes what is put next to the mark into the mark, so the mark
+      // offers no insertText of its own: Ibis puts text after what comes before it.
+      getRange: (where) => ({ where }),
+      paragraphs: { getFirst: () => ({ getRange: () => ({ expandTo: (end) => {
+        assert.equal(end.where, "Start");
+        return upTo(this.main, this.main.indexOf(note));
+      } }) }) },
     };
     // A note's text starts with its reference mark, as in Word.
     note.body = { ...storyBody(note.notes), get text() { return `\u0002 ${storyBody(note.notes).text}`; } };
@@ -417,16 +454,20 @@ test("a note style puts each citation in its own footnote, numbered in order", a
 
 test("a restyle moves citations into footnotes and back, as Zotero does", async () => {
   const word = new Word();
-  word.type("Lanterns light the way");
+  await apa(word, "insert", { key: "fen2023" });
+  word.type("Lanterns light the way ");
   await apa(word, "insert", { key: "vale2024" });
   word.type("and clouds gather");
-  await apa(word, "insert", { key: "fen2023" });
   await run("refresh", { style: "chicago-notes-bibliography" }, document(word.context), ibis);
   const texts = word.texts();
-  assert.equal(texts.filter((text) => text.startsWith("[")).length, 2, texts.join(" | "));
-  assert.match(texts[1], /^\[1\] Avery Vale, Lanterns of the North/);
+  assert.equal(texts.length, 4, texts.join(" | "));
+  assert.match(texts[0], /^\[1\] Rowan Fen, “Clouds over Invented Hills,”/);
+  // "the way (Vale, 2024)" becomes "the way¹", not "the way ¹".
+  assert.equal(texts[1], "Lanterns light the way");
+  assert.match(texts[2], /^\[2\] Avery Vale, Lanterns of the North/);
   await run("refresh", { style: "apa" }, document(word.context), ibis);
-  assert.deepEqual(word.texts().filter((text) => text.trim()), ["Lanterns light the way", "(Vale, 2024)", "and clouds gather", "(Fen, 2023)"]);
+  // A citation first in its paragraph gets no space before it.
+  assert.deepEqual(word.texts(), ["(Fen, 2023)", "Lanterns light the way", " ", "(Vale, 2024)", "and clouds gather"]);
   assert.ok(word.main.every((item) => !item.notes));
 });
 
