@@ -16,7 +16,8 @@ use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerActionId,
+    DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
+    PickerActionId,
     PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent,
     PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerPalette, PickerPracticeRequest,
     PickerSection, PickerSectionKind, PickerState,
@@ -660,6 +661,12 @@ struct Picker {
     practice_action: RefCell<Option<(PickerActionId, bool)>>,
     /// Try Sample References, the empty list's primary action.
     sample_button: gtk::Button,
+    empty_others: [gtk::Button; 2],
+    empty_other_actions: [Cell<Option<PickerActionId>>; 2],
+    /// The library button finds a missing file rather than choosing another.
+    locating: Cell<bool>,
+    /// The chosen library's file, for Locate and Open Library.
+    library_file: RefCell<Option<String>>,
     /// Practice Citation, the bar's action while practising.
     practice_button: gtk::Button,
     practice_status: gtk::Label,
@@ -825,10 +832,21 @@ impl Picker {
             .visible(false)
             .css_classes(["pill", "suggested-action"])
             .build();
+        // The engine's other ways out, such as Open Library or Clear Search.
+        let empty_others = [(); 2].map(|_| {
+            gtk::Button::builder()
+                .halign(gtk::Align::Center)
+                .visible(false)
+                .css_classes(["pill"])
+                .build()
+        });
         placeholder.append(&empty_title);
         placeholder.append(&empty_detail);
         placeholder.append(&sample_button);
         placeholder.append(&choose_library);
+        for button in &empty_others {
+            placeholder.append(button);
+        }
         results.set_placeholder(Some(&placeholder));
         let practice_button = gtk::Button::builder()
             .visible(false)
@@ -957,6 +975,10 @@ impl Picker {
             practice: Cell::default(),
             practice_action: RefCell::default(),
             sample_button,
+            empty_others,
+            empty_other_actions: Default::default(),
+            locating: Cell::new(false),
+            library_file: RefCell::default(),
             practice_button,
             practice_status,
             practice_can_complete: Cell::default(),
@@ -1004,7 +1026,7 @@ impl Picker {
             new_connection: Cell::new(false),
             presentation: Cell::new(0),
         });
-        picker.bind(&window);
+        picker.bind();
         PickerWindow { window, picker }
     }
 
@@ -1068,7 +1090,7 @@ impl Picker {
         }
     }
 
-    fn bind(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+    fn bind(self: &Rc<Self>) {
         self.results.set_header_func(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -1161,30 +1183,21 @@ impl Picker {
             move |_| picker.dismiss_notice()
         ));
         self.choose_library.connect_clicked(glib::clone!(
-            #[weak]
-            window,
             #[weak(rename_to = picker)]
             self,
-            move |_| {
-                settings::choose_file(
-                    &window,
-                    &picker.library_extensions.borrow(),
-                    None,
-                    glib::clone!(
-                        #[weak]
-                        picker,
-                        move |choice| match choice {
-                            settings::FileChoice::Selected(path) => picker.choose_source(path),
-                            settings::FileChoice::Unavailable =>
-                                picker.show_library_problem(&word("picker-native-request-failed")),
-                            settings::FileChoice::Dismissed => {
-                                picker.choose_library.grab_focus();
-                            }
-                        }
-                    ),
-                );
-            }
+            move |_| picker.open_chooser(picker.locating.get())
         ));
+        for (index, button) in self.empty_others.iter().enumerate() {
+            button.connect_clicked(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| {
+                    if let Some(action) = picker.empty_other_actions[index].get() {
+                        picker.run_command(action);
+                    }
+                }
+            ));
+        }
         self.search.connect_changed(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -2075,6 +2088,9 @@ impl Picker {
                             .filter(|library| library.condition == PickerLibraryCondition::Ready)
                             .map(|library| library.name.as_str()),
                     );
+                    picker
+                        .library_file
+                        .replace(opened.libraries.first().and_then(|library| library.file.clone()));
                     picker.restarted.set(false);
                     let new_connection = picker.new_connection.replace(false);
                     // Settings open beside the picker show what the engine now reads.
@@ -2313,14 +2329,32 @@ impl Picker {
             if let Some(sample) = sample {
                 self.sample_button.set_label(&sample.label);
             }
-            let choose = empty
+            let offered: Vec<&PickerAction> = empty
                 .into_iter()
                 .flat_map(|empty| [empty.primary.as_ref(), empty.secondary.as_ref()])
                 .flatten()
+                .filter(|action| action.id != PickerActionId::Practice)
+                .collect();
+            let choose = offered
+                .iter()
                 .find(|action| matches!(action.id, PickerActionId::ChooseLibrary | PickerActionId::LocateLibrary));
             self.choose_library.set_visible(choose.is_some());
             if let Some(action) = choose {
                 self.choose_library.set_label(&action.label);
+                self.locating.set(action.id == PickerActionId::LocateLibrary);
+            }
+            // The engine's other choices, as on the Mac: Choose beside Locate, Open Library, Clear Search.
+            let mut others = offered
+                .iter()
+                .filter(|action| choose.is_none_or(|choose| choose.id != action.id) && runs_from_empty(action.id));
+            for (button, slot) in self.empty_others.iter().zip(&self.empty_other_actions) {
+                let other = others.next();
+                button.set_visible(other.is_some());
+                slot.set(other.map(|action| action.id));
+                if let Some(action) = other {
+                    button.set_label(&action.label);
+                    button.set_sensitive(action.enabled);
+                }
             }
         }
         self.copy_keys.replace(
@@ -2652,7 +2686,9 @@ impl Picker {
             Peek => self.toggle_peek(),
             Format => self.format.button.popup(),
             ClearSearch => self.search.set_text(""),
-            ChooseLibrary | LocateLibrary => self.choose_library.emit_clicked(),
+            ChooseLibrary => self.open_chooser(false),
+            LocateLibrary => self.open_chooser(true),
+            OpenSource => self.open_source(),
             Reload => self.enqueue(Input::Reload),
             LargerText => self.step_text_size(1),
             SmallerText => self.step_text_size(-1),
@@ -2661,7 +2697,54 @@ impl Picker {
         }
     }
 
-    /// Appearance, row density and text size, as Settings saves them.
+    /// Choose a library file. Locating a missing one starts in its old folder.
+    fn open_chooser(self: &Rc<Self>, locate: bool) {
+        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        let folder = locate
+            .then(|| self.library_file.borrow().clone())
+            .flatten()
+            .and_then(|file| std::path::Path::new(&file).parent().map(gio::File::for_path))
+            .filter(|folder| folder.query_exists(gio::Cancellable::NONE));
+        settings::choose_file(
+            &window,
+            &self.library_extensions.borrow(),
+            folder.as_ref(),
+            glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |choice| match choice {
+                    settings::FileChoice::Selected(path) => picker.choose_source(path),
+                    settings::FileChoice::Unavailable => picker.show_library_problem(&word("picker-native-request-failed")),
+                    settings::FileChoice::Dismissed => {
+                        picker.choose_library.grab_focus();
+                    }
+                }
+            ),
+        );
+    }
+
+    /// Open the library file in its own app, or Zotero when the library is Zotero's.
+    fn open_source(&self) {
+        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        if let Some(file) = self.library_file.borrow().as_ref() {
+            gtk::FileLauncher::new(Some(&gio::File::for_path(file))).launch(
+                Some(&window),
+                gio::Cancellable::NONE,
+                |_| {},
+            );
+        } else if let Some(zotero) = gio::AppInfo::all().into_iter().find(|app| {
+            app.id()
+                .is_some_and(|id| ["zotero.desktop", "org.zotero.Zotero.desktop"].contains(&id.as_str()))
+        }) {
+            let context = gtk::prelude::WidgetExt::display(&window).app_launch_context();
+            let _ = zotero.launch(&[], Some(&context));
+        }
+    }
+
     /// Room for eight rows under two headings, whatever the results hold, so the
     /// picker keeps one height while it is open and never ends on part of a row.
     fn fit_band(&self) {
@@ -2704,6 +2787,7 @@ impl Picker {
         }
     }
 
+    /// Appearance, row density and text size, as Settings saves them.
     fn apply_look(self: &Rc<Self>, appearance: Appearance, density: Density, size: TextSize) {
         adw::StyleManager::default().set_color_scheme(match appearance {
             Appearance::System => adw::ColorScheme::Default,
@@ -3024,6 +3108,9 @@ impl Picker {
         self.preview.set_text("");
         self.empty_title.set_visible(false);
         self.empty_detail.set_visible(false);
+        for button in &self.empty_others {
+            button.set_visible(false);
+        }
         self.hint.set_text("");
         self.hint.set_visible(false);
         self.submit_keys.borrow_mut().clear();
@@ -3210,11 +3297,17 @@ fn citation_content(text: &str, html: Option<&str>, rtf: Option<&str>) -> gdk::C
 }
 
 /// The notice fixes this picker runs itself.
+/// The empty screen's choices the picker runs itself; Practice has its own button.
+fn runs_from_empty(id: PickerActionId) -> bool {
+    use PickerActionId::*;
+    matches!(id, ChooseLibrary | LocateLibrary | OpenSource | ClearSearch | Reload)
+}
+
 fn runs_from_notice(command: PickerActionId) -> bool {
     use PickerActionId::*;
     matches!(
         command,
-        ChooseLibrary | LocateLibrary | Reload | ClearSearch | Format | Undo
+        ChooseLibrary | LocateLibrary | OpenSource | Reload | ClearSearch | Format | Undo
     )
 }
 
@@ -3234,6 +3327,7 @@ fn runs_from_menu(command: PickerActionId) -> bool {
                 | ClearSearch
                 | ChooseLibrary
                 | LocateLibrary
+                | OpenSource
                 | Reload
                 | LargerText
                 | SmallerText
