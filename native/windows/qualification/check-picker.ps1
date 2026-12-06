@@ -55,7 +55,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                                 $name = if ($Action -eq 'ChoosePandoc') { 'Pandoc' } else { 'APA' }
                                 $choice = Find-PopupItem $name $true
                                 if ($choice) {
-                                    $choice.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+                                    $choice.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                                     $chosen = $true
                                 }
                             } else { $menu.Expand() }
@@ -148,7 +148,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         # Any other owned control reports only its AutomationId and control type.
         if ($ownsFocus) {
             $evidence.focus = 'other'
-            $known = @('Search', 'ActionsButton', 'ScreenSearchButton', 'OpenSettingsButton', 'Results', 'FormatChooser',
+            $known = @('Search', 'ActionsButton', 'Results', 'FormatChooser',
                 'CitationPreviewButton', 'ReferencesButton', 'CopyCitation')
             $ancestor = $focused
             $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
