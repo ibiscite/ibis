@@ -635,6 +635,8 @@ struct Picker {
     search: gtk::Entry,
     results: gtk::ListBox,
     preview: gtk::Label,
+    /// "N References" under the citation once it holds more than one.
+    reference_count: gtk::Label,
     details_button: gtk::Button,
     details_popup: RefCell<Option<gtk::Popover>>,
     /// Peek: the reference it shows and its popover beside that row.
@@ -740,9 +742,24 @@ impl Picker {
 
         results.set_adjustment(Some(&scrolled.vadjustment()));
 
-        let preview = gtk::Label::builder().wrap(true).xalign(0.0).hexpand(true).build();
+        // The citation as Return delivers it, in two lines at most, and how many references it holds.
+        let preview = gtk::Label::builder()
+            .wrap(true)
+            .lines(2)
+            .ellipsize(pango::EllipsizeMode::End)
+            .xalign(0.0)
+            .hexpand(true)
+            .build();
+        let reference_count = gtk::Label::builder()
+            .xalign(0.0)
+            .visible(false)
+            .css_classes(["caption", "dim-label"])
+            .build();
+        let citation = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        citation.append(&preview);
+        citation.append(&reference_count);
         let details_button = gtk::Button::builder()
-            .child(&preview)
+            .child(&citation)
             .hexpand(true)
             .visible(false)
             .build();
@@ -809,11 +826,14 @@ impl Picker {
             .visible(false)
             .build();
         let delivery = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        format.button.set_valign(gtk::Align::Center);
+        copy.set_valign(gtk::Align::Center);
         delivery.append(&format.button);
         delivery.append(&details_button);
         delivery.append(&practice_status);
         delivery.append(&copy);
         delivery.append(&practice_button);
+        // Actions is the footer's last control, as on the Mac and Windows; it never moves.
 
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -853,15 +873,19 @@ impl Picker {
                 });
             }
         ));
+        actions.set_position(gtk::PositionType::Top);
         let menu_button = gtk::MenuButton::builder()
-            .icon_name("open-menu-symbolic")
+            .icon_name("view-more-symbolic")
             .tooltip_text(word("palette-actions-title"))
+            .direction(gtk::ArrowType::Up)
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
             .popover(&actions)
             .build();
+        delivery.append(&menu_button);
         let header = adw::HeaderBar::new();
         header.set_title_widget(Some(&search));
         header.set_decoration_layout(Some(":close"));
-        header.pack_end(&menu_button);
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&content));
@@ -883,6 +907,7 @@ impl Picker {
             search,
             results,
             preview,
+            reference_count,
             details_button,
             details_popup: RefCell::default(),
             peek: RefCell::default(),
@@ -1200,7 +1225,7 @@ impl Picker {
                     .map(|(command, _)| *command);
                 if let Some(command) = command {
                     held_submit.set(Some(code));
-                    picker.enqueue(Input::Command(command));
+                    picker.run_command(command);
                     return glib::Propagation::Stop;
                 }
                 if keys::matches(&picker.submit_keys.borrow(), key, modifiers) {
@@ -2243,11 +2268,17 @@ impl Picker {
                 .collect(),
         );
         self.action_keys.replace(
+            // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
             [
                 PickerActionId::Page,
                 PickerActionId::Toggle,
                 PickerActionId::Undo,
                 PickerActionId::Redo,
+                PickerActionId::KeepOrder,
+                PickerActionId::StartOver,
+                PickerActionId::Format,
+                PickerActionId::Reload,
+                PickerActionId::LocateLibrary,
             ]
             .into_iter()
             .filter_map(|id| {
@@ -2267,6 +2298,14 @@ impl Picker {
         self.show_online_actions(&state);
         self.details_button
             .set_visible(!self.practice.get() && !state.citation.is_empty());
+        let added = state.citation.len();
+        self.reference_count.set_visible(added > 1);
+        if added > 1 {
+            self.reference_count.set_text(
+                &catalogue::text("picker-native-reference-count", None, &[("count", &added.to_string())])
+                    .unwrap_or_default(),
+            );
+        }
         self.entries.replace(state.citation);
         self.offered_forms.replace(state.forms);
         let palette = state.palette.is_some();
@@ -2412,21 +2451,41 @@ impl Picker {
         while let Some(child) = self.online_actions.first_child() {
             self.online_actions.remove(&child);
         }
+        // Every command that can run now, grouped as the engine groups them, as the Mac's Actions menu.
+        let mut group = None;
         for action in state
             .screen
             .actions
             .iter()
-            .filter(|action| action.enabled && PickerActionId::ONLINE.contains(&action.id))
+            .filter(|action| action.enabled && runs_from_menu(action.id))
         {
-            let button = menu_item(&action.label);
+            if action.group != group {
+                if self.online_actions.first_child().is_some() {
+                    self.online_actions
+                        .append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+                }
+                if let Some(name) = &action.group {
+                    self.online_actions.append(
+                        &gtk::Label::builder()
+                            .label(name)
+                            .xalign(0.0)
+                            .accessible_role(gtk::AccessibleRole::Heading)
+                            .css_classes(["caption-heading", "dim-label", "ibis-menu-heading"])
+                            .build(),
+                    );
+                }
+                group = action.group.clone();
+            }
+            let key = action.keys.first().map(|key| keys::shown(key));
+            let button = menu_item_with_key(&action.label, key.as_deref());
             let command = action.id;
             button.connect_clicked(glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
                 move |_| {
                     picker.menu.popdown();
-                    picker.enqueue(Input::Online(command));
                     picker.search.grab_focus();
+                    picker.run_command(command);
                 }
             ));
             self.online_actions.append(&button);
@@ -2437,6 +2496,24 @@ impl Picker {
                 .append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         }
         self.online_actions.set_visible(visible);
+    }
+
+    /// Run one engine command chosen from Actions, as its key would.
+    fn run_command(self: &Rc<Self>, command: PickerActionId) {
+        use PickerActionId::*;
+        match command {
+            _ if PickerActionId::ONLINE.contains(&command) => self.enqueue(Input::Online(command)),
+            Page | Toggle | Undo | Redo | KeepOrder | StartOver => self.enqueue(Input::Command(command)),
+            Peek => self.toggle_peek(),
+            Format => self.format.button.popup(),
+            ClearSearch => self.search.set_text(""),
+            ChooseLibrary | LocateLibrary => self.choose_library.emit_clicked(),
+            Reload => self.enqueue(Input::Reload),
+            LargerText => self.step_text_size(1),
+            SmallerText => self.step_text_size(-1),
+            ResetTextSize => self.save_text_size(TextSize::Default),
+            _ => {}
+        }
     }
 
     /// Appearance, row density and text size, as Settings saves them.
@@ -2849,15 +2926,58 @@ fn make_row(row: &Row, palette: bool) -> gtk::ListBoxRow {
     view
 }
 
-fn menu_item(name: &str) -> gtk::Button {
+/// The engine commands this picker runs from its Actions menu. Start Over,
+/// Settings and the app's own items are fixed rows below them.
+fn runs_from_menu(command: PickerActionId) -> bool {
+    use PickerActionId::*;
+    PickerActionId::ONLINE.contains(&command)
+        || matches!(
+            command,
+            Page | Toggle
+                | Undo
+                | Redo
+                | KeepOrder
+                | Peek
+                | Format
+                | ClearSearch
+                | ChooseLibrary
+                | LocateLibrary
+                | Reload
+                | LargerText
+                | SmallerText
+                | ResetTextSize
+        )
+}
+
+/// A menu row as GTK draws one: the name, then its key, dim and plain.
+fn menu_item_with_key(name: &str, key: Option<&str>) -> gtk::Button {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    row.append(&gtk::Label::builder().label(name).hexpand(true).xalign(0.0).build());
+    row.append(
+        &gtk::Label::builder()
+            .label(name)
+            .hexpand(true)
+            .xalign(0.0)
+            .ellipsize(pango::EllipsizeMode::End)
+            .max_width_chars(36)
+            .build(),
+    );
     let button = gtk::Button::builder()
         .accessible_role(gtk::AccessibleRole::MenuItem)
         .css_classes(["flat", "ibis-menu-item"])
+        .tooltip_text(name)
         .child(&row)
         .build();
     button.update_property(&[gtk::accessible::Property::Label(name)]);
+    if let Some(key) = key {
+        row.append(
+            &gtk::Label::builder()
+                .label(key)
+                .accessible_role(gtk::AccessibleRole::Presentation)
+                .css_classes(["dim-label"])
+                .build(),
+        );
+        button.update_property(&[gtk::accessible::Property::KeyShortcuts(key)]);
+    }
     button
 }
 
@@ -2944,7 +3064,7 @@ mod tests {
         let start_over = gio::SimpleAction::new("start-over", None);
         window.add_action(&start_over);
         let online = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        online.append(&menu_item("Check for Retraction or Correction"));
+        online.append(&menu_item_with_key("Check for Retraction or Correction", None));
         let menu = actions_menu(&app, &start_over, &online);
         let opener = gtk::MenuButton::builder().popover(&menu).build();
         window.set_child(Some(&opener));
@@ -2994,7 +3114,7 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
-    fn tabs_from_actions_to_format_without_stopping_in_the_results() {
+    fn tabs_to_the_footer_without_stopping_in_the_results() {
         adw::init().unwrap();
         let app = adw::Application::builder()
             .flags(gio::ApplicationFlags::NON_UNIQUE)
@@ -3006,17 +3126,19 @@ mod tests {
         picker.format.button.set_sensitive(true);
         window.present(None);
         let focus = || gtk::prelude::GtkWindowExt::focus(&window.window).unwrap();
-        let tab = || {
-            window
-                .window
-                .emit_by_name::<()>("move-focus", &[&gtk::DirectionType::TabForward])
-        };
+        let tab = |direction: gtk::DirectionType| window.window.emit_by_name::<()>("move-focus", &[&direction]);
+        // As on the Mac: Tab from Search reaches the footer's first control, Shift+Tab its last, Actions.
         assert!(focus().is_ancestor(&picker.search));
-        tab();
-        assert!(focus().is_ancestor(&picker.menu));
-        tab();
+        tab(gtk::DirectionType::TabForward);
         assert!(
             focus().is_ancestor(&picker.format.button),
+            "focus stayed on {}",
+            focus().type_().name()
+        );
+        picker.search.grab_focus();
+        tab(gtk::DirectionType::TabBackward);
+        assert!(
+            focus().is_ancestor(&picker.menu),
             "focus stayed on {}",
             focus().type_().name()
         );
