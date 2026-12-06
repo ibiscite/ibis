@@ -15,6 +15,7 @@
   background-color: color-mix(in srgb, var(--accent-bg-color) 24%, transparent);
 }
 .ibis-results.ibis-comfortable > row { padding: 4px 0; }
+.ibis-match-reason { font-style: italic; }
 .ibis-results-heading { margin: 6px 12px 4px 12px; }
 
 /* Menu rows drawn as GTK draws a menu: regular weight, the key dim and plain. */

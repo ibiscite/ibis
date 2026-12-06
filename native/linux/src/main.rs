@@ -648,8 +648,10 @@ struct Picker {
     forms: RefCell<Vec<PickerForm>>,
     offered_forms: RefCell<Vec<ibis_core::contract::CitationForm>>,
     section_heads: RefCell<Vec<(usize, PickerSectionKind)>>,
-    /// The rows drawn with the citation's check.
-    marked: RefCell<Vec<ItemRef>>,
+    /// The rows drawn with the citation's check, with their locators.
+    marked: RefCell<Vec<(ItemRef, Option<String>)>>,
+    /// The result count screen readers last heard.
+    count_label: RefCell<Option<String>>,
     action_keys: RefCell<Vec<(PickerActionId, Vec<Binding>)>>,
     applying_query: Cell<bool>,
     practice: Cell<bool>,
@@ -920,6 +922,7 @@ impl Picker {
             offered_forms: RefCell::default(),
             section_heads: RefCell::default(),
             marked: RefCell::default(),
+            count_label: RefCell::default(),
             action_keys: RefCell::default(),
             applying_query: Cell::default(),
             practice: Cell::default(),
@@ -2338,12 +2341,12 @@ impl Picker {
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
         // An added row shows a check, as on the Mac.
-        let marked: Vec<ItemRef> = self
+        let marked: Vec<(ItemRef, Option<String>)> = self
             .entries
             .borrow()
             .iter()
             .filter(|entry| entry.added)
-            .map(|entry| entry.row.id.clone())
+            .map(|entry| (entry.row.id.clone(), entry.note.clone()))
             .collect();
         let results_changed =
             *self.rows.borrow() != rows || *self.section_heads.borrow() != heads || *self.marked.borrow() != marked;
@@ -2353,8 +2356,13 @@ impl Picker {
             }
             self.section_heads.replace(heads);
             for row in &rows {
-                self.results
-                    .append(&make_row(row, palette, !palette && marked.contains(&row.id)));
+                let mark = marked.iter().find(|(id, _)| *id == row.id).filter(|_| !palette);
+                self.results.append(&make_row(
+                    row,
+                    palette,
+                    mark.is_some(),
+                    mark.and_then(|(_, note)| note.as_deref()),
+                ));
             }
             self.rows.replace(rows);
             self.marked.replace(marked);
@@ -2408,10 +2416,15 @@ impl Picker {
             .filter(|_| notice.is_none());
         self.empty_detail.set_text(detail.unwrap_or_default());
         self.empty_detail.set_visible(detail.is_some());
+        // Screen readers hear how many results a new search found, as on the Mac.
+        let count = state.count_label.filter(|_| !palette);
+        let changed_count = (*self.count_label.borrow() != count).then(|| count.clone()).flatten();
+        self.count_label.replace(count);
         self.announce(
             &changed_notice
                 .into_iter()
                 .chain(changed_hint)
+                .chain(changed_count.as_deref())
                 .collect::<Vec<_>>()
                 .join("\n"),
         );
@@ -2888,7 +2901,7 @@ fn section_header(kind: PickerSectionKind, palette: bool) -> gtk::Label {
         .build()
 }
 
-fn make_row(row: &Row, palette: bool, added: bool) -> gtk::ListBoxRow {
+fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
     let byline = if palette && Binding::parse(byline).is_some() {
         keys::shown(byline)
@@ -2897,13 +2910,28 @@ fn make_row(row: &Row, palette: bool, added: bool) -> gtk::ListBoxRow {
     };
     let date = row_date(row);
     let title = gtk::Label::builder().label(&row.title).wrap(true).xalign(0.0).build();
+    // The locator follows the people and venue, as on the Mac.
+    let shown_byline = match note {
+        Some(note) if byline.is_empty() => note.to_owned(),
+        Some(note) => format!("{byline} · {note}"),
+        None => byline.clone(),
+    };
     let byline_label = gtk::Label::builder()
-        .label(&byline)
+        .label(&shown_byline)
         .ellipsize(pango::EllipsizeMode::End)
         .xalign(0.0)
-        .hexpand(true)
         .css_classes(["dim-label"])
         .build();
+    // Why the row matched, in italics after the byline, as on the Mac.
+    let reasons = row.match_reasons.join(" · ");
+    let reasons_label = gtk::Label::builder()
+        .label(&reasons)
+        .ellipsize(pango::EllipsizeMode::End)
+        .xalign(0.0)
+        .visible(!reasons.is_empty())
+        .css_classes(["dim-label", "ibis-match-reason"])
+        .build();
+    let fill = gtk::Box::builder().hexpand(true).build();
     let date_label = gtk::Label::builder()
         .label(date.unwrap_or_default())
         .ellipsize(pango::EllipsizeMode::End)
@@ -2916,9 +2944,11 @@ fn make_row(row: &Row, palette: bool, added: bool) -> gtk::ListBoxRow {
     }
     let metadata = gtk::Box::builder()
         .spacing(12)
-        .visible(!byline.is_empty() || date.is_some())
+        .visible(!shown_byline.is_empty() || !reasons.is_empty() || date.is_some())
         .build();
     metadata.append(&byline_label);
+    metadata.append(&reasons_label);
+    metadata.append(&fill);
     metadata.append(&date_label);
     let content = gtk::Box::builder()
         .accessible_role(gtk::AccessibleRole::Presentation)
@@ -2947,7 +2977,8 @@ fn make_row(row: &Row, palette: bool, added: bool) -> gtk::ListBoxRow {
     let view = gtk::ListBoxRow::builder().focusable(false).child(&content).build();
     let name = [
         row.title.as_str(),
-        &byline,
+        &shown_byline,
+        &reasons,
         date.unwrap_or_default(),
         if added { cited.as_str() } else { "" },
     ]
@@ -2956,6 +2987,20 @@ fn make_row(row: &Row, palette: bool, added: bool) -> gtk::ListBoxRow {
     .collect::<Vec<_>>()
     .join(" ");
     view.update_property(&[gtk::accessible::Property::Label(&name)]);
+    if !palette {
+        // The whole record a cut row leaves out, as the Mac's help tag.
+        let tooltip = [
+            row.title.as_str(),
+            &row.full_byline,
+            &reasons,
+            row.citation_key.as_deref().unwrap_or_default(),
+        ]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+        view.set_tooltip_text(Some(&tooltip));
+    }
     view
 }
 
@@ -3267,7 +3312,7 @@ mod tests {
     fn row_ellipsizes_a_long_literal_date_but_keeps_the_full_label_and_tooltip() {
         let literal_date = "The first week of spring in the year the imaginary city opened its lantern gardens";
         let reference = invented_row(literal_date);
-        let row = make_row(&reference, false, false);
+        let row = make_row(&reference, false, false, None);
         let date = row
             .child()
             .unwrap()
@@ -3303,7 +3348,7 @@ mod tests {
             ("Choose a library first.", "Choose a library first."),
         ] {
             command.bylines = vec![binding.into()];
-            let row = make_row(&command, true, false);
+            let row = make_row(&command, true, false, None);
             let byline = row
                 .child()
                 .unwrap()
