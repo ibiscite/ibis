@@ -61,7 +61,7 @@ Anything not listed follows Apple. A new departure is added here in the same cha
 | Citation colour | None | The scarlet beak marks the citation; its text stays in the text colours [C14] |
 | Large buttons | Capsules on macOS 26 | Rounded rectangles at every size |
 | Search icon | Magnifier | The Ibis bird by default, as Alfred shows its hat; Settings offers the magnifier or none |
-| Window size | Content decides | One steady size while open [C10] |
+| Window size | Content decides | Fits whole rows on opening and stays steady while searching [C10] |
 | Focus ring | A translucent keyboard focus colour | Solid accent text, so it keeps 3:1 on every surface |
 
 ## The model

@@ -2,7 +2,7 @@ use super::{LibrarySetting, Owner, Portable, Settings, SettingsError, ZoteroLibr
 use crate::{Cancellation, discovery, health::InspectionPolicy, settings_backup::settings_code};
 use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
-    Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero,
+    AboutLink, Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero,
     SettingsChangeRequest, SettingsEditorEndpoint, SettingsFile, SettingsFix, SettingsKey, SettingsLibrary,
     SettingsReadRequest, SettingsResult, SettingsUndo, TextSize,
 };
@@ -327,6 +327,17 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
             note: unknown_note(settings),
         },
         version: ibis_core::VERSION.to_owned(),
+        about_links: [
+            ("about-source", crate::about::SOURCE),
+            ("about-licences", crate::about::LICENCE_URL),
+            ("about-problem", crate::about::PROBLEMS),
+        ]
+        .into_iter()
+        .map(|(label, url)| AboutLink {
+            label: word(label),
+            url: url.to_owned(),
+        })
+        .collect(),
         build_commit: crate::about::BUILD_COMMIT.map(str::to_owned),
         key_refusal: None,
         reset_undo: None,

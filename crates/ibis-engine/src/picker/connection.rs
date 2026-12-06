@@ -134,24 +134,44 @@ impl Histories {
     }
 }
 
-/// The recent citations of one settings profile.
+/// Recent references and formats for one settings profile.
 struct History {
     refs: SessionReferences,
     enabled: Mutex<bool>,
+    formats: Mutex<Vec<String>>,
 }
 
 impl History {
     fn open(path: &Path) -> Self {
-        let enabled = Self::wanted(path);
+        let loaded = settings::load(path);
+        let enabled = loaded.cites().is_ok_and(|saved| saved.portable.recent_citations());
         let refs = SessionReferences::default();
         *refs.lock() = List::open(path.with_file_name("recents.json"), enabled);
         if !enabled {
             let _ = crate::recents::clear_disabled(path);
         }
-        Self {
+        let history = Self {
             refs,
             enabled: Mutex::new(enabled),
+            formats: Mutex::default(),
+        };
+        if let Ok(saved) = loaded.cites() {
+            for entry in &saved.device.app_outputs {
+                history.record_format(&entry.output);
+            }
         }
+        history
+    }
+
+    fn record_format(&self, id: &str) {
+        if !crate::outputs::find(id).is_some_and(super::format_scope::can_remember) {
+            return;
+        }
+        let mut recent = self.formats.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        recent.retain(|choice| choice != id);
+        recent.insert(0, id.to_owned());
+        // Keep one extra in case the suggested format is in the history.
+        recent.truncate(4);
     }
 
     fn wanted(path: &Path) -> bool {
@@ -827,6 +847,7 @@ impl<'a> Connection<'a> {
             let format = crate::format::choose(saved, last.as_ref()).id;
             result.state.zotero_highlight_pending = self.session.read_zotero_highlight(&self.engine, format);
         }
+        self.show_format_choices(&mut result.state);
         Ok(result)
     }
 
@@ -926,10 +947,18 @@ impl<'a> Connection<'a> {
         {
             self.session.refresh(&self.engine);
         }
-        let state = match intent {
+        let format_choice = match &intent {
+            Some(PickerIntent::UseFormat { id }) => id.clone(),
+            _ => None,
+        };
+        let mut state = match intent {
             Some(intent) => self.session.act(&self.engine, intent)?,
             None => self.session.state(&self.engine),
         };
+        if let Some(id) = format_choice {
+            self.history().record_format(&id);
+        }
+        self.show_format_choices(&mut state);
         if let Some(before) = before {
             let mut learned = self
                 .session
@@ -964,8 +993,16 @@ impl<'a> Connection<'a> {
         if self.session.is_editor() {
             return Err(ErrorCode::Usage.into());
         }
+        let chosen = match &request {
+            PickerChangeFormatRequest::Remember { format, .. }
+            | PickerChangeFormatRequest::MakeUsual { format, .. } => Some(format.clone()),
+            PickerChangeFormatRequest::Forget { .. } => None,
+        };
         let owner = self.owner();
         let scope = super::change_format(request, &owner, self.target.as_ref(), self.site.as_ref())?;
+        if let Some(chosen) = chosen {
+            self.history().record_format(&chosen);
+        }
         Ok(self.set_scope(scope))
     }
 
@@ -973,9 +1010,29 @@ impl<'a> Connection<'a> {
         if self.session.scope() != Some(&scope) {
             self.engine.citations().invalidate(SessionId::PICKER);
         }
-        let state = self.session.set_scope(&self.engine, scope);
+        let mut state = self.session.set_scope(&self.engine, scope);
+        self.show_format_choices(&mut state);
         self.keep();
         state
+    }
+
+    fn show_format_choices(&self, state: &mut PickerState) {
+        if let Some(scope) = &state.format_scope
+            && scope.from != ibis_core::destination::FormatFrom::Editor
+            && !scope.requires_bibliography
+        {
+            let history = self.history();
+            let formats = history
+                .formats
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.format_choices = Some(super::format_scope::menu_choices(
+                self.language,
+                self.target.as_ref(),
+                self.site.as_ref(),
+                &formats,
+            ));
+        }
     }
 
     fn diagnostics(

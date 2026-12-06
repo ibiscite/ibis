@@ -2,6 +2,7 @@ import AppKit
 import CIbisNative
 import Carbon
 import Combine
+import SwiftUI
 import UniformTypeIdentifiers
 
 @main
@@ -91,6 +92,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return window
     }
     private var welcomeWindow: WelcomeWindow?
+    private var aboutWindow: NSWindowController?
     private var shortcutCard: ShortcutCard?
     /// Accepted toggles, so a launch still reading settings yields to one.
     private var toggleCount = 0
@@ -116,6 +118,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     guard let self, !panel.pickerIsOpen else { return }
                     toggle()
                 }
+            },
+            tryPractice: { [weak self] in
+                guard let self, !updates.restarting else { return }
+                panel.summonPractice()
             },
             showShortcutCard: { [weak self] in
                 guard let self, !updates.restarting else { return }
@@ -246,17 +252,21 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(redoFromEditMenu(_:)) {
+        let isUndo = menuItem.action == #selector(undoFromEditMenu(_:))
+        let isRedo = menuItem.action == #selector(redoFromEditMenu(_:))
+        if isUndo || isRedo {
             if panel.isKeyWindow {
-                let binding = store.key(for: .redo)
+                let command: PickerActionId = isUndo ? .undo : .redo
+                let binding = store.key(for: command)
                 menuItem.keyEquivalent = binding?.key ?? ""
                 menuItem.keyEquivalentModifierMask = binding?.modifiers ?? []
-                return store.canRun(.redo)
+                return store.canRun(command)
             }
             menuItem.keyEquivalent = "z"
-            menuItem.keyEquivalentModifierMask = [.command, .shift]
-            return NSApp.keyWindow?.firstResponder?.undoManager?.canRedo == true
-                || NSApp.keyWindow?.undoManager?.canRedo == true
+            menuItem.keyEquivalentModifierMask = isUndo ? [.command] : [.command, .shift]
+            let availability = isUndo ? \UndoManager.canUndo : \UndoManager.canRedo
+            return NSApp.keyWindow?.firstResponder?.undoManager?[keyPath: availability] == true
+                || NSApp.keyWindow?.undoManager?[keyPath: availability] == true
         }
         if menuItem.action == #selector(copyVersion) { return AboutVersion.line() != nil }
         guard menuItem.action == #selector(checkForUpdates(_:)) else { return true }
@@ -351,7 +361,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         // Text fields take Cut, Copy, Paste and Select All from these items; without
         // them the keys do nothing. The picker routes its own keys, such as ⌘Z, first.
         let edit = NSMenu(title: PickerWords.text(.editMenu))
-        edit.addItem(NSMenuItem(title: PickerWords.text(.undo), action: Selector(("undo:")), keyEquivalent: "z"))
+        edit.addItem(item(PickerWords.text(.undo), action: #selector(undoFromEditMenu(_:)), key: "z"))
         let redo = item(PickerWords.text(.editRedo), action: #selector(redoFromEditMenu(_:)), key: "z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(redo)
@@ -429,6 +439,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
+    @objc private func undoFromEditMenu(_ sender: NSMenuItem) {
+        if panel.isKeyWindow {
+            store.run(.undo)
+        } else {
+            NSApp.sendAction(Selector(("undo:")), to: nil, from: sender)
+        }
+    }
+
     @objc private func copyVersion() {
         guard let line = AboutVersion.line() else { return }
         let copied = withUtf8(line) { ibis_native_copy_text($0) }
@@ -471,11 +489,18 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     @objc private func showAbout() {
-        var options: [NSApplication.AboutPanelOptionKey: Any] = [.applicationName: PickerWords.text(.app)]
-        if let commit = Bundle.main.object(forInfoDictionaryKey: "IbisBuildCommit") as? String { options[.version] = commit }
-        if let notes = updates.releaseNotes { options[.credits] = notes }
         activateAppWindow()
-        NSApp.orderFrontStandardAboutPanel(options: options)
+        if aboutWindow?.window?.isVisible != true {
+            let view = AboutView(engine: engine, icon: NSApp.applicationIconImage, notes: updates.releaseNotes,
+                                 copyVersion: { [weak self] in self?.copyVersion() })
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = PickerWords.text(.about)
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            aboutWindow = NSWindowController(window: window)
+        }
+        aboutWindow?.showWindow(nil)
     }
 
     private func item(_ title: String, action: Selector, key: String = "") -> NSMenuItem {

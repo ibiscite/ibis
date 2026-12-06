@@ -14,7 +14,7 @@ extension PickerStore {
 
     func matchingAction(_ character: String?, modifiers: NSEvent.ModifierFlags) -> PickerActionId? {
         screen?.actions.first { action in
-            (action.group != nil || action.id == .actions)
+            (action.group != nil || action.id == .actions || action.id == .copy)
                 && action.keys.contains { PickerActionKey($0)?.matches(character, modifiers: modifiers) == true }
         }?.id
     }
@@ -45,7 +45,7 @@ extension PickerStore {
         noticeCommands.filter { canHoldFocus(.notice($0), focused: nil) }
     }
 
-    func noticeHeight(_ grid: PickerGrid) -> CGFloat {
+    func noticeHeight(_ grid: PickerGrid, width: CGFloat) -> CGFloat {
         guard let text = engineNotice?.text ?? clientProblem else { return 0 }
         let commands = engineNotice == nil ? [] : shownNoticeCommands
         // The close button is a symbol, except on the login offer, where it reads Not Now.
@@ -53,7 +53,7 @@ extension PickerStore {
         let recordingChoices = !screenRecordingFixes.isEmpty
         let titled = commands.filter { $0 != .dismissNotice || !dismiss }.map { title($0) }
         return PickerNoticeLine.height(text: text, actions: titled, dismiss: dismiss, grid: grid,
-                                       width: panel.map { $0.frame.width > 0 ? $0.frame.width : grid.width } ?? grid.width,
+                                       width: width,
                                        lineLimit: recordingChoices ? nil : PickerNoticeLine.maximumLines)
             + (recordingChoices ? grid.status : 0)
     }
@@ -86,9 +86,7 @@ extension PickerStore {
         case .startOver: startOver()
         case .library: panel?.openLibrary?()
         case .openSource: panel?.openSource()
-        case .openReference, .openAtPage, .revealInZotero:
-            guard let uri = state?.palette?.uri, let url = URL(string: uri) else { return false }
-            NSWorkspace.shared.open(url)
+        case .openReference, .openAtPage, .revealInZotero: return false
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()
         case .reload: reload()
@@ -117,17 +115,22 @@ extension PickerStore {
         return true
     }
 
-    /// The engine supplies the action on the highlighted palette row.
-    func runPalette() -> Bool {
-        guard let palette = state?.palette else { return false }
-        if let action = palette.action {
-            if action == .toggle {
-                send(.runPalette)
-            } else {
-                run(action)
-            }
+    /// Run the highlighted command, or the row the person explicitly activated.
+    func runPalette(row: ItemRef? = nil) -> Bool {
+        guard inPalette else { return false }
+        if let row {
+            guard state?.query == query, rows.contains(where: { $0.id == row }) else { return true }
         }
+        send(.runPalette(item: row))
         return true
+    }
+
+    func performPaletteEffect(_ effect: PickerPaletteEffect) {
+        if let uri = effect.uri, let url = URL(string: uri) {
+            if !NSWorkspace.shared.open(url) { reportFailedAction() }
+        } else {
+            run(effect.action)
+        }
     }
 
     func runFix(_ fix: PickerFix?, item: ItemRef? = nil) {
@@ -244,7 +247,8 @@ extension PickerStore {
     }
 
     func openFormatMenu() {
-        guard canRun(.format), let scope = formatScope, let screen, let formats = catalog?.formats else { return }
+        guard canRun(.format), let scope = formatScope, let screen, let formats = catalog?.formats,
+              let choices = state?.formatChoices else { return }
         let preview = settled && !citation.isEmpty ? state?.revision : nil
         let formatMenu = PickerFormatMenu(revision: preview, store: self)
         let menu = formatMenu.menu
@@ -267,44 +271,50 @@ extension PickerStore {
             }
             menu.addItem(forget)
         }
-        let citations = formats.filter { !$0.onceOnly }
-        let shares = formats.filter(\.onceOnly)
-        let once = PickerFormatMenu(revision: preview, store: self)
         if remember, let owner = screen.formatOwner {
-            addFormats(citations, to: once, remembering: false)
-            let item = NSMenuItem(title: PickerWords.text(.formatForOne), action: nil, keyEquivalent: "")
-            item.submenu = once.menu
-            menu.addItem(item)
+            let once = PickerFormatMenu(revision: preview, store: self)
+            addFormatChoices(choices, formats: formats, to: once, remembering: false, revision: preview)
+            formatMenu.add(once, title: PickerWords.text(.formatForOne))
             menu.addItem(.separator())
             menu.addItem(.sectionHeader(title: PickerWords.text(.formatRememberFor, owner)))
-        } else {
-            menu.addItem(.separator())
-            menu.addItem(.sectionHeader(title: PickerWords.text(.formatForOne)))
         }
-        addFormats(citations, to: formatMenu, remembering: remember)
-        if !shares.isEmpty {
-            menu.addItem(.separator())
-            addFormats(shares, to: formatMenu, remembering: false)
-        }
-        withExtendedLifetime((formatMenu, once)) { panel?.popUp(menu, at: anchors[.format]) }
+        addFormatChoices(choices, formats: formats, to: formatMenu, remembering: remember, revision: preview)
+        withExtendedLifetime(formatMenu) { panel?.popUp(menu, at: anchors[.format]) }
         if panel?.pickerIsOpen == true, explainingFormat == nil { focusSearch() }
     }
 
-    private func addFormats(_ formats: [PickerFormat], to menu: PickerFormatMenu, remembering: Bool) {
-        let held = state?.formatHeld == true
+    private func addFormatChoices(_ choices: PickerFormatChoices, formats: [PickerFormat], to menu: PickerFormatMenu,
+                                  remembering: Bool, revision: UInt64?) {
+        if let suggested = formats.first(where: { $0.id == choices.suggested }) {
+            menu.menu.addItem(.sectionHeader(title: choices.suggestedLabel))
+            addFormat(suggested, to: menu, remembering: remembering)
+        }
+        let recent = choices.recent.compactMap { id in formats.first { $0.id == id } }
+        if !recent.isEmpty {
+            menu.menu.addItem(.sectionHeader(title: choices.recentLabel))
+            for option in recent { addFormat(option, to: menu, remembering: remembering) }
+        }
+        let more = PickerFormatMenu(revision: revision, store: self)
         var group: String?
         for option in formats {
             if option.group != group {
                 group = option.group
-                menu.menu.addItem(.sectionHeader(title: option.group))
+                more.menu.addItem(.sectionHeader(title: option.group))
             }
-            let item = PickerMenuItem(option.name) { [weak self] in
-                if remembering { self?.rememberFormat(option.id) } else { self?.useFormatOnce(option.id) }
-            }
-            let current = remembering ? !held : held || screen?.formatOwner == nil
-            item.state = state?.format == option.id && current ? .on : .off
-            menu.add(item, format: option.id)
+            addFormat(option, to: more, remembering: remembering)
         }
+        menu.add(more, title: choices.moreLabel)
+    }
+
+    private func addFormat(_ option: PickerFormat, to menu: PickerFormatMenu, remembering: Bool) {
+        let remember = remembering && !option.onceOnly
+        let item = PickerMenuItem(option.name) { [weak self] in
+            if remember { self?.rememberFormat(option.id) } else { self?.useFormatOnce(option.id) }
+        }
+        let held = state?.formatHeld == true
+        let current = remember ? !held : held || screen?.formatOwner == nil
+        item.state = state?.format == option.id && current ? .on : .off
+        menu.add(item, format: option.id)
     }
 }
 

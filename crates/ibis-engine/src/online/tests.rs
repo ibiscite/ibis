@@ -403,7 +403,9 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
         .unwrap();
     assert_eq!(state.palette.unwrap().action, Some(PickerActionId::LookupOnline));
     assert!(server.requests.lock().unwrap().is_empty());
-    let state = picker.act(&engine, PickerIntent::RunPalette).unwrap();
+    let state = picker.act(&engine, PickerIntent::RunPalette { item: None }).unwrap();
+    assert_eq!(state.query, "10.5555/lanterns");
+    assert!(state.palette.is_none() && state.palette_effect.is_none());
     let notice = state.notice.unwrap();
     assert!(matches!(notice.kind, PickerNoticeKind::OnlineResult));
     assert!(notice.text.contains("The invented lantern trial"), "{}", notice.text);

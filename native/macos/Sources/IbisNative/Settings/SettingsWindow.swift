@@ -170,7 +170,11 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var file: SettingsFile?
     @Published private(set) var pasteGranted = false
     @Published var pane: SettingsPane
-    @Published var query = "" { didSet { if query != oldValue { highlighted = matches.first?.id } } }
+    @Published var query = "" { didSet { if query != oldValue { search() } } }
+    @Published private(set) var matches: [SettingsMatch] = []
+    @Published private(set) var searching = false
+    @Published private(set) var searchProblem: String?
+    private var searchTask: Task<Void, Never>?
     /// The result Return opens: the first match, moved with the arrow keys.
     @Published var highlighted: SettingsRowId?
     @Published var searchFocused = false
@@ -180,6 +184,7 @@ final class SettingsModel: ObservableObject {
     /// Counts saves made outside this window, so an older reply here reads again.
     private var savedElsewhere = 0
     private let engine: EngineClient
+    private lazy var searchEngine = engine.separateConnection()
     lazy var aiApps = SettingsAiModel(engine: engine.separateConnection())
     private let libraries: LibrarySources
     private let pasteAccess: () -> Bool
@@ -210,8 +215,27 @@ final class SettingsModel: ObservableObject {
         } ?? .general
     }
 
-    /// The rows a search finds, in the order the panes show them.
-    var matches: [SettingsMatch] { SettingsMatch.search(query, in: capabilities) }
+    private func search() {
+        searchTask?.cancel()
+        matches = []
+        highlighted = nil
+        searchProblem = nil
+        searching = !query.allSatisfy(\.isWhitespace)
+        guard searching else { return }
+        searchTask = Task { [weak self, searchEngine, query] in
+            do {
+                let hits = try await searchEngine.searchSettings(query)
+                guard let self, !Task.isCancelled else { return }
+                matches = hits.compactMap { SettingsMatch($0, capabilities: self.capabilities) }
+                highlighted = matches.first?.id
+                searching = false
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                searchProblem = pickerError(error)
+                searching = false
+            }
+        }
+    }
 
     /// The person picked a pane: it opens next time too.
     func choose(_ pane: SettingsPane) {

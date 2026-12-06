@@ -7,7 +7,7 @@ struct AppearancePreview: View {
     let density: Density
 
     var body: some View {
-        let grid = PickerGrid(s: 0.9)
+        let grid = PickerGrid(s: 0.78)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 SearchFieldGlyph(grid: grid).padding(.trailing, grid.title - grid.edge - grid.icon)
@@ -15,13 +15,13 @@ struct AppearancePreview: View {
                 Spacer(minLength: 0)
             }
             .padding(.leading, grid.edge)
-            .frame(height: grid.header * 0.8)
+            .frame(height: grid.header * 0.7)
             ForEach(Array(Self.rows.enumerated()), id: \.offset) { index, row in
                 ResultRow(row: row, highlighted: index == 0, emphasized: index == 0, added: false,
                           note: index == 1 ? "p. 417" : nil, number: nil, density: density, grid: grid)
             }
         }
-        .padding(.vertical, 8 * grid.s)
+        .padding(.vertical, grid.resultsInset)
         .systemGlass(corner: 20)
         .environment(\.colorScheme, scheme ?? systemScheme)
         .allowsHitTesting(false)
