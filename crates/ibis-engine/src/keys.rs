@@ -194,7 +194,7 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Page => &["Control+l"],
         Peek if mac => &["Command+y"],
         Peek if linux => &["Alt+p", "F9"],
-        Peek => &["Alt+p"],
+        Peek => &["Alt+p", "Control+i"],
         Format if mac => &["Shift+Command+f"],
         Format => &["Control+Shift+f"],
         Undo if mac => &["Command+z"],
