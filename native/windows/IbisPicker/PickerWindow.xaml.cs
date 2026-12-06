@@ -297,7 +297,7 @@ public sealed partial class PickerWindow : Window
         Search.IsEnabled = false;
         FormatChooser.IsEnabled = false;
         SetSearchText("");
-        Status.Text = "";
+        SetStatus("");
         UpdateSettingsRows();
     }
 
@@ -415,6 +415,7 @@ public sealed partial class PickerWindow : Window
         EmptyLibrary.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         Results.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
         SearchArea.Visibility = CitationFooter.Visibility = LibraryScreen ? Visibility.Collapsed : Visibility.Visible;
+        ShowStatusLine();
         if (empty is null)
             return;
         EmptyTitle.Text = empty.Title;
@@ -731,7 +732,10 @@ public sealed partial class PickerWindow : Window
                 if (state.Screen.Empty is { } empty && LibraryScreen)
                     SetStatus(empty.Title);
                 else
+                {
                     Status.Text = state.CountLabel ?? "";
+                    ShowStatusLine();
+                }
 
                 preview = state.Screen.Action(PickerActionId.Copy).Enabled ? state.Preview : null;
                 CopyCitation.IsEnabled = preview is not null;
@@ -752,8 +756,20 @@ public sealed partial class PickerWindow : Window
             return;
 
         Status.Text = message;
+        ShowStatusLine();
         if (message.Length > 0 && AppWindow.IsVisible)
             FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    /// <summary>
+    /// The status line sits where the citation goes, so the footer stays one band. A result count gives way to
+    /// the citation and to an empty state, which say more; anything else, such as a refusal, shows.
+    /// </summary>
+    private void ShowStatusLine()
+    {
+        bool count = Status.Text == shownState?.CountLabel;
+        bool covered = CitationPreviewButton.Visibility == Visibility.Visible || EmptyLibrary.Visibility == Visibility.Visible;
+        Status.Visibility = Status.Text.Length > 0 && !(count && covered) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void InvalidatePreview()
