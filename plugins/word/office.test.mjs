@@ -92,6 +92,11 @@ class Field {
   delete() {
     this.story.splice(this.story.indexOf(this), 1);
   }
+  // Only fields of the main text are selected.
+  select(mode) {
+    assert.equal(mode, "End");
+    this.story.word.caret = this.story.indexOf(this) + 1;
+  }
 }
 
 // Ibis makes each field from Open XML: one empty Addin field with a result.
@@ -115,9 +120,10 @@ class TextRange {
     return relation(this.story, this, range.owner);
   }
   insertOoxml(xml, where) {
-    assert.equal(where, "Replace");
+    assert.ok(where === "Replace" || where === "After", where);
     const field = made(this.story, xml);
-    this.story.splice(this.story.indexOf(this), 1, field);
+    this.story.splice(this.story.indexOf(this), where === "Replace" ? 1 : 0, ...(where === "After" ? [] : [field]));
+    if (where === "After") this.story.splice(this.story.indexOf(this) + 1, 0, field);
     return inserted(field);
   }
   getRange(where) {
@@ -156,6 +162,7 @@ function storyBody(story) {
 class Word {
   constructor() {
     this.main = [];
+    Object.defineProperty(this.main, "word", { value: this });
     this.caret = 0;
     this.properties = [];
     const word = this;
@@ -204,6 +211,16 @@ class Word {
       select: (mode) => {
         assert.equal(mode, "End");
         this.caret = this.main.indexOf(note) + 1;
+      },
+      // Text typed just before the reference mark, in the main text.
+      getRange: (where) => {
+        assert.equal(where, "Start");
+        return { insertText: (text, at) => {
+          assert.equal(at, "Start");
+          const range = new TextRange(this.main, text, (index) => this.noteAt(index));
+          this.main.splice(this.main.indexOf(note), 0, range);
+          return range;
+        } };
       },
     };
     // A note's text starts with its reference mark, as in Word.
@@ -396,6 +413,21 @@ test("a note style puts each citation in its own footnote, numbered in order", a
     "[2] Rowan Fen, “Clouds over Invented Hills,” Journal of Made-up Weather 4 (2023): 3.",
     "[3] Fen, “Clouds over Invented Hills,” 5.",
   ]);
+});
+
+test("a restyle moves citations into footnotes and back, as Zotero does", async () => {
+  const word = new Word();
+  word.type("Lanterns light the way");
+  await apa(word, "insert", { key: "vale2024" });
+  word.type("and clouds gather");
+  await apa(word, "insert", { key: "fen2023" });
+  await run("refresh", { style: "chicago-notes-bibliography" }, document(word.context), ibis);
+  const texts = word.texts();
+  assert.equal(texts.filter((text) => text.startsWith("[")).length, 2, texts.join(" | "));
+  assert.match(texts[1], /^\[1\] Avery Vale, Lanterns of the North/);
+  await run("refresh", { style: "apa" }, document(word.context), ibis);
+  assert.deepEqual(word.texts().filter((text) => text.trim()), ["Lanterns light the way", "(Vale, 2024)", "and clouds gather", "(Fen, 2023)"]);
+  assert.ok(word.main.every((item) => !item.notes));
 });
 
 test("a reference Ibis cannot find leaves no empty field or footnote", async () => {

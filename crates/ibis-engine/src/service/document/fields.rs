@@ -131,7 +131,10 @@ pub struct FieldsAnswer {
     /// The preferences to store; in Word, in 255-character pieces
     /// `ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.
     pub prefs: String,
-    /// The style writes notes: put a new citation in the text into a new footnote.
+    /// The style writes notes: put a new citation in the text into a new
+    /// footnote. A citation on the wrong side after a restyle is moved by the
+    /// client (into a footnote at its place, or out to its note's reference),
+    /// then the document is asked again.
     pub notes: bool,
     /// What to write into each field that changes, in document order.
     pub edits: Vec<FieldEdit>,
@@ -197,9 +200,6 @@ pub enum FieldsRefusal {
     LocatorNotPrinted(String),
     /// The style could not write the document's citations as a whole.
     StyleCannotWrite,
-    /// The new style puts citations in notes and the old one in the text, or
-    /// the other way round: Ibis does not move citations between them.
-    NotesChange,
 }
 
 /// A field as read: a citation's JSON, or the bibliography's.
@@ -240,20 +240,9 @@ fn refresh(
                 return Ok(Err(FieldsRefusal::UnreadablePrefs));
             };
             if let Some(style) = style.as_deref().filter(|style| *style != prefs.style) {
-                let writes_notes = |style: &str| ibis_csl::Formatter::style_writes_notes(style).ok();
-                // Where citations sit now: by the old style, else by Zotero's own note setting.
-                let before = writes_notes(&prefs.style).or_else(|| prefs.note_type().map(|kind| kind != 0));
-                let after = writes_notes(style);
-                let cites = request.fields.iter().any(|field| {
-                    field
-                        .set
-                        .as_ref()
-                        .is_some_and(|set| matches!(set, FieldSet::Citation(_)))
-                        || matches!(Read::parse(&field.code), Some(Read::Citation { .. }))
-                });
-                if cites && after.is_some() && before != after {
-                    return Ok(Err(FieldsRefusal::NotesChange));
-                }
+                // A change between note and in-text styles is answered with `notes`;
+                // the client moves the citations, as Zotero does.
+                let after = ibis_csl::Formatter::style_writes_notes(style).ok();
                 prefs.restyle(style, after.unwrap_or(false));
             }
             prefs

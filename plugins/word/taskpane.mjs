@@ -72,7 +72,6 @@ const words = {
     citation: "This citation style cannot format one of the references as requested.",
     "locator-not-printed": "This citation style cannot show the page or section you entered.",
     "style-cannot-write": "This citation style cannot format the document’s citations.",
-    "notes-change": "Choose a style that keeps citations in the same place, in the text or in notes.",
   },
 };
 

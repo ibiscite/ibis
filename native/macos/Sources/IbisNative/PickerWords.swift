@@ -656,7 +656,7 @@ enum PickerWords {
             .settingsWordLine: "Optional: a panel beside your document that lists its citations.",
             .settingsWordMissing: "Word isn’t on this computer",
             .settingsWordNeeded: "Not set up",
-            .settingsWordReady: "Ready · In Word, find Ibis under Add-ins on the Home tab",
+            .settingsWordReady: "Ready · In Word, click Ibis on the Home tab",
             .settingsWordRemove: "Remove",
             .settingsWordRemoving: "Removing · Confirm the security prompt, which may be behind this window",
             .settingsWordSetUp: "Set Up Word…",

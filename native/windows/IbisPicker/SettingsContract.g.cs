@@ -775,7 +775,7 @@ internal static partial class SettingsDeclaration {
             ["settings-word-line"] = "Optional: a panel beside your document that lists its citations.",
             ["settings-word-missing"] = "Word isn’t on this computer",
             ["settings-word-needed"] = "Not set up",
-            ["settings-word-ready"] = "Ready · In Word, find Ibis under Add-ins on the Home tab",
+            ["settings-word-ready"] = "Ready · In Word, click Ibis on the Home tab",
             ["settings-word-remove"] = "Remove",
             ["settings-word-removing"] = "Removing · Confirm the security prompt, which may be behind this window",
             ["settings-word-set-up"] = "Set Up Word…",

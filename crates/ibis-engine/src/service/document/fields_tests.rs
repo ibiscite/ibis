@@ -412,11 +412,11 @@ fn an_unsorted_citation_keeps_its_order() {
 }
 
 #[test]
-fn citations_do_not_move_between_text_and_notes_and_prefs_must_be_zoteros() {
+fn a_restyle_between_text_and_notes_says_where_citations_go_and_prefs_must_be_zoteros() {
     let (engine, _folder) = open(None);
     let mut request = word_fixture("apa");
     request.style = Some("chicago-notes-bibliography".into());
-    assert_eq!(refused(&engine, &request), FieldsRefusal::NotesChange);
+    assert!(answer(&engine, &request).notes);
     // With no citation yet, the preferences follow the style.
     request.fields.retain(|field| field.id == "bib");
     let notes = answer(&engine, &request);
@@ -498,7 +498,8 @@ fn note_placement_and_kind_survive_a_restyle_and_prefs_must_parse() {
     let prefs = request.prefs.clone().unwrap();
     request.prefs = Some(prefs.replace("styles/chicago-notes-bibliography", "styles/invented-house-notes"));
     request.style = Some("apa".into());
-    assert_eq!(refused(&engine, &request), FieldsRefusal::NotesChange);
+    let back = answer(&engine, &request);
+    assert!(!back.notes && !back.prefs.contains("noteType"), "{}", back.prefs);
 
     // Endnotes stay endnotes from one note style to another.
     let mut request = word_fixture("notes");

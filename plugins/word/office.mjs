@@ -90,7 +90,7 @@ async function locate(context) {
     all: found,
     body,
     notes: notes.map(({ kind, index, note, body }, at) => ({
-      kind, number: index + 1, location: count(noteBefore[at]), body, reference: note.reference,
+      kind, number: index + 1, note, location: count(noteBefore[at]), body, reference: note.reference,
     })),
   };
 }
@@ -300,6 +300,47 @@ export async function remove(context, made) {
   await context.sync();
 }
 
+/**
+ * Move every citation into a new footnote at its place (`notes`) or out of its
+ * note to the note's reference, deleting a note left with nothing else, as
+ * Zotero does when a document changes between note and in-text styles. The
+ * moved field keeps its text, so the refresh after it rewrites it in the new style.
+ */
+export async function convert(context, notes) {
+  const found = await locate(context);
+  const moving = found.fields.filter((entry) => entry.field.code.includes("ZOTERO_ITEM") && Boolean(entry.note) !== notes);
+  if (notes) {
+    // Last first, so the places still to visit do not move.
+    for (const entry of [...moving].reverse()) {
+      const { code } = entry.field;
+      entry.field.select("End");
+      const note = context.document.getSelection().insertFootnote("");
+      newField(note.body.getRange("Start"), "Start", code).result.insertText(entry.result.text, "Replace");
+      entry.field.delete();
+      await context.sync();
+    }
+    return;
+  }
+  const holders = found.notes.map((holder) => ({
+    holder, entries: moving.filter((entry) => entry.id.startsWith(`${holder.kind}${holder.number}.`)),
+  })).filter(({ entries }) => entries.length);
+  for (const { holder } of holders) holder.body.load("text");
+  await context.sync();
+  // Notes last first; a note's citations in order, each just before its reference.
+  for (const { holder, entries } of holders.reverse()) {
+    let rest = holder.body.text;
+    for (const entry of entries) {
+      rest = rest.replace(entry.result.text, "");
+      const space = holder.reference.getRange("Start").insertText(" ", "Start");
+      newField(space, "After", entry.field.code).result.insertText(entry.result.text, "Replace");
+      entry.field.delete();
+    }
+    // A note's text starts with its reference mark.
+    if (!rest.replace(/[\s\u0002.,;]/g, "")) holder.note.delete();
+    await context.sync();
+  }
+}
+
 /** The document side for `client.mjs`, inside one `Word.run`. */
 export function document(context) {
   const placed = new Map();
@@ -344,5 +385,6 @@ export function document(context) {
       return id;
     },
     remove: (id) => (placed.has(id) ? remove(context, placed.get(id)) : undefined),
+    convert: (notes) => convert(context, notes),
   };
 }
