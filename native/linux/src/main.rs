@@ -21,7 +21,7 @@ use ibis_core::contract::picker::{
     PickerActionId,
     PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent,
     PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest,
-    PickerSection, PickerSectionKind, PickerState,
+    PickerSection, PickerSectionKind, PickerState, PickerStatusKind,
 };
 use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
@@ -142,6 +142,17 @@ impl PickerApplication {
                         }
                     }
                     tray::Action::Settings => app.activate_action("settings", None),
+                    tray::Action::LocateLibrary => {
+                        state.show(&app, None, None, false);
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window.picker.run_command(PickerActionId::LocateLibrary);
+                        }
+                    }
+                    tray::Action::OpenLibrary => {
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window.picker.run_command(PickerActionId::OpenSource);
+                        }
+                    }
                     tray::Action::About => app.activate_action("about", None),
                     tray::Action::CopyDiagnostics => app.activate_action("copy-diagnostics", None),
                     tray::Action::Quit => app.activate_action("quit", None),
@@ -2123,13 +2134,31 @@ impl Picker {
                     picker.practice_status.set_visible(false);
                     picker.delivery.enabled.set(opened.paste_enabled);
                     picker.apply_look(opened.appearance, opened.density, opened.text_size);
-                    tray::set_library(
-                        opened
-                            .libraries
-                            .first()
-                            .filter(|library| library.condition == PickerLibraryCondition::Ready)
-                            .map(|library| library.name.as_str()),
-                    );
+                    tray::set_library(opened.libraries.first().map(|library| {
+                        if library.condition == PickerLibraryCondition::Ready {
+                            tray::Library::Ready {
+                                name: library.name.clone(),
+                                opens: library.file.is_some(),
+                            }
+                        } else {
+                            let missing = library.condition == PickerLibraryCondition::Missing;
+                            let fallback = if missing {
+                                catalogue::text("picker-native-library-missing", None, &[("name", &library.name)])
+                            } else {
+                                catalogue::text("picker-native-library-unreadable", None, &[("name", &library.name)])
+                            };
+                            tray::Library::Problem {
+                                text: opened
+                                    .status
+                                    .iter()
+                                    .find(|status| status.kind == PickerStatusKind::Library)
+                                    .map(|status| status.text.clone())
+                                    .or(fallback)
+                                    .unwrap_or_else(|| library.name.clone()),
+                                missing: missing.then(|| library.name.clone()),
+                            }
+                        }
+                    }));
                     picker
                         .library_file
                         .replace(opened.libraries.first().and_then(|library| library.file.clone()));
