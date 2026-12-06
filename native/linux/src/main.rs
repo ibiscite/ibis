@@ -1882,7 +1882,11 @@ impl Picker {
                         && picker
                             .search
                             .clipboard()
-                            .set_content(Some(&gdk::ContentProvider::for_value(&text.to_value())))
+                            .set_content(Some(&citation_content(
+                                &text,
+                                grant.html.as_deref(),
+                                grant.rtf.as_deref(),
+                            )))
                             .is_ok();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     let mut receipt_presentation = presentation;
@@ -3002,6 +3006,24 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
         view.set_tooltip_text(Some(&tooltip));
     }
     view
+}
+
+/// The citation for the clipboard: plain text, and the rich text the engine
+/// granted for a formatted style, so a word processor keeps its italics.
+fn citation_content(text: &str, html: Option<&str>, rtf: Option<&str>) -> gdk::ContentProvider {
+    let mut kinds = vec![gdk::ContentProvider::for_value(&text.to_value())];
+    if let Some(html) = html {
+        kinds.push(gdk::ContentProvider::for_bytes(
+            "text/html",
+            &glib::Bytes::from(html.as_bytes()),
+        ));
+    }
+    if let Some(rtf) = rtf {
+        let bytes = glib::Bytes::from(rtf.as_bytes());
+        kinds.push(gdk::ContentProvider::for_bytes("text/rtf", &bytes));
+        kinds.push(gdk::ContentProvider::for_bytes("application/rtf", &bytes));
+    }
+    gdk::ContentProvider::new_union(&kinds)
 }
 
 /// The engine commands this picker runs from its Actions menu. Start Over,
