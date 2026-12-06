@@ -16,10 +16,10 @@ use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryIntent, NoticePrompt, PasteUncertainty, PickerActionId,
+    DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerActionId,
     PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent,
-    PickerLibraryCondition, PickerLocator, PickerNoticeKind, PickerPalette, PickerPracticeRequest, PickerSection,
-    PickerSectionKind, PickerState,
+    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerPalette, PickerPracticeRequest,
+    PickerSection, PickerSectionKind, PickerState,
 };
 use ibis_core::contract::settings::{Appearance, Density, Preference, PreferenceValue, SettingsResult, TextSize};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
@@ -667,6 +667,10 @@ struct Picker {
     delivery_shown: Cell<Option<(DeliveryAction, Option<CopyReason>)>>,
     copy_keys: RefCell<Vec<Binding>>,
     status: gtk::Label,
+    /// The notice's one fix and its Dismiss, as on the Mac.
+    notice_fix: gtk::Button,
+    notice_dismiss: gtk::Button,
+    notice: RefCell<Option<PickerNotice>>,
     empty_title: gtk::Label,
     empty_detail: gtk::Label,
     hint: gtk::Label,
@@ -849,7 +853,22 @@ impl Picker {
             .build();
         content.append(&scrolled);
         content.append(&hint);
-        content.append(&status);
+        status.set_hexpand(true);
+        let notice_fix = gtk::Button::builder().valign(gtk::Align::Center).visible(false).build();
+        let dismiss = word("picker-native-notice-dismiss");
+        let notice_dismiss = gtk::Button::builder()
+            .icon_name("window-close-symbolic")
+            .tooltip_text(&dismiss)
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .css_classes(["flat", "circular"])
+            .build();
+        notice_dismiss.update_property(&[gtk::accessible::Property::Label(&dismiss)]);
+        let notice_line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        notice_line.append(&status);
+        notice_line.append(&notice_fix);
+        notice_line.append(&notice_dismiss);
+        content.append(&notice_line);
         content.append(&delivery);
         let shortcut_status = gtk::Label::builder()
             .wrap(true)
@@ -912,6 +931,9 @@ impl Picker {
             results,
             preview,
             reference_count,
+            notice_fix,
+            notice_dismiss,
+            notice: RefCell::default(),
             details_button,
             details_popup: RefCell::default(),
             peek: RefCell::default(),
@@ -1116,6 +1138,16 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |_, _| picker.enqueue(Input::Command(PickerActionId::StartOver))
+        ));
+        self.notice_fix.connect_clicked(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| picker.answer_notice()
+        ));
+        self.notice_dismiss.connect_clicked(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| picker.dismiss_notice()
         ));
         self.choose_library.connect_clicked(glib::clone!(
             #[weak]
@@ -2338,6 +2370,7 @@ impl Picker {
         let remark = notice
             .as_ref()
             .is_some_and(|notice| matches!(notice.kind, PickerNoticeKind::Remark));
+        self.show_notice_controls(notice.as_ref());
         let notice = notice.map(|notice| notice.text).or(state.resumed);
         let highlight_changed = *self.highlighted.borrow() != state.highlight;
         self.highlighted.replace(state.highlight.clone());
@@ -2527,6 +2560,63 @@ impl Picker {
                 .append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         }
         self.online_actions.set_visible(visible);
+    }
+
+    /// A notice's fix, when it names a command this picker runs, and Dismiss when the engine allows it.
+    fn show_notice_controls(&self, notice: Option<&PickerNotice>) {
+        let fix = notice
+            .filter(|notice| notice.command.is_some_and(runs_from_notice))
+            .map(|notice| {
+                notice.action_label.clone().unwrap_or_else(|| {
+                    notice
+                        .command
+                        .map(|command| word(ibis_engine::keys::label_id(command)))
+                        .unwrap_or_default()
+                })
+            })
+            .filter(|label| !label.is_empty());
+        self.notice_fix.set_visible(fix.is_some());
+        if let Some(label) = fix {
+            self.notice_fix.set_label(&label);
+        }
+        let dismissible = notice.is_some_and(|notice| {
+            notice.dismissible && (notice.prompt.is_some() || matches!(notice.kind, PickerNoticeKind::OnlineResult))
+        });
+        self.notice_dismiss.set_visible(dismissible);
+        self.notice.replace(notice.cloned());
+    }
+
+    fn answer_notice(self: &Rc<Self>) {
+        let Some(notice) = self.notice.borrow().clone() else {
+            return;
+        };
+        if let Some(prompt) = notice.prompt {
+            self.enqueue(Input::Edit(PickerIntent::NoticeFeedback {
+                opening: notice.opening,
+                prompt,
+                feedback: NoticeFeedback::Answered,
+            }));
+        }
+        if let Some(command) = notice.command {
+            self.run_command(command);
+        }
+        self.search.grab_focus();
+    }
+
+    fn dismiss_notice(self: &Rc<Self>) {
+        let Some(notice) = self.notice.borrow().clone() else {
+            return;
+        };
+        if matches!(notice.kind, PickerNoticeKind::OnlineResult) {
+            self.enqueue(Input::Edit(PickerIntent::DismissOnlineResult));
+        } else if let Some(prompt) = notice.prompt {
+            self.enqueue(Input::Edit(PickerIntent::NoticeFeedback {
+                opening: notice.opening,
+                prompt,
+                feedback: NoticeFeedback::Dismissed,
+            }));
+        }
+        self.search.grab_focus();
     }
 
     /// Run one engine command chosen from Actions, as its key would.
@@ -3024,6 +3114,15 @@ fn citation_content(text: &str, html: Option<&str>, rtf: Option<&str>) -> gdk::C
         kinds.push(gdk::ContentProvider::for_bytes("application/rtf", &bytes));
     }
     gdk::ContentProvider::new_union(&kinds)
+}
+
+/// The notice fixes this picker runs itself.
+fn runs_from_notice(command: PickerActionId) -> bool {
+    use PickerActionId::*;
+    matches!(
+        command,
+        ChooseLibrary | LocateLibrary | Reload | ClearSearch | Format | Undo
+    )
 }
 
 /// The engine commands this picker runs from its Actions menu. Start Over,
