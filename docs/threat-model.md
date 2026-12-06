@@ -58,7 +58,7 @@ they exercise parsing, not these size limits, which the tests cover.
 | A `.bib` file Ibis edits in place (decision 0055) | `bibtex_edit::BibFile` | `bibtex_edit` |
 | A project's bibliography, read to check keys | `project::ProjectRead` | `project_bib` |
 | Zotero's `profiles.ini` and `prefs.js` | `zotero_local::discovery::discover` | `zotero_profiles` |
-| An editor endpoint request (opt-in, loopback) | `ibis_engine::cayw::parse` | Not yet: unit tests only (see below) |
+| An editor endpoint request (opt-in, loopback) | `ibis_engine::cayw::parse` | Parser and daemon tests (see below). |
 | An open EndNote library (macOS scripting) | the same XML reader as an export | `endnote_export` |
 | Zotero's full-text cache | `zotero_local::fulltext::pages` splits text on page breaks; nothing is parsed | — |
 | Zotero's closed database and Better BibTeX's store | SQLite on a private copy, opened read-only | Not yet: SQLite itself is fuzzed upstream (OSS-Fuzz), and the rows reach the same `map_item` as `zotero_live`, but the reading of rows is not fuzzed here |
@@ -134,7 +134,7 @@ guards against mistakes, not against a program running as the person. Tests:
 
 The **editor endpoint** (decision 0008) is the one TCP socket: off
 until switched on in Settings, it binds a TCP port on 127.0.0.1 only
-(planned in #2375) so an editor can ask for a
+while a native picker waits on the daemon, so an editor can ask for a
 citation, as Better BibTeX's Cite as You Write does. Any program on the
 computer, or a web page through the browser, can send it bytes, so
 `ibis_engine::cayw::parse` treats every request head as untrusted: a random
@@ -142,12 +142,11 @@ token in the path, new for each address; requests carrying headers browsers
 add are refused, `Host` must name this computer (against DNS rebinding), and
 answers carry no CORS headers; only `GET`; a head of at most 8 KiB within five
 seconds; eight connections at once and one waiting request; fixed refusal
-text that repeats nothing sent. Tests: the `cayw.rs` unit tests (browser
-headers, host names, methods, oversized or broken heads) and the
-`editor_endpoint.rs` tests (probe, pick, a second request, silent or oversized
-clients, the port freed when switched off, a new token per address). Not yet
-fuzzed: `cayw::parse` lives in `ibis-engine`, which the fuzz crate may not
-depend on (`engine_boundary.rs`); a target needs that layer allowed first.
+text that repeats nothing sent. The endpoint refuses document and bibliography
+paths. The `cayw.rs` tests check parsing, and the daemon tests check the probe,
+browser refusal, one waiting picker and the port's lifetime through the real
+socket. Fuzzing `cayw::parse` would require the fuzz crate to depend on
+`ibis-engine` (`engine_boundary.rs`).
 
 Ibis connects to Zotero's local API and Better BibTeX on 127.0.0.1 only. Any
 local program could answer there, so those answers are untrusted input

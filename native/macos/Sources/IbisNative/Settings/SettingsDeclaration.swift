@@ -21,6 +21,7 @@ enum OnboardingStepId: String, Hashable, Sendable {
     case `try` = "try"
 }
 enum SettingsAction: String, Hashable, Sendable {
+    case showShortcutCard = "show-shortcut-card"
     case chooseLibrary = "choose-library"
     case allowPaste = "allow-paste"
     case checkForUpdates = "check-for-updates"
@@ -31,20 +32,26 @@ enum SettingsAction: String, Hashable, Sendable {
     case openPicker = "open-picker"
     case setUpWord = "set-up-word"
     case removeWord = "remove-word"
+    case setEditorEndpoint = "set-editor-endpoint"
 }
 enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
     case native(key: SettingsNative)
     case action(key: SettingsAction)
+    case aiApps
     case pickerKey(command: PickerActionId)
+    case appDeliveries
 }
 enum SettingsCapability: String, Hashable, Sendable {
     case always = "always"
     case nativePaste = "native-paste"
+    case perAppPaste = "per-app-paste"
     case pastePermission = "paste-permission"
     case clipboardRestore = "clipboard-restore"
     case loginItem = "login-item"
     case pickerAppearance = "picker-appearance"
+    case previewPanel = "preview-panel"
+    case shortcutCard = "shortcut-card"
     case updates = "updates"
     case settingsFile = "settings-file"
     case wordPane = "word-pane"
@@ -61,9 +68,12 @@ enum SettingsControl: Hashable, Sendable {
     case choice(`default`: String, options: [SettingsOption], style: SettingsChoiceStyle)
     case shortcut(recordable: Bool, unavailable: String?)
     case library
+    case aiApps
+    case appDeliveries(copyOnly: String, empty: String, forget: String, paste: String)
     case status(states: [SettingsStatusState])
     case text(placeholder: String?)
     case action(button: String)
+    case editorEndpoint
 }
 struct SettingsGroup: Hashable, Sendable {
     let footer: String?
@@ -139,6 +149,22 @@ enum SettingsDeclaration {
                             id: .giveBackClipboard,
                             label: "picker-native-settings-give-back",
                             searchWords: ["picker-native-settings-give-back-words"]
+                        ),
+                        SettingsRow(
+                            binding: .appDeliveries,
+                            capability: .perAppPaste,
+                            control: .appDeliveries(
+                                copyOnly: "settings-app-delivery-copy-only",
+                                empty: "settings-app-delivery-empty",
+                                forget: "settings-app-delivery-forget",
+                                paste: "picker-native-paste"
+                            ),
+                            enabledWhen: nil,
+                            help: "settings-app-delivery-help",
+                            helpLine: "settings-app-delivery-line",
+                            id: .appDeliveries,
+                            label: "settings-app-delivery",
+                            searchWords: ["settings-paste-words"]
                         )
                     ],
                     title: "general-paste-title"
@@ -160,6 +186,24 @@ enum SettingsDeclaration {
                         )
                     ],
                     title: "settings-startup"
+                ),
+                SettingsGroup(
+                    footer: nil,
+                    id: "editor",
+                    rows: [
+                        SettingsRow(
+                            binding: .action(key: .setEditorEndpoint),
+                            capability: .always,
+                            control: .editorEndpoint,
+                            enabledWhen: nil,
+                            help: "citations-editor-description",
+                            helpLine: "citations-editor-line",
+                            id: .editorEndpoint,
+                            label: "citations-editor",
+                            searchWords: ["citations-editor-words"]
+                        )
+                    ],
+                    title: nil
                 )
             ],
             id: .general,
@@ -515,6 +559,24 @@ enum SettingsDeclaration {
             groups: [
                 SettingsGroup(
                     footer: nil,
+                    id: "ai-apps",
+                    rows: [
+                        SettingsRow(
+                            binding: .aiApps,
+                            capability: .always,
+                            control: .aiApps,
+                            enabledWhen: nil,
+                            help: "ai-apps-description",
+                            helpLine: "ai-apps-description",
+                            id: .aiApps,
+                            label: "ai-apps-group",
+                            searchWords: ["ai-apps-words"]
+                        )
+                    ],
+                    title: nil
+                ),
+                SettingsGroup(
+                    footer: nil,
                     id: "word",
                     rows: [
                         SettingsRow(
@@ -725,6 +787,17 @@ enum SettingsDeclaration {
                             searchWords: ["settings-row-details-words"]
                         ),
                         SettingsRow(
+                            binding: .preference(key: .previewPanel),
+                            capability: .previewPanel,
+                            control: .toggle(default: false),
+                            enabledWhen: nil,
+                            help: "settings-preview-panel-line",
+                            helpLine: "settings-preview-panel-line",
+                            id: .previewPanel,
+                            label: "settings-preview-panel",
+                            searchWords: ["settings-preview-panel-words"]
+                        ),
+                        SettingsRow(
                             binding: .preference(key: .smallSurprises),
                             capability: .always,
                             control: .toggle(default: true),
@@ -783,7 +856,9 @@ enum SettingsDeclaration {
     static let generalPage = pages[0]
     static let paste = pages[0].groups[0].rows[0]
     static let giveBackClipboard = pages[0].groups[0].rows[1]
+    static let appDeliveries = pages[0].groups[0].rows[2]
     static let loginItem = pages[0].groups[1].rows[0]
+    static let editorEndpoint = pages[0].groups[2].rows[0]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let shortcutsPage = pages[2]
@@ -813,8 +888,9 @@ enum SettingsDeclaration {
     static let pasteAccess = pages[3].groups[0].rows[0]
     static let onlineActions = pages[3].groups[1].rows[0]
     static let aiPage = pages[4]
-    static let wordFields = pages[4].groups[0].rows[0]
-    static let wordPane = pages[4].groups[0].rows[1]
+    static let aiApps = pages[4].groups[0].rows[0]
+    static let wordFields = pages[4].groups[1].rows[0]
+    static let wordPane = pages[4].groups[1].rows[1]
     static let updatesPage = pages[5]
     static let updates = pages[5].groups[0].rows[0]
     static let automaticUpdates = pages[5].groups[0].rows[1]
@@ -825,7 +901,8 @@ enum SettingsDeclaration {
     static let rowAuthors = pages[6].groups[0].rows[3]
     static let rowYear = pages[6].groups[0].rows[4]
     static let rowVenue = pages[6].groups[0].rows[5]
-    static let smallSurprises = pages[6].groups[0].rows[6]
+    static let previewPanel = pages[6].groups[0].rows[6]
+    static let smallSurprises = pages[6].groups[0].rows[7]
     static let advancedPage = pages[7]
     static let settingsFile = pages[7].groups[0].rows[0]
     static let resetSettings = pages[7].groups[0].rows[1]
@@ -920,6 +997,17 @@ enum SettingsDeclaration {
                 line: "onboarding-try-line",
                 rows: [
                     SettingsRow(
+                        binding: .action(key: .showShortcutCard),
+                        capability: .shortcutCard,
+                        control: .action(button: "onboarding-show-keys"),
+                        enabledWhen: nil,
+                        help: "onboarding-show-keys-line",
+                        helpLine: "onboarding-show-keys-line",
+                        id: .showShortcutCard,
+                        label: "onboarding-show-keys-label",
+                        searchWords: []
+                    ),
+                    SettingsRow(
                         binding: .action(key: .openPicker),
                         capability: .always,
                         control: .action(button: "picker-native-open"),
@@ -969,7 +1057,29 @@ enum SettingsDeclaration {
     }
 
     private static let words: [String: PickerWord] = [
+        "ai-apps-change-failed": .aiAppsChangeFailed,
+        "ai-apps-checking": .aiAppsChecking,
+        "ai-apps-copied": .aiAppsCopied,
+        "ai-apps-copy": .aiAppsCopy,
+        "ai-apps-copy-failed": .aiAppsCopyFailed,
+        "ai-apps-description": .aiAppsDescription,
+        "ai-apps-empty": .aiAppsEmpty,
+        "ai-apps-group": .aiAppsGroup,
+        "ai-apps-manual-setup": .aiAppsManualSetup,
+        "ai-apps-read-failed": .aiAppsReadFailed,
+        "ai-apps-refresh": .aiAppsRefresh,
+        "ai-apps-setup-description": .aiAppsSetupDescription,
+        "ai-apps-setup-unavailable": .aiAppsSetupUnavailable,
+        "ai-apps-words": .aiAppsWords,
         "app-tray-settings": .appTraySettings,
+        "citations-editor": .citationsEditor,
+        "citations-editor-address": .citationsEditorAddress,
+        "citations-editor-address-description": .citationsEditorAddressDescription,
+        "citations-editor-copied": .citationsEditorCopied,
+        "citations-editor-copy": .citationsEditorCopy,
+        "citations-editor-description": .citationsEditorDescription,
+        "citations-editor-line": .citationsEditorLine,
+        "citations-editor-words": .citationsEditorWords,
         "general-density-comfortable": .generalDensityComfortable,
         "general-density-compact": .generalDensityCompact,
         "general-login-description": .generalLoginDescription,
@@ -1001,6 +1111,9 @@ enum SettingsDeclaration {
         "onboarding-progress": .onboardingProgress,
         "onboarding-shortcut-line": .onboardingShortcutLine,
         "onboarding-shortcut-title": .onboardingShortcutTitle,
+        "onboarding-show-keys": .onboardingShowKeys,
+        "onboarding-show-keys-label": .onboardingShowKeysLabel,
+        "onboarding-show-keys-line": .onboardingShowKeysLine,
         "onboarding-title": .onboardingTitle,
         "onboarding-try-help": .onboardingTryHelp,
         "onboarding-try-label": .onboardingTryLabel,
@@ -1023,6 +1136,7 @@ enum SettingsDeclaration {
         "picker-native-notice-dismiss": .pickerNativeNoticeDismiss,
         "picker-native-open": .pickerNativeOpen,
         "picker-native-open-source": .pickerNativeOpenSource,
+        "picker-native-paste": .pickerNativePaste,
         "picker-native-paste-copy-mode": .pickerNativePasteCopyMode,
         "picker-native-settings-give-back": .pickerNativeSettingsGiveBack,
         "picker-native-settings-give-back-description": .pickerNativeSettingsGiveBackDescription,
@@ -1043,6 +1157,12 @@ enum SettingsDeclaration {
         "picker-undo": .pickerUndo,
         "settings-advanced-title": .settingsAdvancedTitle,
         "settings-ai": .settingsAi,
+        "settings-app-delivery": .settingsAppDelivery,
+        "settings-app-delivery-copy-only": .settingsAppDeliveryCopyOnly,
+        "settings-app-delivery-empty": .settingsAppDeliveryEmpty,
+        "settings-app-delivery-forget": .settingsAppDeliveryForget,
+        "settings-app-delivery-help": .settingsAppDeliveryHelp,
+        "settings-app-delivery-line": .settingsAppDeliveryLine,
         "settings-appearance-words": .settingsAppearanceWords,
         "settings-density-words": .settingsDensityWords,
         "settings-file": .settingsFile,
@@ -1064,6 +1184,9 @@ enum SettingsDeclaration {
         "settings-permission-words": .settingsPermissionWords,
         "settings-permissions": .settingsPermissions,
         "settings-picker-keys": .settingsPickerKeys,
+        "settings-preview-panel": .settingsPreviewPanel,
+        "settings-preview-panel-line": .settingsPreviewPanelLine,
+        "settings-preview-panel-words": .settingsPreviewPanelWords,
         "settings-reset-all": .settingsResetAll,
         "settings-reset-all-button": .settingsResetAllButton,
         "settings-reset-all-line": .settingsResetAllLine,

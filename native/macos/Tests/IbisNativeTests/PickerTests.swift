@@ -101,17 +101,16 @@ final class PickerTests: XCTestCase {
         book,A good invented row,"Doe, Jane",2026
         book,One cell too many,"Doe, Jane",2026,extra
         """.utf8).write(to: partial)
-        for (decision, reason) in [
-            (IbisCopyOnly, PickerWord.pasteCopyOnly),
-            (IbisSecureField, .pasteSecureField),
-            (IbisAccessibilityRequired, .pasteAccessibilityRequired),
-        ] {
+        let refusals: [(IbisDelivery, CopyReason)] = [
+            (IbisCopyOnly, .copyOnly), (IbisSecureField, .secureField), (IbisAccessibilityRequired, .accessibilityRequired),
+        ]
+        for (decision, reason) in refusals {
             let library = decision == IbisCopyOnly ? partial : fixture.library
             let store = PickerStore(engine: fixture.client(), file: library) { pid, _, _ in
                 XCTAssertEqual(pid, 42)
                 return decision
             }
-            store.present(app: "com.apple.Preview", name: "Preview", pid: 42)
+            store.present(app: fixture.opening.app, name: "TextEdit", pid: 42)
             try await eventually { store.libraryReady && store.settled }
             store.useFormatOnce("apa")
             store.type("invented")
@@ -120,7 +119,8 @@ final class PickerTests: XCTestCase {
             if decision == IbisCopyOnly {
                 XCTAssertTrue(store.state?.status.contains { $0.kind == .library } == true)
             }
-            XCTAssertEqual(store.engineNotice?.text, PickerWords.text(reason))
+            XCTAssertEqual(store.screen?.deliveryPlan.reason, reason)
+            XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
             store.dismiss()
         }
 
@@ -136,14 +136,10 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "TextEdit"))
         let settledCitation = store.state?.preview?.text
         store.pasteTargetActivated(43)
+        try await eventually { store.settled && store.screen?.deliveryPlan.reason == .targetChanged }
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
-        try await eventually { store.settled }
-        XCTAssertEqual(store.engineNotice?.text, PickerWords.text(.pasteTargetChanged))
+        XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
         XCTAssertEqual(store.state?.preview?.text, settledCitation)
-        XCTAssertTrue(PickerPasteFeedback.copied(IbisTargetChanged).contains(PickerWords.text(.pasteTargetChanged)))
-        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisSecureInput, current: IbisPasted), IbisSecureInput)
-        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisPasted, current: IbisTargetChanged), IbisTargetChanged)
-        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisPasted, current: IbisPasted), IbisPasted)
     }
 
     @MainActor
@@ -900,11 +896,12 @@ final class PickerTests: XCTestCase {
                 deliveries += 1
                 return 1
             })
-            store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+            store.pinnedDestination = ("TextEdit", nil, IbisPasted)
             store.performNoticeOffer = { _ in }
             store.offerNotices([.openAtLogin], completedDeliveries: 3)
             let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
-            panel.pinned = ("com.example.invented-writer", "Invented Writer", NSScreen.main)
+            // A copy notice for an unknown app would take precedence over the login offer.
+            panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
             panel.summon()
             defer { panel.dismiss() }
             try await eventually {

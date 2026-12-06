@@ -88,7 +88,7 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | Keep a named writing project and its own citation format. | Open | Open | Open |
 | Connect a project bibliography, check that a key is present and copy a missing entry. | Open | Open | Open |
 | Review, edit, copy or export the references cited since opening as a styled bibliography. | Open | Open | Open |
-| Answer a Cite as You Write request from a configured editor with the citation you choose. | Open | Open | Open |
+| Answer a Cite as You Write request from a configured editor with the citation you choose. | [Kept](../native/macos/Sources/IbisNative/App/EditorRequests.swift) | Open. The native picker uses the editor wait and delivery contract. A Windows run is pending. | Open. The native picker uses the editor wait and delivery contract. A GTK run is pending. |
 
 ## Adjust and maintain Ibis
 

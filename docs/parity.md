@@ -49,21 +49,23 @@ refused. It is off by default. See [editor setup](compatibility.md#editors-cite-
 
 | Request | Behaviour |
 | --- | --- |
-| `probe` | `ready` with a library, otherwise `No`; does not open the picker. |
+| `probe` | `ready` when an Ibis library is selected, otherwise `No`. The picker stays closed. |
 | Citation request | Opens the picker in the requested output; returns the chosen citation. Hiding/cancelling or a disconnected editor ends the request. |
 | `biblatex` | `command`: `autocite` (default), `parencite`, `textcite`, `cite`. |
 | `natbib`, `latex`, `cite`, `citep`, `citet` | Natbib/LaTeX command handling. |
 | `pandoc` | `brackets` controls brackets where fields do not require them. |
 | `typst`, `mmd`, `asciidoctor-bibtex`, `jupyter`, `scannable-cite` | Corresponding engine syntax; AsciiDoc locators are pages only; scan markers require Zotero items. |
-| `formatted-citation`, `formatted-bibliography` | Uses the style chosen in Ibis Settings. |
+| `formatted-citation`, `formatted-bibliography` | Uses the style chosen in Ibis Settings or a supported style named by `csl`. |
 | `json` | CAYW pick shape without Zotero item IDs. |
 | `clipboard` | Also copies the result. |
 
-Picks carry locator, prefix, suffix and author suppression. Unknown or
-unsupported options, including `selected`, `translate`, `eta` and label
-overrides, are refused. `minimize`, `select`, `texstudio` and `application`
-are accepted without effect.
+The picker offers locators, prefixes and suffixes. The request fixes the
+format and form. Ibis searches its configured library and refuses
+`document` and `bibliography` paths. Unknown or unsupported options,
+including `selected`, `translate`, `eta` and label overrides, are refused.
+`minimize`, `select`, `texstudio` and `application` are accepted without effect.
 
-`cayw.rs` checks request parsing and syntax; `editor_endpoint.rs` checks picker
-ownership, cancellation and formatted output; `cayw_clients.rs` replays recorded
-client requests. Interactive editor coverage remains narrower than the protocol.
+`cayw.rs` checks request parsing and syntax, and `cayw_clients.rs` replays
+recorded client requests. The daemon tests drive the loopback listener and
+picker turns for delivery, cancellation and an occupied port. Interactive
+editor coverage remains narrower than the protocol.

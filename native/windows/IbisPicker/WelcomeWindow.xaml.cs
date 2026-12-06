@@ -25,7 +25,7 @@ public sealed partial class WelcomeWindow : Window
         InitializeComponent();
         Title = SettingsDeclaration.Text(Words.Title);
         SystemBackdrop = new MicaBackdrop();
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Ibis.ico"));
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.IsMaximizable = false;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openPicker);

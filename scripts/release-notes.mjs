@@ -71,7 +71,7 @@ ${rows.join("\n")}
 
 **AI assistants:** [ibis-mcp-macOS.mcpb](${base}/ibis-mcp-macOS.mcpb) installs Ibis in Claude Desktop with a double-click. For every other assistant, see [set up your assistant](https://ibiscite.org/setup).
 
-On Windows and Linux, use [Ibis 0.3.13](https://github.com/${repo}/releases/tag/v0.3.13) until native Nightlies are available.
+For Windows and Linux, see the native packages in [Ibis Nightly](https://github.com/${repo}/releases/tag/nightly) or the numbered preview [Ibis 0.3.13](https://github.com/${repo}/releases/tag/v0.3.13).
 
 If macOS says it cannot check the app, open System Settings → Privacy & Security and choose Open Anyway.
 ${upgrade}

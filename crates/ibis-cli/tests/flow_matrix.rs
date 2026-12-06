@@ -112,7 +112,7 @@ impl Picker {
         let preview = &state(reply)["preview"];
         let delivered = self.call(
             "picker/deliver",
-            json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":false,
+            json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"copy"},
                 "delivery":"0123456789abcdef0123456789abcdef"}),
         );
         if delivered["result"].is_object() {

@@ -9,8 +9,12 @@ The logo, app icon and other brand files for Ibis. Use the files in [`exports/`]
 | The logo on a web page or README | `exports/ibis-logo.svg` (light backgrounds), `exports/ibis-logo-on-dark.svg` (dark) |
 | The logo where SVG is not accepted (slides, documents) | `exports/png/ibis-logo-800.png`, `exports/png/ibis-logo-on-dark-800.png` |
 | The bird alone | `exports/ibis-mark.svg`, `exports/ibis-mark-on-dark.svg` |
+| Welcome in a native app | `exports/png/ibis-mark-512.png` on light, `exports/png/ibis-mark-on-dark-512.png` on dark |
+| About in a native app | The tiled app icon, from the app bundle on macOS or `exports/png/ibis-app-icon-512.png` |
 | Mac app icon | `native/macos/icon.icns`, generated from the brand master |
-| Linux app icon | `exports/png/ibis-app-icon-512.png`, the same plated bird; the tray uses `native/linux/ibis-mark-symbolic.svg` |
+| Windows app and window icons | The generated MSIX assets in `native/windows/package/msix/Assets`; its `Ibis.ico` (16 to 256 px) is the exe and window title bar icon |
+| Linux app and window icons | `exports/png/ibis-app-icon-512.png`, registered and installed under the GTK application ID |
+| macOS menu bar, Windows notification area, GTK status item | `exports/png/ibis-menu-bar.png` as a macOS template, `exports/ibis-tray-light.ico` or `exports/ibis-tray-dark.ico` on Windows, the Linux symbolic icon for GTK tray hosts that can tint it |
 | One colour (print, stickers, monochrome) | `exports/ibis-mark-flat.svg`, `-black.svg`, `-white.svg` |
 | A profile picture (GitHub, social sites) | `exports/png/ibis-avatar-512.png` |
 | GitHub's link preview | `exports/png/github-social-preview.png`: repository Settings, General, Social preview, Edit, Upload |
@@ -25,6 +29,7 @@ The logo, app icon and other brand files for Ibis. Use the files in [`exports/`]
 | A YouTube thumbnail | Edit `words.thumbnail` in `settings.json`, rebuild, then use `exports/png/video-thumbnail-template.png` |
 | The quote mark from the app's citation shelf | `exports/ibis-quote-beak.svg` |
 | The WinUI search mark | `exports/png/ibis-picker-mark-64.png`, tinted by the native control for each Windows theme |
+| The macOS or GTK search mark | `exports/macos-picker/pickerMark*.pdf` or `exports/png/ibis-picker-mark-{light,dark}-64.png`, in the theme's flat Scarlet |
 
 ## Rules
 

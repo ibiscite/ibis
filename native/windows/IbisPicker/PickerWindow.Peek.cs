@@ -17,6 +17,9 @@ public sealed partial class PickerWindow
     // never takes the keyboard, so typing goes on.
     private readonly Popup peekPopup = new() { ShouldConstrainToRootBounds = false };
     private ItemRef? peekItem;
+    private PickerPeekRequest? peekRequest;
+    private bool previewPanel;
+    private bool? peekOverride;
 
     private void TogglePeek()
     {
@@ -25,13 +28,20 @@ public sealed partial class PickerWindow
         ItemRef? reference = palette is null ? state.Highlight : state.Citation.LastOrDefault()?.Row.Id;
         if (reference is null)
             return;
-        peekItem = peekItem == reference ? null : reference;
+        peekOverride = !(peekOverride ?? previewPanel);
         UpdatePeek();
     }
 
     private void ClosePeek()
     {
+        peekOverride = false;
+        HidePeek();
+    }
+
+    private void HidePeek()
+    {
         peekItem = null;
+        peekRequest = null;
         peekPopup.IsOpen = false;
         peekPopup.Child = null;
     }
@@ -39,23 +49,52 @@ public sealed partial class PickerWindow
     /// <summary>Peek follows the highlight, as Quick Look follows the selection.</summary>
     private void UpdatePeek()
     {
-        if (peekItem is null || shownState is not { } state || !AppWindow.IsVisible)
+        if (!(peekOverride ?? previewPanel) || Practicing || shownState is not { } state || !AppWindow.IsVisible)
         {
-            ClosePeek();
+            HidePeek();
             return;
         }
-        if (palette is null && state.Highlight is { } highlight && highlight != peekItem &&
-            resultGroups.SelectMany(group => group).Any(result => result.Row.Id == highlight))
-            peekItem = highlight;
+        peekItem = palette is null ? state.Highlight : state.Citation.LastOrDefault()?.Row.Id;
         var row = resultGroups.SelectMany(group => group).Select(result => result.Row).FirstOrDefault(row => row.Id == peekItem)
             ?? state.Citation.Select(entry => entry.Row).FirstOrDefault(row => row.Id == peekItem);
         if (row is null)
         {
-            ClosePeek();
+            HidePeek();
             return;
         }
 
-        var panel = PeekPanel(row);
+        var request = new PickerPeekRequest(row.Id, state.Revision);
+        if (request == peekRequest)
+            return;
+        peekRequest = request;
+        ShowPeek(row, null);
+        long source = libraryRevision;
+        long input = inputRevision;
+        bool Current() => ReferenceEquals(peekRequest, request) && IsCurrent(source, input) && AppWindow.IsVisible;
+        void Poll() => Enqueue(async engine =>
+        {
+            if (!Current())
+                return;
+            var rendered = await engine.PeekAsync(request, closing.Token);
+            if (!Current())
+                return;
+            if (rendered.Pending)
+                _ = PollAfterDelay();
+            else
+                ShowPeek(row, rendered);
+        });
+        async Task PollAfterDelay()
+        {
+            await Task.Delay(35);
+            if (Current())
+                Poll();
+        }
+        Poll();
+    }
+
+    private void ShowPeek(PickerRow row, PickerPeek? rendered)
+    {
+        var panel = PeekPanel(row, rendered);
         panel.RequestedTheme = Layout.ActualTheme;
         peekPopup.XamlRoot = Layout.XamlRoot;
         peekPopup.Child = panel;
@@ -80,47 +119,96 @@ public sealed partial class PickerWindow
         peekPopup.VerticalOffset = Math.Min(0, below - height);
     }
 
-    // Theme brushes are bound in markup, so the panel follows the picker's own light or dark choice: a brush read
-    // from the application's resources keeps the system's theme, which left white text on a light panel in dark mode.
-    // The panel sits in its own popup window, where in-app acrylic has nothing to blur, so it is solid like a menu.
+    private const double SecondaryOpacity = 0.72;
+
     private const string PeekMarkup = """
         <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                 Padding="16" CornerRadius="8" BorderThickness="1"
                 BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
-                Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}">
-            <StackPanel Spacing="6">
-                <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="WrapWholeWords"
-                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                <TextBlock TextWrapping="WrapWholeWords" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                <TextBlock TextWrapping="WrapWholeWords" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock FontFamily="Cascadia Mono, Consolas" IsTextSelectionEnabled="True" Margin="0,2,0,0"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-        </Border>
+                Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}" />
         """;
 
-    private static Border PeekPanel(PickerRow row)
+    private static Border PeekPanel(PickerRow row, PickerPeek? rendered)
     {
+        var stack = new StackPanel { Spacing = 6 };
+        if (rendered?.Entry is null)
+            AddPeekMetadata(stack, row);
+        if (rendered is not null)
+        {
+            AddText(rendered.Heading, "CaptionTextBlockStyle");
+            foreach (var part in new[] { rendered.Citation, rendered.Entry })
+            {
+                if (part is not null)
+                {
+                    AddText(part.Label, "CaptionTextBlockStyle");
+                    AddText(part.Text, "BodyTextBlockStyle").IsTextSelectionEnabled = true;
+                }
+            }
+            if (rendered.Note is { } note)
+                AddText(note, "CaptionTextBlockStyle");
+        }
+
+        // Brushes bound in markup follow the panel's RequestedTheme (the picker's own light or dark); one read from
+        // the application's resources keeps the system's theme and left white text on a light panel in dark mode.
+        // The panel sits in its own popup window, where in-app acrylic has nothing to blur, so it is solid like a menu.
         var panel = (Border)Microsoft.UI.Xaml.Markup.XamlReader.Load(PeekMarkup);
         panel.Width = PeekWidth;
-        var lines = ((StackPanel)panel.Child).Children.Cast<TextBlock>().ToArray();
-        void Show(TextBlock line, string? text)
-        {
-            line.Text = text ?? "";
-            line.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
-        }
-        Show(lines[0], row.KindLabel);
-        Show(lines[1], row.Title);
-        Show(lines[2], row.Authors.Length > 0 ? string.Join(", ", row.Authors) : null);
-        if (row.Journal is { } journal)
-            lines[3].Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = journal, FontStyle = FontStyle.Italic });
-        if (row.Year is { } year)
-            lines[3].Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = row.Journal is null ? year : "  " + year });
-        lines[3].Visibility = row.Journal is null && row.Year is null ? Visibility.Collapsed : Visibility.Visible;
-        Show(lines[4], row.CitationKey);
+        panel.Child = new ScrollViewer { Content = stack, MaxHeight = 360 };
         AutomationProperties.SetName(panel, row.Title);
         AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         return panel;
+
+        TextBlock AddText(string text, string style)
+        {
+            var label = new TextBlock
+            {
+                Text = text,
+                Style = (Style)Application.Current.Resources[style],
+                TextWrapping = TextWrapping.WrapWholeWords,
+            };
+            stack.Children.Add(label);
+            return label;
+        }
+    }
+
+    private static void AddPeekMetadata(StackPanel stack, PickerRow row)
+    {
+        stack.Children.Add(new TextBlock
+        {
+            Text = row.KindLabel,
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            Opacity = SecondaryOpacity,
+        });
+        stack.Children.Add(new TextBlock
+        {
+            Text = row.Title,
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+            TextWrapping = TextWrapping.WrapWholeWords,
+        });
+        if (row.Authors.Length > 0)
+            stack.Children.Add(new TextBlock { Text = string.Join(", ", row.Authors), TextWrapping = TextWrapping.WrapWholeWords });
+        if (row.Journal is not null || row.Year is not null)
+        {
+            var source = new TextBlock
+            {
+                TextWrapping = TextWrapping.WrapWholeWords,
+                Opacity = SecondaryOpacity,
+            };
+            if (row.Journal is { } journal)
+                source.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = journal, FontStyle = FontStyle.Italic });
+            if (row.Year is { } year)
+                source.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = row.Journal is null ? year : "  " + year });
+            stack.Children.Add(source);
+        }
+        if (row.CitationKey is { } key)
+            stack.Children.Add(new TextBlock
+            {
+                Text = key,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                IsTextSelectionEnabled = true,
+                Opacity = SecondaryOpacity,
+                Margin = new Thickness(0, 2, 0, 0),
+            });
+
     }
 }

@@ -120,7 +120,7 @@ private struct SettingsPaneView: View {
         group.rows.filter {
             // The settings file opens for repair even when Ibis cannot read it.
             model.capabilities.supports($0)
-                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile)].contains($0.binding))
+                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile), .aiApps].contains($0.binding))
         }
     }
 
@@ -205,7 +205,8 @@ struct SettingsRowView: View {
     @ObservedObject var libraries: LibrarySources
     @ObservedObject var word = WordPane.shared
     let fixLibrary: (PickerFix) -> Void
-    @Environment(\.openPicker) private var openPicker
+    var welcomeAction: ((SettingsAction) -> Void)?
+    @State private var confirmingReset = false
 
     private var title: String { SettingsDeclaration.text(row.label) }
     private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
@@ -259,6 +260,19 @@ struct SettingsRowView: View {
             if case let .pickerKey(command) = row.binding { keyRecorder(command) } else { shortcutRecorder }
         case .library:
             library
+        case .editorEndpoint:
+            if let endpoint = model.saved?.editorEndpoint {
+                Toggle(isOn: Binding(get: { model.saved?.editorEndpoint.on == true }, set: model.setEditorEndpoint)) {
+                    label
+                }
+                .toggleStyle(.switch)
+                EditorEndpointDetail(endpoint: endpoint)
+            }
+        case .aiApps:
+            SettingsAiPane(title: title, helpLine: helpLine, model: model.aiApps)
+        case let .appDeliveries(copyOnly, empty, forget, paste):
+            SettingsAppDeliveries(model: model, title: title, helpLine: helpLine, copyOnly: copyOnly,
+                                  empty: empty, forget: forget, paste: paste)
         case let .status(states):
             if let state = statusState(states) {
                 status(state).onAppear { if row.binding == .native(key: .wordPane) { word.refresh() } }
@@ -266,12 +280,24 @@ struct SettingsRowView: View {
         case let .action(button):
             if case let .action(key) = row.binding {
                 LabeledContent {
-                    Button(SettingsDeclaration.text(button)) { perform(key) }
+                    if key == .showShortcutCard {
+                        Button(SettingsDeclaration.text(button)) { perform(key) }
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                    } else {
+                        Button(SettingsDeclaration.text(button)) { perform(key) }
+                    }
                 } label: {
                     Text(title).foregroundStyle(NativeInk.labelText)
                     // The file's row says which settings Ibis leaves alone, or why it cannot read it.
                     let line = key == .openSettingsFile ? model.file?.note ?? helpLine : helpLine
                     if !line.isEmpty { Text(line).foregroundStyle(NativeInk.quietText) }
+                }
+                .alert(PickerWords.text(.resetConfirm), isPresented: $confirmingReset) {
+                    Button(PickerWords.text(.cancel), role: .cancel) {}
+                    Button(PickerWords.text(.resetConfirmButton), role: .destructive) { model.resetAll() }
+                } message: {
+                    Text(PickerWords.text(.resetConfirmLine))
                 }
             }
         case .text:
@@ -292,7 +318,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .pickerKey:
+        case .native, .action, .pickerKey, .aiApps, .appDeliveries:
             nil
         }
     }
@@ -364,6 +390,13 @@ struct SettingsRowView: View {
                 SettingsLibrarySources(libraries: libraries)
                 Button(title) { fixLibrary(fix?.id ?? .chooseLibrary) }.fixedSize()
             }
+            if let message = libraries.replacementMessage {
+                Text(verbatim: message)
+                    .font(.callout)
+                    .foregroundStyle(NativeInk.quietText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+            }
             if libraries.isReplacing { ProgressView().controlSize(.small) }
         }
     }
@@ -388,9 +421,10 @@ struct SettingsRowView: View {
         case .allowPaste: model.openPasteAccess()
         case .chooseLibrary: fixLibrary(.chooseLibrary)
         case .openSettingsFile: model.openSettingsFile()
-        case .resetSettings: model.resetAll()
+        case .resetSettings: confirmingReset = true
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
-        case .openPicker: openPicker()
+        case .openPicker, .showShortcutCard: welcomeAction?(action)
+        case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
         case .setUpWord: word.setUp()
         case .removeWord: word.remove()
         }

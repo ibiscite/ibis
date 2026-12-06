@@ -4,6 +4,18 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid x:Name="Layout" Loaded="SizeOnOpen" PreviewKeyDown="WelcomeKeyDown"
           TabFocusNavigation="Cycle" Background="{ThemeResource SettingsBackgroundBrush}">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Default">
+                        <BitmapImage x:Key="WelcomeMark" UriSource="ms-appx:///Assets/WelcomeMark.png" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="Dark">
+                        <BitmapImage x:Key="WelcomeMark" UriSource="ms-appx:///Assets/WelcomeMarkDark.png" />
+                    </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+            </ResourceDictionary>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -11,9 +23,8 @@
         <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Padding="32,30,32,16" Spacing="16" MaxWidth="640">
                 <StackPanel Spacing="8">
-                    <BitmapIcon UriSource="ms-appx:///Assets/PickerMark.png" Height="50" Width="50" Margin="0,0,0,4"
-                                ShowAsMonochrome="True" Foreground="{ThemeResource PickerMarkBrush}"
-                                AutomationProperties.AccessibilityView="Raw" />
+                    <Image Source="{ThemeResource WelcomeMark}" Height="50" Width="50" Margin="0,0,0,4"
+                           AutomationProperties.AccessibilityView="Raw" />
                     <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
                                AutomationProperties.HeadingLevel="Level1"
                                TextWrapping="Wrap" TextAlignment="Center" />

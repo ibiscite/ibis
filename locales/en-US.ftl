@@ -130,7 +130,7 @@ reason-no-attachment-text = Ibis cannot read this attachment’s text: Zotero ha
     .cli = Run ibis outline on its reference to see which; in Zotero, Reindex Item adds the text.
     .agent = Tell the user; they can add the text in Zotero with Reindex Item. Do not guess what it says.
 reason-no-pdf-text = This PDF has no text to search; it may be a scan that needs OCR.
-reason-attachment-outside-library = This attachment file is outside the library’s folder. You can allow it in Settings › AI Apps › Attachment text.
+reason-attachment-outside-library = This attachment file is outside the library’s folder. You can allow outside files in the Ibis settings file with attachment_text_outside_library.
 reason-no-such-pages = This attachment has no text for those pages, or where its pages begin is not known.
     .cli = Run ibis outline on its reference to see which pages have text, or read without --pages.
     .agent = Use the pages outline gives, or read with offset instead when its pages are not known.
@@ -594,6 +594,9 @@ settings-row-year-line = Each result shows its date at the end of its row.
 settings-row-venue = Show journal or site
 settings-row-venue-line = Each result names where it appeared, such as its journal or website.
 settings-row-details-words = row details byline authors year date journal venue website site show hide
+settings-preview-panel = Open Peek alongside the picker
+settings-preview-panel-line = Shows the highlighted reference’s citation and bibliography entry as you search.
+settings-preview-panel-words = preview panel citation bibliography peek quick look
 settings-file = Settings file
 settings-file-line = Every setting lives in one text file you can edit.
 settings-file-open = Open Settings File
@@ -603,6 +606,9 @@ settings-file-words = settings file json text edit editor config configuration a
 settings-reset-all = Reset all settings
 settings-reset-all-line = Puts every setting back as Ibis came, apart from your library.
 settings-reset-all-button = Reset All Settings
+settings-reset-all-confirm = Reset all settings?
+settings-reset-all-confirm-line = Your preferences will return to their defaults. You can undo the reset for eight seconds.
+settings-reset-all-confirm-button = Reset
 settings-reset-all-done = All settings reset.
 settings-reset-all-words = reset defaults restore clear start over
 settings-density-words = rows spacing compact comfortable list size
@@ -826,6 +832,13 @@ settings-windows-startup-enabled-by-policy = Windows policy keeps Ibis on at sig
 settings-windows-startup-read-failed = Ibis could not read the Windows startup setting.
 settings-windows-startup-change-failed = Windows did not change whether Ibis starts when you sign in.
 settings-paste-words = paste copy clipboard Enter
+settings-app-delivery = App delivery
+settings-app-delivery-line = Choose what Enter does in each app.
+settings-app-delivery-help = Choose what Enter does in each app. Forget removes the app’s saved choice.
+settings-app-delivery-copy-only = Copy Only
+settings-app-delivery-forget = Forget
+settings-app-delivery-empty = Apps appear here after you deliver a citation.
+settings-app-delivery-unknown = Unknown app
 settings-appearance-words = dark mode light theme system
 look-appearance = Appearance
 look-appearance-description = Follow the system, or choose Light or Dark for Ibis.
@@ -867,14 +880,16 @@ citations-recent = Recent citations
 citations-recent-description = Shows what you cited recently in each app. Turning this off forgets them.
 citations-recent-words = history recents cited here forget privacy
 citations-editor = Cite from your editor
+citations-editor-line = Lets a configured editor open Ibis and receive the citation you choose.
 citations-editor-description = Lets an editor on this computer open the picker and receive the citation you choose, through Better BibTeX’s Cite as You Write. Web pages can’t use it, and nothing leaves this computer.
 citations-editor-words = cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor
 citations-editor-address = Address for your editor
 citations-editor-address-description = Paste this into the editor’s Cite as You Write URL setting. Anyone with it can open the picker on this computer; switching off and on makes a new one.
 citations-editor-copy = Copy Address
 citations-editor-copied = Copied
-citations-editor-port-in-use = Another program is using the endpoint’s port, so it is off.
+citations-editor-port-in-use = Ibis couldn’t open the editor port, so the switch is off.
 citations-editor-bad-setting = The saved endpoint can’t be used. Switch it off and on to make a new address.
+citations-editor-unavailable = The editor address is unavailable. Try opening Ibis again.
 citations-editor-not-saved = The endpoint could not be changed. Try again.
 
 settings-shortcut-restored = Default shortcut restored
@@ -1167,15 +1182,27 @@ onboarding-shortcut-line =
         [linux] Press the shortcut wherever you write. Your system’s settings can change it.
        *[other] Press the shortcut wherever you write. Choose another if an app already uses it.
     }
-onboarding-try-title = Try it
+onboarding-try-title =
+    { $platform ->
+        [macos] Try where you write
+       *[other] Try it
+    }
 onboarding-try-shortcut = Press { $value } in any app.
 onboarding-try-line =
     { $platform ->
-        [macos] Type a few words of a title or an author, then press Return.
+        [macos] Switch to the app you write in. A floating card shows you which keys open Ibis there.
        *[other] Type a few words of a title or an author, then press Enter.
     }
 onboarding-try-label = Search your library
 onboarding-try-help = Opens the picker so you can try a search.
+onboarding-show-keys = Show the Keys
+onboarding-show-keys-label = Try the shortcut
+onboarding-show-keys-line = The card stays in view as you switch apps.
+onboarding-card-title = Press { $value } to open Ibis
+onboarding-card-line = This card closes when Ibis opens.
+onboarding-card-taken = Another app is using { $value }.
+onboarding-card-change = Change Shortcut
+onboarding-card-close = Close
 setup-own-library = Use Your Own Library
 setup-own-library-help = Choose Zotero or a library file instead of samples
 setup-empty-line = Add references to it, or choose another library.
@@ -1680,34 +1707,65 @@ row-item-type =
         [webpage] Web page
        *[other] {""}
     }
-copied-notice-pasted-into = Pasted into { $app }
-copied-notice-pasted = Pasted
-# Every "copied, not pasted" sentence says why and ends with its fix, written
-# with ⌘V; other systems show Ctrl+V.
-copied-notice-reason =
+picker-paste-refusal =
     { $reason ->
-        [paste-off] Copied. Pasting is off in Settings. Press ⌘V to paste.
-        [unsupported-system] Copied. Ibis can’t paste on this system yet. Press ⌘V to paste.
-        [no-target] Copied. There was no app to paste into. Press ⌘V to paste.
-        [unknown-app] Copied. Automatic paste is not approved for this app. Press ⌘V to paste.
-        [copy-only] Copied. Copy Only is set for this app. Press ⌘V to paste.
-        [nonstandard-shortcut] Copied. This app’s paste key does something else. Use its own paste command.
-        [target-changed] Copied. The target app or window changed. Press ⌘V to paste.
-        [clipboard-changed] Copied. The clipboard changed since. Copy the citation again.
-        [paste-expired] Copied. The paste expired. Press ⌘V to paste.
-        [no-permission] Copied. Ibis needs your OK to paste. Press ⌘V to paste.
-        [accessibility-required] Copied. Ibis needs Accessibility access to paste safely. Press ⌘V to paste.
-        [terminal] Copied. Not pasted into a terminal. Press ⌘V to paste.
-        [remote-desktop] Copied. Not pasted into a remote desktop. Press ⌘V to paste.
-        [virtual-machine] Copied. Not pasted into a virtual machine. Press ⌘V to paste.
-        [secure-field] Copied. This field hides what you type. Press ⌘V to paste.
-        [secure-input] Copied. Secure typing is on, possibly in another app. Press ⌘V to paste.
-        [elevated-app] Copied. This app runs as administrator; press Ctrl+V there.
-        [key-release-failed] Copied. Ibis couldn’t release the keys it pressed. Press and release Ctrl and V to paste.
-        [selection-not-shown] Copied. Ibis replaces only text it showed you. Press ⌘V to replace it.
-        [citation-not-selected] Copied. Ibis replaces a citation only when it is selected. Select it, then press ⌘V.
-       *[paste-unavailable] Copied. Ibis couldn’t confirm where the text would go. Press ⌘V to paste.
+        [paste-off] Pasting is off in Settings.
+        [unsupported-system] Automatic paste is unavailable here.
+        [no-target] There’s no app to paste into.
+        [unknown-app] Allow automatic paste for this app in Settings.
+        [copy-only] Copy Only is set for this app.
+        [nonstandard-shortcut] Use this app’s own paste command.
+        [target-changed] The target app or window changed.
+        [clipboard-changed] The clipboard changed. Copy the citation again.
+        [paste-expired] The paste expired.
+        [no-permission] Ibis needs your OK to paste.
+        [accessibility-required] Ibis needs Accessibility access to paste safely.
+        [terminal] Ibis leaves pasting into a terminal to you.
+        [remote-desktop] Ibis leaves pasting into a remote desktop to you.
+        [virtual-machine] Ibis leaves pasting into a virtual machine to you.
+        [secure-field] This field hides what you type.
+        [secure-input] Secure Keyboard Entry is on.
+        [elevated-app] { $named ->
+            [yes] { $app } runs as administrator.
+           *[no] The app runs as administrator.
+        }
+        [selection-not-shown] Ibis replaces only text it showed you.
+        [citation-not-selected] Ibis replaces a citation only when it is selected.
+        [prior-paste] A paste may already have been sent.
+       *[paste-unavailable] Ibis couldn’t confirm where the text would go.
     }
+picker-delivery-copied =
+    { $reason ->
+        [explicit-copy] Copied. Press { $key } to paste.
+        [clipboard-changed] { picker-paste-refusal }
+        [nonstandard-shortcut] Copied. { picker-paste-refusal }
+        [terminal] Copied. Use the terminal’s paste command.
+        [citation-not-selected] Copied. Select the old citation, then press { $key }.
+        [elevated-app] { $named ->
+            [yes] Copied. { $app } runs as administrator. Press { $key } there.
+           *[no] Copied. The app runs as administrator. Press { $key } to paste.
+        }
+        [prior-paste] Copied. { picker-paste-refusal } { picker-delivery-check }
+       *[refused] Copied. { picker-paste-refusal } Press { $key } to paste.
+    }
+picker-delivery-paste-sent =
+    { $named ->
+        [yes] Paste sent to { $app }.
+       *[no] Paste sent.
+    }
+picker-delivery-check =
+    { $named ->
+        [yes] Check { $app } and press { $key } there only if the citation is missing.
+       *[no] Check your document and press { $key } only if the citation is missing.
+    }
+picker-delivery-uncertain =
+    { $reason ->
+        [ctrl-held] Ibis sent paste. Press and release Ctrl before typing.
+        [v-held] Ibis sent paste. Press and release V, then delete the v it types.
+        [ctrl-and-v-held] Ibis sent paste. Press and release Ctrl, then V, and delete the v it types.
+       *[partial-input] Ibis couldn’t finish sending paste. { picker-delivery-check }
+    }
+picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
 update-title = Updating Ibis
 app-newer-installed = A newer Ibis is installed. Quit and reopen to use it.
 update-downloading = Downloading
@@ -2338,7 +2396,7 @@ settings-ai-apps = AI Apps
 ai-apps-group = Apps on this computer
 ai-apps-command-line = Command line
 ai-apps-description = Connect Ibis to the AI apps on this computer.
-ai-apps-words = agents MCP Claude Codex Cursor VS Code Gemini Windsurf LM Studio ChatGPT AI apps
+ai-apps-words = agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup
 proposals-title = Proposed changes
 proposals-description = Review and apply library changes proposed by AI apps.
 proposals-words = proposals changes add reference
@@ -2358,17 +2416,35 @@ app-failure-reject-proposal = { proposals-failed }
 app-failure-reject-app-proposals = { proposals-failed }
 command-words = command line terminal shell PATH agents MCP
 ai-apps-checking = Checking AI apps…
+ai-apps-empty = No supported AI apps found on this computer.
+ai-apps-refresh = Refresh
 ai-apps-not-connected = Not connected
 ai-apps-connected = Connected. Start a new session in the app to use Ibis.
 ai-apps-stale = The ibis command has moved or is missing.
-ai-apps-different = This app has a different Ibis connection. Review the change below.
+ai-apps-different = This app has a different Ibis connection. Review the replacement below. Ibis saves a backup when you replace it.
 ai-apps-plugin = Connected through the Ibis plugin.
 ai-apps-connect = Connect
-ai-apps-disconnect = Disconnect
+ai-apps-disconnect = Remove Connection
 ai-apps-repair = Repair
-ai-apps-replace = Replace…
-ai-apps-command-needed = The ibis command is missing. Install it in Command line above so this app can start Ibis.
+ai-apps-replace = Replace Connection
+ai-apps-command-needed = Install Ibis in a permanent location and reopen it to connect this app.
+ai-apps-claude-connected = Connected. Ibis couldn’t find the Claude Code executable to remove this connection.
+ai-apps-claude-command-missing = Ibis couldn’t find the Claude Code executable. Install Claude Code and refresh to manage this connection.
+ai-apps-claude-replace = Claude Code has a different Ibis connection. Review the replacement below.
+ai-apps-changed = The app’s settings changed. Review the updated connection and try again.
+ai-apps-action-unavailable = This action is no longer available for the connection.
+ai-apps-connected-outcome = Ibis is connected to { $app }.
+ai-apps-removed-outcome = Removed the Ibis connection from { $app }.
+ai-apps-copy = Copy Manual Setup
+ai-apps-manual-setup = Manual setup
+ai-apps-setup-description = Paste the Ibis server entry into another MCP app’s settings.
+ai-apps-setup-unavailable = Install Ibis in a permanent location and reopen it to copy setup.
+ai-apps-copied = Setup copied.
+ai-apps-copy-failed = Couldn’t copy setup. Try again.
+ai-apps-read-failed = Couldn’t check AI app connections. Refresh to try again.
+ai-apps-change-failed = Couldn’t confirm the connection change.
 ai-apps-failed = Could not change the AI app connection. Check the app’s settings and folder permissions, then try again.
+ai-apps-failed-detail = Could not change the AI app connection. { $detail }
 ai-apps-kept = Other servers and settings are kept. A backup is kept beside each changed file, the same as ibis agents in a terminal.
 app-failure-agent-apps = { ai-apps-failed }
 app-failure-connect-agent-app = { ai-apps-failed }
@@ -2451,26 +2527,6 @@ picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-text-reset = Default Text Size
 picker-native-density = Row density
-picker-native-copied =
-    { $platform ->
-        [windows] Copied. Press Ctrl+V to paste.
-       *[other] Copied. Press ⌘V to paste.
-    }
-picker-native-paste-off = Pasting is off in Settings.
-picker-native-paste-no-target = There’s no app to paste into.
-picker-native-paste-copy-only = Automatic paste is unavailable in this app.
-picker-native-paste-target-changed = The target app or window changed.
-picker-native-paste-secure-field = This field hides what you type.
-picker-native-paste-secure-input = Secure Keyboard Entry is on.
-picker-native-paste-unavailable = Ibis couldn’t confirm where the text would go.
-# Windows only: the system drops keys sent to an app running as administrator.
-picker-native-copied-elevated-app = Copied. { $app } runs as administrator; press Ctrl+V there.
-# Windows: the paste reached the app, but a key Ibis pressed stayed down.
-# Each names the keys still down and never asks for a second paste.
-picker-native-paste-ctrl-held = Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.
-picker-native-paste-v-held = Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.
-picker-native-paste-ctrl-and-v-held = Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.
-picker-native-paste-no-permission = Ibis needs your OK to paste.
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = Search from Screen
 picker-native-snip-no-text = No text found in that area.
@@ -2481,15 +2537,8 @@ picker-allow-screen-recording = Open Screen Recording Settings
 picker-use-copied-screenshot = Use Copied Screenshot
 picker-native-copied-screenshot = From your copied screenshot.
 picker-native-reading-screen-text = Reading…
-picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
 picker-allow-paste = Turn On Pasting…
-picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.
 picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
-picker-native-copied-with-reason =
-    { $platform ->
-        [windows] Copied. { $reason } Press Ctrl+V to paste.
-       *[other] Copied. { $reason } Press ⌘V to paste.
-    }
 picker-native-access-title = Allow { $app } to paste
 picker-native-access-why = { $app } needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.
 picker-native-access-turn-on = Turn on { $app } in the list
@@ -2504,7 +2553,6 @@ picker-native-read-more =
         [one] then 1 more reference
        *[other] then { $count } more references
     }
-picker-native-copy-failed = The clipboard changed or could not be written.
 picker-native-engine-disconnected = The Ibis engine stopped. Try again.
 picker-native-engine-invalid = The Ibis engine sent an invalid response.
 picker-native-engine-peer = Ibis could not verify its local engine.
@@ -2520,6 +2568,30 @@ picker-native-copy-citation = Copy Citation
 picker-native-copy-references = Copy References
 picker-native-format-preview = Preview
 picker-native-format-preview-unavailable = No preview available
+picker-why-format = Why this format?
+picker-why-documents = documents
+picker-why-keys = citation keys
+picker-why-this-app = this app
+picker-why-in-use = In use
+picker-why-alternative = Another format
+picker-why-yours-label = Your usual format for { $kind }
+picker-why-suggested-label = Suggested format
+picker-why-project = { $project } uses { $format } as its format.
+picker-why-remembered = Ibis remembers { $format } for { $app }.
+picker-why-yours = { $format } is your usual format for { $kind }.
+picker-why-suggestion = Ibis suggests { $format } for { $kind }.
+picker-why-held = You chose { $format } for this citation. { $reason }
+picker-why-use-once = Use Once
+picker-why-make-default = Make Default
+picker-why-make-default-for = Make Default for { $app }
+picker-peek-heading = Rendered in { $format }
+picker-peek-citation = Citation
+picker-peek-entry = Bibliography entry
+picker-peek-choose-format = Choose a citation format to see a preview.
+picker-peek-project = Check the project’s bibliography before previewing this reference.
+picker-peek-no-entry = This format leaves the bibliography to your writing app.
+picker-peek-numbered = The document supplies the in-text citation number.
+picker-peek-unavailable = The preview could not be prepared.
 picker-native-paste-short = Paste
 picker-native-linux-paste-destination = the previous app
 picker-native-no-matches-in = No matches in { $name }

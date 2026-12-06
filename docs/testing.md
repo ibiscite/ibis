@@ -84,10 +84,11 @@ daemon with a parser and a descendant running. The existing Windows Rust CI
 job runs these tests and the named pipe's SID and first-instance tests. Unix
 unit tests exercise directory permissions and peer UID comparisons.
 
-Every native shell turn is captured from a private engine into
+Every native shell turn is captured from an engine into
 `target/shell-replies` on each run (`cargo test -p ibis --locked --test daemon shell_replies`)
-and never committed; the Mac, WinUI and GTK decoder tests read that corpus and
-check behaviour, not bytes. The small hand-written examples in
+and never committed. The editor wait is captured from the daemon through a
+loopback request. The Mac, WinUI and GTK decoder tests read that corpus and
+check behaviour. The small hand-written examples in
 [`fixtures/shell-wire`](../fixtures/shell-wire) are the wire contract for refusals and the held delivery.
 
 The weekly [style workflow](../.github/workflows/styles.yml) renders invented

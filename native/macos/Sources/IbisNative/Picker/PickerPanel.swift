@@ -98,13 +98,35 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     /// Size the picker before placing Peek against it.
     private func followStore() {
+        if let endedEditor, store.editorRequest == endedEditor, !store.isDelivering {
+            self.endedEditor = nil
+            dismiss()
+            return
+        }
         let grid = PickerGrid(s: store.scale)
         fitHeight()
         store.reconcileKeyboardFocus()
         guard shown, !store.isCapturingScreen else { return }
         peek.appearance = appearance
-        peek.show(store.peekRow, beside: frame,
+        peek.show(store.explainingFormat == nil ? store.peekRow : nil, rendered: store.renderedPeek, beside: frame,
                   grid: grid, visibleFrame: visibleFrame)
+    }
+
+    private var endedEditor: UInt64?
+
+    func summonForEditor(_ request: UInt64) -> Bool {
+        guard !store.isDelivering, !choosingLibrary, !store.isCapturingScreen else { return false }
+        endedEditor = nil
+        dismiss()
+        place(on: NSScreen.main)
+        store.presentForEditor(request)
+        show()
+        return true
+    }
+
+    func editorRequestEnded(_ request: UInt64) {
+        guard shown, store.editorRequest == request else { return }
+        if store.isDelivering { endedEditor = request } else { dismiss() }
     }
 
     deinit {
@@ -234,8 +256,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) {
         store.panelKeyChanged(false)
-        // The details popover takes the keyboard; the picker stays open beneath it.
-        if shown, !choosingLibrary, !store.isCapturingScreen, store.editing == nil { dismiss() }
+        // A popover takes the keyboard; the picker stays open beneath it.
+        if shown, !choosingLibrary, !store.isCapturingScreen, store.editing == nil, store.explainingFormat == nil { dismiss() }
     }
 
     /// Opens a native menu at the control that owns it. Footer menus open upward.

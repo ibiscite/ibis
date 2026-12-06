@@ -94,26 +94,51 @@ fn no_refused_app_can_be_approved() -> io::Result<()> {
 }
 
 #[test]
-fn the_file_holds_only_app_ids_and_choices_and_keeps_the_latest_apps() -> io::Result<()> {
+fn a_full_store_keeps_explicit_choices_and_evicts_discovered_apps() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let grants = grants_in(&directory);
-    for n in 0..=MAX_APPS {
+    let observed = mac("org.example.observed");
+    let added = mac("org.example.added");
+    for n in 0..MAX_APPS - 1 {
         grants.set_choice(&mac(&format!("org.example.app{n}")), AppPaste::CopyOnly, None)?;
     }
+    grants.remember(&observed, None, None);
+    grants.set_choice(&added, AppPaste::Paste, identity('a'))?;
     assert_eq!(
         grants.paste_for(&mac("org.example.app0"), None),
-        Ok(None),
-        "the oldest app is dropped"
-    );
-    assert_eq!(
-        grants.paste_for(&mac(&format!("org.example.app{MAX_APPS}")), None),
         Ok(Some(AppPaste::CopyOnly))
     );
-    let file: serde_json::Value = serde_json::from_str(&fs::read_to_string(directory.path().join("apps.json"))?)?;
-    assert_eq!(file["apps"].as_array().map(Vec::len), Some(MAX_APPS));
     assert_eq!(
-        file["apps"][0],
-        serde_json::json!({ "app": { "system": "macos", "id": "org.example.app1" }, "paste": "copy-only" })
+        grants.paste_for(&added, identity('a').as_deref()),
+        Ok(Some(AppPaste::Paste))
+    );
+    let apps = grants.delivery_apps(System::Macos)?;
+    assert_eq!(apps.len(), MAX_APPS);
+    assert!(!apps.iter().any(|row| row.app == observed.id));
+    assert_eq!(
+        grants
+            .set_choice(&observed, AppPaste::CopyOnly, None)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::StorageFull
+    );
+    assert!(!grants.take_plugin_note(&word()));
+    Ok(())
+}
+
+#[test]
+fn delivery_rows_use_the_captured_app_name_or_a_readable_label() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let grants = grants_in(&directory);
+    let captured = mac("org.example.app-173");
+    grants.remember(&captured, None, Some("Invented Writer"));
+    grants.set_choice(&captured, AppPaste::CopyOnly, None)?;
+    let fallback = mac("org.example.example-notes");
+    grants.remember(&fallback, None, Some(&fallback.id));
+    let apps = grants_in(&directory).delivery_apps(System::Macos)?;
+    assert_eq!(
+        apps.iter().map(|app| app.name.as_str()).collect::<Vec<_>>(),
+        ["Example Notes", "Invented Writer"]
     );
     Ok(())
 }
@@ -164,7 +189,13 @@ fn an_unreadable_file_grants_nothing_until_each_app_is_chosen_again() -> io::Res
     fs::write(&path, "not json")?;
     assert_eq!(grants.paste_for(&app, None), Err(CopyReason::PasteUnavailable));
     assert!(!grants.take_plugin_note(&word()));
-    grants.set_choice(&app, AppPaste::Paste, identity('a'))?;
+    grants.remember(&app, identity('a').as_deref(), None);
+    assert_eq!(
+        grants.paste_for(&app, identity('a').as_deref()),
+        Err(CopyReason::PasteUnavailable)
+    );
+    assert_eq!(grants.delivery_apps(System::Macos)?[0].choice, AppPaste::CopyOnly);
+    grants.edit_delivery(&app, Some(AppPaste::Paste))?;
     assert_eq!(
         grants.paste_for(&app, identity('a').as_deref()),
         Ok(Some(AppPaste::Paste))

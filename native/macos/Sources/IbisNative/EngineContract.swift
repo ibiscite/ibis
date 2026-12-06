@@ -23,6 +23,13 @@ enum PickerOpenMethod: ReconnectableRPC {
     typealias Reply = PickerOpenResult
 }
 
+/// Wait on a separate connection for an editor to open or leave the picker.
+enum PickerEditorWaitMethod: ReconnectableRPC {
+    static let name = "picker/editor-wait"
+    typealias Parameters = PickerEditorWaitRequest
+    typealias Reply = PickerEditorWaitResult
+}
+
 /// Open the practice, apart from any library.
 enum PickerPracticeOpenMethod: ReconnectableRPC {
     static let name = "picker/practice-open"
@@ -58,6 +65,20 @@ enum PickerFormatPreviewMethod: ReconnectableRPC {
     typealias Reply = PickerFormatPreviewResult
 }
 
+/// Explain and compare the current format and a useful alternative.
+enum PickerWhyFormatMethod: ReconnectableRPC {
+    static let name = "picker/why-format"
+    typealias Parameters = PickerWhyFormatRequest
+    typealias Reply = PickerWhyFormat
+}
+
+/// Render one visible reference independently of the citation to deliver.
+enum PickerPeekMethod: ReconnectableRPC {
+    static let name = "picker/peek"
+    typealias Parameters = PickerPeekRequest
+    typealias Reply = PickerPeek
+}
+
 /// Remember or forget the format for the captured destination.
 enum PickerChangeFormatMethod: PickerRPC {
     static let name = "picker/change-format"
@@ -79,6 +100,13 @@ enum PickerDeliverMethod: PickerRPC {
     typealias Reply = PickerDeliverResult
 }
 
+/// The receipt for the native effect, in the picker's words.
+enum PickerDeliveryReceiptMethod: ReconnectableRPC {
+    static let name = "picker/delivery-receipt"
+    typealias Parameters = PickerDeliveryReceiptRequest
+    typealias Reply = DeliveryReceipt
+}
+
 /// The settings, or the libraries Ibis can find.
 enum SettingsReadMethod: ReconnectableRPC {
     static let name = "settings/read"
@@ -91,6 +119,20 @@ enum SettingsChangeMethod: PickerRPC {
     static let name = "settings/change"
     typealias Parameters = SettingsChangeRequest
     typealias Reply = SettingsResult
+}
+
+/// Observe local AI app connections and prepare manual setup.
+enum SettingsAiMethod: ReconnectableRPC {
+    static let name = "settings/ai"
+    typealias Parameters = SettingsAiRequest
+    typealias Reply = SettingsAiResult
+}
+
+/// Change one AI app connection against the revision shown.
+enum SettingsAiChangeMethod: PickerRPC {
+    static let name = "settings/ai-change"
+    typealias Parameters = SettingsAiChangeRequest
+    typealias Reply = SettingsAiResult
 }
 
 /// Settings rows matching typed words, ranked the same on every system.
@@ -118,6 +160,20 @@ enum AnsweringEngine: String, Codable, Hashable, Sendable {
     case daemon = "daemon"
     case `private` = "private"
     case inProcess = "in-process"
+}
+
+struct AppDelivery: Codable, Hashable, Sendable {
+    let app: String
+    let canPaste: Bool
+    let choice: AppPaste
+    let name: String
+
+    enum CodingKeys: String, CodingKey {
+        case app = "app"
+        case canPaste = "can_paste"
+        case choice = "choice"
+        case name = "name"
+    }
 }
 
 enum AppPaste: String, Codable, Hashable, Sendable {
@@ -189,6 +245,76 @@ enum CitationForm: String, Codable, Hashable, Sendable {
     case bibliographyOnly = "bibliography-only"
 }
 
+enum CopyReason: String, Codable, Hashable, Sendable {
+    case pasteOff = "paste-off"
+    case unsupportedSystem = "unsupported-system"
+    case noTarget = "no-target"
+    case copyOnly = "copy-only"
+    case targetChanged = "target-changed"
+    case clipboardChanged = "clipboard-changed"
+    case pasteExpired = "paste-expired"
+    case secureField = "secure-field"
+    case elevatedApp = "elevated-app"
+    case terminal = "terminal"
+    case remoteDesktop = "remote-desktop"
+    case virtualMachine = "virtual-machine"
+    case nonstandardShortcut = "nonstandard-shortcut"
+    case noPermission = "no-permission"
+    case unknownApp = "unknown-app"
+    case secureInput = "secure-input"
+    case pasteUnavailable = "paste-unavailable"
+    case accessibilityRequired = "accessibility-required"
+    case selectionNotShown = "selection-not-shown"
+    case citationNotSelected = "citation-not-selected"
+    case priorPaste = "prior-paste"
+}
+
+enum DeliveryAction: String, Codable, Hashable, Sendable {
+    case copy = "copy"
+    case paste = "paste"
+    case sendToEditor = "send-to-editor"
+}
+
+enum DeliveryEffect: Codable, Hashable, Sendable {
+    case copied(reason: CopyReason?)
+    case pasteSent
+    case unknown(uncertainty: PasteUncertainty)
+    case writeFailed
+
+    private enum CodingKeys: String, CodingKey {
+        case outcome = "outcome"
+        case reason = "reason"
+        case uncertainty = "uncertainty"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .outcome) {
+        case "copied": self = .copied(reason: try container.decodeIfPresent(CopyReason.self, forKey: .reason))
+        case "paste-sent": self = .pasteSent
+        case "unknown": self = .unknown(uncertainty: try container.decode(PasteUncertainty.self, forKey: .uncertainty))
+        case "write-failed": self = .writeFailed
+        default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown DeliveryEffect")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .copied(reason):
+            try container.encode("copied", forKey: .outcome)
+            try container.encodeIfPresent(reason, forKey: .reason)
+        case .pasteSent:
+            try container.encode("paste-sent", forKey: .outcome)
+        case let .unknown(uncertainty):
+            try container.encode("unknown", forKey: .outcome)
+            try container.encode(uncertainty, forKey: .uncertainty)
+        case .writeFailed:
+            try container.encode("write-failed", forKey: .outcome)
+        }
+    }
+}
+
 struct DeliveryFact: Codable, Hashable, Sendable {
     let app: DiagnosticToken
     let appVersion: DiagnosticToken?
@@ -202,6 +328,40 @@ struct DeliveryFact: Codable, Hashable, Sendable {
 }
 
 typealias DeliveryId = String
+
+enum DeliveryIntent: Codable, Hashable, Sendable {
+    case copy
+    case `return`(refusal: CopyReason?, shown: DeliveryAction, shownReason: CopyReason?)
+
+    private enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case refusal = "refusal"
+        case shown = "shown"
+        case shownReason = "shown_reason"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .action) {
+        case "copy": self = .copy
+        case "return": self = .`return`(refusal: try container.decodeIfPresent(CopyReason.self, forKey: .refusal), shown: try container.decode(DeliveryAction.self, forKey: .shown), shownReason: try container.decodeIfPresent(CopyReason.self, forKey: .shownReason))
+        default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown DeliveryIntent")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .copy:
+            try container.encode("copy", forKey: .action)
+        case let .`return`(refusal, shown, shownReason):
+            try container.encode("return", forKey: .action)
+            try container.encodeIfPresent(refusal, forKey: .refusal)
+            try container.encode(shown, forKey: .shown)
+            try container.encodeIfPresent(shownReason, forKey: .shownReason)
+        }
+    }
+}
 
 enum DeliveryOutcome: String, Codable, Hashable, Sendable {
     case pasted = "pasted"
@@ -218,6 +378,38 @@ enum DeliveryOutcome: String, Codable, Hashable, Sendable {
     case selectionNotShown = "selection-not-shown"
     case clipboardChanged = "clipboard-changed"
     case failed = "failed"
+}
+
+struct DeliveryPlan: Codable, Hashable, Sendable {
+    let action: DeliveryAction
+    let reason: CopyReason?
+    let recovery: String?
+    let shortTitle: String
+    let targetLabel: String?
+    let title: String
+
+    enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case reason = "reason"
+        case recovery = "recovery"
+        case shortTitle = "short_title"
+        case targetLabel = "target_label"
+        case title = "title"
+    }
+}
+
+struct DeliveryReceipt: Codable, Hashable, Sendable {
+    let countsForLogin: Bool
+    let effect: DeliveryEffect
+    let fix: PickerFix?
+    let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case countsForLogin = "counts_for_login"
+        case effect = "effect"
+        case fix = "fix"
+        case text = "text"
+    }
 }
 
 enum Density: String, Codable, Hashable, Sendable {
@@ -359,6 +551,8 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case sourceFailed = "source-failed"
 }
 
+typealias Fingerprint = String
+
 struct FormDetails: Codable, Hashable, Sendable {
     let currentForm: CitationForm?
     let forms: [FormOption]
@@ -384,10 +578,16 @@ enum FormUnavailable: String, Codable, Hashable, Sendable {
 }
 
 enum FormatFrom: String, Codable, Hashable, Sendable {
+    case editor = "editor"
     case writing = "writing"
     case app = "app"
     case yours = "yours"
     case suggestion = "suggestion"
+}
+
+enum FormatKind: String, Codable, Hashable, Sendable {
+    case documents = "documents"
+    case keys = "keys"
 }
 
 struct ItemRef: Codable, Hashable, Sendable {
@@ -469,6 +669,13 @@ struct PasteChoice: Codable, Hashable, Sendable {
     let preference: AppPaste?
 }
 
+enum PasteUncertainty: String, Codable, Hashable, Sendable {
+    case partialInput = "partial-input"
+    case ctrlHeld = "ctrl-held"
+    case vHeld = "v-held"
+    case ctrlAndVHeld = "ctrl-and-v-held"
+}
+
 struct PickerAction: Codable, Hashable, Sendable {
     let enabled: Bool
     let group: String?
@@ -485,6 +692,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case page = "page"
     case peek = "peek"
     case format = "format"
+    case whyFormat = "why-format"
     case keepOrder = "keep-order"
     case undo = "undo"
     case redo = "redo"
@@ -528,14 +736,25 @@ struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
     let identity: String?
 }
 
-enum PickerChangeFormatRequest: Encodable, Hashable, Sendable {
+enum PickerChangeFormatRequest: Codable, Hashable, Sendable {
     case remember(expected: PickerFormatScope, format: String)
     case forget(expected: PickerFormatScope)
+    case makeUsual(expected: PickerFormatScope, format: String)
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
         case expected = "expected"
         case format = "format"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .action) {
+        case "remember": self = .remember(expected: try container.decode(PickerFormatScope.self, forKey: .expected), format: try container.decode(String.self, forKey: .format))
+        case "forget": self = .forget(expected: try container.decode(PickerFormatScope.self, forKey: .expected))
+        case "make-usual": self = .makeUsual(expected: try container.decode(PickerFormatScope.self, forKey: .expected), format: try container.decode(String.self, forKey: .format))
+        default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown PickerChangeFormatRequest")
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -548,6 +767,10 @@ enum PickerChangeFormatRequest: Encodable, Hashable, Sendable {
         case let .forget(expected):
             try container.encode("forget", forKey: .action)
             try container.encode(expected, forKey: .expected)
+        case let .makeUsual(expected, format):
+            try container.encode("make-usual", forKey: .action)
+            try container.encode(expected, forKey: .expected)
+            try container.encode(format, forKey: .format)
         }
     }
 }
@@ -555,32 +778,48 @@ enum PickerChangeFormatRequest: Encodable, Hashable, Sendable {
 struct PickerDeliverRequest: Codable, Hashable, Sendable {
     let contentHash: String
     let delivery: DeliveryId
-    let paste: Bool
+    let intent: DeliveryIntent
     let ticket: String
 
     enum CodingKeys: String, CodingKey {
         case contentHash = "content_hash"
         case delivery = "delivery"
-        case paste = "paste"
+        case intent = "intent"
         case ticket = "ticket"
     }
 }
 
 struct PickerDeliverResult: Codable, Hashable, Sendable {
+    let editor: PickerEditorDelivery?
     let giveBack: Bool
     let html: String?
-    let paste: Bool
+    let plan: DeliveryPlan
     let rtf: String?
     let text: String
     let word: PickerWordCitation?
 
     enum CodingKeys: String, CodingKey {
+        case editor = "editor"
         case giveBack = "give_back"
         case html = "html"
-        case paste = "paste"
+        case plan = "plan"
         case rtf = "rtf"
         case text = "text"
         case word = "word"
+    }
+}
+
+struct PickerDeliveryReceiptRequest: Codable, Hashable, Sendable {
+    let attemptedPaste: Bool
+    let effect: DeliveryEffect
+    let language: Language
+    let targetLabel: String?
+
+    enum CodingKeys: String, CodingKey {
+        case attemptedPaste = "attempted_paste"
+        case effect = "effect"
+        case language = "language"
+        case targetLabel = "target_label"
     }
 }
 
@@ -589,6 +828,19 @@ struct PickerDetails: Codable, Hashable, Sendable {
     let locator: Locator?
     let prefix: String?
     let suffix: String?
+}
+
+struct PickerEditorDelivery: Codable, Hashable, Sendable {
+    let copy: Bool
+}
+
+struct PickerEditorWaitRequest: Codable, Hashable, Sendable {
+    let after: UInt64
+}
+
+struct PickerEditorWaitResult: Codable, Hashable, Sendable {
+    let generation: UInt64
+    let request: UInt64?
 }
 
 struct PickerEmpty: Codable, Hashable, Sendable {
@@ -676,20 +928,24 @@ struct PickerFormatRequest: Codable, Hashable, Sendable {
 struct PickerFormatScope: Codable, Hashable, Sendable {
     let format: String?
     let from: FormatFrom
+    let kind: FormatKind
     let project: String?
     let rememberedFor: String?
     let remembersFor: String?
     let requiresBibliography: Bool
     let usualFormat: String?
+    let usualSuggested: Bool
 
     enum CodingKeys: String, CodingKey {
         case format = "format"
         case from = "from"
+        case kind = "kind"
         case project = "project"
         case rememberedFor = "remembered_for"
         case remembersFor = "remembers_for"
         case requiresBibliography = "requires_bibliography"
         case usualFormat = "usual_format"
+        case usualSuggested = "usual_suggested"
     }
 }
 
@@ -900,19 +1156,6 @@ enum PickerNoticeAction: String, Codable, Hashable, Sendable {
     case respond = "respond"
 }
 
-enum PickerNoticeCopyReason: String, Codable, Hashable, Sendable {
-    case pasteOff = "paste-off"
-    case noTarget = "no-target"
-    case copyOnly = "copy-only"
-    case targetChanged = "target-changed"
-    case secureField = "secure-field"
-    case secureInput = "secure-input"
-    case noPermission = "no-permission"
-    case accessibilityRequired = "accessibility-required"
-    case selectionNotShown = "selection-not-shown"
-    case unavailable = "unavailable"
-}
-
 enum PickerNoticeKind: String, Codable, Hashable, Sendable {
     case onlineResult = "online-result"
     case problem = "problem"
@@ -931,9 +1174,11 @@ enum PickerNoticeSurface: String, Codable, Hashable, Sendable {
 
 struct PickerOpenRequest: Codable, Hashable, Sendable {
     let app: String?
+    let editor: UInt64?
     let file: String?
     let identity: String?
     let language: Language
+    let presentation: PickerPresentation?
     let reload: Bool?
     let resume: Bool?
     let site: String?
@@ -942,7 +1187,6 @@ struct PickerOpenRequest: Codable, Hashable, Sendable {
 
 struct PickerOpenResult: Codable, Hashable, Sendable {
     let appearance: Appearance
-    let copyConfirmation: String
     let density: Density
     let formatScope: PickerFormatScope
     let formats: [PickerFormat]
@@ -951,13 +1195,13 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let libraryExtensions: [String]
     let locators: [PickerLocator]
     let pasteEnabled: Bool
+    let previewPanel: Bool
     let state: PickerState
     let status: [PickerStatus]
     let textSize: TextSize
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
-        case copyConfirmation = "copy_confirmation"
         case density = "density"
         case formatScope = "format_scope"
         case formats = "formats"
@@ -966,6 +1210,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case libraryExtensions = "library_extensions"
         case locators = "locators"
         case pasteEnabled = "paste_enabled"
+        case previewPanel = "preview_panel"
         case state = "state"
         case status = "status"
         case textSize = "text_size"
@@ -975,6 +1220,25 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
 struct PickerPalette: Codable, Hashable, Sendable {
     let action: PickerActionId?
     let uri: String?
+}
+
+struct PickerPeek: Codable, Hashable, Sendable {
+    let citation: PickerPeekText?
+    let entry: PickerPeekText?
+    let heading: String
+    let note: String?
+    let pending: Bool
+}
+
+struct PickerPeekRequest: Codable, Hashable, Sendable {
+    let item: ItemRef
+    let revision: UInt64
+}
+
+struct PickerPeekText: Codable, Hashable, Sendable {
+    let display: DisplayTree
+    let label: String
+    let text: String
 }
 
 struct PickerPracticeOpenRequest: Codable, Hashable, Sendable {
@@ -1024,9 +1288,10 @@ struct PickerPracticeResult: Codable, Hashable, Sendable {
 }
 
 struct PickerPresentation: Codable, Hashable, Sendable {
-    let copy: PickerNoticeCopyReason?
+    let copy: CopyReason?
     let hasPreviousZotero: Bool?
     let noticeSurface: PickerNoticeSurface?
+    let pasteReady: Bool?
     let targetName: String?
     let zoteroPresence: ZoteroPresence?
 
@@ -1034,6 +1299,7 @@ struct PickerPresentation: Codable, Hashable, Sendable {
         case copy = "copy"
         case hasPreviousZotero = "has_previous_zotero"
         case noticeSurface = "notice_surface"
+        case pasteReady = "paste_ready"
         case targetName = "target_name"
         case zoteroPresence = "zotero_presence"
     }
@@ -1131,29 +1397,25 @@ enum PickerRowKind: String, Codable, Hashable, Sendable {
 
 struct PickerScreen: Codable, Hashable, Sendable {
     let actions: [PickerAction]
-    let barShortTitle: String
-    let barTitle: String
     let copyShortTitle: String
+    let deliveryPlan: DeliveryPlan
     let empty: PickerEmpty?
     let formatAccessibilityLabel: String
     let formatContext: String?
     let formatName: String
     let formatOwner: String?
-    let paste: Bool
     let rememberedFormatOwner: String?
     let searchPrompt: String?
 
     enum CodingKeys: String, CodingKey {
         case actions = "actions"
-        case barShortTitle = "bar_short_title"
-        case barTitle = "bar_title"
         case copyShortTitle = "copy_short_title"
+        case deliveryPlan = "delivery_plan"
         case empty = "empty"
         case formatAccessibilityLabel = "format_accessibility_label"
         case formatContext = "format_context"
         case formatName = "format_name"
         case formatOwner = "format_owner"
-        case paste = "paste"
         case rememberedFormatOwner = "remembered_format_owner"
         case searchPrompt = "search_prompt"
     }
@@ -1240,9 +1502,49 @@ enum PickerStatusKind: String, Codable, Hashable, Sendable {
     case citation = "citation"
 }
 
+struct PickerUseOnce: Codable, Hashable, Sendable {
+    let id: String?
+}
+
 struct PickerWarning: Codable, Hashable, Sendable {
     let item: UInt64?
     let text: String
+}
+
+struct PickerWhyFormat: Codable, Hashable, Sendable {
+    let makeDefaultLabel: String
+    let options: [PickerWhyOption]
+    let reason: String
+    let title: String
+    let useOnceLabel: String
+
+    enum CodingKeys: String, CodingKey {
+        case makeDefaultLabel = "make_default_label"
+        case options = "options"
+        case reason = "reason"
+        case title = "title"
+        case useOnceLabel = "use_once_label"
+    }
+}
+
+struct PickerWhyFormatRequest: Codable, Hashable, Sendable {
+    let revision: UInt64
+}
+
+struct PickerWhyOption: Codable, Hashable, Sendable {
+    let label: String
+    let makeDefault: PickerChangeFormatRequest?
+    let name: String
+    let text: String?
+    let useOnce: PickerUseOnce?
+
+    enum CodingKeys: String, CodingKey {
+        case label = "label"
+        case makeDefault = "make_default"
+        case name = "name"
+        case text = "text"
+        case useOnce = "use_once"
+    }
 }
 
 struct PickerWordCitation: Codable, Hashable, Sendable {
@@ -1308,10 +1610,45 @@ enum Script: String, Codable, Hashable, Sendable {
     case superscript = "superscript"
 }
 
+struct SettingsAiAction: Codable, Hashable, Sendable {
+    let label: String
+    let request: SettingsAiChangeRequest
+}
+
+struct SettingsAiApp: Codable, Hashable, Sendable {
+    let action: SettingsAiAction?
+    let id: String
+    let name: String
+    let preview: String?
+    let status: String
+}
+
+struct SettingsAiChangeRequest: Codable, Hashable, Sendable {
+    let app: String
+    let operation: SettingsAiOperation
+    let revision: Fingerprint
+}
+
+enum SettingsAiOperation: String, Codable, Hashable, Sendable {
+    case connect = "connect"
+    case remove = "remove"
+}
+
+struct SettingsAiRequest: Codable, Hashable, Sendable {
+}
+
+struct SettingsAiResult: Codable, Hashable, Sendable {
+    let apps: [SettingsAiApp]
+    let outcome: String?
+    let setup: String?
+}
+
 enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     case set(key: SettingsPreference, value: PreferenceValue)
     case setShortcut(binding: String?)
+    case setEditorEndpoint(on: Bool)
     case setKey(binding: String?, command: PickerActionId)
+    case setAppDelivery(app: String, choice: AppPaste?)
     case chooseFile(file: String)
     case chooseZotero
     case restoreNightly
@@ -1323,7 +1660,10 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
         case key = "key"
         case value = "value"
         case binding = "binding"
+        case on = "on"
         case command = "command"
+        case app = "app"
+        case choice = "choice"
         case file = "file"
         case token = "token"
     }
@@ -1338,10 +1678,17 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
         case let .setShortcut(binding):
             try container.encode("set-shortcut", forKey: .operation)
             try container.encodeIfPresent(binding, forKey: .binding)
+        case let .setEditorEndpoint(on):
+            try container.encode("set-editor-endpoint", forKey: .operation)
+            try container.encode(on, forKey: .on)
         case let .setKey(binding, command):
             try container.encode("set-key", forKey: .operation)
             try container.encodeIfPresent(binding, forKey: .binding)
             try container.encode(command, forKey: .command)
+        case let .setAppDelivery(app, choice):
+            try container.encode("set-app-delivery", forKey: .operation)
+            try container.encode(app, forKey: .app)
+            try container.encodeIfPresent(choice, forKey: .choice)
         case let .chooseFile(file):
             try container.encode("choose-file", forKey: .operation)
             try container.encode(file, forKey: .file)
@@ -1356,6 +1703,12 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
             try container.encode(token, forKey: .token)
         }
     }
+}
+
+struct SettingsEditorEndpoint: Codable, Hashable, Sendable {
+    let address: String?
+    let note: String?
+    let on: Bool
 }
 
 struct SettingsFile: Codable, Hashable, Sendable {
@@ -1409,6 +1762,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
     case rowAuthors = "row_authors"
     case rowYear = "row_year"
     case rowVenue = "row_venue"
+    case previewPanel = "preview_panel"
     case smallSurprises = "small_surprises"
     case paste = "paste"
     case onlineActions = "online_actions"
@@ -1422,6 +1776,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
     let giveBackClipboard: Bool
     let onlineActions: Bool
     let paste: Bool
+    let previewPanel: Bool
     let rowAuthors: Bool
     let rowVenue: Bool
     let rowYear: Bool
@@ -1435,6 +1790,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
         case giveBackClipboard = "give_back_clipboard"
         case onlineActions = "online_actions"
         case paste = "paste"
+        case previewPanel = "preview_panel"
         case rowAuthors = "row_authors"
         case rowVenue = "row_venue"
         case rowYear = "row_year"
@@ -1464,7 +1820,9 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
 }
 
 struct SettingsResult: Codable, Hashable, Sendable {
+    let appDeliveries: [AppDelivery]
     let buildCommit: String?
+    let editorEndpoint: SettingsEditorEndpoint
     let file: SettingsFile
     let keyRefusal: String?
     let keys: [SettingsKey]
@@ -1478,7 +1836,9 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
+        case appDeliveries = "app_deliveries"
         case buildCommit = "build_commit"
+        case editorEndpoint = "editor_endpoint"
         case file = "file"
         case keyRefusal = "key_refusal"
         case keys = "keys"
@@ -1496,12 +1856,14 @@ struct SettingsResult: Codable, Hashable, Sendable {
 enum SettingsRowId: String, Codable, Hashable, Sendable {
     case shortcut = "shortcut"
     case paste = "paste"
+    case appDeliveries = "app-deliveries"
     case onlineActions = "online-actions"
     case giveBackClipboard = "give-back-clipboard"
     case pasteAccess = "paste-access"
     case wordFields = "word-fields"
     case loginItem = "login-item"
     case library = "library"
+    case aiApps = "ai-apps"
     case updates = "updates"
     case automaticUpdates = "automatic-updates"
     case appearance = "appearance"
@@ -1510,11 +1872,14 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case rowAuthors = "row-authors"
     case rowYear = "row-year"
     case rowVenue = "row-venue"
+    case previewPanel = "preview-panel"
     case smallSurprises = "small-surprises"
     case settingsFile = "settings-file"
     case resetSettings = "reset-settings"
     case openPicker = "open-picker"
     case wordPane = "word-pane"
+    case editorEndpoint = "editor-endpoint"
+    case showShortcutCard = "show-shortcut-card"
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"

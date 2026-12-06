@@ -27,6 +27,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private DispatcherQueueTimer? undoTimer;
     private readonly MenuFlyout libraryChoices = new();
     private SettingsResult? saved;
+    private Action<SettingsEditorEndpoint?, bool>? showEditorEndpoint;
     private SettingsCard? libraryCard;
     private Button? libraryAction;
     private MenuFlyoutItem? chooseZotero;
@@ -44,6 +45,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private bool closed;
     private bool chooseWhenReady;
     private int pendingPreferences;
+    private SettingsControl.AppDeliveries? appDeliveryControl;
+    private StackPanel? appDeliveryRows;
+    private AppDelivery[]? shownAppDeliveries;
+    private bool appDeliveryEditable;
     private PickerActionId? recording;
     private PickerActionId? pendingKey;
     private SettingsCard? openingCard;
@@ -128,6 +133,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 focus = OpeningControls(card, label, helpLine);
             },
             onLibrary: _ => card.Content = focus = LibraryButton(card),
+            onAiApps: _ => { }, // Settings hosts the live list as a full group.
+            onAppDeliveries: control =>
+            {
+                appDeliveryControl = control;
+                card.Content = appDeliveryRows = new StackPanel { Spacing = 8 };
+                UpdateAppDeliveries(restoreChoice: true);
+            },
             onStatus: status =>
             {
                 if (row.Binding is SettingsBinding.Native { Key: SettingsNative.WordPane })
@@ -153,7 +165,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     fileActions.Add(button);
                     card.Content = focus = button;
                 }
-            });
+            },
+            onEditorEndpoint: _ => card.Content = EditorControls(card, label, helpLine, out focus));
         if (card.Content is null)
             return null;
 
@@ -205,6 +218,47 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) => run();
         return button;
+    }
+
+    private StackPanel EditorControls(SettingsCard card, string label, string helpLine, out Control focus)
+    {
+        var toggle = new ToggleSwitch { IsEnabled = false };
+        AutomationProperties.SetName(toggle, label);
+        toggle.Toggled += (_, _) =>
+        {
+            if (applying || !editable || closed)
+                return;
+            pendingPreferences++;
+            toggle.IsEnabled = false;
+            ShowProblem(null);
+            submit(this, new SettingsChangeRequestSetEditorEndpoint(toggle.IsOn));
+        };
+        var copy = Button(Text("citations-editor-copy"), () =>
+        {
+            if (saved?.EditorEndpoint.Address is not { } address)
+                return;
+            try
+            {
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                data.SetText(address);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+            {
+                ShowProblem(Text("settingsSaveFailed"));
+            }
+        });
+        showEditorEndpoint = (endpoint, enabled) =>
+        {
+            toggle.IsOn = endpoint?.On == true;
+            toggle.IsEnabled = enabled;
+            copy.Visibility = endpoint?.Address is null ? Visibility.Collapsed : Visibility.Visible;
+            card.Description = endpoint?.Address is { } address
+                ? $"{Text("citations-editor-address")}\n{address}\n{Text("citations-editor-address-description")}"
+                : endpoint?.Note ?? helpLine;
+        };
+        focus = toggle;
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { copy, toggle } };
     }
 
     private Button KeyControls(PickerActionId command, SettingsCard card, string label, string helpLine)
@@ -496,6 +550,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             previousZotero = false;
 
         UpdatePreferences();
+        UpdateAppDeliveries();
         UpdateKeys();
         UpdateOpening();
         UpdateLibrary();
@@ -529,11 +584,14 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     internal void Complete(SettingsChangeRequest request, string? problem)
     {
-        if (request is SettingsChangeRequestSet)
+        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetAppDelivery)
         {
             pendingPreferences = Math.Max(0, pendingPreferences - 1);
             if (!closed)
+            {
                 UpdatePreferences();
+                UpdateAppDeliveries(restoreChoice: request is SettingsChangeRequestSetAppDelivery);
+            }
             ShowProblem(problem);
         }
         else if (request is SettingsChangeRequestSetKey)
@@ -600,11 +658,64 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         submit(this, new SettingsChangeRequestSet(key, value));
     }
 
+    private void UpdateAppDeliveries(bool restoreChoice = false)
+    {
+        if (appDeliveryRows is not { } rows || appDeliveryControl is not { } labels)
+            return;
+        var apps = saved?.AppDeliveries;
+        bool canEdit = editable && pendingPreferences == 0;
+        if (!restoreChoice && canEdit == appDeliveryEditable &&
+            (apps is null ? shownAppDeliveries is null : shownAppDeliveries?.SequenceEqual(apps) == true))
+            return;
+        shownAppDeliveries = apps;
+        appDeliveryEditable = canEdit;
+        rows.Children.Clear();
+        if (apps is null)
+            return;
+        if (apps.Length == 0)
+            rows.Children.Add(new TextBlock { Text = Text(labels.Empty), TextWrapping = TextWrapping.Wrap });
+
+        foreach (var app in apps)
+        {
+            var row = new StackPanel { Spacing = 4 };
+            row.Children.Add(new TextBlock { Text = app.Name, TextWrapping = TextWrapping.Wrap });
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var choice = new ComboBox { IsEnabled = app.CanPaste && canEdit };
+            if (app.CanPaste)
+                choice.Items.Add(new ComboBoxItem { Content = Text(labels.Paste), Tag = AppPaste.Paste });
+            choice.Items.Add(new ComboBoxItem { Content = Text(labels.CopyOnly), Tag = AppPaste.CopyOnly });
+            choice.SelectedItem = choice.Items.OfType<ComboBoxItem>().First(item => Equals(item.Tag, app.Choice));
+            AutomationProperties.SetName(choice, app.Name);
+            choice.SelectionChanged += (_, _) =>
+            {
+                if (choice.SelectedItem is ComboBoxItem { Tag: AppPaste value } && value != app.Choice)
+                    ChangeAppDelivery(app.App, value);
+            };
+            actions.Children.Add(choice);
+            var forget = Button(Text(labels.Forget), () => ChangeAppDelivery(app.App, null));
+            forget.IsEnabled = canEdit;
+            actions.Children.Add(forget);
+            row.Children.Add(actions);
+            rows.Children.Add(row);
+        }
+    }
+
+    private void ChangeAppDelivery(string app, AppPaste? choice)
+    {
+        if (closed || !editable || pendingPreferences != 0)
+            return;
+        pendingPreferences++;
+        ShowProblem(null);
+        submit(this, new SettingsChangeRequestSetAppDelivery(app, choice));
+    }
+
     private void UpdatePreferences()
     {
         applying = true;
         try
         {
+            if (pendingPreferences == 0)
+                showEditorEndpoint?.Invoke(saved?.EditorEndpoint, editable);
             foreach (var row in preferences)
             {
                 if (saved is { } state && pendingPreferences == 0)
@@ -670,6 +781,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         SettingsPreference.RowAuthors => state.RowAuthors,
         SettingsPreference.RowYear => state.RowYear,
         SettingsPreference.RowVenue => state.RowVenue,
+        SettingsPreference.PreviewPanel => state.PreviewPanel,
         SettingsPreference.SmallSurprises => state.SmallSurprises,
         _ => false,
     };

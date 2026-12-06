@@ -2,7 +2,10 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 
 use crate::engine::action;
-use ibis_core::contract::picker::{PickerActionId, PickerFormat, PickerFormatPreviewRequest, PickerScreen};
+use ibis_core::contract::picker::{
+    PickerActionId, PickerChangeFormatRequest, PickerFormat, PickerFormatPreviewRequest, PickerScreen, PickerWhyFormat,
+    PickerWhyFormatRequest,
+};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -10,6 +13,8 @@ pub struct Selector {
     pub button: gtk::MenuButton,
     action: gio::SimpleAction,
     popover: gtk::Popover,
+    menu: gtk::Box,
+    why: gtk::Button,
     choices: gtk::Box,
     preview: gtk::Label,
     highlighted: RefCell<Option<String>>,
@@ -56,6 +61,8 @@ impl Selector {
             .margin_start(10)
             .margin_end(10)
             .build();
+        let why = gtk::Button::new();
+        content.append(&why);
         content.append(&preview);
         content.append(&scrolled);
         let popover = gtk::Popover::builder().child(&content).build();
@@ -64,6 +71,8 @@ impl Selector {
             button,
             action,
             popover,
+            menu: content,
+            why,
             choices,
             preview,
             highlighted: RefCell::default(),
@@ -93,6 +102,7 @@ impl Selector {
             #[weak]
             search,
             move |_| {
+                selector.popover.set_child(Some(&selector.menu));
                 selector.highlighted.take();
                 selector.reset_preview();
                 glib::idle_add_local_once(glib::clone!(
@@ -128,6 +138,110 @@ impl Selector {
         };
         popover.popdown();
         true
+    }
+
+    pub fn connect_why(&self, explain: impl Fn() + 'static) {
+        self.why.connect_clicked(move |_| explain());
+    }
+
+    pub fn why_request(&self) -> Option<PickerWhyFormatRequest> {
+        (self.why.is_sensitive() && self.showing_menu()).then(|| PickerWhyFormatRequest {
+            revision: self.revision.get(),
+        })
+    }
+
+    fn showing_menu(&self) -> bool {
+        self.popover.is_visible() && self.popover.child().as_ref() == Some(self.menu.upcast_ref::<gtk::Widget>())
+    }
+
+    pub fn show_why(
+        &self,
+        request: PickerWhyFormatRequest,
+        why: PickerWhyFormat,
+        use_once: impl Fn(Option<String>) + Clone + 'static,
+        make_default: impl Fn(PickerChangeFormatRequest) + Clone + 'static,
+    ) {
+        if self
+            .why_request()
+            .is_none_or(|active| active.revision != request.revision)
+        {
+            return;
+        }
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        content.set_margin_top(12);
+        content.set_margin_bottom(12);
+        content.set_margin_start(12);
+        content.set_margin_end(12);
+        let label = |text: &str| {
+            gtk::Label::builder()
+                .label(text)
+                .xalign(0.0)
+                .wrap(true)
+                .wrap_mode(gtk::pango::WrapMode::WordChar)
+                .build()
+        };
+        let title = label(&why.title);
+        title.add_css_class("title-4");
+        content.append(&title);
+        content.append(&label(&why.reason));
+        for option in why.options {
+            content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            let name = label(&option.name);
+            name.add_css_class("heading");
+            content.append(&name);
+            let context = label(&option.label);
+            context.add_css_class("dim-label");
+            content.append(&context);
+            let preview = label(
+                &option
+                    .text
+                    .unwrap_or_else(|| crate::word("picker-native-format-preview-unavailable")),
+            );
+            preview.set_selectable(true);
+            content.append(&preview);
+            let buttons = gtk::Box::new(gtk::Orientation::Vertical, 6);
+            buttons.set_halign(gtk::Align::Start);
+            if let Some(once) = option.use_once {
+                let button = gtk::Button::with_label(&why.use_once_label);
+                button.connect_clicked(glib::clone!(
+                    #[weak(rename_to = popover)]
+                    self.popover,
+                    #[strong]
+                    use_once,
+                    move |_| {
+                        popover.popdown();
+                        use_once(once.id.clone());
+                    }
+                ));
+                buttons.append(&button);
+            }
+            if let Some(request) = option.make_default {
+                let button = gtk::Button::with_label(&why.make_default_label);
+                button.connect_clicked(glib::clone!(
+                    #[weak(rename_to = popover)]
+                    self.popover,
+                    #[strong]
+                    make_default,
+                    move |_| {
+                        popover.popdown();
+                        make_default(request.clone());
+                    }
+                ));
+                buttons.append(&button);
+            }
+            if buttons.first_child().is_some() {
+                content.append(&buttons);
+            }
+        }
+        let comparison = gtk::ScrolledWindow::builder()
+            .child(&content)
+            .width_request(340)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .max_content_height(420)
+            .propagate_natural_height(true)
+            .build();
+        self.popover.set_child(Some(&comparison));
+        comparison.grab_focus();
     }
 
     pub fn load(self: &Rc<Self>, formats: &[PickerFormat], preview: impl Fn() + 'static) {
@@ -202,7 +316,7 @@ impl Selector {
         self.highlighted
             .borrow()
             .as_ref()
-            .filter(|_| self.popover.is_visible())
+            .filter(|_| self.showing_menu())
             .map(|id| PickerFormatPreviewRequest {
                 id: id.clone(),
                 revision: self.revision.get(),
@@ -225,7 +339,15 @@ impl Selector {
 
     pub fn confirm(&self, id: Option<&str>, screen: &PickerScreen, revision: u64) {
         if self.revision.replace(revision) != revision {
+            if self.popover.is_visible() && !self.showing_menu() {
+                self.dismiss();
+            }
             self.reset_preview();
+        }
+        if let Some(why) = action(screen, PickerActionId::WhyFormat) {
+            self.why.set_label(&why.label);
+            self.why.set_visible(why.enabled);
+            self.why.set_sensitive(why.enabled);
         }
         self.action.set_state(&id.unwrap_or_default().to_variant());
         self.button.set_label(&screen.format_name);

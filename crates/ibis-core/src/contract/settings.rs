@@ -1,6 +1,7 @@
 //! What the native Settings window and the engine say to each other.
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
+use super::Fingerprint;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -77,6 +78,7 @@ macro_rules! preference_table {
             RowAuthors row_authors: bool,
             RowYear row_year: bool,
             RowVenue row_venue: bool,
+            PreviewPanel preview_panel: bool,
             SmallSurprises small_surprises: bool,
             Paste paste: bool,
             OnlineActions online_actions: bool,
@@ -176,6 +178,49 @@ pub enum SettingsReadRequest {
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsAiRequest {}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsAiOperation {
+    Connect,
+    Remove,
+}
+
+/// Change the connection described by the row the person saw.
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsAiChangeRequest {
+    pub app: String,
+    pub operation: SettingsAiOperation,
+    pub revision: Fingerprint,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiAction {
+    pub label: String,
+    pub request: SettingsAiChangeRequest,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiApp {
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    /// The proposed new entry when updating a file-backed connection.
+    pub preview: Option<String>,
+    pub action: Option<SettingsAiAction>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiResult {
+    pub apps: Vec<SettingsAiApp>,
+    pub setup: Option<String>,
+    pub outcome: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsChangeRequest {
     /// Set one preference to a value its row offers.
@@ -187,11 +232,19 @@ pub enum SettingsChangeRequest {
     SetShortcut {
         binding: Option<String>,
     },
+    SetEditorEndpoint {
+        on: bool,
+    },
     /// Save one picker command's key here; none returns to the default.
     /// The engine refuses a key the system or another Ibis key uses.
     SetKey {
         command: super::picker::PickerActionId,
         binding: Option<String>,
+    },
+    /// Change a remembered app's choice, or forget it when the choice is absent.
+    SetAppDelivery {
+        app: String,
+        choice: Option<crate::destination::AppPaste>,
     },
     ChooseFile {
         file: String,
@@ -216,6 +269,7 @@ pub enum PreviousNightlyZotero {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
     pub preferences: Preferences,
+    pub app_deliveries: Vec<AppDelivery>,
     pub shortcut: Option<String>,
     /// Each picker command's keys on this system, primary first: a custom
     /// key or the default, then fixed aliases. Empty means menu only.
@@ -228,6 +282,7 @@ pub struct SettingsResult {
     /// The saved libraries: one today, or none before one is chosen.
     pub libraries: Vec<SettingsLibrary>,
     pub library_extensions: Vec<String>,
+    pub editor_endpoint: SettingsEditorEndpoint,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -236,6 +291,23 @@ pub struct SettingsResult {
     pub version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build_commit: Option<String>,
+}
+
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsEditorEndpoint {
+    pub on: bool,
+    /// Contains the private token. For display and copying in Settings only.
+    pub address: Option<String>,
+    pub note: Option<String>,
+}
+
+/// A remembered app on this system. The editor never gets its identity binding.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AppDelivery {
+    pub app: String,
+    pub name: String,
+    pub choice: crate::destination::AppPaste,
+    pub can_paste: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

@@ -71,6 +71,15 @@ pub enum Control {
     },
     /// The libraries Ibis searches, each with its status and fix.
     Library,
+    /// Live app connections and a copyable setup snippet for other clients.
+    AiApps,
+    /// Remembered apps and each app's own paste choice.
+    AppDeliveries {
+        paste: &'static str,
+        copy_only: &'static str,
+        forget: &'static str,
+        empty: &'static str,
+    },
     /// A system fact the shell reports, in words the engine chose for each state.
     Status {
         states: &'static [StatusState],
@@ -83,6 +92,8 @@ pub enum Control {
     Action {
         button: &'static str,
     },
+    /// The editor switch and its address, or the reason it is unavailable.
+    EditorEndpoint,
 }
 
 /// One state of a status row. `{IBIS_VALUE}` in its text stands for a value
@@ -126,10 +137,12 @@ pub enum Binding {
     Action {
         key: Action,
     },
+    AiApps,
     /// One picker command's key; `settings/change` `set-key` saves it.
     PickerKey {
         command: PickerActionId,
     },
+    AppDeliveries {},
 }
 
 /// When a row can be changed.
@@ -230,12 +243,14 @@ impl PageId {
 pub enum RowId {
     Shortcut,
     Paste,
+    AppDeliveries,
     OnlineActions,
     GiveBackClipboard,
     PasteAccess,
     WordFields,
     LoginItem,
     Library,
+    AiApps,
     Updates,
     AutomaticUpdates,
     Appearance,
@@ -244,11 +259,14 @@ pub enum RowId {
     RowAuthors,
     RowYear,
     RowVenue,
+    PreviewPanel,
     SmallSurprises,
     SettingsFile,
     ResetSettings,
     OpenPicker,
     WordPane,
+    EditorEndpoint,
+    ShowShortcutCard,
     // One row per picker command whose key a person may change.
     KeyPage,
     KeyPeek,
@@ -300,10 +318,10 @@ impl RowId {
             Copy => Self::KeyCopy,
             Practice => Self::KeyPractice,
             // The notice button turns pasting on; it has no key of its own.
-            FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | AllowPaste | OpenReference | OpenAtPage
-            | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink
-            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult | WordBibliography | WordRefresh
-            | WordRestyle => {
+            FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | WhyFormat | AllowPaste | OpenReference
+            | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink
+            | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult
+            | WordBibliography | WordRefresh | WordRestyle => {
                 return None;
             }
         })
@@ -318,12 +336,16 @@ pub enum Capability {
     Always,
     // Ibis presses the paste key in the app it opened from.
     NativePaste,
+    // The native picker can identify the destination app.
+    PerAppPaste,
     // The system asks the person to allow that paste, as macOS does.
     PastePermission,
     // Ibis puts back what the clipboard held before a paste.
     ClipboardRestore,
     LoginItem,
     PickerAppearance,
+    PreviewPanel,
+    ShortcutCard,
     Updates,
     // A shell that opens the settings file and offers Undo after resetting it.
     SettingsFile,
@@ -350,6 +372,7 @@ pub enum Native {
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsAction")]
 pub enum Action {
+    ShowShortcutCard,
     ChooseLibrary,
     AllowPaste,
     CheckForUpdates,
@@ -365,6 +388,7 @@ pub enum Action {
     SetUpWord,
     // Runs `ibis word remove --json`.
     RemoveWord,
+    SetEditorEndpoint,
 }
 
 /// The paste permission as the shell finds it: allowed, needed, or not asked because Ibis copies.
@@ -552,6 +576,18 @@ const fn row(preference: Preference) -> Row {
             },
             None,
             Capability::Always,
+        ),
+        Preference::PreviewPanel => (
+            RowId::PreviewPanel,
+            "settings-preview-panel",
+            "settings-preview-panel-line",
+            "settings-preview-panel-line",
+            &["settings-preview-panel-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.preview_panel,
+            },
+            None,
+            Capability::PreviewPanel,
         ),
         Preference::RowVenue => (
             RowId::RowVenue,
@@ -770,6 +806,22 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 [paste_row(platform), row(Preference::GiveBackClipboard)]
                     .into_iter()
                     .chain(matches!(platform, Platform::Linux).then(|| paste_access_row(platform)))
+                    .chain(std::iter::once(Row {
+                        id: RowId::AppDeliveries,
+                        label: "settings-app-delivery",
+                        help_line: "settings-app-delivery-line",
+                        help: "settings-app-delivery-help",
+                        search_words: &["settings-paste-words"],
+                        control: Control::AppDeliveries {
+                            paste: "picker-native-paste",
+                            copy_only: "settings-app-delivery-copy-only",
+                            forget: "settings-app-delivery-forget",
+                            empty: "settings-app-delivery-empty",
+                        },
+                        binding: Binding::AppDeliveries {},
+                        enabled_when: None,
+                        capability: Capability::PerAppPaste,
+                    }))
                     .collect(),
             ),
             group(
@@ -788,6 +840,23 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     }
                     .into(),
                 ],
+            ),
+            group(
+                "editor",
+                None,
+                vec![Row {
+                    id: RowId::EditorEndpoint,
+                    label: "citations-editor",
+                    help_line: "citations-editor-line",
+                    help: "citations-editor-description",
+                    search_words: &["citations-editor-words"],
+                    control: Control::EditorEndpoint,
+                    binding: Binding::Action {
+                        key: Action::SetEditorEndpoint,
+                    },
+                    enabled_when: None,
+                    capability: Capability::Always,
+                }],
             ),
         ],
         PageId::Libraries => vec![group("source", None, vec![library_row()])],
@@ -863,6 +932,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 row(Preference::RowAuthors),
                 row(Preference::RowYear),
                 row(Preference::RowVenue),
+                row(Preference::PreviewPanel),
                 row(Preference::SmallSurprises),
             ],
         )],
@@ -902,14 +972,28 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 },
             ],
         )],
-        PageId::Ai => vec![group(
-            "word",
-            Some("settings-word-title"),
-            vec![
-                row(Preference::WordFields),
-                word_pane_row(),
-            ],
-        )],
+        PageId::Ai => vec![
+            group(
+                "ai-apps",
+                None,
+                vec![Row {
+                    id: RowId::AiApps,
+                    label: "ai-apps-group",
+                    help_line: "ai-apps-description",
+                    help: "ai-apps-description",
+                    search_words: &["ai-apps-words"],
+                    control: Control::AiApps,
+                    binding: Binding::AiApps,
+                    enabled_when: None,
+                    capability: Capability::Always,
+                }],
+            ),
+            group(
+                "word",
+                Some("settings-word-title"),
+                vec![row(Preference::WordFields), word_pane_row()],
+            ),
+        ],
         PageId::Citations => Vec::new(),
     }
 }
@@ -1007,6 +1091,21 @@ fn onboarding(platform: Platform) -> Onboarding {
                 "onboarding-try-line",
                 vec![
                     Row {
+                        id: RowId::ShowShortcutCard,
+                        label: "onboarding-show-keys-label",
+                        help_line: "onboarding-show-keys-line",
+                        help: "onboarding-show-keys-line",
+                        search_words: &[],
+                        control: Control::Action {
+                            button: "onboarding-show-keys",
+                        },
+                        binding: Binding::Action {
+                            key: Action::ShowShortcutCard,
+                        },
+                        enabled_when: None,
+                        capability: Capability::ShortcutCard,
+                    },
+                    Row {
                         id: RowId::OpenPicker,
                         label: "onboarding-try-label",
                         help_line: "onboarding-try-help",
@@ -1064,12 +1163,15 @@ impl Platform {
         match capability {
             Capability::Always => true,
             Capability::NativePaste | Capability::LoginItem => true,
+            Capability::PerAppPaste => matches!(self, Self::MacOS | Self::Windows),
             Capability::PastePermission => matches!(self, Self::MacOS | Self::Linux),
             Capability::ClipboardRestore | Capability::PickerAppearance | Capability::Updates => {
                 matches!(self, Self::MacOS)
             }
             Capability::SettingsFile => true,
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
+            Capability::PreviewPanel => matches!(self, Self::MacOS | Self::Windows),
+            Capability::ShortcutCard => matches!(self, Self::MacOS),
         }
     }
 
@@ -1118,9 +1220,34 @@ impl Control {
                 .iter()
                 .flat_map(|state| std::iter::once(state.text).chain(state.action.as_ref().map(|action| action.label)))
                 .collect(),
+            Self::AiApps => vec![
+                "ai-apps-checking",
+                "ai-apps-empty",
+                "ai-apps-refresh",
+                "ai-apps-copy",
+                "ai-apps-manual-setup",
+                "ai-apps-setup-description",
+                "ai-apps-setup-unavailable",
+                "ai-apps-read-failed",
+                "ai-apps-change-failed",
+                "ai-apps-copied",
+                "ai-apps-copy-failed",
+            ],
             Self::Shortcut { unavailable, .. } => unavailable.iter().copied().collect(),
             Self::Text { placeholder } => placeholder.iter().copied().collect(),
             Self::Action { button } => vec![button],
+            Self::EditorEndpoint => vec![
+                "citations-editor-address",
+                "citations-editor-address-description",
+                "citations-editor-copy",
+                "citations-editor-copied",
+            ],
+            Self::AppDeliveries {
+                paste,
+                copy_only,
+                forget,
+                empty,
+            } => vec![paste, copy_only, forget, empty],
             Self::Toggle { .. } | Self::Library => Vec::new(),
         }
     }
@@ -1345,7 +1472,8 @@ mod tests {
             for row in rows(&compile(platform, Language::English).unwrap()) {
                 let preference = matches!(row.binding, Binding::Preference { .. });
                 let drawn = match &row.control {
-                    Control::Shortcut { .. } | Control::Library => true,
+                    Control::Shortcut { .. } | Control::Library | Control::AiApps => true,
+                    Control::AppDeliveries { .. } => matches!(platform, Platform::Windows),
                     Control::Toggle { .. } => {
                         preference || matches!(row.binding, Binding::Native { key: Native::LoginItem })
                     }
@@ -1363,6 +1491,12 @@ mod tests {
                         }
                     ),
                     Control::Text { .. } => false,
+                    Control::EditorEndpoint => matches!(
+                        row.binding,
+                        Binding::Action {
+                            key: Action::SetEditorEndpoint
+                        }
+                    ),
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
                 // Neither window dims a row by another switch yet.
@@ -1425,7 +1559,11 @@ mod tests {
             .flat_map(|group| group.rows)
             .filter_map(|row| match row.binding {
                 Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
-                Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } => None,
+                Binding::Native { .. }
+                | Binding::Action { .. }
+                | Binding::PickerKey { .. }
+                | Binding::AiApps
+                | Binding::AppDeliveries {} => None,
             })
             .collect();
         expected.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
@@ -1542,6 +1680,7 @@ mod tests {
                 PageId::Libraries,
                 PageId::Shortcuts,
                 PageId::Permissions,
+                PageId::Ai,
                 PageId::Appearance,
                 PageId::Advanced
             ]
@@ -1553,9 +1692,14 @@ mod tests {
         let general: Vec<_> = windows.pages[0].groups.iter().flat_map(|group| &group.rows).collect();
         assert_eq!(
             general.iter().map(|row| row.id).collect::<Vec<_>>(),
-            [RowId::Paste, RowId::LoginItem]
+            [
+                RowId::Paste,
+                RowId::AppDeliveries,
+                RowId::LoginItem,
+                RowId::EditorEndpoint
+            ]
         );
-        assert!(matches!(general[1].control, Control::Toggle { default: false }));
+        assert!(matches!(general[2].control, Control::Toggle { default: false }));
     }
 
     #[test]
@@ -1571,23 +1715,27 @@ mod tests {
             };
             assert_eq!(rows(StepId::Library), [RowId::Library]);
             assert_eq!(rows(StepId::Shortcut), [RowId::Shortcut]);
+            let try_rows: &[_] = match platform {
+                Platform::MacOS => &[RowId::ShowShortcutCard, RowId::OpenPicker, RowId::WordPane],
+                Platform::Windows => &[RowId::OpenPicker, RowId::WordPane],
+                // Linux has no desktop Word.
+                Platform::Linux => &[RowId::OpenPicker],
+            };
+            assert_eq!(rows(StepId::Try), try_rows);
             let paste = &declaration.words["onboarding-paste-line"];
             match platform {
                 Platform::MacOS => {
                     assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
-                    assert_eq!(rows(StepId::Try), [RowId::OpenPicker, RowId::WordPane]);
                     assert!(paste.contains("⌘V"));
                 }
                 // Windows names the key Enter; Alt+Enter copies.
                 Platform::Windows => {
                     assert_eq!(rows(StepId::Paste), [RowId::Paste]);
-                    assert_eq!(rows(StepId::Try), [RowId::OpenPicker, RowId::WordPane]);
                     assert!(paste.contains("Alt+Enter") && paste.contains("pastes"));
                 }
                 // Linux has no desktop Word.
                 Platform::Linux => {
                     assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
-                    assert_eq!(rows(StepId::Try), [RowId::OpenPicker]);
                     assert!(paste.contains("Ctrl+V") && paste.contains("copies"));
                 }
             }

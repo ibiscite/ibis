@@ -132,7 +132,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         $focused = $a::FocusedElement
         $ownsFocus = $focused -and $focused.Current.ProcessId -eq $Owner -and $focused.Current.HasKeyboardFocus
-        $search = Find-Named 'Search library'
+        $search = Find-Id 'Search'
         if ($search -and $search.Current.ControlType.ProgrammaticName -ceq 'ControlType.Edit' -and
             -not $search.Current.IsOffscreen -and $search.Current.IsEnabled) {
             $evidence.search = $true

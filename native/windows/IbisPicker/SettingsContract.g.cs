@@ -6,23 +6,29 @@ namespace IbisPicker;
 internal sealed record Onboarding(string Back, string Done, string Next, string Progress, OnboardingStep[] Steps, string Title);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, SettingsRow[] Rows, string Title);
 internal enum OnboardingStepId { Library, Paste, Shortcut, Try }
-internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker, SetUpWord, RemoveWord }
+internal enum SettingsAction { ShowShortcutCard, ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker, SetUpWord, RemoveWord, SetEditorEndpoint }
 internal abstract record SettingsBinding {
-    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
+    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey, System.Action<AppDeliveries> onAppDeliveries);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPreference(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey, System.Action<AppDeliveries> onAppDeliveries) => onPreference(this);
     }
     internal sealed record Native(SettingsNative Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onNative(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey, System.Action<AppDeliveries> onAppDeliveries) => onNative(this);
     }
     internal sealed record Action(SettingsAction Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onAction(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey, System.Action<AppDeliveries> onAppDeliveries) => onAction(this);
+    }
+    internal sealed record AiApps : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey, System.Action<AppDeliveries> onAppDeliveries) => onAiApps(this);
     }
     internal sealed record PickerKey(PickerActionId Command) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey, System.Action<AppDeliveries> onAppDeliveries) => onPickerKey(this);
+    }
+    internal sealed record AppDeliveries : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey, System.Action<AppDeliveries> onAppDeliveries) => onAppDeliveries(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, Updates, SettingsFile, WordPane }
+internal enum SettingsCapability { Always, NativePaste, PerAppPaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ShortcutCard, Updates, SettingsFile, WordPane }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -31,27 +37,36 @@ internal abstract record SettingsCondition {
     }
 }
 internal abstract record SettingsControl {
-    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction);
+    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<AppDeliveries> onAppDeliveries, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint);
     internal sealed record Toggle(bool Default) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onToggle(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<AppDeliveries> onAppDeliveries, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onToggle(this);
     }
     internal sealed record Choice(string Default, SettingsOption[] Options, SettingsChoiceStyle Style) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onChoice(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<AppDeliveries> onAppDeliveries, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onChoice(this);
     }
     internal sealed record Shortcut(bool Recordable, string? Unavailable) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onShortcut(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<AppDeliveries> onAppDeliveries, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onShortcut(this);
     }
     internal sealed record Library : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onLibrary(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<AppDeliveries> onAppDeliveries, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onLibrary(this);
+    }
+    internal sealed record AiApps : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<AppDeliveries> onAppDeliveries, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onAiApps(this);
+    }
+    internal sealed record AppDeliveries(string CopyOnly, string Empty, string Forget, string Paste) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<AppDeliveries> onAppDeliveries, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onAppDeliveries(this);
     }
     internal sealed record Status(SettingsStatusState[] States) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onStatus(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<AppDeliveries> onAppDeliveries, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onStatus(this);
     }
     internal sealed record Text(string? Placeholder) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onText(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<AppDeliveries> onAppDeliveries, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onText(this);
     }
     internal sealed record Action(string Button) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onAction(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<AppDeliveries> onAppDeliveries, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onAction(this);
+    }
+    internal sealed record EditorEndpoint : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<AiApps> onAiApps, System.Action<AppDeliveries> onAppDeliveries, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onEditorEndpoint(this);
     }
 }
 internal sealed record SettingsGroup(string? Footer, string Id, SettingsRow[] Rows, string? Title);
@@ -80,6 +95,22 @@ internal static partial class SettingsDeclaration {
                             SettingsRowId.Paste,
                             "general-paste-label",
                             ["settings-paste-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.AppDeliveries(),
+                            SettingsCapability.PerAppPaste,
+                            new SettingsControl.AppDeliveries(
+                                "settings-app-delivery-copy-only",
+                                "settings-app-delivery-empty",
+                                "settings-app-delivery-forget",
+                                "picker-native-paste"
+                            ),
+                            null,
+                            "settings-app-delivery-help",
+                            "settings-app-delivery-line",
+                            SettingsRowId.AppDeliveries,
+                            "settings-app-delivery",
+                            ["settings-paste-words"]
                         )
                     ],
                     "general-paste-title"
@@ -101,6 +132,24 @@ internal static partial class SettingsDeclaration {
                         )
                     ],
                     "settings-startup"
+                ),
+                new SettingsGroup(
+                    null,
+                    "editor",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.SetEditorEndpoint),
+                            SettingsCapability.Always,
+                            new SettingsControl.EditorEndpoint(),
+                            null,
+                            "citations-editor-description",
+                            "citations-editor-line",
+                            SettingsRowId.EditorEndpoint,
+                            "citations-editor",
+                            ["citations-editor-words"]
+                        )
+                    ],
+                    null
                 )
             ],
             SettingsPageId.General,
@@ -428,6 +477,24 @@ internal static partial class SettingsDeclaration {
             [
                 new SettingsGroup(
                     null,
+                    "ai-apps",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.AiApps(),
+                            SettingsCapability.Always,
+                            new SettingsControl.AiApps(),
+                            null,
+                            "ai-apps-description",
+                            "ai-apps-description",
+                            SettingsRowId.AiApps,
+                            "ai-apps-group",
+                            ["ai-apps-words"]
+                        )
+                    ],
+                    null
+                ),
+                new SettingsGroup(
+                    null,
                     "word",
                     [
                         new SettingsRow(
@@ -532,6 +599,17 @@ internal static partial class SettingsDeclaration {
                             SettingsRowId.RowVenue,
                             "settings-row-venue",
                             ["settings-row-details-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.PreviewPanel),
+                            SettingsCapability.PreviewPanel,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-preview-panel-line",
+                            "settings-preview-panel-line",
+                            SettingsRowId.PreviewPanel,
+                            "settings-preview-panel",
+                            ["settings-preview-panel-words"]
                         ),
                         new SettingsRow(
                             new SettingsBinding.Preference(SettingsPreference.SmallSurprises),
@@ -705,7 +783,29 @@ internal static partial class SettingsDeclaration {
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
         ["en-US"] = new() {
+            ["ai-apps-change-failed"] = "Couldn’t confirm the connection change.",
+            ["ai-apps-checking"] = "Checking AI apps…",
+            ["ai-apps-copied"] = "Setup copied.",
+            ["ai-apps-copy"] = "Copy Manual Setup",
+            ["ai-apps-copy-failed"] = "Couldn’t copy setup. Try again.",
+            ["ai-apps-description"] = "Connect Ibis to the AI apps on this computer.",
+            ["ai-apps-empty"] = "No supported AI apps found on this computer.",
+            ["ai-apps-group"] = "Apps on this computer",
+            ["ai-apps-manual-setup"] = "Manual setup",
+            ["ai-apps-read-failed"] = "Couldn’t check AI app connections. Refresh to try again.",
+            ["ai-apps-refresh"] = "Refresh",
+            ["ai-apps-setup-description"] = "Paste the Ibis server entry into another MCP app’s settings.",
+            ["ai-apps-setup-unavailable"] = "Install Ibis in a permanent location and reopen it to copy setup.",
+            ["ai-apps-words"] = "agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
             ["app-tray-settings"] = "Settings…",
+            ["citations-editor"] = "Cite from your editor",
+            ["citations-editor-address"] = "Address for your editor",
+            ["citations-editor-address-description"] = "Paste this into the editor’s Cite as You Write URL setting. Anyone with it can open the picker on this computer; switching off and on makes a new one.",
+            ["citations-editor-copied"] = "Copied",
+            ["citations-editor-copy"] = "Copy Address",
+            ["citations-editor-description"] = "Lets an editor on this computer open the picker and receive the citation you choose, through Better BibTeX’s Cite as You Write. Web pages can’t use it, and nothing leaves this computer.",
+            ["citations-editor-line"] = "Lets a configured editor open Ibis and receive the citation you choose.",
+            ["citations-editor-words"] = "cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor",
             ["general-density-comfortable"] = "Comfortable",
             ["general-density-compact"] = "Compact",
             ["general-login-description"] = "Keeps the shortcut ready after a restart.",
@@ -746,6 +846,7 @@ internal static partial class SettingsDeclaration {
             ["picker-native-notice-dismiss"] = "Dismiss Notice",
             ["picker-native-open"] = "Open Ibis",
             ["picker-native-open-source"] = "Open Source",
+            ["picker-native-paste"] = "Paste",
             ["picker-native-settings-libraries"] = "Libraries",
             ["picker-native-settings-library-description"] = "Choose the library Ibis searches.",
             ["picker-native-settings-picker"] = "Picker",
@@ -758,6 +859,12 @@ internal static partial class SettingsDeclaration {
             ["picker-undo"] = "Undo",
             ["settings-advanced-title"] = "Advanced",
             ["settings-ai"] = "AI & Integrations",
+            ["settings-app-delivery"] = "App delivery",
+            ["settings-app-delivery-copy-only"] = "Copy Only",
+            ["settings-app-delivery-empty"] = "Apps appear here after you deliver a citation.",
+            ["settings-app-delivery-forget"] = "Forget",
+            ["settings-app-delivery-help"] = "Choose what Enter does in each app. Forget removes the app’s saved choice.",
+            ["settings-app-delivery-line"] = "Choose what Enter does in each app.",
             ["settings-density-words"] = "rows spacing compact comfortable list size",
             ["settings-file"] = "Settings file",
             ["settings-file-line"] = "Every setting lives in one text file you can edit.",
@@ -776,6 +883,9 @@ internal static partial class SettingsDeclaration {
             ["settings-paste-words"] = "paste copy clipboard Enter",
             ["settings-permissions"] = "Permissions",
             ["settings-picker-keys"] = "In the picker",
+            ["settings-preview-panel"] = "Open Peek alongside the picker",
+            ["settings-preview-panel-line"] = "Shows the highlighted reference’s citation and bibliography entry as you search.",
+            ["settings-preview-panel-words"] = "preview panel citation bibliography peek quick look",
             ["settings-reset-all"] = "Reset all settings",
             ["settings-reset-all-button"] = "Reset All Settings",
             ["settings-reset-all-line"] = "Puts every setting back as Ibis came, apart from your library.",
@@ -817,6 +927,8 @@ internal static partial class SettingsDeclaration {
             ["choose"] = "Choose Library…",
             ["settings"] = "Settings…",
             ["quit"] = "Quit Ibis",
+            ["about"] = "About Ibis",
+            ["closeWindow"] = "Close Window",
             ["settingsSearch"] = "Search Settings",
             ["settingsNoResults"] = "No settings match ‘{IBIS_VALUE}’",
             ["chooseLibraryFile"] = "Choose a Library File…",
@@ -846,9 +958,6 @@ internal static partial class SettingsDeclaration {
             ["shortcutInUse"] = "Another app or the system may be using that shortcut. Try another.",
             ["shortcutNotSaved"] = "Ibis could not confirm that the shortcut was saved.",
             ["paste"] = "Paste into {IBIS_VALUE}",
-            ["copiedCtrlV"] = "Copied. Press Ctrl+V to paste.",
-            ["copiedWithReasonCtrlV"] = "Copied. {IBIS_VALUE} Press Ctrl+V to paste.",
-            ["copiedElevatedApp"] = "Copied. {IBIS_VALUE} runs as administrator; press Ctrl+V there.",
             ["sampleReferences"] = "Sample references",
             ["practiceConfirm"] = "Practice Citation",
             ["practiceResult"] = "Your practice citation",
@@ -858,16 +967,6 @@ internal static partial class SettingsDeclaration {
             ["copyVersion"] = "Copy Version",
             ["versionCopied"] = "Version copied.",
             ["versionCopyFailed"] = "The version could not be copied. Try again.",
-            ["copiedClipboardChanged"] = "Copied. The clipboard changed since. Copy the citation again.",
-            ["pasteOff"] = "Pasting is off in Settings.",
-            ["pasteNoTarget"] = "There’s no app to paste into.",
-            ["pasteCopyOnly"] = "Automatic paste is unavailable in this app.",
-            ["pasteTargetChanged"] = "The target app or window changed.",
-            ["pasteSecureField"] = "This field hides what you type.",
-            ["pasteUnavailable"] = "Ibis couldn’t confirm where the text would go.",
-            ["pasteCtrlHeld"] = "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
-            ["pasteVHeld"] = "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
-            ["pasteCtrlAndVHeld"] = "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
             ["searchFromScreen"] = "Search from Screen",
             ["snipNoText"] = "No text found in that area.",
             ["snipUnavailable"] = "Windows could not open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.",

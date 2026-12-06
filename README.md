@@ -42,7 +42,20 @@ it with **+** ([installation help](docs/compatibility.md#installation-blocks)).
 To report a problem, open Settings and choose Help › **Copy Diagnostics**,
 then paste it into the report.
 
-### Numbered release and other systems
+### Ibis Nightly for Windows and Linux
+
+- On Windows 10 22H2 or Windows 11 on x64, unpack
+  [Ibis-Windows-x64.zip](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-Windows-x64.zip)
+  and open `IbisPicker.exe`. Keep the folder together. It contains the
+  `ibis.exe` command. To update, quit Ibis and replace the folder with the
+  newest download.
+- On Ubuntu 26.04 x64, download
+  [Ibis-Linux-x64.deb](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-Linux-x64.deb)
+  and run `sudo apt install ./Ibis-Linux-x64.deb`. Open **Ibis Nightly** and
+  choose a BibTeX library. The command line is `/usr/lib/ibis-nightly/ibis`.
+  To update, install the newest .deb the same way.
+
+### Numbered preview
 
 On Mac, Ibis and Ibis Nightly install as separate apps. Both are early previews.
 See [how to recognise official Ibis](TRADEMARKS.md#how-to-recognise-official-ibis).
@@ -51,7 +64,8 @@ For macOS, choose the Apple silicon or Intel disk image from the
 [latest numbered release](https://github.com/ibiscite/ibis/releases/latest).
 Move Ibis to Applications before opening it.
 
-Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+For the numbered preview on Windows or Linux, install
+[Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).
 
 ## First use
 

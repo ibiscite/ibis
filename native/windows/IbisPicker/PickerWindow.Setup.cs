@@ -283,6 +283,12 @@ public sealed partial class PickerWindow
             return;
         savedSettings = state;
         SetAppearance(state.Preferences.Appearance);
+        if (previewPanel != state.Preferences.PreviewPanel)
+        {
+            previewPanel = state.Preferences.PreviewPanel;
+            peekOverride = null;
+            UpdatePeek();
+        }
         UseOpeningShortcut(state.Shortcut ?? OpeningShortcut.Default);
         if (settingsReadProblem is not null)
         {
@@ -315,7 +321,8 @@ public sealed partial class PickerWindow
 
     private void SubmitSettingsChange(SettingsRows origin, SettingsChangeRequest request)
     {
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetKey or SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset)
+        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
+            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset)
             && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
         Enqueue(async client =>
@@ -461,7 +468,8 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetKey or SettingsChangeRequestSetShortcut or
+        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetKey or
+            SettingsChangeRequestSetShortcut or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset || closing.IsCancellationRequested)
             return null;
 

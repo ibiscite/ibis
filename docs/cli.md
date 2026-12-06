@@ -939,7 +939,9 @@ contains the quotation alone. Check the printed page and pass it with
 quote and citation when ready, and `cite_page` reports the PDF's own
 verified printed label, if it gave one.
 
-CLI and MCP attachment text tools refuse files whose resolved path is outside the `.bib` library’s folder or Zotero’s storage folder unless **Allow attachment text outside the library’s folder** is enabled in **Settings › AI Apps › Attachment text** (`attachment_text_outside_library`, device-only and off by default).
+CLI and MCP attachment text tools read files inside the `.bib` library’s
+folder or Zotero’s storage folder by default. To allow outside files on this
+device, set `"attachment_text_outside_library": true` in the Ibis settings file.
 
 Text comes from two places. For a Zotero attachment Zotero indexed, it is the
 text Zotero keeps: while Zotero runs, Ibis asks Zotero for it; while Zotero is
@@ -983,9 +985,8 @@ is reported as such, not as a retired id. It holds no path
 or file location. Links have no text, and EPUB and web snapshots have text only from Zotero's index. Zotero shows
 Reindex Item for a file with no text.
 
-AI apps need a separate choice for each library, off by default. In
-**Settings › AI Apps › Attachment text**, turn on **Let AI apps read attachment
-text** for the library. The app and CLI share this device-only setting:
+AI apps need a separate choice for each library, off by default. In the Ibis
+settings file (**Settings › Advanced › Open Settings File**), set
 `"attachment_text": ["lib_example_library"]` names complete opaque library
 ids from `ibis libraries --json`, including the Zotero profile's identity.
 Choosing one profile's personal library or group never opens another profile's.
@@ -1175,9 +1176,11 @@ requests finish before exit. Process exit codes do not apply per request.
 
 ## AI agents (MCP)
 
-**Settings › AI Apps** and `ibis agents` share the engine and saved app
-settings. Connect, disconnect, repair a stale path, or review and replace a
-different entry with the row’s button. **Command line** installs `ibis`.
+**Settings › AI & Integrations** and `ibis agents` manage the same connections.
+The pane shows the current status for each app Ibis finds. Select its button
+to connect or remove Ibis, or review and replace a stale or different
+file-backed entry. Claude Code uses its own command to repair or replace an
+existing connection. For an unlisted MCP app, use **Copy Manual Setup**.
 
 ```sh
 ibis agents setup            # asks first
@@ -1193,10 +1196,11 @@ ChatGPT desktop app share `~/.codex/config.toml` (or `$CODEX_HOME`), which gets
 one `[mcp_servers.ibis]` table, keeping its comments and other servers. VS Code
 gets Copilot's `~/.copilot/mcp-config.json` (or `$COPILOT_HOME`) with every
 tool on. Other apps get a JSON merge that preserves other servers and settings.
-Every written file keeps a private `<file>.ibis-backup-N` of each change; older
-backups stay. Links, unreadable files and files changed during setup are left
-alone. Claude Desktop and LM Studio need a durable full CLI path. The Ibis
-plugin already connects Claude Code, so setup adds nothing there.
+Ibis keeps a private `<file>.ibis-backup-N` for each direct edit to an
+existing file. A `<file>.ibis-lock` serializes Ibis writes to that file. Ibis
+refuses links, unreadable files and changes based on an outdated connection.
+Claude Desktop and LM Studio need a durable full CLI path. The Ibis plugin
+already connects Claude Code, so setup adds nothing there.
 
 Status reports `connected`, `not-connected`, `stale`, `different` or
 `blocked`; `stale`, `different` and `blocked` exit 1. Setup repairs its own
@@ -1354,9 +1358,8 @@ Settings backup/restore instructions live in
 `ibis mcp --allow-writes`, with the usual library options, adds tools that
 let an AI app propose small library changes
 ([decision 0055](decisions/0055-agent-layers-full-text-writes-remote.md)). They
-only propose: nothing in a library changes until the person applies the
-proposal in **Settings › AI Apps › Proposed changes**, and an AI client's own approval of a tool call never
-counts. Without the flag these tools are not listed and a call is an unknown
+save proposals for a person to review. An AI client's approval of a tool call
+only submits the proposal. Without the flag these tools are not listed and a call is an unknown
 tool. `ibis agents setup` writes the read-only server; add `--allow-writes` to
 the `ibis mcp` arguments in an app's settings by hand to offer them.
 
@@ -1385,12 +1388,7 @@ MCP proposal refusals carry the same Problem in `structuredContent.error`.
 Each Problem carries its code, catalogue message with arguments, recovery and focus.
 
 `show` prints the change and, for a `.bib` file, the entry as it is and as it
-would be written. There is no `apply` command: the person applies a proposal
-in **Settings › AI Apps › Proposed changes**, after the same preview. Applying writes `.bib` files only. It
-refuses when the entry changed since the proposal, edits only that entry's
-fields, or adds the new entry at the end, keeps every other byte, and saves
-the replaced file as `refs.bib.ibis-backup-N`. A field written with a
-`@string` macro is replaced whole; tags already written keep their spelling.
+would be written. `reject` dismisses the proposal while preserving the library.
 A new entry gets a citation key such as `taylor2026signals`: the first
 author's family name, the year and the first title word that is not a short
 word like "the", in lowercase ASCII, with `a`, `b`, … added when the file or a

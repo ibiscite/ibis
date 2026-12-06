@@ -6569,6 +6569,11 @@
                 "const": "citation-not-selected",
                 "description": "A changed citation replaces only the old citation, selected.",
                 "type": "string"
+              },
+              {
+                "const": "prior-paste",
+                "description": "A durable claim could already have sent paste for this Return.",
+                "type": "string"
               }
             ]
           },
@@ -7054,6 +7059,11 @@
           "FormatFrom": {
             "description": "Which level chose a citation's format (decision 0042); the engine decides.",
             "oneOf": [
+              {
+                "const": "editor",
+                "description": "The format an editor asked for when opening the picker.",
+                "type": "string"
+              },
               {
                 "const": "writing",
                 "description": "The project chosen for this app (its id stays `writing`).",
@@ -9446,6 +9456,11 @@
                 "const": "citation-not-selected",
                 "description": "A changed citation replaces only the old citation, selected.",
                 "type": "string"
+              },
+              {
+                "const": "prior-paste",
+                "description": "A durable claim could already have sent paste for this Return.",
+                "type": "string"
               }
             ]
           },
@@ -9931,6 +9946,11 @@
           "FormatFrom": {
             "description": "Which level chose a citation's format (decision 0042); the engine decides.",
             "oneOf": [
+              {
+                "const": "editor",
+                "description": "The format an editor asked for when opening the picker.",
+                "type": "string"
+              },
               {
                 "const": "writing",
                 "description": "The project chosen for this app (its id stays `writing`).",
@@ -22676,6 +22696,11 @@
                 "const": "citation-not-selected",
                 "description": "A changed citation replaces only the old citation, selected.",
                 "type": "string"
+              },
+              {
+                "const": "prior-paste",
+                "description": "A durable claim could already have sent paste for this Return.",
+                "type": "string"
               }
             ]
           },
@@ -23551,6 +23576,11 @@
           "FormatFrom": {
             "description": "Which level chose a citation's format (decision 0042); the engine decides.",
             "oneOf": [
+              {
+                "const": "editor",
+                "description": "The format an editor asked for when opening the picker.",
+                "type": "string"
+              },
               {
                 "const": "writing",
                 "description": "The project chosen for this app (its id stays `writing`).",

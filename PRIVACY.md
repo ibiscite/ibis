@@ -38,7 +38,9 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   computer and not part of a settings backup. Text is held in memory for one
   request, never written to disk, and returned in bounded parts: at most five
   pages or 32 KiB, or ten passages. Ids name an attachment, never its path.
-  CLI and MCP attachment text tools refuse files whose resolved path is outside the `.bib` library’s folder or Zotero’s storage folder unless **Allow attachment text outside the library’s folder** is enabled in **Settings › AI Apps › Attachment text** (`attachment_text_outside_library`, device-only and off by default).
+  CLI and MCP attachment text tools use files inside the `.bib` library’s
+  folder or Zotero’s storage folder by default. The device-only
+  `attachment_text_outside_library` setting allows outside files when enabled.
 - **Proposed changes:** only when an AI app's `ibis mcp` command includes
   `--allow-writes`, its tools can propose adding a reference, changing a
   reference's fields or adding and removing its tags. Each proposal is one
@@ -103,16 +105,19 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   on PATH, with a receipt and a `command-settled` marker in
   `~/.local/share/ibis`. Later launches leave the choice in Settings alone;
   Remove Command deletes the link and receipt.
-- **AI apps:** `ibis agents setup` and `remove`, run by you, add or remove
-  one `ibis` server entry in the AI apps' own settings files (or through their
-  own `mcp add` command), keeping a new `<file>.ibis-backup-N` copy of each file
-  they change. Backups are created privately and never replace an older backup.
-  They read those files only to find that entry, and send nothing.
+- **AI apps:** Settings › AI & Integrations and `ibis agents` read the apps’
+  settings on this computer to find the `ibis` server entry. When you change
+  a connection, Ibis edits that entry or uses the app’s own MCP command.
+  For each direct edit to an existing file, Ibis keeps a private numbered
+  backup beside it. Empty writer locks in Ibis’s cache serialize edits by target. The pane
+  displays the proposed new entry when replacing a connection and keeps its
+  existing values private. The manual setup button copies only the new entry.
 - **Settings:** `settings.json` holds library choices, formats, appearance,
   shortcuts, update consent, optional project names/paths and selections per
   app, and formats per app or website site name. Atomic saves use `.tmp`, `.bak` and a writer `.lock`. `apps.json` keeps
-  app paste choices, including an app-location fingerprint for unknown-app
-  approval, with an empty `apps.json.lock` that serializes changes between Ibis
+  remembered app IDs and paste choices. For an unlisted app it can keep the
+  app’s display name and a fingerprint of its location so you can choose Paste in Settings. Forget
+  removes that app's entry. An empty `apps.json.lock` serializes changes between Ibis
   processes and shows the choices were once saved: if `apps.json` is then
   missing, Ibis pastes into no app until it is chosen again. [Backups](docs/moving-to-a-new-computer.md) exclude device-local
   choices and do not grant paste permission.
@@ -190,7 +195,7 @@ from Microsoft separately from these local requests.
 | Flow | Destination and consent |
 | --- | --- |
 | Running Zotero | `127.0.0.1:23119`, after choosing Zotero. Reads metadata and Better BibTeX keys; requests stay on this computer. |
-| Editor endpoint | Off by default. When enabled, listens on `127.0.0.1:23124`; token-protected, rejects browsers. [Protocol](docs/parity.md#better-bibtex-cite-as-you-write). |
+| Editor endpoint | Off by default. While enabled and Ibis is running, the daemon listens on `127.0.0.1:23124` with a private address token and refuses browser requests. The requesting editor receives the citation you select. [Protocol](docs/parity.md#better-bibtex-cite-as-you-write). |
 | Native Mac Nightly updates | Sparkle checks its signed GitHub feed and downloads verified updates automatically in the background. There is no update switch. A downloaded update installs while Ibis is idle, when you choose Restart to Update or when you quit, never while a citation is in progress. Ibis keeps three records in its preferences on this computer: the last unexpected updater error from a feed check, download or install (its error domain, code and time); the last update's paste-permission check (the builds it came from and went to, whether permission was on before and after, and the time); and, from an update until Ibis next starts, a marker whose preference name includes the app's location, holding the previous build, whether paste permission was on and the time. GitHub receives the IP address and standard request headers with app and Sparkle versions. Ibis disables Sparkle’s optional system profile. |
 | Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › About. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
 | Windows installation | Downloads Microsoft's WebView2 bootstrapper/runtime if missing. Microsoft's runtime updates are separate. |

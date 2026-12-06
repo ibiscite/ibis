@@ -9,12 +9,9 @@ fn main() {
     };
     println!("cargo::rustc-env=IBIS_GTK_APPLICATION_ID={id}");
 
-    // The app icon is the same plated bird as the Mac's; the tray keeps the bare bird.
-    let icon = "../../brand/exports/png/ibis-app-icon-512.png";
-    let mark = "../../brand/exports/png/ibis-mark-512.png";
+    let app_icon = "../../brand/exports/png/ibis-app-icon-512.png";
     let symbolic = "ibis-mark-symbolic.svg";
-    println!("cargo::rerun-if-changed={icon}");
-    println!("cargo::rerun-if-changed={mark}");
+    println!("cargo::rerun-if-changed={app_icon}");
     println!("cargo::rerun-if-changed={symbolic}");
 
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
@@ -24,8 +21,7 @@ fn main() {
         format!(
             r#"<gresources>
   <gresource prefix="/org/ibiscite/Ibis/icons">
-    <file alias="512x512/apps/{id}.png">{icon}</file>
-    <file alias="mark/ibis-mark-512.png">{mark}</file>
+    <file alias="512x512/apps/{id}.png">{app_icon}</file>
     <file alias="scalable/status/{id}-symbolic.svg">{symbolic}</file>
   </gresource>
 </gresources>"#

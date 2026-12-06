@@ -1,9 +1,10 @@
 //! A native picker can remember a format only for its captured destination.
 use crate::format::{self, FormatFrom};
+use crate::outputs;
 use crate::settings::{Owner, Settings, SettingsError};
 use ibis_core::contract::picker::{PickerChangeFormatRequest, PickerFormatScope};
 use ibis_core::contract::{EngineError, ErrorCode};
-use ibis_core::destination::AppId;
+use ibis_core::destination::{AppId, FormatKind};
 
 /// Whether a scope still describes the saved settings for its destination.
 pub fn scope_is_current(
@@ -12,15 +13,30 @@ pub fn scope_is_current(
     app: Option<&AppId>,
     site: Option<&AppId>,
 ) -> bool {
-    if scope.requires_bibliography {
+    if scope.requires_bibliography || scope.from == FormatFrom::Editor {
         return false;
     }
     let defaults = Settings::default();
     *scope == for_destination(saved.unwrap_or(&defaults), app, site)
 }
 
+pub(super) fn for_editor(request: &super::editors::Request) -> PickerFormatScope {
+    PickerFormatScope {
+        format: Some(request.format.id.clone()),
+        from: FormatFrom::Editor,
+        kind: format::kind_of(&request.format.output),
+        usual_format: Some(request.format.id.clone()),
+        usual_suggested: false,
+        remembers_for: None,
+        remembered_for: None,
+        project: None,
+        requires_bibliography: false,
+    }
+}
+
 pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> PickerFormatScope {
     let choice = format::choose_at(saved, app, site);
+    let usual = format::usual_at(saved, app, site);
     let project = choice.writing.map(|writing| writing.name);
     let requires_bibliography = project.as_ref().is_some_and(|name| {
         saved
@@ -32,7 +48,9 @@ pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Optio
     PickerFormatScope {
         format: choice.id,
         from: choice.from,
-        usual_format: format::usual_at(saved, app, site).id,
+        kind: usual.kind,
+        usual_format: usual.id,
+        usual_suggested: usual.from == FormatFrom::Suggestion,
         remembers_for: format::remembers_for(app, site).map(|owner| owner.id),
         remembered_for: (choice.from == FormatFrom::App)
             .then(|| format::remembered_for(saved, app, site).map(|owner| owner.id.clone()))
@@ -40,6 +58,10 @@ pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Optio
         project,
         requires_bibliography,
     }
+}
+
+pub(super) fn can_remember(entry: &outputs::OutputInfo) -> bool {
+    !entry.exports_records && !entry.zotero_items
 }
 
 /// The format scope the captured destination has now.
@@ -61,28 +83,37 @@ pub fn change_format(
     site: Option<&AppId>,
 ) -> Result<PickerFormatScope, EngineError> {
     let scope = |saved: &Settings| for_destination(saved, app, site);
-    let target = format::remembers_for(app, site).ok_or(ErrorCode::BadInput)?;
-    let (expected, remember) = match request {
-        PickerChangeFormatRequest::Remember { expected, format } => {
-            crate::outputs::find(&format)
-                .filter(|entry| !entry.exports_records && !entry.zotero_items)
-                .ok_or(ErrorCode::BadInput)?;
-            (expected, Some(format))
+    use PickerChangeFormatRequest::*;
+    let target = format::remembers_for(app, site);
+    let eligible = |id| outputs::find(id).filter(|entry| can_remember(entry));
+    let expected = match &request {
+        Remember { expected, format } if target.is_some() && eligible(format).is_some() => expected,
+        Forget { expected } if target.is_some() && expected.remembered_for.is_some() => expected,
+        MakeUsual { expected, format }
+            if target.is_none()
+                && eligible(format).is_some_and(|entry| format::kind_of(&entry.output) == expected.kind) =>
+        {
+            expected
         }
-        PickerChangeFormatRequest::Forget { expected } => (expected, None),
+        _ => return Err(ErrorCode::BadInput.into()),
     };
     let (_, next) = owner
         .change(|saved| {
             let current = scope(saved);
-            if current != expected || current.project.is_some() {
+            if &current != expected || current.project.is_some() {
                 return Ok::<_, SettingsError>(None);
             }
-            if let Some(id) = remember {
-                saved.remember_app_output(&target, id);
-            } else if current.remembered_for.is_some() {
-                format::forget_at(saved, app, site);
-            } else {
-                return Ok(None);
+            match (&target, &request) {
+                (Some(target), Remember { format, .. }) => saved.remember_app_output(target, format.clone()),
+                (_, Forget { .. }) => format::forget_at(saved, app, site),
+                (_, MakeUsual { format, .. }) => {
+                    let usual = match current.kind {
+                        FormatKind::Documents => &mut saved.portable.output,
+                        FormatKind::Keys => &mut saved.portable.key_output,
+                    };
+                    *usual = Some(format.clone());
+                }
+                _ => return Ok(None),
             }
             Ok(Some(scope(saved)))
         })

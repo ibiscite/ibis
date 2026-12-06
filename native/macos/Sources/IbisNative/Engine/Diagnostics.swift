@@ -37,10 +37,10 @@ enum Diagnostics {
         case IbisTargetChanged: .targetChanged
         case IbisSecureField: .secureField
         case IbisSecureInput: .secureInput
-        case IbisPasteUnavailable: .pasteUnavailable
+        case IbisPasteUnavailable, IbisPasteExpired: .pasteUnavailable
         case IbisNoPermission: .noPermission
         case IbisAccessibilityRequired: .accessibilityRequired
-        case IbisSelectionNotShown: .selectionNotShown
+        case IbisSelectionNotShown, IbisCitationNotSelected: .selectionNotShown
         case IbisClipboardChanged: .clipboardChanged
         default: .failed
         }

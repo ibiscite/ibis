@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using System.Runtime.InteropServices;
 
 namespace IbisPicker;
@@ -16,6 +17,7 @@ internal sealed class NotificationArea : IDisposable
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private nint icon;
     private uint iconDpi;
+    private bool iconOnLight;
     internal bool WasRegistered { get; private set; }
     private bool version4;
 
@@ -34,9 +36,12 @@ internal sealed class NotificationArea : IDisposable
     {
         var taskbar = FindWindow("Shell_TrayWnd", null);
         uint dpi = taskbar == 0 ? GetDpiForSystem() : GetDpiForWindow(taskbar);
-        if (dpi != 0 && dpi != iconDpi)
+        // Explorer's theme is independent of the picker and the Windows app theme.
+        bool light = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "SystemUsesLightTheme", 0) is 1;
+        if (dpi != 0 && (dpi != iconDpi || light != iconOnLight))
         {
-            nint replacement = LoadImage(0, Path.Combine(AppContext.BaseDirectory, "Assets", "Tray.ico"),
+            nint replacement = LoadImage(0, Path.Combine(AppContext.BaseDirectory, "Assets", light ? "TrayLight.ico" : "TrayDark.ico"),
                 1, GetSystemMetricsForDpi(49, dpi), GetSystemMetricsForDpi(50, dpi),
                 0x0010); // IMAGE_ICON, SM_CXSMICON, SM_CYSMICON, LR_LOADFROMFILE
             if (replacement != 0)
@@ -45,6 +50,7 @@ internal sealed class NotificationArea : IDisposable
                     DestroyIcon(icon);
                 icon = replacement;
                 iconDpi = dpi;
+                iconOnLight = light;
             }
         }
 
@@ -73,7 +79,7 @@ internal sealed class NotificationArea : IDisposable
             Register();
             return true;
         }
-        if (message is 0x02E0 or 0x007E) // WM_DPICHANGED or WM_DISPLAYCHANGE
+        if (message is 0x02E0 or 0x007E or 0x001A or 0x031A) // DPI, display, settings or theme changed.
             Register();
         if (message != Callback)
             return false;

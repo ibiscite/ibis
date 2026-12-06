@@ -78,8 +78,8 @@ def engine_child(app):
     return Path(f"/proc/{app.pid}/task/{app.pid}/children").read_text().split()
 
 
-def daemon_pid(profile):
-    for endpoint in (Path(profile) / "run" / "ibis").glob("*.sock"):
+def daemon_pid(runtime):
+    for endpoint in (Path(runtime) / "ibis").glob("*.sock"):
         with socket.socket(socket.AF_UNIX) as client:
             try:
                 client.connect(str(endpoint))
@@ -90,7 +90,7 @@ def daemon_pid(profile):
     return None
 
 
-def recover(binary, app, window, frame, profile, environment, citation, reopen):
+def recover(binary, app, window, frame, environment, citation, reopen):
     frame = reopen()
     expected = citation("Example2026")
     search = named(frame, say("picker-search-label"))
@@ -99,12 +99,13 @@ def recover(binary, app, window, frame, profile, environment, citation, reopen):
     wait(lambda: selected(frame, "Synthetic signals") and named(frame, expected),
          "the picker did not show its first preview")
     output("xdotool", "windowminimize", "--sync", window)
-    daemon = wait(lambda: daemon_pid(profile), "the picker did not start a warm daemon")
+    runtime = environment["XDG_RUNTIME_DIR"]
+    daemon = wait(lambda: daemon_pid(runtime), "the picker did not start a warm daemon")
     os.kill(daemon, signal.SIGTERM)
-    wait(lambda: daemon_pid(profile) is None, "the warm daemon did not exit")
+    wait(lambda: daemon_pid(runtime) is None, "the warm daemon did not exit")
     old_child, = engine_child(app)
     subprocess.run([binary], env=environment, check=True, timeout=5)
-    wait(lambda: (pid := daemon_pid(profile)) and pid != daemon, "summoning did not restart the daemon")
+    wait(lambda: (pid := daemon_pid(runtime)) and pid != daemon, "summoning did not restart the daemon")
     wait(lambda: (children := engine_child(app)) and old_child not in children, "the old relay did not exit")
     output("xdotool", "windowactivate", "--sync", window)
     wait(lambda: (entry := named(frame, say("picker-search-label")))
@@ -177,7 +178,7 @@ def exercise(binary, fixture, drive, close_key, restart=False):
 
                 drive(frame, citation, reopen)
                 if restart:
-                    recover(binary, app, window, frame, profile, environment, citation, reopen)
+                    recover(binary, app, window, frame, environment, citation, reopen)
                 relay, = engine_child(app)
                 reopen()
                 if close_key == "app.quit":
@@ -189,9 +190,9 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                 assert app.wait(timeout=5) == 0
                 wait(lambda: not Path(f"/proc/{relay}").exists(), "closing the window left the picker relay running")
                 if restart:
-                    assert daemon_pid(profile), "closing the window stopped the warm engine"
+                    assert daemon_pid(environment["XDG_RUNTIME_DIR"]), "closing the window stopped the warm engine"
             finally:
-                if daemon := daemon_pid(profile):
+                if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)
                 if app.poll() is None:
                     app.terminate()
@@ -439,7 +440,7 @@ def resume_draft(binary):
                     app_action("quit")
                     app.wait(timeout=5)
         finally:
-            if daemon := daemon_pid(profile):
+            if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                 os.kill(daemon, signal.SIGTERM)
     print("A new picker resumed the saved draft with its locator. Start Over cleared it.")
 
@@ -482,7 +483,7 @@ def first_run(binary, zotero=False):
                 assert clipboard() == before, "practice changed the clipboard"
                 print("Welcome opened the picker and sample practice completed in-app without changing the clipboard.")
             finally:
-                if daemon := daemon_pid(profile):
+                if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)
                 if app.poll() is None:
                     app.terminate()
@@ -588,7 +589,7 @@ def x11_paste(binary):
                 assert entry.queryText().getText(0, -1) == expected, "the share preset pasted into the editor"
                 print("Share references followed citation formats. Return copied BibTeX with automatic paste enabled.")
             finally:
-                if daemon := daemon_pid(profile):
+                if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)
                 for process in (app, writer):
                     if process.poll() is None:

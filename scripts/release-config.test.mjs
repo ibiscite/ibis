@@ -250,6 +250,16 @@ test("nightly keeps exactly the current build assets", { skip }, (t) => {
     "unknown.txt": "earlier file",
   };
   const f = fixture(t, { currentSha: "b".repeat(40), releases: { nightly: { isDraft: false, assets: stale } } });
+  for (const [platform, extension, target] of [
+    ["Windows-x64", "zip", "x86_64-pc-windows-msvc"],
+    ["Linux-x64", "deb", "x86_64-unknown-linux-gnu"],
+  ]) {
+    const name = `Ibis-${platform}.${extension}`;
+    const bytes = `invented ${platform} package`;
+    writeFileSync(join(f.dir, "dist", name), bytes);
+    writeFileSync(join(f.dir, "dist", `SHA256SUMS-${target}.txt`), `${createHash("sha256").update(bytes).digest("hex")}  ${name}\n`);
+    writeFileSync(join(f.dir, "sbom", `Ibis-${platform}.cdx.json`), JSON.stringify({ bomFormat: "CycloneDX" }));
+  }
   const result = f.run("nightly", { TAG: "nightly" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const { assets } = f.state().releases.nightly;
@@ -287,7 +297,7 @@ test("nightly leaves a newer, equal or diverged nightly untouched", { skip }, (t
   }
 });
 
-test("nightly has a fixed title, never Latest, and links to the numbered release", { skip }, (t) => {
+test("nightly has a fixed title, never Latest, and explains how to install each package", { skip }, (t) => {
   for (const currentSha of [undefined, "b".repeat(40)]) {
     const f = fixture(t, { currentSha });
     const result = f.run("nightly", { TAG: "nightly" });
@@ -298,8 +308,9 @@ test("nightly has a fixed title, never Latest, and links to the numbered release
     assert.equal(state.latest, "v0.2.2", "the nightly never becomes Latest");
     assert.ok(state.calls.filter((args) => args[1] === "edit").every((args) => args.includes("--latest=false")));
     assert.match(nightly.body, /^\*\*Ibis Nightly 0\.2\.4-nightly\.20261031000000\*\*, built from `aaaaaaaaaaaa` on main/);
-    assert.match(nightly.body, /The Nightly is native Mac only for now\. On Windows and Linux/);
-    assert.ok(nightly.body.includes("[0.3.13 release](https://github.com/example/ibis/releases/tag/v0.3.13)"));
+    assert.match(nightly.body, /Ibis-macOS-Apple-silicon\.dmg/);
+    assert.match(nightly.body, /Ibis-Windows-x64\.zip.*IbisPicker\.exe/);
+    assert.match(nightly.body, /sudo apt install \.\/Ibis-Linux-x64\.deb/);
   }
 });
 

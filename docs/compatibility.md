@@ -29,10 +29,12 @@ GNOME.
 | Platform | Current scope | Automated native checks |
 | --- | --- | --- |
 | macOS | Apple silicon on macOS 26 and 27. Intel on macOS 26. | Installed Nightly journey on Apple silicon. The Intel build is cross-built and verified from its package. |
-| Windows | [WinUI development build](../native/windows/README.md) | Build and engine contract checks on Windows Server 2025. See [qualification](../native/windows/qualification/README.md) for desktop evidence. |
-| Linux | [GTK development build](../native/linux/README.md) | GTK picker and clipboard checks on Ubuntu 26.04. |
+| Windows | [WinUI Nightly zip](../native/windows/package/README.md), x64 | Preview runs the bundled CLI and drives the unpacked picker on Windows Server 2025. See [qualification](../native/windows/qualification/README.md) for desktop evidence. |
+| Linux | [GTK Nightly deb](../native/linux/deb/README.md), Ubuntu 26.04 x64 | Preview installs the package in a disposable root, runs the bundled CLI and checks the picker and clipboard on Ubuntu 26.04. |
 
-Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+Follow the [Nightly install and update instructions](../README.md#ibis-nightly-for-windows-and-linux)
+for each system. The numbered preview for Windows and Linux is
+[Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).
 
 ## Installation blocks
 
@@ -64,7 +66,7 @@ Operating-system signing and updater signatures are separate; see
 On macOS, `ibis toggle` opens or hides the picker. To select a specific build,
 pass its bundle path to `ibis toggle --app PATH`.
 
-For native Linux development builds, see the
+For native Linux builds, see the
 [GTK shortcut setup](../native/linux/README.md). Historical installer and
 shortcut instructions are available with [0.3.13](https://github.com/ibiscite/ibis/blob/v0.3.13/docs/compatibility.md).
 
@@ -220,9 +222,15 @@ format, so Zotero and Ibis can each refresh a document the other wrote.
 
 ## Editors (Cite as You Write)
 
-The editor endpoint is planned for the daemon. The
-[0.3.13 guide](https://github.com/ibiscite/ibis/blob/v0.3.13/docs/compatibility.md#editors-cite-as-you-write)
-describes setup for the previous release.
+In **Settings › General**, turn on **Cite from your editor**. Use **Copy
+Address** and paste it into your editor extension's Cite as You Write URL
+setting. The extension requests the citation format in its query. With Ibis
+running, invoke a citation from the editor, choose a reference in the picker
+and press Enter to send it in the editor's format.
+Escape closes the picker and cancels the request.
+
+The address works on this computer. Turning the switch off and back on
+creates a new address. [Supported formats and options](parity.md#better-bibtex-cite-as-you-write).
 
 ## Pandoc, Quarto and Obsidian
 
