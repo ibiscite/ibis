@@ -154,6 +154,17 @@ impl Welcome {
             .label(text(onboarding.next))
             .css_classes(["suggested-action"])
             .build();
+        // The last step ends with Done, as on the Mac and Windows.
+        let done = gtk::Button::builder()
+            .label(text(onboarding.done))
+            .css_classes(["suggested-action"])
+            .visible(false)
+            .build();
+        done.connect_clicked(glib::clone!(
+            #[weak]
+            window,
+            move |_| window.close()
+        ));
         let current = Rc::new(Cell::new(0));
         let progress_text = text(onboarding.progress);
         let show_step = Rc::new(glib::clone!(
@@ -165,6 +176,8 @@ impl Welcome {
             next,
             #[weak]
             back,
+            #[weak]
+            done,
             #[to_owned]
             progress_text,
             #[strong]
@@ -184,6 +197,7 @@ impl Welcome {
                 }
                 back.set_visible(step != 0);
                 next.set_visible(step + 1 < steps.len());
+                done.set_visible(step + 1 == steps.len());
             }
         ));
         show_step(0);
@@ -207,6 +221,7 @@ impl Welcome {
         footer.append(&progress);
         footer.append(&back);
         footer.append(&next);
+        footer.append(&done);
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(24)
@@ -329,7 +344,8 @@ mod tests {
             .and_downcast::<gtk::Stack>()
             .unwrap();
         let footer = content.last_child().unwrap();
-        let next = footer.last_child().and_downcast::<gtk::Button>().unwrap();
+        let done = footer.last_child().and_downcast::<gtk::Button>().unwrap();
+        let next = done.prev_sibling().and_downcast::<gtk::Button>().unwrap();
         let back = next.prev_sibling().and_downcast::<gtk::Button>().unwrap();
         let title = || {
             stack
@@ -348,6 +364,7 @@ mod tests {
             }
         }
         assert!(!next.is_visible());
+        assert!(done.get_visible());
         welcome.set_shortcut(Some("Ctrl+Alt+Space"), Some("Open Ibis (Ctrl+Alt+Space)"));
         assert_eq!(welcome.shortcut.title(), "Open Ibis");
         assert_eq!(welcome.shortcut.subtitle().as_deref(), Some("Ctrl+Alt+Space"));
