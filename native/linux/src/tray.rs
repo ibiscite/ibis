@@ -20,6 +20,7 @@ pub enum Action {
     ChooseLibrary,
     Settings,
     About,
+    CopyDiagnostics,
     Quit,
 }
 
@@ -40,7 +41,7 @@ enum Entry {
 }
 
 impl State {
-    /// The menu in the Mac's order: open, the library, then Settings, About and Quit.
+    /// The menu in the Mac's order: open, the library, then Settings, About, Copy Diagnostics and Quit.
     fn entries(&self) -> Vec<Entry> {
         let word = crate::word;
         let open = match &self.shortcut {
@@ -57,6 +58,7 @@ impl State {
             Entry::Separator,
             Entry::Run(Action::Settings, word("app-tray-settings")),
             Entry::Run(Action::About, word("settings-about")),
+            Entry::Run(Action::CopyDiagnostics, word("picker-native-copy-diagnostics")),
             Entry::Separator,
             Entry::Run(Action::Quit, word("picker-native-quit")),
         ]
@@ -402,7 +404,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(id, 0);
-            assert_eq!(children.len(), 10);
+            assert_eq!(children.len(), 11);
             item_proxy.call::<_, _, ()>("Activate", &(0i32, 0i32)).await.unwrap();
             assert!(matches!(actions.try_recv(), Ok(Action::Open)));
             // The library line only reads; each command runs its action.
@@ -412,7 +414,8 @@ mod tests {
                 (5, Some(Action::ChooseLibrary)),
                 (7, Some(Action::Settings)),
                 (8, Some(Action::About)),
-                (10, Some(Action::Quit)),
+                (9, Some(Action::CopyDiagnostics)),
+                (11, Some(Action::Quit)),
             ] {
                 menu_proxy
                     .call::<_, _, ()>("Event", &(id, "clicked", Value::new(0i32), 0u32))

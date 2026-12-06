@@ -23,6 +23,7 @@ use ibis_core::contract::picker::{
     PickerSection, PickerSectionKind, PickerState,
 };
 use ibis_core::contract::citation::{DisplayTree, Script};
+use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::settings::{Appearance, Density, Preference, PreferenceValue, SettingsResult, TextSize};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
@@ -141,6 +142,7 @@ impl PickerApplication {
                     }
                     tray::Action::Settings => app.activate_action("settings", None),
                     tray::Action::About => app.activate_action("about", None),
+                    tray::Action::CopyDiagnostics => app.activate_action("copy-diagnostics", None),
                     tray::Action::Quit => app.activate_action("quit", None),
                 }
             }
@@ -221,6 +223,21 @@ impl PickerApplication {
             }
         ));
         app.add_action(&about);
+        let diagnostics = gio::SimpleAction::new("copy-diagnostics", None);
+        diagnostics.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                state.show(&app, None, None, false);
+                let shortcut = state.live_shortcut.borrow().is_some();
+                if let Some(window) = state.window.borrow().as_ref() {
+                    window.picker.enqueue(Input::Diagnostics(shortcut));
+                }
+            }
+        ));
+        app.add_action(&diagnostics);
 
         // Buttons the engine gives keys; each reply sets them (see `keys::ACTIONS`).
         let copy = gio::SimpleAction::new("copy", None);
@@ -624,6 +641,8 @@ enum Input {
     WhyFormat,
     /// The engine's formatted citation and entry for the reference Peek shows.
     Peek(ItemRef),
+    /// Copy the diagnostics report, as the Mac's Help menu does, with whether the shortcut is live.
+    Diagnostics(bool),
     ChangeFormat(PickerChangeFormatRequest),
     Online(PickerActionId),
     /// Return or row activation, resolved after queued search and navigation.
@@ -1777,6 +1796,7 @@ impl Picker {
                         item,
                     })
                 }
+                Input::Diagnostics(shortcut) => Turn::Diagnostics(shell_facts(shortcut)),
                 Input::ChangeFormat(request) => Turn::ChangeFormat(request),
                 Input::Online(PickerActionId::CopyOnlineResult) => {
                     self.copy_online_result();
@@ -2250,6 +2270,22 @@ impl Picker {
                 }
                 Ok(Reply::FormatPreview(request, result)) => {
                     picker.format.show_preview(&request, result.text.as_deref());
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::Diagnostics(text)) => {
+                    // GNOME lets only the focused app set the clipboard, so the picker shows first.
+                    let copied = picker.search.root().and_downcast::<gtk::Window>().is_some_and(|window| {
+                        window.is_visible() && {
+                            picker.search.display().clipboard().set_text(&text);
+                            true
+                        }
+                    });
+                    picker.toast.add_toast(adw::Toast::new(&word(if copied {
+                        "picker-native-diagnostics-copied"
+                    } else {
+                        "picker-native-request-failed"
+                    })));
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
@@ -3405,6 +3441,30 @@ fn citation_content(text: &str, html: Option<&str>, rtf: Option<&str>) -> gdk::C
 }
 
 /// The notice fixes this picker runs itself.
+/// What the engine cannot see about this app and system: versions, never library data.
+fn shell_facts(shortcut_registered: bool) -> ShellFacts {
+    use ibis_core::contract::diagnostics::{ShellSystem, Token};
+    let os = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let field = |name: &str| {
+        os.lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+            .map(|value| value.trim_matches('"').to_owned())
+    };
+    let os_version = [field("ID"), field("VERSION_ID")].into_iter().flatten().collect::<Vec<_>>().join("-");
+    ShellFacts {
+        system: ShellSystem::Linux,
+        app_version: Token::new(ibis_core::VERSION),
+        app_build: Token::new(ibis_engine::about::BUILD_COMMIT.unwrap_or("unknown")),
+        os_version: Token::new(if os_version.is_empty() { "unknown" } else { &os_version }),
+        last_connection_error: None,
+        paste_permission: None,
+        secure_input: None,
+        shortcut_registered: Some(shortcut_registered),
+        updates: None,
+        deliveries: Vec::new(),
+    }
+}
+
 /// Pango markup for a rich citation, or None when its runs do not spell the plain text.
 fn display_markup(display: &DisplayTree, text: &str) -> Option<String> {
     let runs = || display.nodes.iter().flat_map(|node| &node.content);
@@ -3511,6 +3571,7 @@ fn actions_menu(app: &adw::Application, start_over: &gio::SimpleAction, online: 
         ("picker-settings", "app.settings"),
         ("onboarding-title", "app.welcome"),
         ("settings-about", "app.about"),
+        ("picker-native-copy-diagnostics", "app.copy-diagnostics"),
         ("shortcuts-command-quit", "app.quit"),
     ];
     let model = gio::Menu::new();
@@ -3622,7 +3683,7 @@ mod tests {
         let menu = actions_menu(&app, &start_over, &online);
         let opener = gtk::MenuButton::builder().popover(&menu).build();
         window.set_child(Some(&opener));
-        for action in ["settings", "welcome", "about", "quit"] {
+        for action in ["settings", "welcome", "about", "copy-diagnostics", "quit"] {
             app.add_action(&gio::SimpleAction::new(action, None));
         }
         window.present();
@@ -3641,13 +3702,14 @@ mod tests {
 
         let mut items = Vec::new();
         menu_items(menu.upcast_ref(), &mut items);
-        assert_eq!(items.len(), 6);
+        assert_eq!(items.len(), 7);
         for (item, (name, shortcut)) in items.into_iter().zip([
             ("Check for Retraction or Correction", false),
             ("Start Over", false),
             ("Settings…", true),
             ("Welcome to Ibis", false),
             ("About Ibis", false),
+            ("Copy Diagnostics", false),
             ("Quit Ibis", true),
         ]) {
             let label = item

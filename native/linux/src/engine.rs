@@ -13,6 +13,7 @@ use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest,
     SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
+use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use serde::Serialize;
@@ -123,6 +124,7 @@ pub enum Turn {
     FormatPreview(PickerFormatPreviewRequest),
     WhyFormat(PickerWhyFormatRequest),
     Peek(PickerPeekRequest),
+    Diagnostics(ShellFacts),
     ChangeFormat(PickerChangeFormatRequest),
     RunPalette,
     Online(PickerActionId),
@@ -140,6 +142,8 @@ pub enum Reply {
     FormatPreview(PickerFormatPreviewRequest, PickerFormatPreviewResult),
     WhyFormat(PickerWhyFormatRequest, PickerWhyFormat),
     Peek(PickerPeekRequest, PickerPeek),
+    /// The diagnostics report as plain text: codes and counts, never library data.
+    Diagnostics(String),
     Practice(Box<PickerPracticeResult>),
 }
 
@@ -254,6 +258,9 @@ impl Stream {
             Turn::Peek(request) => self
                 .call::<shell_methods::Peek>(&request)
                 .map(|result| Reply::Peek(request, result)),
+            Turn::Diagnostics(facts) => self
+                .call::<shell_methods::Diagnostics>(&DiagnosticsRequest { shell: Some(facts) })
+                .map(|report| Reply::Diagnostics(report.text)),
             Turn::ChangeFormat(request) => self
                 .call::<shell_methods::ChangeFormat>(&request)
                 .map(Box::new)
@@ -368,6 +375,7 @@ pub fn absolute_filename(path: &OsStr) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_core::contract::diagnostics::DiagnosticsReport;
     use ibis_core::contract::picker::{PickerDeliverResult, PickerLibraryCondition};
 
     #[test]
@@ -474,6 +482,7 @@ mod tests {
                 "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
                 "picker/why-format" => decode::<PickerWhyFormat>(reply.clone(), *id).map(drop),
                 "picker/peek" => decode::<PickerPeek>(reply.clone(), *id).map(drop),
+                "diagnostics/report" => decode::<DiagnosticsReport>(reply.clone(), *id).map(drop),
                 "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 _ => continue,
