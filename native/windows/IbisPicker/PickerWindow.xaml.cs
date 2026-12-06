@@ -151,6 +151,8 @@ public sealed partial class PickerWindow : Window
         string? problem = null;
         NativeCapture? captured = capture;
         ulong? editor = editorRequest;
+        // Keys typed while it opens are newer than the open's reply, which then gives way to their search.
+        long input = inputRevision;
         try
         {
             openedFor = captured;
@@ -203,7 +205,7 @@ public sealed partial class PickerWindow : Window
                 peekOverride = null;
             openedLibrary = opened.Libraries.FirstOrDefault();
             Search.IsEnabled = ready;
-            ApplyReply(state, libraryRevision, inputRevision, libraryRecovery: opened.Status.FirstOrDefault(
+            ApplyReply(state, libraryRevision, input, libraryRecovery: opened.Status.FirstOrDefault(
                 status => status.Cause == PickerProblemKind.LibraryMissing && status.Fix == PickerFix.LocateLibrary));
             if (summoned)
                 ShowKeptReceipt();
@@ -218,6 +220,9 @@ public sealed partial class PickerWindow : Window
 
         if (captured == capture)
         {
+            // A short line selected in the app seeds the search, as on the Mac.
+            if (pendingScreenLines is null && captured?.Selection is { Length: > 0 } selected && Search.IsEnabled && Search.Text.Length == 0)
+                Search.Text = selected;
             ApplyScreenText();
             if (active && AppWindow.IsVisible && settingsWindow is null)
                 FocusPicker();
@@ -258,7 +263,7 @@ public sealed partial class PickerWindow : Window
         reopenFor = capture;
         if (summoned)
             highlightCardHidden = false;
-        BeginLibraryOpen();
+        BeginLibraryOpen(keepTyping: summoned);
         Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned));
     }
 
@@ -271,7 +276,11 @@ public sealed partial class PickerWindow : Window
         Enqueue(client => OpenLibrary(client, reload: true, summoned: false));
     }
 
-    private void BeginLibraryOpen()
+    /// <summary>
+    /// A summon over a ready library keeps search open, so keys typed while the engine reopens reach it in
+    /// order; they are searched once the open is shown.
+    /// </summary>
+    private void BeginLibraryOpen(bool keepTyping = false)
     {
         opening = true;
         ShowScreen(null);
@@ -280,7 +289,7 @@ public sealed partial class PickerWindow : Window
         BeginInput();
         ResetPickerState();
         SetNotice(null);
-        Search.IsEnabled = false;
+        Search.IsEnabled = keepTyping && Search.IsEnabled && openedLibrary?.Condition == PickerLibraryCondition.Ready;
         FormatChooser.IsEnabled = false;
         SetSearchText("");
         SetStatus("");

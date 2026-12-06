@@ -8,7 +8,7 @@ namespace IbisPicker;
 internal sealed record PasteTarget(string App, string? Identity, string? Name, string? Site, CopyReason? Refusal);
 
 /// <summary>One showing's capture: its generation, and the app to paste into when there was one.</summary>
-internal sealed record NativeCapture(ulong Generation, PasteTarget? Target);
+internal sealed record NativeCapture(ulong Generation, PasteTarget? Target, string? Selection = null);
 
 /// <summary>What became of a delivery; matches <c>IbisDelivery</c> in ibis-native-ffi.</summary>
 internal enum Delivery
@@ -56,7 +56,7 @@ internal static class NativePaste
             var target = Read("app") is { Length: > 0 } app
                 ? new PasteTarget(app, Read("identity"), Read("name"), Read("site"),
                     CopyReasonConverter.Parse(Read("refusal"))) : null;
-            return new NativeCapture(value, target);
+            return new NativeCapture(value, target, Read("selection"));
         }
         catch (JsonException)
         {
