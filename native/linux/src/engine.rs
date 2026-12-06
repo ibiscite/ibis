@@ -54,6 +54,10 @@ impl Process {
         });
     }
 
+    pub fn id(&self) -> u32 {
+        self.0.id()
+    }
+
     fn stop(&mut self) {
         // Ibis handles SIGTERM by stopping and reaping its parser children.
         if let Ok(None) = self.0.try_wait()
@@ -68,6 +72,13 @@ impl Drop for Process {
     fn drop(&mut self) {
         self.stop();
         let _ = self.0.wait();
+    }
+}
+
+/// Stop an engine process that a blocked worker thread still holds, as Ibis quits.
+pub fn terminate(id: u32) {
+    if let Some(pid) = rustix::process::Pid::from_raw(id as i32) {
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
     }
 }
 

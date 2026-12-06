@@ -357,17 +357,29 @@ impl PickerApplication {
 
     fn wait_for_editors(self: &Rc<Self>, app: &adw::Application) {
         let owner = Rc::downgrade(self);
+        // The wait blocks a worker thread for up to 15 seconds, so quitting stops its relay itself.
+        let relay = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        app.connect_shutdown(glib::clone!(
+            #[strong]
+            relay,
+            move |_| match relay.swap(0, std::sync::atomic::Ordering::AcqRel) {
+                0 => {}
+                id => engine::terminate(id),
+            }
+        ));
         let app = app.downgrade();
         glib::spawn_future_local(async move {
             let mut connection = None;
             let mut generation = 0;
             let mut shown = None;
             loop {
+                let holder = relay.clone();
                 let reply = gio::spawn_blocking(move || {
                     let (process, mut stream) = match connection {
                         Some(connection) => connection,
                         None => Process::start()?,
                     };
+                    holder.store(process.id(), std::sync::atomic::Ordering::Release);
                     let reply = stream.wait_for_editor(generation)?;
                     Ok::<_, std::io::Error>(((process, stream), reply))
                 })
@@ -383,6 +395,8 @@ impl PickerApplication {
                     generation = reply.generation;
                     reply.request
                 } else {
+                    // The failed wait dropped its relay, which has exited.
+                    relay.store(0, std::sync::atomic::Ordering::Release);
                     connection = None;
                     generation = 0;
                     None
@@ -621,6 +635,8 @@ struct Picker {
     search: gtk::Entry,
     results: gtk::ListBox,
     preview: gtk::Label,
+    /// "N References" under the citation once it holds more than one.
+    reference_count: gtk::Label,
     details_button: gtk::Button,
     details_popup: RefCell<Option<gtk::Popover>>,
     /// Peek: the reference it shows and its popover beside that row.
@@ -632,6 +648,10 @@ struct Picker {
     forms: RefCell<Vec<PickerForm>>,
     offered_forms: RefCell<Vec<ibis_core::contract::CitationForm>>,
     section_heads: RefCell<Vec<(usize, PickerSectionKind)>>,
+    /// The rows drawn with the citation's check, with their locators.
+    marked: RefCell<Vec<(ItemRef, Option<String>)>>,
+    /// The result count screen readers last heard.
+    count_label: RefCell<Option<String>>,
     action_keys: RefCell<Vec<(PickerActionId, Vec<Binding>)>>,
     applying_query: Cell<bool>,
     practice: Cell<bool>,
@@ -726,9 +746,24 @@ impl Picker {
 
         results.set_adjustment(Some(&scrolled.vadjustment()));
 
-        let preview = gtk::Label::builder().wrap(true).xalign(0.0).hexpand(true).build();
+        // The citation as Return delivers it, in two lines at most, and how many references it holds.
+        let preview = gtk::Label::builder()
+            .wrap(true)
+            .lines(2)
+            .ellipsize(pango::EllipsizeMode::End)
+            .xalign(0.0)
+            .hexpand(true)
+            .build();
+        let reference_count = gtk::Label::builder()
+            .xalign(0.0)
+            .visible(false)
+            .css_classes(["caption", "dim-label"])
+            .build();
+        let citation = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        citation.append(&preview);
+        citation.append(&reference_count);
         let details_button = gtk::Button::builder()
-            .child(&preview)
+            .child(&citation)
             .hexpand(true)
             .visible(false)
             .build();
@@ -795,11 +830,14 @@ impl Picker {
             .visible(false)
             .build();
         let delivery = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        format.button.set_valign(gtk::Align::Center);
+        copy.set_valign(gtk::Align::Center);
         delivery.append(&format.button);
         delivery.append(&details_button);
         delivery.append(&practice_status);
         delivery.append(&copy);
         delivery.append(&practice_button);
+        // Actions is the footer's last control, as on the Mac and Windows; it never moves.
 
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -839,15 +877,19 @@ impl Picker {
                 });
             }
         ));
+        actions.set_position(gtk::PositionType::Top);
         let menu_button = gtk::MenuButton::builder()
-            .icon_name("open-menu-symbolic")
+            .icon_name("view-more-symbolic")
             .tooltip_text(word("palette-actions-title"))
+            .direction(gtk::ArrowType::Up)
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
             .popover(&actions)
             .build();
+        delivery.append(&menu_button);
         let header = adw::HeaderBar::new();
         header.set_title_widget(Some(&search));
         header.set_decoration_layout(Some(":close"));
-        header.pack_end(&menu_button);
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&content));
@@ -869,6 +911,7 @@ impl Picker {
             search,
             results,
             preview,
+            reference_count,
             details_button,
             details_popup: RefCell::default(),
             peek: RefCell::default(),
@@ -878,6 +921,8 @@ impl Picker {
             forms: RefCell::default(),
             offered_forms: RefCell::default(),
             section_heads: RefCell::default(),
+            marked: RefCell::default(),
+            count_label: RefCell::default(),
             action_keys: RefCell::default(),
             applying_query: Cell::default(),
             practice: Cell::default(),
@@ -1186,7 +1231,7 @@ impl Picker {
                     .map(|(command, _)| *command);
                 if let Some(command) = command {
                     held_submit.set(Some(code));
-                    picker.enqueue(Input::Command(command));
+                    picker.run_command(command);
                     return glib::Propagation::Stop;
                 }
                 if keys::matches(&picker.submit_keys.borrow(), key, modifiers) {
@@ -1837,7 +1882,11 @@ impl Picker {
                         && picker
                             .search
                             .clipboard()
-                            .set_content(Some(&gdk::ContentProvider::for_value(&text.to_value())))
+                            .set_content(Some(&citation_content(
+                                &text,
+                                grant.html.as_deref(),
+                                grant.rtf.as_deref(),
+                            )))
                             .is_ok();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     let mut receipt_presentation = presentation;
@@ -2229,11 +2278,17 @@ impl Picker {
                 .collect(),
         );
         self.action_keys.replace(
+            // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
             [
                 PickerActionId::Page,
                 PickerActionId::Toggle,
                 PickerActionId::Undo,
                 PickerActionId::Redo,
+                PickerActionId::KeepOrder,
+                PickerActionId::StartOver,
+                PickerActionId::Format,
+                PickerActionId::Reload,
+                PickerActionId::LocateLibrary,
             ]
             .into_iter()
             .filter_map(|id| {
@@ -2253,6 +2308,14 @@ impl Picker {
         self.show_online_actions(&state);
         self.details_button
             .set_visible(!self.practice.get() && !state.citation.is_empty());
+        let added = state.citation.len();
+        self.reference_count.set_visible(added > 1);
+        if added > 1 {
+            self.reference_count.set_text(
+                &catalogue::text("picker-native-reference-count", None, &[("count", &added.to_string())])
+                    .unwrap_or_default(),
+            );
+        }
         self.entries.replace(state.citation);
         self.offered_forms.replace(state.forms);
         let palette = state.palette.is_some();
@@ -2281,16 +2344,32 @@ impl Picker {
         let (rows, heads) = section_rows(state.sections);
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
-        let results_changed = *self.rows.borrow() != rows || *self.section_heads.borrow() != heads;
+        // An added row shows a check, as on the Mac.
+        let marked: Vec<(ItemRef, Option<String>)> = self
+            .entries
+            .borrow()
+            .iter()
+            .filter(|entry| entry.added)
+            .map(|entry| (entry.row.id.clone(), entry.note.clone()))
+            .collect();
+        let results_changed =
+            *self.rows.borrow() != rows || *self.section_heads.borrow() != heads || *self.marked.borrow() != marked;
         if results_changed {
             while let Some(row) = self.results.row_at_index(0) {
                 self.results.remove(&row);
             }
             self.section_heads.replace(heads);
             for row in &rows {
-                self.results.append(&make_row(row, palette));
+                let mark = marked.iter().find(|(id, _)| *id == row.id).filter(|_| !palette);
+                self.results.append(&make_row(
+                    row,
+                    palette,
+                    mark.is_some(),
+                    mark.and_then(|(_, note)| note.as_deref()),
+                ));
             }
             self.rows.replace(rows);
+            self.marked.replace(marked);
         }
         let row = highlight.and_then(|index| self.results.row_at_index(index as i32));
         self.results.select_row(row.as_ref());
@@ -2341,10 +2420,15 @@ impl Picker {
             .filter(|_| notice.is_none());
         self.empty_detail.set_text(detail.unwrap_or_default());
         self.empty_detail.set_visible(detail.is_some());
+        // Screen readers hear how many results a new search found, as on the Mac.
+        let count = state.count_label.filter(|_| !palette);
+        let changed_count = (*self.count_label.borrow() != count).then(|| count.clone()).flatten();
+        self.count_label.replace(count);
         self.announce(
             &changed_notice
                 .into_iter()
                 .chain(changed_hint)
+                .chain(changed_count.as_deref())
                 .collect::<Vec<_>>()
                 .join("\n"),
         );
@@ -2398,21 +2482,41 @@ impl Picker {
         while let Some(child) = self.online_actions.first_child() {
             self.online_actions.remove(&child);
         }
+        // Every command that can run now, grouped as the engine groups them, as the Mac's Actions menu.
+        let mut group = None;
         for action in state
             .screen
             .actions
             .iter()
-            .filter(|action| action.enabled && PickerActionId::ONLINE.contains(&action.id))
+            .filter(|action| action.enabled && runs_from_menu(action.id))
         {
-            let button = menu_item(&action.label);
+            if action.group != group {
+                if self.online_actions.first_child().is_some() {
+                    self.online_actions
+                        .append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+                }
+                if let Some(name) = &action.group {
+                    self.online_actions.append(
+                        &gtk::Label::builder()
+                            .label(name)
+                            .xalign(0.0)
+                            .accessible_role(gtk::AccessibleRole::Heading)
+                            .css_classes(["caption-heading", "dim-label", "ibis-menu-heading"])
+                            .build(),
+                    );
+                }
+                group = action.group.clone();
+            }
+            let key = action.keys.first().map(|key| keys::shown(key));
+            let button = menu_item_with_key(&action.label, key.as_deref());
             let command = action.id;
             button.connect_clicked(glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
                 move |_| {
                     picker.menu.popdown();
-                    picker.enqueue(Input::Online(command));
                     picker.search.grab_focus();
+                    picker.run_command(command);
                 }
             ));
             self.online_actions.append(&button);
@@ -2423,6 +2527,24 @@ impl Picker {
                 .append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         }
         self.online_actions.set_visible(visible);
+    }
+
+    /// Run one engine command chosen from Actions, as its key would.
+    fn run_command(self: &Rc<Self>, command: PickerActionId) {
+        use PickerActionId::*;
+        match command {
+            _ if PickerActionId::ONLINE.contains(&command) => self.enqueue(Input::Online(command)),
+            Page | Toggle | Undo | Redo | KeepOrder | StartOver => self.enqueue(Input::Command(command)),
+            Peek => self.toggle_peek(),
+            Format => self.format.button.popup(),
+            ClearSearch => self.search.set_text(""),
+            ChooseLibrary | LocateLibrary => self.choose_library.emit_clicked(),
+            Reload => self.enqueue(Input::Reload),
+            LargerText => self.step_text_size(1),
+            SmallerText => self.step_text_size(-1),
+            ResetTextSize => self.save_text_size(TextSize::Default),
+            _ => {}
+        }
     }
 
     /// Appearance, row density and text size, as Settings saves them.
@@ -2783,7 +2905,7 @@ fn section_header(kind: PickerSectionKind, palette: bool) -> gtk::Label {
         .build()
 }
 
-fn make_row(row: &Row, palette: bool) -> gtk::ListBoxRow {
+fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
     let byline = if palette && Binding::parse(byline).is_some() {
         keys::shown(byline)
@@ -2792,13 +2914,28 @@ fn make_row(row: &Row, palette: bool) -> gtk::ListBoxRow {
     };
     let date = row_date(row);
     let title = gtk::Label::builder().label(&row.title).wrap(true).xalign(0.0).build();
+    // The locator follows the people and venue, as on the Mac.
+    let shown_byline = match note {
+        Some(note) if byline.is_empty() => note.to_owned(),
+        Some(note) => format!("{byline} · {note}"),
+        None => byline.clone(),
+    };
     let byline_label = gtk::Label::builder()
-        .label(&byline)
+        .label(&shown_byline)
         .ellipsize(pango::EllipsizeMode::End)
         .xalign(0.0)
-        .hexpand(true)
         .css_classes(["dim-label"])
         .build();
+    // Why the row matched, in italics after the byline, as on the Mac.
+    let reasons = row.match_reasons.join(" · ");
+    let reasons_label = gtk::Label::builder()
+        .label(&reasons)
+        .ellipsize(pango::EllipsizeMode::End)
+        .xalign(0.0)
+        .visible(!reasons.is_empty())
+        .css_classes(["dim-label", "ibis-match-reason"])
+        .build();
+    let fill = gtk::Box::builder().hexpand(true).build();
     let date_label = gtk::Label::builder()
         .label(date.unwrap_or_default())
         .ellipsize(pango::EllipsizeMode::End)
@@ -2811,9 +2948,11 @@ fn make_row(row: &Row, palette: bool) -> gtk::ListBoxRow {
     }
     let metadata = gtk::Box::builder()
         .spacing(12)
-        .visible(!byline.is_empty() || date.is_some())
+        .visible(!shown_byline.is_empty() || !reasons.is_empty() || date.is_some())
         .build();
     metadata.append(&byline_label);
+    metadata.append(&reasons_label);
+    metadata.append(&fill);
     metadata.append(&date_label);
     let content = gtk::Box::builder()
         .accessible_role(gtk::AccessibleRole::Presentation)
@@ -2823,27 +2962,122 @@ fn make_row(row: &Row, palette: bool) -> gtk::ListBoxRow {
         .margin_start(12)
         .margin_end(12)
         .build();
-    content.append(&title);
+    let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    title.set_hexpand(true);
+    heading.append(&title);
+    let cited = word("picker-native-cited");
+    if added {
+        let check = gtk::Image::builder()
+            .icon_name("object-select-symbolic")
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .valign(gtk::Align::Start)
+            .tooltip_text(&cited)
+            .css_classes(["accent"])
+            .build();
+        heading.append(&check);
+    }
+    content.append(&heading);
     content.append(&metadata);
     let view = gtk::ListBoxRow::builder().focusable(false).child(&content).build();
-    let name = [row.title.as_str(), &byline, date.unwrap_or_default()]
+    let name = [
+        row.title.as_str(),
+        &shown_byline,
+        &reasons,
+        date.unwrap_or_default(),
+        if added { cited.as_str() } else { "" },
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" ");
+    view.update_property(&[gtk::accessible::Property::Label(&name)]);
+    if !palette {
+        // The whole record a cut row leaves out, as the Mac's help tag.
+        let tooltip = [
+            row.title.as_str(),
+            &row.full_byline,
+            &reasons,
+            row.citation_key.as_deref().unwrap_or_default(),
+        ]
         .into_iter()
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
-        .join(" ");
-    view.update_property(&[gtk::accessible::Property::Label(&name)]);
+        .join("\n");
+        view.set_tooltip_text(Some(&tooltip));
+    }
     view
 }
 
-fn menu_item(name: &str) -> gtk::Button {
+/// The citation for the clipboard: plain text, and the rich text the engine
+/// granted for a formatted style, so a word processor keeps its italics.
+fn citation_content(text: &str, html: Option<&str>, rtf: Option<&str>) -> gdk::ContentProvider {
+    let mut kinds = vec![gdk::ContentProvider::for_value(&text.to_value())];
+    if let Some(html) = html {
+        kinds.push(gdk::ContentProvider::for_bytes(
+            "text/html",
+            &glib::Bytes::from(html.as_bytes()),
+        ));
+    }
+    if let Some(rtf) = rtf {
+        let bytes = glib::Bytes::from(rtf.as_bytes());
+        kinds.push(gdk::ContentProvider::for_bytes("text/rtf", &bytes));
+        kinds.push(gdk::ContentProvider::for_bytes("application/rtf", &bytes));
+    }
+    gdk::ContentProvider::new_union(&kinds)
+}
+
+/// The engine commands this picker runs from its Actions menu. Start Over,
+/// Settings and the app's own items are fixed rows below them.
+fn runs_from_menu(command: PickerActionId) -> bool {
+    use PickerActionId::*;
+    PickerActionId::ONLINE.contains(&command)
+        || matches!(
+            command,
+            Page | Toggle
+                | Undo
+                | Redo
+                | KeepOrder
+                | Peek
+                | Format
+                | ClearSearch
+                | ChooseLibrary
+                | LocateLibrary
+                | Reload
+                | LargerText
+                | SmallerText
+                | ResetTextSize
+        )
+}
+
+/// A menu row as GTK draws one: the name, then its key, dim and plain.
+fn menu_item_with_key(name: &str, key: Option<&str>) -> gtk::Button {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    row.append(&gtk::Label::builder().label(name).hexpand(true).xalign(0.0).build());
+    row.append(
+        &gtk::Label::builder()
+            .label(name)
+            .hexpand(true)
+            .xalign(0.0)
+            .ellipsize(pango::EllipsizeMode::End)
+            .max_width_chars(36)
+            .build(),
+    );
     let button = gtk::Button::builder()
         .accessible_role(gtk::AccessibleRole::MenuItem)
         .css_classes(["flat", "ibis-menu-item"])
+        .tooltip_text(name)
         .child(&row)
         .build();
     button.update_property(&[gtk::accessible::Property::Label(name)]);
+    if let Some(key) = key {
+        row.append(
+            &gtk::Label::builder()
+                .label(key)
+                .accessible_role(gtk::AccessibleRole::Presentation)
+                .css_classes(["dim-label"])
+                .build(),
+        );
+        button.update_property(&[gtk::accessible::Property::KeyShortcuts(key)]);
+    }
     button
 }
 
@@ -2930,7 +3164,7 @@ mod tests {
         let start_over = gio::SimpleAction::new("start-over", None);
         window.add_action(&start_over);
         let online = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        online.append(&menu_item("Check for Retraction or Correction"));
+        online.append(&menu_item_with_key("Check for Retraction or Correction", None));
         let menu = actions_menu(&app, &start_over, &online);
         let opener = gtk::MenuButton::builder().popover(&menu).build();
         window.set_child(Some(&opener));
@@ -2980,7 +3214,7 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
-    fn tabs_from_actions_to_format_without_stopping_in_the_results() {
+    fn tabs_to_the_footer_without_stopping_in_the_results() {
         adw::init().unwrap();
         let app = adw::Application::builder()
             .flags(gio::ApplicationFlags::NON_UNIQUE)
@@ -2992,17 +3226,19 @@ mod tests {
         picker.format.button.set_sensitive(true);
         window.present(None);
         let focus = || gtk::prelude::GtkWindowExt::focus(&window.window).unwrap();
-        let tab = || {
-            window
-                .window
-                .emit_by_name::<()>("move-focus", &[&gtk::DirectionType::TabForward])
-        };
+        let tab = |direction: gtk::DirectionType| window.window.emit_by_name::<()>("move-focus", &[&direction]);
+        // As on the Mac: Tab from Search reaches the footer's first control, Shift+Tab its last, Actions.
         assert!(focus().is_ancestor(&picker.search));
-        tab();
-        assert!(focus().is_ancestor(&picker.menu));
-        tab();
+        tab(gtk::DirectionType::TabForward);
         assert!(
             focus().is_ancestor(&picker.format.button),
+            "focus stayed on {}",
+            focus().type_().name()
+        );
+        picker.search.grab_focus();
+        tab(gtk::DirectionType::TabBackward);
+        assert!(
+            focus().is_ancestor(&picker.menu),
             "focus stayed on {}",
             focus().type_().name()
         );
@@ -3098,7 +3334,7 @@ mod tests {
     fn row_ellipsizes_a_long_literal_date_but_keeps_the_full_label_and_tooltip() {
         let literal_date = "The first week of spring in the year the imaginary city opened its lantern gardens";
         let reference = invented_row(literal_date);
-        let row = make_row(&reference, false);
+        let row = make_row(&reference, false, false, None);
         let date = row
             .child()
             .unwrap()
@@ -3134,7 +3370,7 @@ mod tests {
             ("Choose a library first.", "Choose a library first."),
         ] {
             command.bylines = vec![binding.into()];
-            let row = make_row(&command, true);
+            let row = make_row(&command, true, false, None);
             let byline = row
                 .child()
                 .unwrap()

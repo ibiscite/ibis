@@ -18,8 +18,10 @@ pub fn register() {
 }
 
 pub fn welcome_mark() -> gtk::Image {
+    // An image draws its paintable at icon size unless told the mark's own size.
     let image = gtk::Image::builder()
         .accessible_role(gtk::AccessibleRole::Presentation)
+        .pixel_size(52)
         .build();
     let style = adw::StyleManager::default();
     let update = |image: &gtk::Image, dark| {
