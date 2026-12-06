@@ -44,6 +44,7 @@ enum PickerWord {
     case copiedScreenshot
     case copyCitation
     case copyDiagnostics
+    case copyInstead
     case copyMode
     case copyVersion
     case dark
@@ -73,6 +74,7 @@ enum PickerWord {
     case helpMenu
     case invalidFrame
     case keepOrder
+    case largerPicker
     case library
     case libraryMissing
     case light
@@ -89,6 +91,7 @@ enum PickerWord {
     case moveLater
     case newerEngine
     case noEngine
+    case noFormats
     case noLibrarySelected
     case noticeRestartAction
     case open
@@ -125,7 +128,9 @@ enum PickerWord {
     case sampleReferences
     case screenRecordingRequired
     case search
+    case searchFormats
     case searchFromScreen
+    case searchLabel
     case secureInputShortcut
     case settings
     case settingsNoResults
@@ -416,6 +421,7 @@ enum PickerWords {
             .copiedScreenshot: "From your copied screenshot.",
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
+            .copyInstead: "Copy instead",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .copyVersion: "Copy Version",
             .dark: "Dark",
@@ -445,6 +451,7 @@ enum PickerWords {
             .helpMenu: "Help",
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
+            .largerPicker: "Larger Picker",
             .library: "Library",
             .libraryMissing: "{IBIS_VALUE} was moved or deleted. Choose it again.",
             .light: "Light",
@@ -461,6 +468,7 @@ enum PickerWords {
             .moveLater: "Move Later",
             .newerEngine: "A newer Ibis is running. Quit this Ibis and open the newer one.",
             .noEngine: "Ibis could not start its local engine.",
+            .noFormats: "No matching formats",
             .noLibrarySelected: "No library chosen",
             .noticeRestartAction: "Restart to Update",
             .open: "Open Ibis",
@@ -497,7 +505,9 @@ enum PickerWords {
             .sampleReferences: "Sample references",
             .screenRecordingRequired: "To draw a box, allow Screen Recording for Ibis in System Settings. You can also copy a screenshot with Control-Shift-Command-4, then choose Search from Screen again and select Use Copied Screenshot.",
             .search: "Search references",
+            .searchFormats: "Search formats",
             .searchFromScreen: "Search from Screen",
+            .searchLabel: "Search references",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
