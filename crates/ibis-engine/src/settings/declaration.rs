@@ -1165,7 +1165,7 @@ impl Platform {
             Capability::NativePaste | Capability::LoginItem => true,
             Capability::PerAppPaste => matches!(self, Self::MacOS | Self::Windows),
             Capability::PastePermission => matches!(self, Self::MacOS | Self::Linux),
-            Capability::PickerAppearance => matches!(self, Self::MacOS | Self::Linux),
+            Capability::PickerAppearance => matches!(self, Self::MacOS | Self::Windows | Self::Linux),
             // GNOME lets only the focused app set the clipboard, so a hidden picker cannot put it back.
             Capability::ClipboardRestore | Capability::Updates => matches!(self, Self::MacOS),
             Capability::SettingsFile => true,
