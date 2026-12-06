@@ -95,6 +95,7 @@ internal sealed class NotificationArea : IDisposable
                 break;
             case Select:
             case KeySelect:
+            case 0x0405: // NIN_BALLOONUSERCLICK: a click on a receipt opens the picker, which shows it again.
             case 0x0202 when !version4: // WM_LBUTTONUP
                 invoke(Command.Open, GetForegroundWindow());
                 break;

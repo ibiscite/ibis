@@ -60,32 +60,48 @@ public sealed partial class PickerWindow
         CitationPreviewButton.Visibility = Visibility.Visible;
         AutomationProperties.SetName(CitationPreviewButton, SettingsDeclaration.Text("token", rendered.Text));
         ToolTipService.SetToolTip(CitationPreviewButton, rendered.Text);
-        if (!rendered.Display.Nodes.Any(node => node.Content.Length > 0))
+        ShowDisplay(Preview, rendered.Display, rendered.Text, singleLine: true,
+            quiet: index => index < (ulong)state.Citation.Length && !state.Citation[(int)index].Added, quietBrush: ReadsAs.Foreground);
+    }
+
+    /// <summary>
+    /// The engine's rich runs as text, with italics, bold, small caps, underline and superscripts kept, as the
+    /// Mac draws them. Runs of a reference not yet added take the quiet brush.
+    /// </summary>
+    internal static void ShowDisplay(TextBlock target, DisplayTree display, string fallback, bool singleLine,
+        Func<ulong, bool>? quiet = null, Microsoft.UI.Xaml.Media.Brush? quietBrush = null)
+    {
+        target.Inlines.Clear();
+        if (!display.Nodes.Any(node => node.Content.Length > 0))
         {
-            Preview.Text = rendered.Text;
+            target.Text = singleLine ? fallback.Replace('\n', ' ') : fallback;
             return;
         }
-
-        Preview.Inlines.Clear();
-        foreach (var node in rendered.Display.Nodes)
+        foreach (var node in display.Nodes)
         {
-            bool provisional = node.Item is { } index && index < (ulong)state.Citation.Length && !state.Citation[(int)index].Added;
+            bool provisional = quiet is not null && node.Item is { } index && quiet(index);
             foreach (var part in node.Content)
             {
-                var run = new Run { Text = part.Text.Replace('\n', ' ') };
-                if (provisional)
-                    run.Foreground = ReadsAs.Foreground;
-                if (part.Bold == true)
-                    run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
-                if (part.Italic == true)
-                    run.FontStyle = FontStyle.Italic;
-                if (part.Underline == true)
-                    run.TextDecorations = TextDecorations.Underline;
-                if (part.SmallCaps == true)
-                    Typography.SetCapitals(run, FontCapitals.SmallCaps);
-                if (part.Script is Script.Superscript or Script.Subscript)
-                    Typography.SetVariants(run, part.Script == Script.Superscript ? FontVariants.Superscript : FontVariants.Subscript);
-                Preview.Inlines.Add(run);
+                string[] lines = singleLine ? [part.Text.Replace('\n', ' ')] : part.Text.Split('\n');
+                for (int line = 0; line < lines.Length; line++)
+                {
+                    if (line > 0)
+                        target.Inlines.Add(new LineBreak());
+                    var run = new Run { Text = lines[line] };
+                    if (provisional && quietBrush is not null)
+                        run.Foreground = quietBrush;
+                    if (part.Bold == true)
+                        run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
+                    if (part.Italic == true)
+                        run.FontStyle = FontStyle.Italic;
+                    if (part.Underline == true)
+                        run.TextDecorations = TextDecorations.Underline;
+                    if (part.SmallCaps == true)
+                        Typography.SetCapitals(run, FontCapitals.SmallCaps);
+                    if (part.Script is Script.Superscript or Script.Subscript)
+                        Typography.SetVariants(run, part.Script == Script.Superscript ? FontVariants.Superscript : FontVariants.Subscript);
+                    target.Inlines.Add(run);
+                }
             }
         }
     }

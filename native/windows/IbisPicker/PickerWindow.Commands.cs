@@ -381,13 +381,13 @@ public sealed partial class PickerWindow
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
             {
             }
-            notificationArea?.Notify(SettingsDeclaration.Text("disconnected"));
+            notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
             return;
         }
         HidePopup(returnFocus: false);
         // Zotero registers its own scheme on Windows; selecting the library brings its window forward.
         if (!await Launcher.LaunchUriAsync(new Uri("zotero://select/library")))
-            notificationArea?.Notify(SettingsDeclaration.Text("disconnected"));
+            notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
     }
 
     private bool RemoveLastReference(KeyRoutedEventArgs args)
@@ -411,13 +411,16 @@ public sealed partial class PickerWindow
         long source = libraryRevision;
         bool waiting = InputPending;
         var seen = shownState?.Highlight;
+        // What the footer said Enter does when it was pressed, not what a later reply says.
+        var shownPlan = shownState?.Screen.DeliveryPlan;
         // Resolve the highlighted command after queued input and navigation reach the engine.
         Enqueue(engine => palette is { } shown && IsCurrent(source, input)
-            ? RunPalette(engine, shown, source, input, origin)
-            : Copy(engine, source, input, copyOnly: false, waiting, seen, shownState?.Screen.DeliveryPlan));
+            ? RunPalette(engine, shown, source, input, origin, shownPlan)
+            : Copy(engine, source, input, copyOnly: false, waiting, seen, shownPlan));
     }
 
-    private async Task RunPalette(PickerEngine engine, PickerPalette shown, long source, long input, Control? origin)
+    private async Task RunPalette(PickerEngine engine, PickerPalette shown, long source, long input, Control? origin,
+        DeliveryPlan? shownPlan)
     {
         if (shown.Uri is { } uri)
         {
@@ -433,7 +436,7 @@ public sealed partial class PickerWindow
             case PickerActionId.Copy:
             case PickerActionId.Deliver:
                 await Copy(engine, source, input, action == PickerActionId.Copy, waiting: false, shownState?.Highlight,
-                    shownState?.Screen.DeliveryPlan);
+                    shownPlan);
                 return;
             // As on the Mac, the palette runs the command as its key would, here; only Add or Remove
             // goes back to the engine, which knows the palette's reference.

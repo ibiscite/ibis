@@ -219,6 +219,8 @@ public sealed partial class PickerWindow : Window
             Search.IsEnabled = ready;
             ApplyReply(state, libraryRevision, inputRevision, libraryRecovery: opened.Status.FirstOrDefault(
                 status => status.Cause == PickerProblemKind.LibraryMissing && status.Fix == PickerFix.LocateLibrary));
+            if (summoned)
+                ShowKeptReceipt();
         }
         else
         {
@@ -599,6 +601,10 @@ public sealed partial class PickerWindow : Window
             editorDelivering = false;
         }
 
+        // A paste happened in the other app whatever the picker does next: its receipt is
+        // owed even after a new summon or search, and stays in reach for a little while.
+        if (hidden && delivered is not null && !closing.IsCancellationRequested)
+            KeepReceipt(delivered);
         if (!IsCurrent(source, input))
             return;
         if (delivered is null)
@@ -619,15 +625,41 @@ public sealed partial class PickerWindow : Window
         ApplyReply(await engine.ActAsync(new PickerIntentType(inputQuery), closing.Token), source, input);
         if (closing.IsCancellationRequested)
             return;
-        if (hidden)
-        {
-            notificationArea?.Notify(delivered.Text);
-        }
-        else if (input == inputRevision && active)
+        if (!hidden && input == inputRevision && active)
         {
             SetNoticeBar(delivered.Text, InfoBarSeverity.Success);
             Search.Focus(FocusState.Programmatic);
         }
+    }
+
+    // The last receipt of a paste made while the picker was hidden, and when it came.
+    private (DeliveryReceipt Receipt, DateTime At)? keptReceipt;
+    private static readonly TimeSpan ReceiptKept = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Say what a paste did from the notification area, as the Mac's notice does beside the app,
+    /// and show it again in the picker if it opens within a minute.
+    /// </summary>
+    private void KeepReceipt(DeliveryReceipt delivered)
+    {
+        keptReceipt = (delivered, DateTime.UtcNow);
+        notificationArea?.Notify(delivered.Text);
+    }
+
+    private void ShowKeptReceipt()
+    {
+        if (keptReceipt is not { } kept)
+            return;
+        keptReceipt = null;
+        if (DateTime.UtcNow - kept.At > ReceiptKept || notice is not null || NoticeBar.Visibility == Visibility.Visible)
+            return;
+        SetNoticeBar(kept.Receipt.Text, kept.Receipt.Effect switch
+        {
+            _ when kept.Receipt.Fix is not null => InfoBarSeverity.Warning,
+            // Not a copy confirmation, which the next reply clears: it waits for the next search.
+            DeliveryEffectPasteSent or DeliveryEffectCopied => InfoBarSeverity.Informational,
+            _ => InfoBarSeverity.Warning,
+        });
     }
 
     private async void Enqueue(Func<PickerEngine, Task> turn)
