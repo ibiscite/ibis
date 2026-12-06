@@ -668,6 +668,33 @@ internal static partial class SettingsDeclaration {
                         SettingsRowId.OpenPicker,
                         "onboarding-try-label",
                         []
+                    ),
+                    new SettingsRow(
+                        new SettingsBinding.Native(SettingsNative.WordPane),
+                        SettingsCapability.WordPane,
+                        new SettingsControl.Status(
+                            [
+                                new SettingsStatusState(
+                                    new SettingsStatusAction(SettingsAction.RemoveWord, "settings-word-remove"),
+                                    "ready",
+                                    "settings-word-ready"
+                                ),
+                                new SettingsStatusState(
+                                    new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-set-up"),
+                                    "needed",
+                                    "settings-word-needed"
+                                ),
+                                new SettingsStatusState(null, "working", "settings-word-working"),
+                                new SettingsStatusState(null, "removing", "settings-word-removing"),
+                                new SettingsStatusState(null, "no-word", "settings-word-missing")
+                            ]
+                        ),
+                        null,
+                        "settings-word-help",
+                        "settings-word-line",
+                        SettingsRowId.WordPane,
+                        "settings-word",
+                        ["settings-word-words"]
                     )
                 ],
                 "onboarding-try-title"
@@ -692,7 +719,7 @@ internal static partial class SettingsDeclaration {
             ["onboarding-back"] = "Back",
             ["onboarding-done"] = "Done",
             ["onboarding-next"] = "Continue",
-            ["onboarding-paste-line"] = "Return pastes the citation into the app you came from. Alt+Return copies it instead.",
+            ["onboarding-paste-line"] = "Enter pastes the citation into the app you came from. Alt+Enter copies it instead.",
             ["onboarding-paste-title"] = "Ibis pastes for you",
             ["onboarding-progress"] = "Step {IBIS_VALUE} of {IBIS_COUNT}",
             ["onboarding-shortcut-line"] = "Press the shortcut wherever you write. Choose another if an app already uses it.",

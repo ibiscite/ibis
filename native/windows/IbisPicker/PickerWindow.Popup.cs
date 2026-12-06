@@ -14,6 +14,8 @@ public sealed partial class PickerWindow
     // A new shortcut is registered beside the old one until the engine saves it.
     private const int NextOpenPickerHotKey = 2;
     private const uint HotKeyMessage = 0x0312;
+    private const uint NonClientSize = 0x0083; // WM_NCCALCSIZE
+    private const uint FrameChanged = 0x0037; // SWP_FRAMECHANGED | NOMOVE | NOSIZE | NOZORDER | NOACTIVATE
     private const uint NearestMonitor = 2;
     private const uint WindowCornerPreference = 33;
     private const uint RoundedCorners = 2;
@@ -60,6 +62,7 @@ public sealed partial class PickerWindow
         if (SetWindowSubclass(Handle, subclass, OpenPickerHotKey, 0))
         {
             popupSubclass = subclass;
+            SetWindowPos(Handle, 0, 0, 0, 0, 0, FrameChanged);
             UseOpeningShortcut(OpeningShortcut.Default);
             notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
                 dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous)));
@@ -370,6 +373,16 @@ public sealed partial class PickerWindow
 
     private nint PopupWindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
     {
+        if (message == NonClientSize && key != 0 && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            // Windows 10 keeps a blank resize strip above a window with no title bar, white even in dark
+            // mode. The client area starts at the window's top instead, as Windows Terminal does.
+            int top = Marshal.ReadInt32(data, 4);
+            nint result = DefSubclassProc(hwnd, message, key, data);
+            Marshal.WriteInt32(data, 4, top);
+            return result;
+        }
+
         if (message == HotKeyMessage && key == (nuint)openingId)
         {
             // Windows grants foreground activation to the registered hotkey handler.
@@ -486,4 +499,8 @@ public sealed partial class PickerWindow
 
     [DllImport("comctl32.dll", ExactSpelling = true)]
     private static extern nint DefSubclassProc(nint hwnd, uint message, nuint key, nint data);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
 }

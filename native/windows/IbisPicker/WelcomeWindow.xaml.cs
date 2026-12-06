@@ -15,6 +15,8 @@ public sealed partial class WelcomeWindow : Window
     private static readonly Onboarding Words = SettingsDeclaration.Onboarding;
     private readonly (StackPanel Panel, Control? FirstControl)[] steps;
     private int stepIndex;
+    // The last step's Open Picker row gives way to the live shortcut, which is how people will open Ibis.
+    private FrameworkElement? openPickerCard;
     internal SettingsRows Rows { get; }
 
     internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
@@ -34,6 +36,8 @@ public sealed partial class WelcomeWindow : Window
             foreach (var row in step.Rows)
             {
                 var rendered = Rows.Add(row, panel);
+                if (row.Id == SettingsRowId.OpenPicker)
+                    openPickerCard = rendered?.Card;
                 first ??= rendered?.Focus;
             }
             return (panel, first);
@@ -53,13 +57,14 @@ public sealed partial class WelcomeWindow : Window
         Line.Text = WaitingForShortcut
             ? SettingsDeclaration.Text("onboarding-try-shortcut").Replace("{IBIS_VALUE}", Rows.LiveShortcut)
             : SettingsDeclaration.Text(step.Line);
-        StepRows.Content = WaitingForShortcut ? null : steps[stepIndex].Panel;
+        StepRows.Content = steps[stepIndex].Panel;
+        if (openPickerCard is not null)
+            openPickerCard.Visibility = WaitingForShortcut ? Visibility.Collapsed : Visibility.Visible;
         Progress.Text = SettingsDeclaration.Text(Words.Progress)
             .Replace("{IBIS_VALUE}", (stepIndex + 1).ToString())
             .Replace("{IBIS_COUNT}", steps.Length.ToString());
         Back.IsEnabled = stepIndex != 0;
-        Next.Visibility = IsLast ? Visibility.Collapsed : Visibility.Visible;
-        SetLabel(Next, Words.Next);
+        SetLabel(Next, IsLast ? Words.Done : Words.Next);
         if (FrameworkElementAutomationPeer.FromElement(Progress) is { } peer)
             peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
@@ -94,10 +99,15 @@ public sealed partial class WelcomeWindow : Window
 
     private void GoNext(object sender, RoutedEventArgs args)
     {
+        if (IsLast)
+        {
+            Close();
+            return;
+        }
         stepIndex++;
         ShowStep();
         if (IsLast)
-            (WaitingForShortcut ? Back : steps[stepIndex].FirstControl ?? Back).Focus(FocusState.Programmatic);
+            (WaitingForShortcut ? Next : steps[stepIndex].FirstControl ?? Next).Focus(FocusState.Programmatic);
         else
             Next.Focus(FocusState.Programmatic);
     }

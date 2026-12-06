@@ -929,6 +929,33 @@ enum SettingsDeclaration {
                         id: .openPicker,
                         label: "onboarding-try-label",
                         searchWords: []
+                    ),
+                    SettingsRow(
+                        binding: .native(key: .wordPane),
+                        capability: .wordPane,
+                        control: .status(
+                            states: [
+                                SettingsStatusState(
+                                    action: SettingsStatusAction(id: .removeWord, label: "settings-word-remove"),
+                                    id: "ready",
+                                    text: "settings-word-ready"
+                                ),
+                                SettingsStatusState(
+                                    action: SettingsStatusAction(id: .setUpWord, label: "settings-word-set-up"),
+                                    id: "needed",
+                                    text: "settings-word-needed"
+                                ),
+                                SettingsStatusState(action: nil, id: "working", text: "settings-word-working"),
+                                SettingsStatusState(action: nil, id: "removing", text: "settings-word-removing"),
+                                SettingsStatusState(action: nil, id: "no-word", text: "settings-word-missing")
+                            ]
+                        ),
+                        enabledWhen: nil,
+                        help: "settings-word-help",
+                        helpLine: "settings-word-line",
+                        id: .wordPane,
+                        label: "settings-word",
+                        searchWords: ["settings-word-words"]
                     )
                 ],
                 title: "onboarding-try-title"

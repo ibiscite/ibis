@@ -81,7 +81,7 @@ internal static class WordPane
 
     /// <summary>The receipt the picker gives for a paste held for Word: nothing was written yet, and the citation
     /// goes in as a live field after delivery.</summary>
-    internal const uint Held = uint.MaxValue;
+    internal const uint Held = PickerEngine.WordHeld;
 
     /// <summary>Put the picker's citation into the front Word document as a live field. True only when Word holds it
     /// now; otherwise the picker pastes the text.</summary>
@@ -104,14 +104,17 @@ internal static class WordPane
     }
 
     /// <summary>A picker command on the front Word document. A bibliography in a document with no style yet, and a
-    /// restyle, use the picker's format. Returns the command's own sentence when it fails.</summary>
-    internal static async Task<string?> DocumentAsync(PickerActionId id, string? format)
+    /// restyle, use the picker's format. Returns the command's own report, or its sentence when it fails.</summary>
+    internal static async Task<string> DocumentAsync(PickerActionId id, string? format)
     {
         var arguments = new List<string> { "word", id == PickerActionId.WordBibliography ? "bibliography" : "refresh" };
         if (id != PickerActionId.WordRefresh && format is not null)
             arguments.AddRange(["--style", format]);
-        var (status, _, errors) = await RunAsync([.. arguments]);
-        return status == 0 ? null : Explain(errors) ?? "Word did not do it.";
+        var (status, output, errors) = await RunAsync([.. arguments]);
+        if (status != 0)
+            return Explain(errors) ?? "Word did not do it.";
+        string report = string.Join(' ', output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return report.Length == 0 ? "Done." : report;
     }
 
     /// <summary>Windows shows its own security warning before it trusts the certificate.</summary>

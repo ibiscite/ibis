@@ -907,21 +907,26 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             Some("settings-word-title"),
             vec![
                 row(Preference::WordFields),
-                Fact {
-                    id: RowId::WordPane,
-                    label: "settings-word",
-                    help_line: "settings-word-line",
-                    help: "settings-word-help",
-                    search_words: &["settings-word-words"],
-                    control: Control::Status { states: WORD_PANE },
-                    key: Native::WordPane,
-                    capability: Capability::WordPane,
-                }
-                .into(),
+                word_pane_row(),
             ],
         )],
         PageId::Citations => Vec::new(),
     }
+}
+
+/// The Ibis pane in Word, in Settings and on Welcome's last step.
+fn word_pane_row() -> Row {
+    Fact {
+        id: RowId::WordPane,
+        label: "settings-word",
+        help_line: "settings-word-line",
+        help: "settings-word-help",
+        search_words: &["settings-word-words"],
+        control: Control::Status { states: WORD_PANE },
+        key: Native::WordPane,
+        capability: Capability::WordPane,
+    }
+    .into()
 }
 
 fn paste_row(platform: Platform) -> Row {
@@ -1000,21 +1005,24 @@ fn onboarding(platform: Platform) -> Onboarding {
                 StepId::Try,
                 "onboarding-try-title",
                 "onboarding-try-line",
-                vec![Row {
-                    id: RowId::OpenPicker,
-                    label: "onboarding-try-label",
-                    help_line: "onboarding-try-help",
-                    help: "onboarding-try-help",
-                    search_words: &[],
-                    control: Control::Action {
-                        button: "picker-native-open",
+                vec![
+                    Row {
+                        id: RowId::OpenPicker,
+                        label: "onboarding-try-label",
+                        help_line: "onboarding-try-help",
+                        help: "onboarding-try-help",
+                        search_words: &[],
+                        control: Control::Action {
+                            button: "picker-native-open",
+                        },
+                        binding: Binding::Action {
+                            key: Action::OpenPicker,
+                        },
+                        enabled_when: None,
+                        capability: Capability::Always,
                     },
-                    binding: Binding::Action {
-                        key: Action::OpenPicker,
-                    },
-                    enabled_when: None,
-                    capability: Capability::Always,
-                }],
+                    word_pane_row(),
+                ],
             ),
         ],
     }
@@ -1563,20 +1571,23 @@ mod tests {
             };
             assert_eq!(rows(StepId::Library), [RowId::Library]);
             assert_eq!(rows(StepId::Shortcut), [RowId::Shortcut]);
-            assert_eq!(rows(StepId::Try), [RowId::OpenPicker]);
             let paste = &declaration.words["onboarding-paste-line"];
             match platform {
                 Platform::MacOS => {
                     assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
+                    assert_eq!(rows(StepId::Try), [RowId::OpenPicker, RowId::WordPane]);
                     assert!(paste.contains("⌘V"));
                 }
-                // Windows pastes with Return; Alt+Return copies.
+                // Windows names the key Enter; Alt+Enter copies.
                 Platform::Windows => {
                     assert_eq!(rows(StepId::Paste), [RowId::Paste]);
-                    assert!(paste.contains("Alt+Return") && paste.contains("pastes"));
+                    assert_eq!(rows(StepId::Try), [RowId::OpenPicker, RowId::WordPane]);
+                    assert!(paste.contains("Alt+Enter") && paste.contains("pastes"));
                 }
+                // Linux has no desktop Word.
                 Platform::Linux => {
                     assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
+                    assert_eq!(rows(StepId::Try), [RowId::OpenPicker]);
                     assert!(paste.contains("Ctrl+V") && paste.contains("copies"));
                 }
             }

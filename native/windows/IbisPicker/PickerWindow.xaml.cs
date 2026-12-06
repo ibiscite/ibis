@@ -96,10 +96,13 @@ public sealed partial class PickerWindow : Window
         double scale = Math.Max(1, GetDpiForWindow(handle) / 96.0);
         double text = appearance.TextScaleFactor;
         ApplySizeLimits(scale, text);
-        AppWindow.ResizeClient(new SizeInt32(Pixels(560, scale), Pixels(ClientHeight(text), scale)));
+        AppWindow.ResizeClient(new SizeInt32(Pixels(640, scale), Pixels(ClientHeight(text), scale)));
     }
 
-    private static double ClientHeight(double text) => 284 + 144 * (text - 1);
+    // Room for about seven two-line rows under their heading, like the Mac's eight-row band.
+    private static double ClientHeight(double text) => 520 + 240 * (text - 1);
+
+    private static double MinimumHeight(double text) => 284 + 144 * (text - 1);
 
     private static int Pixels(double effective, double scale) => (int)Math.Ceiling(effective * scale);
 
@@ -127,7 +130,7 @@ public sealed partial class PickerWindow : Window
         var client = window.ClientSize;
         var frame = window.Size;
         int width = Pixels(360 + 40 * (text - 1), scale);
-        int height = Pixels(ClientHeight(text) - 4, scale);
+        int height = Pixels(MinimumHeight(text), scale);
         presenter.PreferredMinimumWidth = width + frame.Width - client.Width;
         presenter.PreferredMinimumHeight = height + frame.Height - client.Height;
 
