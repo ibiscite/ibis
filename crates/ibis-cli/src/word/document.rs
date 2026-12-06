@@ -172,9 +172,8 @@ impl Problem {
             Self::Refused(reason) if reason == "no-style" => {
                 "This document has no Ibis citations yet, so there is nothing to update.".to_owned()
             }
-            Self::Refused(reason) if reason == "notes-change" => "That style puts citations in footnotes and this \
-                document's style puts them in the text, or the other way round. Ibis does not move them: choose a \
-                style of the same kind."
+            Self::Refused(reason) if reason == "notes-change" => "Ibis cannot yet move citations between the \
+                text and notes in Word for Mac: choose a style of the same kind."
                 .to_owned(),
             Self::Refused(reason) => format!("Ibis could not write this citation: {reason}."),
             Self::Engine => "Ibis could not be asked.".to_owned(),
@@ -195,6 +194,19 @@ pub(crate) trait Document {
     /// that still has the code and text it was read with. Returns the ids it
     /// skipped because they changed.
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem>;
+    /// Moves every citation into a footnote at its place when `notes`, or out
+    /// of its note to the note's reference otherwise, as Zotero does when a
+    /// document changes between note and in-text styles. A note left empty goes.
+    fn convert(&mut self, notes: bool) -> Result<(), Problem>;
+}
+
+/// Whether a citation sits on the other side of the text/notes line from where
+/// the style puts it.
+fn misplaced(snapshot: &Snapshot, notes: bool) -> bool {
+    snapshot
+        .fields
+        .iter()
+        .any(|field| field.code.contains("ZOTERO_ITEM") && (field.note != 0) != notes)
 }
 
 /// What a command asks of the document.
@@ -261,7 +273,17 @@ pub(crate) fn run(
     let (code, set) = match command {
         Command::Refresh => {
             let answer = ask(&snapshot, None)?;
-            return store(document, &snapshot, &answer);
+            if !misplaced(&snapshot, answer.notes) {
+                return store(document, &snapshot, &answer);
+            }
+            document.convert(answer.notes)?;
+            let moved = document.read()?;
+            if moved.name != snapshot.name {
+                return Err(Problem::Switched);
+            }
+            // Note numbers and positions changed, so ask again.
+            let answer = ask(&moved, None)?;
+            return store(document, &moved, &answer);
         }
         Command::Insert(references) => (PLACEHOLDER, FieldSet::Citation(references)),
         Command::Bibliography => (BIBLIOGRAPHY, FieldSet::Bibliography),

@@ -19961,7 +19961,7 @@
                 "type": "array"
               },
               "notes": {
-                "description": "The style writes notes: put a new citation in the text into a new footnote.",
+                "description": "The style writes notes: put a new citation in the text into a new\nfootnote. A citation on the wrong side after a restyle is moved by the\nclient (into a footnote at its place, or out to its note's reference),\nthen the document is asked again.",
                 "type": "boolean"
               },
               "prefs": {
@@ -20136,19 +20136,6 @@
                 "properties": {
                   "reason": {
                     "const": "style-cannot-write",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "reason"
-                ],
-                "type": "object"
-              },
-              {
-                "description": "The new style puts citations in notes and the old one in the text, or\nthe other way round: Ibis does not move citations between them.",
-                "properties": {
-                  "reason": {
-                    "const": "notes-change",
                     "type": "string"
                   }
                 },
@@ -23263,7 +23250,7 @@
                 "type": "array"
               },
               "notes": {
-                "description": "The style writes notes: put a new citation in the text into a new footnote.",
+                "description": "The style writes notes: put a new citation in the text into a new\nfootnote. A citation on the wrong side after a restyle is moved by the\nclient (into a footnote at its place, or out to its note's reference),\nthen the document is asked again.",
                 "type": "boolean"
               },
               "prefs": {
@@ -23438,19 +23425,6 @@
                 "properties": {
                   "reason": {
                     "const": "style-cannot-write",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "reason"
-                ],
-                "type": "object"
-              },
-              {
-                "description": "The new style puts citations in notes and the old one in the text, or\nthe other way round: Ibis does not move citations between them.",
-                "properties": {
-                  "reason": {
-                    "const": "notes-change",
                     "type": "string"
                   }
                 },

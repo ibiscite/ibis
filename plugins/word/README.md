@@ -55,8 +55,11 @@ node plugins/word/windows.mjs refresh -- --file fixtures/matrix/bibtex.bib
 node plugins/word/windows.mjs read
 ```
 
-Ibis returns `notes-change` when a style change would move existing citations
-between the main text and notes. To check the note style, start another blank
+A restyle between note and in-text styles moves the citations, as Zotero does:
+into a new footnote at each citation's place, or out of each note to its
+reference (a note left with nothing else goes). The pane and `ibis word refresh
+--style` on Windows do this; Word for Mac from the picker or CLI still refuses it
+until it has been tried there. To check the note style, start another blank
 document and run these commands.
 
 ```powershell
