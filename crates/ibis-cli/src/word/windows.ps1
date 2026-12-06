@@ -222,7 +222,7 @@ function Convert-Notes($doc, $notes) {
       if ($whole.Start -gt 0 -and $doc.Range($whole.Start - 1, $whole.Start).Text -ceq ' ') {
         $whole.SetRange($whole.Start - 1, $whole.End)
       }
-      $whole.Delete()
+      $null = $whole.Delete()
     }
     return
   }
@@ -238,15 +238,19 @@ function Convert-Notes($doc, $notes) {
       $rest = [string]$note.Range.Text
       foreach ($field in $cites) { $rest = $rest.Replace([string]$field.Result.Text, '') }
       $start = $note.Reference.Start
+      # "text.1" becomes "text (Vale, 2024)."; a note at the start of a paragraph,
+      # or after a space, gets no space of its own before its citation.
+      $before = if ($start -gt 0) { [string]$doc.Range($start - 1, $start).Text } else { '' }
+      $spaced = $before -and $before -notmatch '^[\s\x02-\x0e]$'
       for ($k = $cites.Count - 1; $k -ge 0; $k--) {
         $target = $doc.Range($start, $start)
         $target.FormattedText = (Field-Range $cites[$k]).FormattedText
-        $doc.Range($start, $start).InsertBefore(' ')
+        if ($k -gt 0 -or $spaced) { $doc.Range($start, $start).InsertBefore(' ') }
       }
       if (!($rest -replace '[\s\x02.,;]')) {
         $note.Delete()
       } else {
-        for ($k = $cites.Count - 1; $k -ge 0; $k--) { (Field-Range $cites[$k]).Delete() }
+        for ($k = $cites.Count - 1; $k -ge 0; $k--) { $null = (Field-Range $cites[$k]).Delete() }
       }
     }
   }
@@ -273,8 +277,10 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         if (!$identity) { $identity = $doc.FullName }
       }
       'placeholder' { $data = Add-Placeholder $doc $request }
-      'remove' { Remove-Placeholder $doc $request }
-      'convert' { Convert-Notes $doc $request.notes }
+      # Only the answer below may reach standard output: a stray value, such as the count
+      # Range.Delete returns, would be read as the answer to this request.
+      'remove' { $null = Remove-Placeholder $doc $request }
+      'convert' { $null = Convert-Notes $doc $request.notes }
       'write' {
         if ($null -ne $request.pieces) {
           Write-Preferences $doc $request.pref $request.pieces

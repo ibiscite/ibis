@@ -29,11 +29,17 @@ const FIELD = [
 
 /** A new, empty Addin field at `where` in `range`, with this code. */
 function newField(range, where, code) {
-  const field = range.insertOoxml(FIELD, where).fields.getFirst();
+  return placeField(range, where, code).field;
+}
+
+/** A new field and the range it was put in, to put more after it. */
+function placeField(range, where, code) {
+  const placed = range.insertOoxml(FIELD, where);
+  const field = placed.fields.getFirst();
   field.code = code;
   // Word for Windows shows a new field's code until told otherwise.
   field.showCodes = false;
-  return field;
+  return { placed, field };
 }
 
 function isZotero(field) {
@@ -313,10 +319,20 @@ export async function convert(context, notes) {
     // Last first, so the places still to visit do not move.
     for (const entry of [...moving].reverse()) {
       const { code } = entry.field;
+      // The paragraph up to the field, to take away the space before it.
+      entry.field.select("Start");
+      const start = context.document.getSelection();
+      const before = start.paragraphs.getFirst().getRange("Start").expandTo(start);
+      const spaces = before.search(" ");
+      before.load("text");
+      spaces.load("items");
+      await context.sync();
       entry.field.select("End");
       const note = context.document.getSelection().insertFootnote("");
       newField(note.body.getRange("Start"), "Start", code).result.insertText(entry.result.text, "Replace");
       entry.field.delete();
+      // "text (Vale, 2024)." becomes "text.1", not "text 1."
+      if (before.text.endsWith(" ")) spaces.items.at(-1).delete();
       await context.sync();
     }
     return;
@@ -324,19 +340,34 @@ export async function convert(context, notes) {
   const holders = found.notes.map((holder) => ({
     holder, entries: moving.filter((entry) => entry.id.startsWith(`${holder.kind}${holder.number}.`)),
   })).filter(({ entries }) => entries.length);
-  for (const { holder } of holders) holder.body.load("text");
+  for (const item of holders) {
+    item.holder.body.load("text");
+    // The paragraph up to the reference, to know whether a citation there needs a space of its own.
+    const { reference } = item.holder;
+    item.before = reference.paragraphs.getFirst().getRange("Start").expandTo(reference.getRange("Start"));
+    item.before.load("text");
+  }
   await context.sync();
-  // Notes last first; a note's citations in order, each just before its reference.
-  for (const { holder, entries } of holders.reverse()) {
+  // Notes last first; a note's citations in order, each where its reference was.
+  for (const { holder, entries, before } of holders.reverse()) {
     let rest = holder.body.text;
-    for (const entry of entries) {
-      rest = rest.replace(entry.result.text, "");
-      const space = holder.reference.getRange("Start").insertText(" ", "Start");
-      newField(space, "After", entry.field.code).result.insertText(entry.result.text, "Replace");
-      entry.field.delete();
-    }
-    // A note's text starts with its reference mark.
+    for (const entry of entries) rest = rest.replace(entry.result.text, "");
+    // The note goes first: Word takes text put next to the reference mark into
+    // the mark, and would delete it with the note. A note's text starts with its mark.
     if (!rest.replace(/[\s\u0002.,;]/g, "")) holder.note.delete();
+    else for (const entry of entries) entry.field.delete();
+    // "text.1" becomes "text (Vale, 2024)."; a note at the start of a paragraph,
+    // or after a space, gives its first citation no space of its own.
+    let spaced = /[^\s\u0002-\u000e]$/.test(before.text);
+    // Each piece goes after the one before it.
+    let at = before;
+    let where = "End";
+    for (const entry of entries) {
+      if (spaced) [at, where] = [at.insertText(" ", where), "After"];
+      const { placed, field } = placeField(at, where, entry.field.code);
+      field.result.insertText(entry.result.text, "Replace");
+      [at, where, spaced] = [placed, "After", true];
+    }
     await context.sync();
   }
 }
