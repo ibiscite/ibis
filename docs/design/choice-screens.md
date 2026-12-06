@@ -20,15 +20,15 @@ offer keeps its words.
    **Open System Settings** opens the guide, and nothing asks macOS by
    appearing. Off, or not yet allowed, Ibis copies and you press ⌘V. On Windows
    and Linux the step explains copying with Ctrl+V.
-3. **Open Ibis from any app.** The shortcut row, which records a new shortcut
-   on the Mac.
+3. **Open Ibis from any app.** On the Mac, record a shortcut or use **Open Ibis** beside it.
 4. **Try where you write.** On macOS, **Show the Keys** closes Welcome and
    floats the working shortcut over the writing app. The card follows the
    front app to its display and closes when the picker opens. If the chosen
    shortcut is taken, **Change Shortcut** returns to the recorder. **Open Ibis**
-   is available when there is no working shortcut. Windows and Linux show
-   their shortcut in Welcome. With no library yet, opening the picker offers
-   practice with sample references.
+   opens the normal picker, and **Try It** opens sample references for a citation
+   exercise inside Ibis. **Done** closes Welcome. Windows and Linux show their
+   shortcut in Welcome. With no library yet, opening the picker offers practice
+   with sample references.
 
 Continue and Back move between steps. Escape closes the window. The progress
 line shows the current step.

@@ -265,6 +265,7 @@ pub enum RowId {
     ResetSettings,
     OpenPicker,
     WordPane,
+    TryPractice,
     EditorEndpoint,
     ShowShortcutCard,
     // One row per picker command whose key a person may change.
@@ -388,6 +389,7 @@ pub enum Action {
     SetUpWord,
     // Runs `ibis word remove --json`.
     RemoveWord,
+    TryPractice,
     SetEditorEndpoint,
 }
 
@@ -1120,8 +1122,25 @@ fn onboarding(platform: Platform) -> Onboarding {
                         enabled_when: None,
                         capability: Capability::Always,
                     },
-                    word_pane_row(),
-                ],
+                ]
+                .into_iter()
+                .chain(matches!(platform, Platform::MacOS).then_some(Row {
+                    id: RowId::TryPractice,
+                    label: "onboarding-practice-label",
+                    help_line: "onboarding-practice-help",
+                    help: "onboarding-practice-help",
+                    search_words: &[],
+                    control: Control::Action {
+                        button: "onboarding-practice-button",
+                    },
+                    binding: Binding::Action {
+                        key: Action::TryPractice,
+                    },
+                    enabled_when: None,
+                    capability: Capability::Always,
+                }))
+                .chain([word_pane_row()])
+                .collect(),
             ),
         ],
     }
@@ -1716,7 +1735,12 @@ mod tests {
             assert_eq!(rows(StepId::Library), [RowId::Library]);
             assert_eq!(rows(StepId::Shortcut), [RowId::Shortcut]);
             let try_rows: &[_] = match platform {
-                Platform::MacOS => &[RowId::ShowShortcutCard, RowId::OpenPicker, RowId::WordPane],
+                Platform::MacOS => &[
+                    RowId::ShowShortcutCard,
+                    RowId::OpenPicker,
+                    RowId::TryPractice,
+                    RowId::WordPane,
+                ],
                 Platform::Windows => &[RowId::OpenPicker, RowId::WordPane],
                 // Linux has no desktop Word.
                 Platform::Linux => &[RowId::OpenPicker],

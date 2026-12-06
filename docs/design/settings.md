@@ -12,7 +12,7 @@ Settings is a resizable native window opened from the Ibis menu, the menu bar it
 
 Settings opens on the last pane viewed. The available panes come from the engine and depend on the system.
 
-**Appearance** shows a live preview beneath its display controls, using the picker’s bird and result rows with invented references. Its **Picker** group holds Theme, Rows, **Text size** (Smaller, Default, Larger) and switches for showing authors, year, and journal or site in each result row. They save through the daemon and update the picker. The engine leaves hidden details out of each row’s lines on every system. Search and screen readers keep them. Larger also scales the Settings search field, sidebar and grouped form together. In the picker ⌘+, ⌘− and ⌘0 step through the same sizes and save them.
+**Appearance** shows a live preview beneath its display controls, using the picker’s bird and result rows with invented references. Its **Picker** group holds Theme, Rows, **Text size** (Smaller, Default, Larger) and switches for showing authors, year, and journal or site in each result row. They save through the daemon and update the picker. The engine leaves hidden details out of each row’s lines on every system. Search and screen readers keep them. Smaller and Larger scale the Settings sidebar and grouped form. In the picker ⌘+, ⌘− and ⌘0 step through the same sizes and save them.
 
 **Open Peek alongside the picker** starts off. Turn it on to see the highlighted reference’s rendered citation and bibliography entry while searching. The setting is available on macOS and Windows. On the Mac, an open Peek follows the picker's text size. The Peek command changes its visibility for the current opening.
 

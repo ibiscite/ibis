@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// The picker's content: one field, one list, one footer line, laid out with
+// The picker's content: one field, one list, one footer, laid out with
 // the system's own controls. Every size is a multiple of the picker's scale.
 
 /// The picker's one grid, as in Spotlight. The search glyph, each row's kind
@@ -64,18 +64,22 @@ struct PickerView: View {
                     highlightCard(highlight, grid: grid)
                 }
                 if let empty = store.screen?.empty {
+                    let height = store.emptyViewport(in: geometry.size, grid: grid)
                     Divider().frame(height: 1)
-                    EmptyStateView(state: empty, store: store, grid: grid)
-                        .frame(height: store.emptyViewport(in: geometry.size, grid: grid))
+                    EmptyStateView(state: empty, store: store, grid: grid, compact: height < grid.empty)
+                        .frame(height: height)
                         .anchor(.results)
                 } else if store.showsList {
                     Divider().frame(height: 1)
                     ResultsList(store: store, grid: grid, layout: layout)
                         .frame(height: layout.viewport.height)
                         .anchor(.results)
+                } else {
+                    Spacer(minLength: 0)
                 }
                 if let notice = store.engineNotice {
-                    PickerNoticeLine(text: notice.text, kind: notice.kind, notice: notice, store: store, grid: grid, focus: $focusedControl)
+                    PickerNoticeLine(text: notice.text, kind: notice.kind, notice: notice, store: store, grid: grid,
+                                     width: geometry.size.width, focus: $focusedControl)
                         .id(InlineNoticeIdentity(opening: notice.opening, prompt: notice.prompt))
                         .onAppear { store.noticeShown(notice) }
                         .task(id: notice.text) {
@@ -85,7 +89,8 @@ struct PickerView: View {
                         }
                         .anchor(.status)
                 } else if let problem = store.clientProblem {
-                    PickerNoticeLine(text: problem, kind: .problem, store: store, grid: grid, focus: $focusedControl).anchor(.status)
+                    PickerNoticeLine(text: problem, kind: .problem, store: store, grid: grid,
+                                     width: geometry.size.width, focus: $focusedControl).anchor(.status)
                 }
                 if store.practicing {
                     Divider().frame(height: 1)
@@ -93,8 +98,17 @@ struct PickerView: View {
                 } else if store.showsFooter {
                     Divider().frame(height: 1)
                     Footer(store: store, grid: grid, focus: $focusedControl)
+                    if let warnings = store.citationWarnings {
+                        Text(warnings)
+                            .pickerText(.quiet, grid)
+                            .lineLimit(2)
+                            .padding(.horizontal, grid.edge)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: grid.status, alignment: .topLeading)
+                            .help(warnings)
+                            .accessibilityLabel(warnings)
+                    }
                 }
-                if !store.showsList { Spacer(minLength: 0) }
             }
             .onPreferenceChange(AnchorFrames.self) { store.anchors = $0 }
         }
@@ -241,7 +255,7 @@ private struct ResultsList: View {
             // view exact offsets even when headings and rows differ in height.
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(store.sections, id: \.kind) { section in
-                    SectionHeading(title: section.kind.label, grid: grid)
+                    SectionHeading(title: store.inPalette ? PickerWords.text(.actionsTitle) : section.kind.label, grid: grid)
                     ForEach(section.rows, id: \.id) { row in
                         resultRow(row)
                     }
@@ -262,22 +276,26 @@ private struct ResultsList: View {
             position.scrollTo(y: target)
             if target == layout.offset { store.updateResultsOffset(target) }
         }
-        .accessibilityLabel(PickerWords.text(.references))
+        .accessibilityLabel(PickerWords.text(store.inPalette ? .actionsTitle : .references))
     }
 
     @ViewBuilder private func resultRow(_ row: PickerRow) -> some View {
         let highlighted = row.id == store.highlight
         let added = store.isAdded(row.id)
+        let referenceActions = !store.practicing && !store.inPalette
         let view = ResultRow(row: row, highlighted: highlighted, emphasized: highlighted && store.isKey,
-                         added: added, note: store.entry(row.id)?.note, number: store.numbers ? layout.number(for: row.id) : nil,
+                         added: added, note: store.entry(row.id)?.note,
+                         number: store.numbers && !store.inPalette ? layout.number(for: row.id) : nil,
                          density: store.density, grid: grid, marksColumns: row.id == store.rows.first?.id,
-                         actions: store.practicing ? RowActions() :
-                            RowActions(toggle: {
+                         actions: referenceActions ? RowActions(toggle: {
                                 if !added { store.reportButton(.toggle) }
                                 store.toggle(row.id)
-                            }, peek: { store.togglePeek(row.id) }))
+                            }, peek: { store.togglePeek(row.id) }) : RowActions())
             .onTapGesture { click(row) }
-            .contextMenu { if !store.practicing { rowMenu(row, added: added) } }
+            .accessibilityAction {
+                if !store.runPalette(row: row.id) { click(row) }
+            }
+            .contextMenu { if referenceActions { rowMenu(row, added: added) } }
         if highlighted, ReviewState.requested == .larger {
             view.anchor(.selectedRow)
         } else {
@@ -293,7 +311,10 @@ private struct ResultsList: View {
 
     private func click(_ row: PickerRow) {
         let event = NSApp.currentEvent
-        if !store.practicing, event?.modifierFlags.contains(.command) == true {
+        if store.inPalette {
+            if (event?.clickCount ?? 1) >= 2 { _ = store.runPalette(row: row.id) }
+            else { store.highlight(row.id) }
+        } else if !store.practicing, event?.modifierFlags.contains(.command) == true {
             store.toggle(row.id)
         } else if (event?.clickCount ?? 1) >= 2, row.id == store.highlight {
             store.deliver()
@@ -572,10 +593,11 @@ private struct EmptyStateView: View {
     let state: PickerEmpty
     let store: PickerStore
     let grid: PickerGrid
+    let compact: Bool
 
     var body: some View {
         Group {
-            if state.kind == .noMatches {
+            if state.kind == .noMatches || compact {
                 VStack(spacing: 3 * grid.s) {
                     Text(state.title).pickerText(.panelTitle, grid)
                     if let detail = state.detail { Text(detail).pickerText(.quiet, grid) }
@@ -587,6 +609,15 @@ private struct EmptyStateView: View {
             } else {
                 card
             }
+        }
+        // A library file dragged from Finder opens as the chooser would open it.
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            guard state.kind == .choose || state.kind == .practiceOffer, let provider = providers.first else { return false }
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                DispatchQueue.main.async { _ = store.dropLibrary(url.standardizedFileURL) }
+            }
+            return true
         }
     }
 
@@ -603,15 +634,6 @@ private struct EmptyStateView: View {
             actions.pickerText(.body, grid)
         }
         .controlSize(grid.s >= 1.4 ? .large : .regular)
-        // A library file dragged from Finder opens as the chooser would open it.
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            guard state.kind == .choose || state.kind == .practiceOffer, let provider = providers.first else { return false }
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                guard let url else { return }
-                DispatchQueue.main.async { _ = store.dropLibrary(url.standardizedFileURL) }
-            }
-            return true
-        }
     }
 
     @ViewBuilder private var actions: some View {
@@ -640,7 +662,7 @@ private struct EmptyStateView: View {
 
 // MARK: Footer
 
-/// One line: the format, exactly what Return delivers, and the two keys.
+/// Format, citation preview, the main delivery action and Actions.
 private struct Footer: View {
     @ObservedObject var store: PickerStore
     let grid: PickerGrid
@@ -727,7 +749,7 @@ private struct Footer: View {
     }
 
     private func deliveryButton(_ title: String) -> some View {
-        PickerTextAction(title, grid: grid, style: .command, icon: store.destinationIcon, perform: deliver)
+        PickerTextAction(title, grid: grid, style: .prominent, icon: store.destinationIcon, perform: deliver)
         .fixedSize()
         .help([store.deliveryTitle, store.deliveryKey].compactMap { $0 }.joined(separator: "  "))
         .disabled(!store.canRun(store.optionHeld ? .copy : .deliver))
@@ -753,8 +775,7 @@ private struct CitationPreview: View {
                     Text(CitationText.styled(preview.display, fallback: preview.text, grid: grid,
                                              quiet: provisional))
                         .pickerText(.citation, grid)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .lineLimit(2, reservesSpace: true)
                 }
                 .buttonStyle(.plain)
                 .pickerKeyboardFocus(activate: store.citationClicked)

@@ -885,7 +885,11 @@ fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
             let state = picker.act(PickerIntent::Type { query: query.into() });
             let palette = state.palette.unwrap();
             assert_eq!(palette.action, Some(action), "{query}");
-            assert_eq!(palette.uri.as_deref(), Some(uri), "{query}");
+            let state = picker.act(PickerIntent::RunPalette { item: None });
+            assert_eq!(state.query, "atlas");
+            let effect = state.palette_effect.unwrap();
+            assert_eq!(effect.action, action, "{query}");
+            assert_eq!(effect.uri.as_deref(), Some(uri), "{query}");
             assert_eq!(state.citation[0].row.title, "Invented atlas");
         }
     });

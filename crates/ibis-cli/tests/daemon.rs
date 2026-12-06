@@ -1003,6 +1003,9 @@ fn editor_transcript() -> Vec<Value> {
                 .set_linger(Some(Duration::ZERO))
                 .unwrap();
             drop(socket);
+            // Wait for the editor's disconnect watcher before acknowledging the grant.
+            let disconnected = wait.call("picker/editor-wait", json!({"after":pending["generation"]}));
+            assert_ne!(disconnected["generation"], pending["generation"]);
             assert_eq!(picker.finish_editor_delivery()["error"]["data"]["code"], "cancelled");
         }
         let state = picker.call("picker/format", json!({}));
@@ -1124,6 +1127,13 @@ fn shell_replies_are_captured_for_the_shells() {
         shell_turn(engine, "settings/read", json!({"operation":"read"})),
     ));
     assert_eq!(reply(&transcripts[0].1)["result"]["editor_endpoint"]["on"], false);
+    assert_eq!(
+        reply(&transcripts[0].1)["result"]["about_links"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
     let chosen = json!({"operation":"choose-file","file":library});
     transcripts.push((
         "settings-change.choose-file",
@@ -1202,6 +1212,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&palette)["result"]["palette"]["action"], "clear-search");
     let run = shell_turn(engine, "picker/act", json!({"intent":"run-palette"}));
     assert_eq!(reply(&run)["result"]["query"], "");
+    assert_eq!(reply(&run)["result"]["reads_as"], "Search cleared.");
     palette.extend(run);
     transcripts.push(("picker-act.palette", palette));
     let typed = shell_turn(engine, "picker/act", json!({"intent":"type","query":"lantern"}));
@@ -1225,8 +1236,30 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
     let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
     transcripts.push(("picker-forms.refused", shell_turn(engine, "picker/forms", unknown)));
-    let held = shell_turn(engine, "picker/act", json!({"intent":"use-format","id":"apa"}));
+    // An app no table lists takes keys, except on Linux, which lists none yet
+    // and keeps documents; the held format is the other one.
+    let (usual, other, usual_text) = if cfg!(target_os = "linux") {
+        ("apa", "harvard-cite-them-right", "(Vale, 2026)")
+    } else {
+        ("pandoc", "apa", "[@lantern]")
+    };
+    for format in [
+        "ieee",
+        other,
+        "chicago-author-date",
+        "modern-language-association",
+        usual,
+    ] {
+        let turn = shell_turn(engine, "picker/act", json!({"intent":"use-format","id":format}));
+        assert_eq!(reply(&turn)["result"]["format"], format);
+    }
+    let held = shell_turn(engine, "picker/act", json!({"intent":"use-format","id":other}));
     let state = &reply(&held)["result"];
+    assert_eq!(state["format_choices"]["suggested"], usual);
+    assert_eq!(
+        state["format_choices"]["recent"],
+        json!([other, "modern-language-association", "chicago-author-date"])
+    );
     let why = shell_turn(engine, "picker/why-format", json!({"revision":state["revision"]}));
     let explanation = &reply(&why)["result"];
     let options = explanation["options"].as_array().unwrap();
@@ -1234,7 +1267,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(options.len(), 2);
     assert_eq!(options[0]["text"], state["preview"]["text"]);
     assert_eq!(options[0]["make_default"]["action"], "remember");
-    assert_eq!(options[1]["text"], "[@lantern]");
+    assert_eq!(options[1]["text"], usual_text);
     assert_eq!(options[1]["use_once"], json!({"id":null}));
     transcripts.push(("picker-why-format", why));
     let request = json!({"item":state["highlight"],"revision":state["revision"]});
@@ -1696,7 +1729,8 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         } else {
             // The same requests paste on the private engine wherever the
             // system can, so the warm refusal above is not vacuous.
-            assert_eq!(pasted.contains(&true), system != System::Linux, "{pasted:?}");
+            // Linux pastes desktop-wide, whatever app the opening names.
+            assert!(pasted.contains(&true), "{pasted:?}");
         }
         outcomes.push(json!({
             "lantern":lantern["text"],"bridge":bridge["text"],"harbor":fresh["text"],

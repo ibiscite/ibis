@@ -389,8 +389,8 @@ for its platform and language. A status row lists its states, each with its
 words and at most one fix. Each saved library comes back from `settings/read`
 with one status line and at most one fix, a `PickerFix` id with its label.
 `scripts/gen.mjs` generates Swift, C# and TypeScript types and checks the data
-against the schema. Mac Settings search indexes the same rows as the form,
-including help and choice labels.
+against the schema. The engine ranks Settings search across the same rows that appear in each
+form, including help and choice labels.
 
 The AI connections row reads `settings/ai` separately from Ibis preferences.
 `ibis_engine::agent_apps` shares discovery and edits with `ibis agents`. The
@@ -446,8 +446,11 @@ The daemon supplies result summaries, recent references, settings, formats
 and citation previews over JSON-RPC. `scripts/gen.mjs` generates the Swift
 request and reply types from the picker rows in `ibis-engine/src/method.rs`.
 
-The format chooser shows `picker/open`'s `formats` in catalogue order under
-each `group` heading. Choices marked `once_only` go through
+The format chooser starts with the engine’s suggested format and up to three
+recent choices, in `state.format_choices`. Recent choices include formats
+selected for one citation during the daemon’s lifetime and remembered app
+formats. More shows `picker/open`'s full catalogue under its `group` headings.
+Choices marked `once_only` go through
 `picker/act` with `{"intent":"use-format","id":…}`. The **Share references**
 group contains the record outputs, including DOI links, Reading list and
 BibTeX. They copy the current references and clear on successful delivery.
@@ -458,6 +461,11 @@ formatter as the CLI share pack. To show a live preview, send
 including an unadded highlight when the draft is empty. Absent text clears
 the preview. The read is cached for the shown revision and leaves the delivery
 ticket alone. Shells discard replies when the highlight or revision changes.
+
+Running a command with the `run-palette` intent returns the query to display
+and feedback in `reads_as` or the notice. Row activation sends the row ID.
+If the shell needs to do something,
+`palette_effect` describes the action to perform once after applying that reply.
 
 Citation Redo is a `picker/act` intent `{"intent":"redo"}`, with
 `state.can_redo` and the `redo` action's `enabled` and `keys` describing

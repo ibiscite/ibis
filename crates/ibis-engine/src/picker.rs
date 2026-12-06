@@ -917,11 +917,9 @@ pub(crate) fn preview(
             warnings: result
                 .warnings
                 .into_iter()
-                .filter_map(|warning| {
-                    Some(PickerWarning {
-                        item: warning.item,
-                        text: native_message(language, &warning.message)?,
-                    })
+                .map(|warning| PickerWarning {
+                    item: warning.item,
+                    text: catalogue::message_in(language, &warning.message, Audience::App),
                 })
                 .collect(),
             problem: result.failure.map(status),

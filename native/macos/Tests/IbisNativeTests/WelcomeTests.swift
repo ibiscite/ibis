@@ -9,13 +9,30 @@ final class WelcomeTests: XCTestCase {
         let progress = WelcomeProgress(capabilities: SettingsCapabilities(updates: false))
         XCTAssertEqual(progress.steps.map(\.id), [.library, .paste, .shortcut, .try])
         XCTAssertEqual(progress.steps.map { $0.rows.map(\.id) },
-                       [[.library], [.paste, .pasteAccess], [.shortcut], [.showShortcutCard, .openPicker]])
+                       [[.library], [.paste, .pasteAccess], [.shortcut], [.showShortcutCard, .openPicker, .tryPractice, .wordPane]])
         XCTAssertEqual(progress.step.id, .library)
         progress.move(-1)
         XCTAssertEqual(progress.index, 0, "Back stops at the first step")
         progress.move(9)
         XCTAssertTrue(progress.isLast, "Continue stops at the last step")
         XCTAssertEqual(SettingsDeclaration.text(SettingsDeclaration.onboarding.title), "Welcome to Ibis")
+    }
+
+    @MainActor
+    func testWelcomePracticeCompletesInsideIbis() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
+            XCTFail("Welcome practice cannot write to the clipboard")
+            return 0
+        })
+        defer { store.dismiss() }
+        store.presentPractice()
+        try await eventually { store.settled && store.practicing }
+        store.type("lantern")
+        try await eventually { store.settled && store.practiceResult?.preview != nil }
+        store.deliver()
+        try await eventually { store.practiceResult?.completed?.contains("[Sample]") == true }
     }
 
     /// First run is the engine's fact that no library is saved, so a chosen library ends it.
@@ -33,7 +50,7 @@ final class WelcomeTests: XCTestCase {
         var applied = 0
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {},
+                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}, tryPractice: {},
                                     showShortcutCard: {}) { _ in applied += 1 }
         welcome.progress.index = 2
         welcome.showWindow(nil)
@@ -62,7 +79,7 @@ final class WelcomeTests: XCTestCase {
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {},
+                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}, tryPractice: {},
                                     showShortcutCard: {}) { _ in }
         let window = try XCTUnwrap(welcome.window)
 

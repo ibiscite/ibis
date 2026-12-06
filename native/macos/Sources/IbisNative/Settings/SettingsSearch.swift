@@ -42,46 +42,13 @@ struct SettingsMatch: Hashable, Identifiable {
     let pane: SettingsPane
 
     var id: SettingsRowId { row.id }
-    var isPickerKey: Bool { if case .pickerKey = row.binding { true } else { false } }
     var title: String { SettingsDeclaration.text(row.label) }
 
-    /// Matches every word of the query against the row's label, help, search words, choices,
-    /// group and pane, ignoring case and accents. A label that is the query comes first, then
-    /// labels that start with it, then other label matches, then the rest.
-    static func search(_ query: String, in capabilities: SettingsCapabilities = SettingsCapabilities()) -> [SettingsMatch] {
-        let locale = Locale(identifier: PickerWords.language.rawValue)
-        let fold = { (text: String) in text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale) }
-        let words = fold(query).split(whereSeparator: \.isWhitespace)
-        guard !words.isEmpty else { return [] }
-        let phrase = words.joined(separator: " ")
-        var titled: [(rank: Int, match: SettingsMatch)] = []
-        var described: [SettingsMatch] = []
-        for page in SettingsDeclaration.pages {
-            for group in page.groups {
-                for row in group.rows where capabilities.supports(row) {
-                    let match = SettingsMatch(row: row, pane: page.id)
-                    let title = fold(match.title)
-                    let ids = [page.title, row.helpLine, row.help] + [group.title, group.footer].compactMap { $0 }
-                        + row.searchWords + row.control.options.map(\.label)
-                    let text = title + " " + fold(ids.map(SettingsDeclaration.text).joined(separator: " "))
-                    if words.allSatisfy({ title.contains($0) }) {
-                        titled.append((title == phrase ? 0 : title.hasPrefix(phrase) ? 1 : 2, match))
-                    }
-                    else if words.allSatisfy({ text.contains($0) }) { described.append(match) }
-                }
-            }
-        }
-        // A stable sort keeps the panes' order within each rank; picker keys follow every other row,
-        // as the engine ranks them.
-        let found = titled.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }
-            .map(\.element.match) + described
-        return found.filter { !$0.isPickerKey } + found.filter(\.isPickerKey)
-    }
-}
-
-extension SettingsControl {
-    var options: [SettingsOption] {
-        if case let .choice(_, options, _) = self { options } else { [] }
+    init?(_ hit: SettingsHit, capabilities: SettingsCapabilities) {
+        pane = hit.page
+        guard let row = pane.page.groups.lazy.flatMap(\.rows).first(where: { $0.id == hit.row }),
+              capabilities.supports(row) else { return nil }
+        self.row = row
     }
 }
 

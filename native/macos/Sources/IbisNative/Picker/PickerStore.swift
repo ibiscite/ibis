@@ -32,6 +32,7 @@ final class PickerStore: ObservableObject {
         case operation(Error)
         case libraryChoice(LibrarySources)
         case copy(String)
+        case action
         case screenRecording(offersCopiedScreenshot: Bool)
 
         @MainActor var text: String? {
@@ -39,6 +40,7 @@ final class PickerStore: ObservableObject {
             case .operation(let error): pickerError(error)
             case .libraryChoice(let libraries): libraries.replacementProblem
             case let .copy(text): text
+            case .action: PickerWords.text(.requestFailed)
             case .screenRecording: PickerWords.text(.screenRecordingRequired)
             }
         }
@@ -117,6 +119,7 @@ final class PickerStore: ObservableObject {
     private let nativePasteDecision: (Int32, Bool, Bool) -> IbisDelivery
     private(set) var openingGeneration: UInt64 = 0
     private var opening: PickerOpenRequest?
+    private var openedOnlyForPractice = false
     private var openingTask: Task<Void, Never>?
     private(set) var dismissal: Task<Void, Never>?
     private var pendingDismissals = 0
@@ -175,6 +178,7 @@ final class PickerStore: ObservableObject {
         }
     }
     var sections: [PickerSection] { state?.sections ?? [] }
+    var inPalette: Bool { state?.palette != nil }
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
     private var requestedHighlight: ItemRef? {
@@ -234,10 +238,15 @@ final class PickerStore: ObservableObject {
 
     var showsList: Bool { !rows.isEmpty }
     var showsFooter: Bool { libraryReady }
+    var citationWarnings: String? {
+        guard showsFooter, !practicing, !inPalette, let warnings = state?.preview?.warnings, !warnings.isEmpty else { return nil }
+        return warnings.map(\.text).joined(separator: "\n")
+    }
     var searchNeedsLibrary: Bool { !isOpening && !practicing && !libraryReady }
 
     /// Native failures that cannot be included in an engine reply.
     var clientProblem: String? { failure?.text }
+    func reportFailedAction() { failure = .action }
     var screenRecordingFixes: [PickerFix] {
         guard case .screenRecording(let offersCopiedScreenshot)? = failure else { return [] }
         return offersCopiedScreenshot ? [.allowScreenRecording, .useCopiedScreenshot] : [.allowScreenRecording]
@@ -334,23 +343,28 @@ final class PickerStore: ObservableObject {
             + (highlightCard == nil ? 0 : grid.highlightCard)
     }
 
-    private func lowerBands(_ grid: PickerGrid) -> CGFloat {
-        noticeHeight(grid) + (showsFooter || practicing ? 1 + grid.footer : 0)
+    private func lowerBands(_ grid: PickerGrid, width: CGFloat) -> CGFloat {
+        noticeHeight(grid, width: width) + (showsFooter || practicing ? 1 + grid.footer : 0)
+            + (citationWarnings == nil ? 0 : grid.status)
     }
 
-    /// The panel keeps one height while it is open: the field, a results band and the footer.
-    /// A hint or a notice takes its room from the results, so nothing jumps as results change.
-    func height(_ grid: PickerGrid) -> CGFloat {
-        ceil(grid.header + 1 + max(PickerResultsLayout.band(grid: grid, density: density), grid.empty) + 1 + grid.footer)
+    /// Size the opening from the rows it shows. Later replies use the window's actual viewport.
+    func openingHeight(_ grid: PickerGrid, available: CGSize) -> CGFloat {
+        let fixed = upperBands(grid) + 1 + lowerBands(grid, width: available.width)
+        let results = showsList && screen?.empty == nil
+            ? PickerResultsLayout.openingHeight(sections: sections, grid: grid, density: density,
+                                                available: max(0, available.height - fixed))
+            : grid.empty
+        return min(ceil(fixed + results), available.height)
     }
 
     func emptyViewport(in size: CGSize, grid: PickerGrid) -> CGFloat {
-        max(0, size.height - upperBands(grid) - 1 - lowerBands(grid))
+        max(0, size.height - upperBands(grid) - 1 - lowerBands(grid, width: size.width))
     }
 
     func resultsLayout(in size: CGSize, grid: PickerGrid, offset: CGFloat? = nil) -> PickerResultsLayout {
         PickerResultsLayout(sections: sections, grid: grid, density: density, window: size,
-                            top: upperBands(grid) + 1, bottom: lowerBands(grid), offset: offset ?? resultsOffset)
+                            top: upperBands(grid) + 1, bottom: lowerBands(grid, width: size.width), offset: offset ?? resultsOffset)
     }
 
     var resultsLayout: PickerResultsLayout { currentLayout() }
@@ -438,6 +452,7 @@ final class PickerStore: ObservableObject {
         closeWhyFormat(refocus: false)
         setPeek(nil)
         opening = request
+        openedOnlyForPractice = false
         openingTask?.cancel()
         let dismissal = dismissal
         isOpening = true
@@ -511,7 +526,7 @@ final class PickerStore: ObservableObject {
         cancelScreenSearch(dismissing: panel)
         copiedScreenshot = false
         openingGeneration &+= 1
-        let wasOpen = opening != nil
+        let wasOpen = opening != nil && !openedOnlyForPractice
         let wasEditor = editorRequest != nil
         let wasPracticing = practicing
         endPractice()
@@ -519,6 +534,7 @@ final class PickerStore: ObservableObject {
         selectionSeed = false
         selectionSearch = nil
         opening = nil
+        openedOnlyForPractice = false
         highlightHidden = true
         if state?.zoteroHighlight != nil { state = catalog?.state }
         openingTask?.cancel()
@@ -636,6 +652,20 @@ final class PickerStore: ObservableObject {
 
     func startPractice() {
         guard screen?.empty?.kind == .practiceOffer else { return }
+        beginPractice()
+    }
+
+    func presentPractice() {
+        dismiss()
+        catalog = nil
+        copyPreservingSelection = false
+        targetName = nil
+        targetPID = nil
+        pasteTargetChanged = false
+        pasteDecision = nil
+        opening = PickerOpenRequest(app: nil, editor: nil, file: nil, identity: nil, language: PickerWords.language,
+                                    presentation: nil, reload: nil, resume: false, site: nil, summoned: nil)
+        openedOnlyForPractice = true
         beginPractice()
     }
 
@@ -871,6 +901,7 @@ final class PickerStore: ObservableObject {
     }
 
     private func drain() async {
+        var paletteEffect: (effect: PickerPaletteEffect, query: String, highlight: ItemRef?)?
         while !outbox.isEmpty, !Task.isCancelled {
             let intent = outbox.removeFirst()
             if case let .highlight(item) = intent { highlighting = item }
@@ -896,10 +927,14 @@ final class PickerStore: ObservableObject {
                     performNoticeOffer?(prompt)
                 }
                 if opening != nil, !isOpening {
+                    let currentQuery = state?.query == query
                     apply(next, after: intent)
+                    if case .runPalette = intent, currentQuery, let effect = next.paletteEffect {
+                        paletteEffect = (effect, next.query, next.highlight)
+                    }
                     if next.notice?.kind == .removal {
                         switch intent {
-                        case .remove, .toggle, .redo: expireRemovalNotice()
+                        case .remove, .toggle, .redo, .runPalette: expireRemovalNotice()
                         default: break
                         }
                     }
@@ -935,6 +970,9 @@ final class PickerStore: ObservableObject {
         }
         pump = nil
         refreshPeek()
+        if let paletteEffect, settled, query == paletteEffect.query, highlight == paletteEffect.highlight {
+            performPaletteEffect(paletteEffect.effect)
+        }
         consumePendingReturn()
     }
 
@@ -960,8 +998,12 @@ final class PickerStore: ObservableObject {
             query = next.query
             copiedScreenshot = screenTextFromClipboard
         }
+        if case .runPalette? = intent, query == previous?.query, next.query != query {
+            selectionSeed = false
+            query = next.query
+        }
         state = next
-        if !showsList { resetResultsScroll() }
+        if !showsList || (previous?.palette != nil) != inPalette { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }
         if previous?.format != next.format || previous?.formatScope != next.formatScope {
             renderedPeek = nil
@@ -972,7 +1014,6 @@ final class PickerStore: ObservableObject {
         refreshPeek()
         if let editing { examples(for: editing) }
         announcer.update(from: previous, to: next, after: intent) { [weak self] in $0.post(in: self) }
-        panel?.fitHeight()
     }
 
     func move(_ step: Int) {
@@ -1348,7 +1389,7 @@ final class PickerStore: ObservableObject {
 
     func selectNumber(_ number: Int) -> Bool {
         // Wait for the scroll view to reach the requested offset before using its shortcuts.
-        guard revealRequest == nil else { return false }
+        guard !inPalette, revealRequest == nil else { return false }
         let numbered = resultsLayout.numberedRows
         guard numbered.indices.contains(number - 1) else { return false }
         highlight(numbered[number - 1])

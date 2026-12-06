@@ -130,7 +130,7 @@ pub enum Turn {
     Peek(PickerPeekRequest),
     Diagnostics(ShellFacts),
     ChangeFormat(PickerChangeFormatRequest),
-    RunPalette,
+    RunPalette(Option<ItemRef>),
     Online(PickerActionId),
     Copy(Preview, String, DeliveryIntent),
 }
@@ -253,7 +253,7 @@ impl Stream {
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
             Turn::Move(step) => self.act(&PickerIntent::Move { step }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
-            Turn::RunPalette => self.act(&PickerIntent::RunPalette),
+            Turn::RunPalette(item) => self.act(&PickerIntent::RunPalette { item }),
             Turn::Online(command) => self.act(&PickerIntent::Online { command }),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::FormatPreview(request) => self
@@ -539,13 +539,14 @@ mod tests {
             .map(|row| row.title.as_str())
             .collect();
         assert!(titles.contains(&"Invented Lantern"), "{titles:?}");
-        assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
+        // Linux lists no apps yet, so the capture's unlisted app keeps documents.
+        assert_eq!(lantern.preview.unwrap().text, "(Vale, 2026)");
         let (reply, id) = turn("picker-deliver", 0);
         let grant: PickerDeliverResult = decode(reply, id).unwrap();
-        assert_eq!(grant.text, "[@lantern; @bridge]");
+        assert_eq!(grant.text, "(Fen & Oro, 2024; Vale, 2026)");
         let (reply, id) = turn("picker-deliver", 1);
         let after: PickerState = decode(reply, id).unwrap();
-        assert_eq!(after.preview.unwrap().text, "[@lantern]");
+        assert_eq!(after.preview.unwrap().text, "(Vale, 2026)");
         for refused in [
             "settings-change.refused",
             "picker-deliver.refused",

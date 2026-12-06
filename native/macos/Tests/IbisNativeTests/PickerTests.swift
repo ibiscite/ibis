@@ -282,6 +282,47 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testRecordedCopyKeyReplacesOptionReturn() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.setKey(.copy, "Control+Alt+Shift+F6")
+        let store = PickerStore(engine: engine, file: fixture.library)
+        defer { store.dismiss() }
+        store.present(app: "com.example.writer")
+        try await eventually { store.settled && store.libraryReady }
+        let key = try XCTUnwrap(UnicodeScalar(NSF6FunctionKey))
+        XCTAssertEqual(store.matchingAction(String(key), modifiers: [.control, .option, .shift]), .copy)
+        XCTAssertNil(store.matchingAction("\r", modifiers: .option))
+    }
+
+    @MainActor
+    func testActivatingAPaletteRowRunsItsCommandAndRestoresTheSearch() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
+            XCTFail("Activating an Add command cannot deliver a citation")
+            return 0
+        })
+        defer { store.dismiss() }
+        store.present(app: "com.example.writer")
+        try await eventually { store.settled && store.libraryReady }
+        store.type("lantern")
+        try await eventually { store.settled && store.highlight != nil }
+        let reference = store.highlight
+        store.type(">")
+        try await eventually { store.settled && store.inPalette }
+        let command = try XCTUnwrap(store.rows.first { $0.title == store.title(.toggle) }?.id)
+        XCTAssertNotEqual(command, store.highlight)
+        XCTAssertFalse(store.selectNumber(1))
+        XCTAssertTrue(store.runPalette(row: command))
+        try await eventually { store.settled && !store.inPalette }
+        XCTAssertEqual(store.query, "lantern")
+        XCTAssertEqual(store.readsAs, "Reference added.")
+        XCTAssertEqual(store.added.first?.row.id, reference)
+    }
+
+    @MainActor
     func testEarlyReturnRunsOnceAndOnlyForTheQueryItWasPressedOn() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -476,30 +517,21 @@ final class PickerTests: XCTestCase {
         panel.summon()
         defer { panel.dismiss() }
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
-        XCTAssertFalse(panel.styleMask.contains(.resizable))
+        XCTAssertTrue(panel.styleMask.contains(.resizable))
         XCTAssertTrue(panel.canBecomeKey)
         XCTAssertFalse(panel.canBecomeMain)
         XCTAssertEqual(NSWorkspace.shared.menuBarOwningApplication?.processIdentifier, owner)
         try await panel.waitForFocus("search takes the keyboard when the panel opens") {
             panel.isVisible && panel.searchField?.hasFocus == true
         }
+        try await eventually { store.settled }
+        let openingSize = panel.frame.size
         store.type("invented")
         try await eventually { store.settled && store.canRun(.deliver) && store.rows.count == 16 }
         let search = try XCTUnwrap(panel.searchField)
         XCTAssertTrue(search.hasFocus)
         XCTAssertEqual(search.accessibilityLabel(), "Search references")
-        func expectedHeight() -> CGFloat {
-            let content = store.height(PickerGrid(s: store.scale))
-            let limit = panel.screen.map { $0.visibleFrame.height * 0.8 } ?? content
-            return min(content, limit)
-        }
-        func checkHeight() async throws {
-            try await eventually(details: "Frame \(panel.frame.height) pt, expected \(expectedHeight()) pt, "
-                                 + "visible screen \(panel.screen?.visibleFrame.height ?? 0) pt.") {
-                abs(panel.frame.height - expectedHeight()) < 1
-            }
-        }
-        try await checkHeight()
+        XCTAssertEqual(panel.frame.size, openingSize)
 
         // Down moves the highlight; ⇧↩ adds it and clears the field for the next search.
         let first = store.highlight
@@ -530,10 +562,11 @@ final class PickerTests: XCTestCase {
         try await eventually { panel.frame.width > 700 }
         let screen = try XCTUnwrap(panel.screen)
         XCTAssertTrue(screen.visibleFrame.insetBy(dx: -1, dy: -1).contains(panel.frame))
+        let largerSize = panel.frame.size
 
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 16 }
-        try await checkHeight()
+        XCTAssertEqual(panel.frame.size, largerSize)
         store.showNumbers(true)
         let layout = store.resultsLayout
         let target = try XCTUnwrap(layout.visibleRows.first)
@@ -578,7 +611,7 @@ final class PickerTests: XCTestCase {
 
         let grid = PickerGrid(s: store.scale)
         let availableHeight: CGFloat = 900 * 0.8
-        XCTAssertGreaterThan(store.height(grid), availableHeight)
+        XCTAssertGreaterThan(store.openingHeight(grid, available: CGSize(width: grid.width, height: 1_000)), availableHeight)
         panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.contentView?.displayIfNeeded()

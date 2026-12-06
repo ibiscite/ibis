@@ -31,7 +31,7 @@ public sealed partial class PickerWindow
     {
         var items = FormatMenu.Items;
         items.Clear();
-        if (shownState is not { FormatScope: { } scope } state || catalog is not { } choices)
+        if (shownState is not { FormatScope: { } scope, FormatChoices: { } ranked } state || catalog is not { } choices)
             return;
 
         previewedFormat = null;
@@ -61,51 +61,69 @@ public sealed partial class PickerWindow
         if (scope.Project is null && state.Screen.FormatOwner is { } owner)
         {
             var once = new MenuFlyoutSubItem { Text = onceLabel };
-            AddFormatChoices(once.Items, choices.Formats, state, remembering: false);
+            AddFormatChoices(once.Items, choices.Formats, ranked, state, remembering: false);
             items.Add(once);
             items.Add(new MenuFlyoutSeparator());
             items.Add(MenuHeading(SettingsDeclaration.Text("formatRememberFor", owner)));
-            AddFormatChoices(items, choices.Formats, state, remembering: true);
+            AddFormatChoices(items, choices.Formats, ranked, state, remembering: true);
         }
         else
         {
             if (items.Count > 0)
                 items.Add(new MenuFlyoutSeparator());
             items.Add(MenuHeading(onceLabel));
-            AddFormatChoices(items, choices.Formats, state, remembering: false);
+            AddFormatChoices(items, choices.Formats, ranked, state, remembering: false);
         }
     }
 
-    private void AddFormatChoices(IList<MenuFlyoutItemBase> items, PickerFormat[] choices, PickerState state, bool remembering)
+    private void AddFormatChoices(IList<MenuFlyoutItemBase> items, PickerFormat[] choices, PickerFormatChoices ranked,
+        PickerState state, bool remembering)
     {
+        if (choices.FirstOrDefault(choice => choice.Id == ranked.Suggested) is { } suggested)
+        {
+            items.Add(MenuHeading(ranked.SuggestedLabel));
+            items.Add(FormatOption(suggested, state, remembering));
+        }
+        if (ranked.Recent.Length > 0)
+        {
+            items.Add(MenuHeading(ranked.RecentLabel));
+            foreach (var id in ranked.Recent)
+                if (choices.FirstOrDefault(choice => choice.Id == id) is { } recent)
+                    items.Add(FormatOption(recent, state, remembering));
+        }
+        var more = new MenuFlyoutSubItem { Text = ranked.MoreLabel };
         string? group = null;
         foreach (var choice in choices)
         {
-            // Share presets copy once and are never remembered.
-            if (remembering && choice.OnceOnly)
-                continue;
             if (choice.Group != group)
             {
                 group = choice.Group;
-                items.Add(MenuHeading(group));
+                more.Items.Add(MenuHeading(group));
             }
-            var item = new RadioMenuFlyoutItem
-            {
-                Text = choice.Name,
-                GroupName = remembering ? "RememberedFormats" : "OneCitationFormats",
-                IsChecked = choice.Id == state.Format && (remembering ? !state.FormatHeld : state.FormatHeld || state.Screen.FormatOwner is null),
-            };
-            item.PointerEntered += (_, _) => PreviewFormat(choice.Id);
-            item.GotFocus += (_, _) => PreviewFormat(choice.Id);
-            RunAfterMenu(item, () =>
-            {
-                if (remembering)
-                    ChangeSavedFormat(new PickerChangeFormatRequestRemember(state.FormatScope!, choice.Id));
-                else
-                    SubmitAct(new PickerIntentUseFormat(choice.Id));
-            });
-            items.Add(item);
+            more.Items.Add(FormatOption(choice, state, remembering));
         }
+        items.Add(more);
+    }
+
+    private RadioMenuFlyoutItem FormatOption(PickerFormat choice, PickerState state, bool remembering)
+    {
+        bool remember = remembering && !choice.OnceOnly;
+        var item = new RadioMenuFlyoutItem
+        {
+            Text = choice.Name,
+            GroupName = remember ? "RememberedFormats" : "OneCitationFormats",
+            IsChecked = choice.Id == state.Format && (remember ? !state.FormatHeld : state.FormatHeld || state.Screen.FormatOwner is null),
+        };
+        item.PointerEntered += (_, _) => PreviewFormat(choice.Id);
+        item.GotFocus += (_, _) => PreviewFormat(choice.Id);
+        RunAfterMenu(item, () =>
+        {
+            if (remember)
+                ChangeSavedFormat(new PickerChangeFormatRequestRemember(state.FormatScope!, choice.Id));
+            else
+                SubmitAct(new PickerIntentUseFormat(choice.Id));
+        });
+        return item;
     }
 
     private void PreviewFormat(string id)

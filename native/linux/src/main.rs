@@ -20,8 +20,9 @@ use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
     PickerActionId,
     PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent,
-    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest,
-    PickerSection, PickerSectionKind, PickerState, PickerStatusKind,
+    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerPalette, PickerPaletteEffect,
+    PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerSection, PickerSectionKind, PickerState,
+    PickerStatusKind,
 };
 use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
@@ -1828,7 +1829,7 @@ impl Picker {
                 Input::Submit {
                     seen,
                     activated_row,
-                    mut copy_only,
+                    copy_only,
                     shown,
                 } => {
                     if self.practice.get() {
@@ -1843,69 +1844,9 @@ impl Picker {
                     if activated_row && !seen_now {
                         continue;
                     }
-                    let palette = self
-                        .palette
-                        .borrow()
-                        .as_ref()
-                        .map(|palette| (palette.action, palette.uri.clone()));
-                    if !copy_only && let Some((action, uri)) = palette {
-                        use PickerActionId::*;
-                        if let Some(uri) = uri.as_deref() {
-                            if gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>).is_err() {
-                                self.set_status(&word("picker-native-request-failed"));
-                            }
-                            continue;
-                        }
-                        match action {
-                            Some(Copy | Deliver) => copy_only |= action == Some(Copy),
-                            Some(Page | Toggle | Undo | KeepOrder) => {
-                                self.pending.borrow_mut().push_front(Input::Command(action.unwrap()));
-                                continue;
-                            }
-                            Some(CopyOnlineResult) => {
-                                self.copy_online_result();
-                                continue;
-                            }
-                            Some(Settings) => {
-                                if let Some(app) = gio::Application::default() {
-                                    app.activate_action("settings", None);
-                                }
-                                continue;
-                            }
-                            Some(ChooseLibrary) => {
-                                self.choose_library.emit_clicked();
-                                continue;
-                            }
-                            Some(LargerText | SmallerText) => {
-                                self.step_text_size(if action == Some(LargerText) { 1 } else { -1 });
-                                continue;
-                            }
-                            Some(ResetTextSize) => {
-                                self.save_text_size(TextSize::Default);
-                                continue;
-                            }
-                            Some(Format) if self.format.button.is_sensitive() => {
-                                self.format.button.popup();
-                                continue;
-                            }
-                            Some(WhyFormat) if self.format.button.is_sensitive() => {
-                                self.format.button.popup();
-                                self.pending.borrow_mut().push_front(Input::WhyFormat);
-                                continue;
-                            }
-                            Some(Reload) => {
-                                // Leave the palette in the engine before opening again with its
-                                // current query. A later search would clear the reload notice.
-                                self.search.set_text("");
-                                self.pending.borrow_mut().push_back(Input::Reload);
-                                continue;
-                            }
-                            Some(_) => {
-                                self.request(Turn::RunPalette, stream);
-                                return;
-                            }
-                            None => continue,
-                        }
+                    if !copy_only && self.palette.borrow().is_some() {
+                        self.request(Turn::RunPalette(seen.filter(|_| activated_row)), stream);
+                        return;
                     }
                     if !copy_only && let Some((primary, true)) = *self.practice_action.borrow() {
                         match primary {
@@ -1948,7 +1889,7 @@ impl Picker {
         let submitted_revision = self.search_revision.get();
         let summoning = matches!(turn, Turn::Open { summoned: true, .. });
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_) | Turn::ChooseZotero);
-        let sets_query = matches!(turn, Turn::RunPalette | Turn::Edit(_));
+        let sets_query = matches!(turn, Turn::RunPalette(_) | Turn::Edit(_));
         let reading_settings = matches!(turn, Turn::ReadSettings | Turn::Discover);
         let previewing_format = matches!(turn, Turn::FormatPreview(_) | Turn::WhyFormat(_));
         let editing = match &turn {
@@ -2255,11 +2196,13 @@ impl Picker {
                     }
                     picker.present_reply(opened.state, stream);
                 }
-                Ok(Reply::State(state)) => {
-                    if sets_query
-                        && picker.search_revision.get() == submitted_revision
-                        && picker.search.text() != state.query
-                    {
+                Ok(Reply::State(mut state)) => {
+                    let current =
+                        picker.search_revision.get() == submitted_revision && picker.presentation.get() == presentation;
+                    if !current {
+                        state.palette_effect = None;
+                    }
+                    if sets_query && current && picker.search.text() != state.query {
                         picker.applying_query.set(true);
                         picker.search.set_text(&state.query);
                         picker.applying_query.set(false);
@@ -2419,6 +2362,14 @@ impl Picker {
             return;
         }
 
+        self.format.show_ranked(
+            state.format_choices.as_ref(),
+            glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move || picker.queue_format_preview()
+            ),
+        );
         self.format
             .confirm(&state);
         self.revision.set(state.revision);
@@ -2662,8 +2613,21 @@ impl Picker {
             Some(markup) => self.preview.set_markup(&markup),
             None => self.preview.set_text(preview_text),
         }
-        self.details_button
-            .update_property(&[gtk::accessible::Property::Label(preview_text)]);
+        let warnings = state.preview.as_ref().map(|preview| {
+            preview
+                .warnings
+                .iter()
+                .map(|warning| warning.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
+        let warnings = warnings.as_deref().unwrap_or_default();
+        self.preview
+            .set_tooltip_text((!warnings.is_empty()).then_some(warnings));
+        self.details_button.update_property(&[
+            gtk::accessible::Property::Label(preview_text),
+            gtk::accessible::Property::Description(warnings),
+        ]);
         if let Some(app) = gio::Application::default().and_downcast::<gtk::Application>() {
             for (id, name) in keys::ACTIONS {
                 let accels: Vec<String> = action(&state.screen, id)
@@ -2685,7 +2649,45 @@ impl Picker {
         self.format.button.set_visible(bar);
         self.ticket.replace(ticket);
         self.stream.set(Some(stream));
+        if let Some(effect) = state.palette_effect {
+            self.perform_palette_effect(effect);
+        }
         self.next();
+    }
+
+    fn perform_palette_effect(self: &Rc<Self>, effect: PickerPaletteEffect) {
+        use PickerActionId::*;
+        if let Some(uri) = effect.uri {
+            if gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>).is_err() {
+                self.set_status(&word("picker-native-request-failed"));
+            }
+            return;
+        }
+        match effect.action {
+            Copy | Deliver => self.pending.borrow_mut().push_front(Input::Submit {
+                seen: self.highlighted.borrow().clone(),
+                activated_row: false,
+                copy_only: effect.action == Copy,
+                shown: self.delivery_shown.get(),
+            }),
+            CopyOnlineResult => self.copy_online_result(),
+            Settings => {
+                if let Some(app) = gio::Application::default() {
+                    app.activate_action("settings", None);
+                }
+            }
+            Page => self.pending.borrow_mut().push_front(Input::Command(Page)),
+            Format | WhyFormat => {
+                if self.format.button.is_sensitive() {
+                    self.format.button.popup();
+                    if effect.action == WhyFormat {
+                        self.pending.borrow_mut().push_front(Input::WhyFormat);
+                    }
+                }
+            }
+            Reload => self.pending.borrow_mut().push_front(Input::Reload),
+            _ => self.run_command(effect.action),
+        }
     }
 
     fn show_online_actions(self: &Rc<Self>, state: &PickerState) {

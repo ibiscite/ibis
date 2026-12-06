@@ -4,16 +4,13 @@ import SwiftUI
 enum NativeInk {
     static let label = NSColor.labelColor
 
-    // On Settings cards, let the system label blend against the actual surface.
+    // Resolve an opaque secondary ink for Settings cards and Welcome.
     static let quiet = NSColor(name: nil) { appearance in
         var color = label
         appearance.performAsCurrentDrawingAppearance {
-            guard let label = label.usingColorSpace(.sRGB) else { return }
+            guard let label = label.usingColorSpace(.sRGB)?.withAlphaComponent(1) else { return }
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            // Increase Contrast can make the light label fully opaque.
-            let opacity = label.alphaComponent
-            let quietOpacity = dark ? 0.69 * opacity : min(0.86 * opacity, 0.82)
-            color = label.withAlphaComponent(quietOpacity)
+            color = label.blended(withFraction: dark ? 0.37 : 0.31, of: .windowBackgroundColor) ?? label
         }
         return color
     }

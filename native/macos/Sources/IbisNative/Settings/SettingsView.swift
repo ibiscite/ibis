@@ -12,14 +12,14 @@ struct SettingsRoot: View {
     var body: some View {
         NavigationSplitView {
             sidebar
-                .modifier(SettingsScale(larger: model.saved?.preferences.textSize == .larger))
+                .modifier(SettingsScale(size: model.saved?.preferences.textSize ?? .default))
                 .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
             VStack(spacing: 0) {
                 SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
                                  libraries: libraries, fixLibrary: fixLibrary)
                     .id(model.pane)
-                    .modifier(SettingsScale(larger: model.saved?.preferences.textSize == .larger))
+                    .modifier(SettingsScale(size: model.saved?.preferences.textSize ?? .default))
                 if let undo = model.resetUndo {
                     Divider()
                     HStack {
@@ -55,7 +55,11 @@ struct SettingsRoot: View {
         } else {
             let matches = model.matches
             List(selection: $model.highlighted) {
-                if matches.isEmpty {
+                if model.searching {
+                    ProgressView().controlSize(.small)
+                } else if let problem = model.searchProblem {
+                    Text(problem).foregroundStyle(NativeInk.quietText)
+                } else if matches.isEmpty {
                     Text(PickerWords.text(.settingsNoResults, model.query)).foregroundStyle(NativeInk.quietText)
                 }
                 ForEach(matches) { match in
@@ -84,13 +88,17 @@ struct SettingsRoot: View {
     }
 }
 
-/// Larger Text scales a column's words, controls and spacing together, laid out in the space
+/// Text Size scales a column's words, controls and spacing together, laid out in the space
 /// that stays visible after scaling. The Mac's own text size is separate.
 private struct SettingsScale: ViewModifier {
-    let larger: Bool
+    let size: TextSize
 
     func body(content: Content) -> some View {
-        let scale: CGFloat = larger ? 1.25 : 1
+        let scale: CGFloat = switch size {
+        case .smaller: 0.85
+        case .default: 1
+        case .larger: 1.25
+        }
         if scale == 1 {
             content
         } else {
@@ -146,14 +154,6 @@ private struct SettingsPaneView: View {
                 } else if model.busy && saved == nil {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity)
                 }
-                if let saved, pane.rawValue == "appearance" {
-                    Section {
-                        AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .accessibilityHidden(true)
-                    }
-                }
                 ForEach(pane.page.groups, id: \.id) { group in
                     let rows = rows(group)
                     if !rows.isEmpty {
@@ -174,6 +174,11 @@ private struct SettingsPaneView: View {
                                 Text(SettingsDeclaration.text(footer)).foregroundStyle(NativeInk.quietText)
                             }
                         }
+                    }
+                }
+                if let saved, pane == .appearance {
+                    Section {
+                        AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density)
                     }
                 }
             }
@@ -280,13 +285,7 @@ struct SettingsRowView: View {
         case let .action(button):
             if case let .action(key) = row.binding {
                 LabeledContent {
-                    if key == .showShortcutCard {
-                        Button(SettingsDeclaration.text(button)) { perform(key) }
-                            .buttonStyle(.borderedProminent)
-                            .keyboardShortcut(.defaultAction)
-                    } else {
-                        Button(SettingsDeclaration.text(button)) { perform(key) }
-                    }
+                    Button(SettingsDeclaration.text(button)) { perform(key) }
                 } label: {
                     Text(title).foregroundStyle(NativeInk.labelText)
                     // The file's row says which settings Ibis leaves alone, or why it cannot read it.
@@ -340,8 +339,11 @@ struct SettingsRowView: View {
                 Button { shortcuts.beginRecording() } label: {
                     Text(shown).monospaced(!shortcuts.recording && shortcuts.active != nil).frame(minWidth: 96)
                 }
-                .accessibilityLabel(Text(title))
+                .accessibilityLabel(PickerWords.text(.shortcutCardChange))
                 .accessibilityValue(Text(shown))
+                if let welcomeAction {
+                    Button(PickerWords.text(.open)) { welcomeAction(.openPicker) }
+                }
             }
         } label: {
             Text(title).foregroundStyle(NativeInk.labelText)
@@ -423,7 +425,7 @@ struct SettingsRowView: View {
         case .openSettingsFile: model.openSettingsFile()
         case .resetSettings: confirmingReset = true
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
-        case .openPicker, .showShortcutCard: welcomeAction?(action)
+        case .openPicker, .showShortcutCard, .tryPractice: welcomeAction?(action)
         case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
         case .setUpWord: word.setUp()
         case .removeWord: word.remove()

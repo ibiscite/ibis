@@ -7,6 +7,7 @@ struct PickerNoticeLine: View {
     var notice: PickerNotice?
     @ObservedObject var store: PickerStore
     let grid: PickerGrid
+    let width: CGFloat
     let focus: FocusState<PickerControl?>.Binding
 
     var body: some View {
@@ -48,7 +49,7 @@ struct PickerNoticeLine: View {
         .pickerText(.quiet, grid)
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
-        .frame(height: store.noticeHeight(grid))
+        .frame(height: store.noticeHeight(grid, width: width))
     }
 
     static let maximumLines = 3

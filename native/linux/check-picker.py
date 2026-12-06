@@ -272,6 +272,11 @@ def format_choice(frame, name):
                  if node.name == name and node.getState().contains(pyatspi.STATE_FOCUSABLE)), None)
 
 
+def format_focused(frame, name):
+    # A format can show twice: among the suggested or recent ones, and in the whole list.
+    return any(node.name == name and node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(frame))
+
+
 def select_maps(frame):
     title = "Maps of islands that drift"
     alternatives = (title, "Lantern gardens and the rhythm of imaginary cities")
@@ -299,10 +304,9 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     format_button = wait(lambda: named(frame, "Format, APA"), "the native format button is absent")
     open_format_control(format_button)
     wait(lambda: named(frame, key_formats) and named(frame, unbracketed), "format menu labels are missing")
-    wait(lambda: (choice := format_choice(frame, "APA")) and choice.getState().contains(pyatspi.STATE_FOCUSED),
-         "the format menu did not open on the current format")
-    for _ in range(30):
-        if format_choice(frame, "Pandoc").getState().contains(pyatspi.STATE_FOCUSED):
+    wait(lambda: format_focused(frame, "APA"), "the format menu did not open on the current format")
+    for _ in range(60):
+        if format_focused(frame, "Pandoc"):
             break
         key("shift+Tab")
         time.sleep(0.05)
@@ -431,8 +435,9 @@ def resume_draft(binary):
                     type_text(">redo")
                     wait(lambda: selected(frame, say("picker-native-redo")), "Redo was not selected in the palette")
                     key("Return")
-                    wait(lambda: draft() and named(frame, say("picker-native-nothing-to-redo")),
-                         "the palette did not restore the draft and disable Redo")
+                    # The engine runs the command, closes the palette and says what it did.
+                    wait(lambda: draft() and named(frame, say("palette-redone")),
+                         "the palette did not restore the draft and say so")
                     print("Ctrl+Shift+Z and palette Redo both restored the draft and locator.")
                 finally:
                     app_action("quit")

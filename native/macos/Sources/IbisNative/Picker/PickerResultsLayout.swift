@@ -4,7 +4,6 @@ import CoreGraphics
 /// Rows and the scroll offset use coordinates within the results content.
 struct PickerResultsLayout {
     let viewport: CGRect
-    let preferredHeight: CGFloat
     let maximumOffset: CGFloat
     let offset: CGFloat
     let visibleRows: [ItemRef]
@@ -13,20 +12,9 @@ struct PickerResultsLayout {
 
     init(sections: [PickerSection], grid: PickerGrid, density: Density, window: CGSize,
          top: CGFloat, bottom: CGFloat, offset: CGFloat) {
-        let rowHeight = grid.row(density)
-        var y = grid.resultsInset
-        var rows: [(id: ItemRef, band: Range<CGFloat>)] = []
-        for section in sections {
-            y += grid.heading
-            for row in section.rows {
-                rows.append((row.id, y..<(y + rowHeight)))
-                y += rowHeight
-            }
-        }
+        let (rows, contentHeight) = Self.bands(sections, grid: grid, density: density)
         self.rows = rows
-        let contentHeight = y + grid.resultsInset
-        preferredHeight = Self.band(grid: grid, density: density)
-        let height = min(preferredHeight, max(0, window.height - top - bottom))
+        let height = max(0, window.height - top - bottom)
         viewport = CGRect(x: 0, y: top, width: window.width, height: height)
         maximumOffset = max(0, contentHeight - height)
         self.offset = min(max(0, offset), maximumOffset)
@@ -39,10 +27,27 @@ struct PickerResultsLayout {
 
     private static let rounding: CGFloat = 0.000_001
 
-    /// Room for eight rows under two headings, whatever the results hold, so the picker keeps
-    /// one height while it is open.
-    static func band(grid: PickerGrid, density: Density) -> CGFloat {
-        8 * grid.row(density) + 2 * grid.heading + 2 * grid.resultsInset
+    /// At most eight whole rows at first. Include a heading only when its row fits.
+    static func openingHeight(sections: [PickerSection], grid: PickerGrid, density: Density,
+                              available: CGFloat) -> CGFloat {
+        let (rows, _) = bands(sections, grid: grid, density: density)
+        let last = rows.prefix(8).last { $0.band.upperBound + grid.resultsInset <= available + rounding }
+        return last.map { $0.band.upperBound + grid.resultsInset } ?? available
+    }
+
+    private static func bands(_ sections: [PickerSection], grid: PickerGrid, density: Density)
+        -> ([(id: ItemRef, band: Range<CGFloat>)], CGFloat) {
+        let rowHeight = grid.row(density)
+        var y = grid.resultsInset
+        var rows: [(id: ItemRef, band: Range<CGFloat>)] = []
+        for section in sections {
+            y += grid.heading
+            for row in section.rows {
+                rows.append((row.id, y..<(y + rowHeight)))
+                y += rowHeight
+            }
+        }
+        return (rows, y + grid.resultsInset)
     }
 
     func number(for item: ItemRef) -> Int? {
