@@ -19,7 +19,7 @@ use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
     PickerActionId,
     PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent,
-    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerPalette, PickerPracticeRequest,
+    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest,
     PickerSection, PickerSectionKind, PickerState,
 };
 use ibis_core::contract::citation::{DisplayTree, Script};
@@ -622,6 +622,8 @@ enum Input {
     UseFormat(String),
     FormatPreview,
     WhyFormat,
+    /// The engine's formatted citation and entry for the reference Peek shows.
+    Peek(ItemRef),
     ChangeFormat(PickerChangeFormatRequest),
     Online(PickerActionId),
     /// Return or row activation, resolved after queued search and navigation.
@@ -645,6 +647,11 @@ struct Picker {
     details_popup: RefCell<Option<gtk::Popover>>,
     /// Peek: the reference it shows and its popover beside that row.
     peek: RefCell<Option<(ItemRef, gtk::Popover)>>,
+    /// The state revision Peek last asked the engine about.
+    peek_revision: Cell<Option<u64>>,
+    /// The part of the Peek card the engine fills: the citation and its entry.
+    peek_section: RefCell<Option<gtk::Box>>,
+    revision: Cell<u64>,
     /// The saved text size, which the size keys step from.
     text_size: Cell<TextSize>,
     entries: RefCell<Vec<PickerEntry>>,
@@ -963,6 +970,9 @@ impl Picker {
             details_button,
             details_popup: RefCell::default(),
             peek: RefCell::default(),
+            peek_revision: Cell::new(None),
+            peek_section: RefCell::default(),
+            revision: Cell::new(0),
             text_size: Cell::new(TextSize::Default),
             entries: RefCell::default(),
             locators: RefCell::default(),
@@ -1758,6 +1768,15 @@ impl Picker {
                     };
                     Turn::WhyFormat(request)
                 }
+                Input::Peek(item) => {
+                    if self.peek.borrow().as_ref().is_none_or(|(shown, _)| *shown != item) {
+                        continue;
+                    }
+                    Turn::Peek(PickerPeekRequest {
+                        revision: self.revision.get(),
+                        item,
+                    })
+                }
                 Input::ChangeFormat(request) => Turn::ChangeFormat(request),
                 Input::Online(PickerActionId::CopyOnlineResult) => {
                     self.copy_online_result();
@@ -2234,6 +2253,30 @@ impl Picker {
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
+                Ok(Reply::Peek(request, result)) => {
+                    let current = picker.revision.get() == request.revision
+                        && picker
+                            .peek
+                            .borrow()
+                            .as_ref()
+                            .is_some_and(|(shown, _)| *shown == request.item);
+                    if current && result.pending {
+                        // The citation is still rendering: ask again for the same revision.
+                        let item = request.item.clone();
+                        glib::timeout_add_local_once(
+                            Duration::from_millis(35),
+                            glib::clone!(
+                                #[weak]
+                                picker,
+                                move || picker.enqueue(Input::Peek(item))
+                            ),
+                        );
+                    } else if current {
+                        picker.show_peek_text(&result);
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
                 Ok(Reply::WhyFormat(request, result)) => {
                     if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
                         picker.format.show_why(
@@ -2302,6 +2345,7 @@ impl Picker {
 
         self.format
             .confirm(state.format.as_deref(), &state.screen, state.revision);
+        self.revision.set(state.revision);
         if self.format.preview_request().is_some() {
             self.queue_format_preview();
         }
@@ -2873,6 +2917,8 @@ impl Picker {
         let Some((_, popover)) = self.peek.take() else {
             return false;
         };
+        self.peek_section.take();
+        self.peek_revision.set(None);
         popover.popdown();
         popover.unparent();
         true
@@ -2893,6 +2939,13 @@ impl Picker {
             return;
         };
         if self.peek.borrow().as_ref().is_some_and(|(shown, _)| *shown == row.id) {
+            // The same reference in a new state: its citation may read differently now.
+            if self.peek_revision.get() != Some(self.revision.get()) {
+                self.peek_revision.set(Some(self.revision.get()));
+                let id = row.id.clone();
+                drop(rows);
+                self.enqueue(Input::Peek(id));
+            }
             return;
         }
         let Some(anchor) = self.results.row_at_index(index as i32) else {
@@ -2935,10 +2988,14 @@ impl Picker {
             key.set_can_focus(false);
             card.append(&key);
         }
+        let section = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        card.append(&section);
         card.update_property(&[gtk::accessible::Property::Label(&row.title)]);
         let id = row.id.clone();
         drop(rows);
         self.close_peek();
+        self.peek_section.replace(Some(section));
+        self.peek_revision.set(Some(self.revision.get()));
         let popover = gtk::Popover::builder()
             .child(&card)
             .position(gtk::PositionType::Right)
@@ -2947,7 +3004,52 @@ impl Picker {
             .build();
         popover.set_parent(&anchor);
         popover.popup();
-        self.peek.replace(Some((id, popover)));
+        self.peek.replace(Some((id.clone(), popover)));
+        self.enqueue(Input::Peek(id));
+    }
+
+    /// The engine's citation and reference-list entry for the reference Peek shows,
+    /// in the chosen format and with its styling.
+    fn show_peek_text(&self, peek: &PickerPeek) {
+        let Some(section) = self.peek_section.borrow().clone() else {
+            return;
+        };
+        while let Some(child) = section.first_child() {
+            section.remove(&child);
+        }
+        for shown in [peek.citation.as_ref(), peek.entry.as_ref()].into_iter().flatten() {
+            section.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            section.append(
+                &gtk::Label::builder()
+                    .label(&shown.label)
+                    .xalign(0.0)
+                    .css_classes(["caption-heading", "dim-label"])
+                    .build(),
+            );
+            let text = gtk::Label::builder()
+                .wrap(true)
+                .xalign(0.0)
+                .max_width_chars(36)
+                .selectable(true)
+                .can_focus(false)
+                .build();
+            match display_markup(&shown.display, &shown.text) {
+                Some(markup) => text.set_markup(&markup),
+                None => text.set_text(&shown.text),
+            }
+            section.append(&text);
+        }
+        if let Some(note) = &peek.note {
+            section.append(
+                &gtk::Label::builder()
+                    .label(note)
+                    .wrap(true)
+                    .xalign(0.0)
+                    .max_width_chars(36)
+                    .css_classes(["caption", "dim-label"])
+                    .build(),
+            );
+        }
     }
 
     fn citation_clicked(self: &Rc<Self>) {
