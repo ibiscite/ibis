@@ -38,6 +38,34 @@ enum ReviewState: String, CaseIterable {
     case welcomeShortcut = "welcome-shortcut"
     case welcomeTry = "welcome-try"
 
+    case empty, chosen, palette, welcome
+    case formatPopover = "format-popover"
+
+    private struct ScenarioList: Decodable {
+        var format: String
+        var scenarios: [Scenario]
+    }
+
+    private struct Scenario: Decodable {
+        var id: String
+        var library: String
+        var query: String?
+        var queries: [String]?
+        var add: [String]?
+        var formatQuery: String?
+        var actionQuery: String?
+    }
+
+    private static let scenarioList: ScenarioList? = {
+        guard let file = ProcessInfo.processInfo.environment["IBIS_REVIEW_SCENARIOS"], !file.isEmpty else { return nil }
+        do {
+            return try JSONDecoder().decode(ScenarioList.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
+        } catch {
+            FileHandle.standardError.write(Data("Cannot read review scenarios.\n".utf8))
+            exit(1)
+        }
+    }()
+
     private enum Surface: String {
         case picker, settings
         case firstRun = "first-run"
@@ -84,7 +112,7 @@ enum ReviewState: String, CaseIterable {
     /// The Welcome window's step a state shows.
     private var welcomeStep: OnboardingStepId? {
         switch self {
-        case .welcomeLibrary: .library
+        case .welcome, .welcomeLibrary: .library
         case .welcomePaste: .paste
         case .welcomeShortcut: .shortcut
         case .welcomeTry: .try
@@ -93,9 +121,12 @@ enum ReviewState: String, CaseIterable {
     }
 
     private var fixture: Fixture {
+        if let scenario = Self.scenarioList?.scenarios.first(where: { $0.id == rawValue }) {
+            return scenario.library == "ready" ? .library : Fixture(rawValue: scenario.library) ?? .none
+        }
         switch self {
         case .choose, .practice, .permission, .permissionGuide,
-             .welcomeLibrary, .welcomePaste, .welcomeShortcut, .welcomeTry: return .none
+             .welcome, .welcomeLibrary, .welcomePaste, .welcomeShortcut, .welcomeTry: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
         case .settingsEngineFailure: return .blockedProfile
@@ -267,6 +298,7 @@ enum ReviewState: String, CaseIterable {
             return
         }
         let store = panel.store
+        let scenario = Self.scenarioList?.scenarios.first { $0.id == rawValue }
         // An invented app to paste into, never the one in front.
         let id = self == .copyReason ? "com.apple.Preview" : "com.apple.TextEdit"
         let name = self == .copyReason ? "Preview" : "TextEdit"
@@ -284,25 +316,51 @@ enum ReviewState: String, CaseIterable {
         backdrop(behind: panel)
         await settle(store)
         // The same format in every shot, whichever app is in front.
-        if store.libraryReady { store.useFormatOnce("apa") }
+        if store.libraryReady { store.useFormatOnce(Self.scenarioList?.format ?? "apa") }
         switch self {
-        case .results: store.type("invented")
+        case .empty:
+            await settle(store)
+            await checkHeightSteps(panel, search: Self.scenarioList?.scenarios.first { $0.id == "results" }?.query ?? "invented")
+        case .results: store.type(scenario?.query ?? "invented")
+        case .chosen:
+            for query in scenario?.add ?? [] {
+                store.type(query)
+                await settle(store)
+                store.add()
+                await settle(store)
+            }
+            guard store.sections.first?.kind == .chosen, store.added.count >= 2 else { exit(1) }
+        case .formatPopover:
+            store.type(scenario?.query ?? "shore")
+            await settle(store)
+            Self.formatPreviewReady = false
+            store.openFormatMenu()
+            await waitFor("the format popover to render its preview") { Self.formatPreviewReady }
+        case .palette:
+            store.type(scenario?.query ?? "shore")
+            await settle(store)
+            store.run(.actions)
+            await settle(store)
+            store.type(scenario?.actionQuery ?? "open")
+            await settle(store)
+            guard store.inPalette, !store.showsFooter else { exit(1) }
         case .search, .copyReason, .refusedPaste: store.type("shore")
         case .noticeOffer:
             store.type("shore")
             store.offerNotices([.openAtLogin], completedDeliveries: 3)
         case .reloading: store.type("shore")
         case .noMatches:
-            store.type("shore")
+            let queries = scenario?.queries ?? ["shore", "zzqxv"]
+            guard queries.count == 2 else { exit(1) }
+            store.type(queries[0])
             await settle(store)
-            await waitFor("search results to lay out") { resultsFit(panel) && store.anchors[.results] != nil }
-            let priorHeight = store.anchors[.results]?.height
-            store.type("zzqxv")
+            await waitFor("search results to lay out") { resultsFit(panel) }
+            let priorFrame = panel.frame
+            store.type(queries[1])
             await settle(store)
-            await waitFor("results height and footer after no matches") {
-                guard let priorHeight, let emptyHeight = store.anchors[.results]?.height else { return false }
-                return store.screen?.empty?.kind == .noMatches && abs(priorHeight - emptyHeight) <= 0.5
-                    && store.anchors[.delivery] != nil
+            await waitFor("the same frame and the no matches heading") {
+                store.screen?.empty?.kind == .noMatches && panel.frame == priorFrame
+                    && store.anchors[.delivery] == nil
             }
         case .practice:
             store.startReviewPractice()
@@ -338,13 +396,19 @@ enum ReviewState: String, CaseIterable {
                 store.edit(first.row.id)
             }
         case .peek:
-            store.type("shore")
+            store.type(scenario?.query ?? "shore")
             await settle(store)
             store.togglePeek()
         default: break
         }
         await settle(store)
         await waitFor("picker layout") { resultsFit(panel) }
+        if scenario != nil {
+            let expanded = self != .empty && self != .missingLibrary
+            await waitFor("review frame dimensions") {
+                expectedFrame(panel, expanded: expanded)
+            }
+        }
         if self == .reloading {
             await waitFor("focused footer") {
                 panel.keyboardFocus?.wrappedValue = .format
@@ -369,7 +433,7 @@ enum ReviewState: String, CaseIterable {
             }
             guard windows.contains(panel) else { return [] }
             if self == .peek, !windows.contains(where: { $0 is PeekPanel }) { return [] }
-            if self == .details, !windows.contains(where: { $0 !== panel }) { return [] }
+            if self == .details || self == .formatPopover, !windows.contains(where: { $0 !== panel }) { return [] }
             return windows
         }
         guard let place = area(of: windows) else { return }
@@ -470,6 +534,32 @@ enum ReviewState: String, CaseIterable {
         return ready
     }
 
+    private func expectedFrame(_ panel: PickerPanel, expanded: Bool) -> Bool {
+        let height = expanded ? LayoutTokens.pickerResultsHeight : LayoutTokens.pickerEmptyHeight
+        return abs(panel.frame.width - CGFloat(LayoutTokens.pickerMacWidth)) <= 0.5
+            && abs(panel.frame.height - CGFloat(height)) <= 0.5
+    }
+
+    private func checkHeightSteps(_ panel: PickerPanel, search: String) async {
+        let store = panel.store
+        await waitFor("the fresh picker size") { expectedFrame(panel, expanded: false) }
+        let openingFrame = panel.frame
+        store.type(search)
+        await settle(store)
+        await waitFor("the expanded picker at the same top edge") {
+            expectedFrame(panel, expanded: true) && abs(panel.frame.maxY - openingFrame.maxY) <= 0.5
+        }
+        store.startOver()
+        await settle(store)
+        await waitFor("the original frame after Start Over") { panel.frame == openingFrame }
+    }
+
+    static var reviewFormatQuery: String {
+        scenarioList?.scenarios.first { $0.id == "format-popover" }?.formatQuery ?? ""
+    }
+
+    static var formatPreviewReady = false
+
     /// A dense fixture in the larger-text shot must visibly reveal both ends.
     private func checkArrowReveal(_ panel: PickerPanel) async -> Bool {
         let store = panel.store
@@ -503,17 +593,18 @@ enum ReviewState: String, CaseIterable {
         let bounds = CGRect(origin: .zero, size: panel.frame.size).insetBy(dx: -0.5, dy: -0.5)
         let expected = store.resultsLayout.viewport
         let anchors = store.anchors
-        let controls: [PickerStore.Anchor] = store.showsFooter ? [.query, .format, .delivery, .actions] : [.query]
+        var controls: [PickerStore.Anchor] = [.query]
+        if store.showsFooter { controls += [.format, .actions] }
+        if store.screen?.preview != nil { controls.append(.delivery) }
         guard let results = anchors[.results], abs(results.minY - expected.minY) <= 0.5,
               abs(results.height - expected.height) <= 0.5,
               controls.allSatisfy({ anchors[$0].map { bounds.contains($0) } == true }) else {
             return false
         }
-        if store.hasNotice {
-            guard let status = anchors[.status], let delivery = anchors[.delivery],
-                  results.maxY <= status.minY + 0.5, status.maxY <= delivery.minY + 0.5 else {
-                return false
-            }
+        if let notice = store.engineNotice {
+            guard let status = anchors[.status] else { return false }
+            if notice.placement == .banner && status.maxY > results.minY + 0.5 { return false }
+            if notice.placement == .preview && results.maxY > status.minY + 0.5 { return false }
         }
         return true
     }

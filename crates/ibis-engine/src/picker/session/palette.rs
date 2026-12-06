@@ -17,8 +17,7 @@ impl PickerSession {
         else {
             return Ok(self.state(engine));
         };
-        self.query = std::mem::take(&mut self.palette_source_query);
-        self.search(engine)?;
+        self.close_palette(engine)?;
 
         let (intent, feedback) = match command.action {
             Action::Toggle => {

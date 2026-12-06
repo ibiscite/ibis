@@ -18,7 +18,7 @@ public sealed partial class PickerWindow
         if (!active || !AppWindow.IsVisible)
             return;
 
-        var notice = next.Notice?.Text != previous?.Notice?.Text ? next.Notice : null;
+        var notice = next.Screen.Notice?.Text != previous?.Screen.Notice?.Text ? next.Screen.Notice : null;
         var citation = CitationChanges(previous, next, intent, notice);
         bool adding = intent is PickerIntentAdd && citation.Count > 0;
         bool countChanged = previous?.Query != next.Query || previous?.CountLabel != next.CountLabel;
@@ -81,7 +81,7 @@ public sealed partial class PickerWindow
 
     private static string? SelectionAnnouncement(PickerState state)
     {
-        var row = state.Sections.SelectMany(section => section.Rows).FirstOrDefault(row => row.Id == state.Highlight);
+        var row = state.Screen.Sections.SelectMany(section => section.Rows).FirstOrDefault(row => row.Id == state.Highlight);
         if (row is null)
             return null;
         string? author = row.Authors.FirstOrDefault() ?? row.FirstAuthor;
@@ -103,7 +103,7 @@ public sealed partial class PickerWindow
                 .Select(entry => SettingsDeclaration.Text("removedToken", entry.Row.Title)));
 
         if (messages.Count == 0 && intent is PickerIntentUndo && previous.CanUndo && !next.CanUndo &&
-            next.Preview?.Text is { Length: > 0 } restored && restored != previous.Preview?.Text)
+            next.Screen.Preview?.Text is { Length: > 0 } restored && restored != previous.Screen.Preview?.Text)
             messages.Add(restored);
         return messages;
     }

@@ -62,6 +62,14 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("missingShortcut", "picker-native-shortcut-unavailable"),
         ("search", "picker-search-label"),
         ("startOver", "picker-native-start-over"),
+        ("chosenReferences", "picker-chosen-references"),
+        ("searchFormats", "palette-search-formats"),
+        ("noFormats", "palette-no-formats"),
+        ("pinFormat", "picker-format-pin"),
+        ("unpinFormat", "picker-format-unpin"),
+        ("sortResults", "picker-sort"),
+        ("copyInstead", "picker-copy-instead"),
+        ("copyEntry", "picker-copy-entry"),
         ("format", "picker-native-format"),
         ("formatPreview", "picker-native-format-preview"),
         ("formatPreviewUnavailable", "picker-native-format-preview-unavailable"),
@@ -163,6 +171,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
     const VALUE: &str = "{IBIS_VALUE}";
     let with_args = [
         ("citedHere", "picker-recent-heading", "state", "cited"),
+        ("removeFilter", "picker-remove-filter", "filter", VALUE),
+        ("rememberedFormat", "picker-format-remembered", "format", VALUE),
         ("recentlyAdded", "picker-recent-heading", "state", "added"),
         ("paste", "picker-bar-paste", "app", VALUE),
         ("removedToken", "undo-removed", "reference", VALUE),

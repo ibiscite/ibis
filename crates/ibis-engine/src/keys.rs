@@ -226,10 +226,12 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Settings => &["Control+,"],
         Actions if mac => &["Command+k"],
         Actions => &["Control+k"],
+        KeyboardHelp if mac => &["Command+/"],
+        KeyboardHelp => &["Control+/"],
         WhyFormat | RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library
         | Practice | OpenReference | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck
         | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult
-        | WordBibliography | WordRefresh | WordRestyle => &[],
+        | WordBibliography | WordRefresh | WordRestyle | LargerPicker => &[],
     }
 }
 
@@ -275,6 +277,8 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         ResetTextSize => "picker-native-text-reset",
         Settings => "app-tray-settings",
         Actions => "palette-actions-title",
+        KeyboardHelp => "picker-keyboard-help",
+        LargerPicker => "picker-larger-picker",
         Copy => "picker-native-copy-citation",
         Deliver => "settings-key-deliver",
         Practice => "setup-samples",
@@ -296,7 +300,10 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
 /// Keys that move the picker or deliver; people change the rest.
 pub const fn rebindable(command: PickerActionId) -> bool {
     use PickerActionId::*;
-    !matches!(command, FocusFooter | Toggle | Deliver | SearchFromScreen | Redo)
+    !matches!(
+        command,
+        FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | KeyboardHelp
+    )
 }
 
 /// Why the engine refuses a custom key.
@@ -410,7 +417,7 @@ pub fn check(
 }
 
 /// Every picker command, in the Actions menu's order.
-pub const COMMANDS: [PickerActionId; 26] = {
+pub const COMMANDS: [PickerActionId; 27] = {
     use PickerActionId::*;
     [
         FocusFooter,
@@ -436,12 +443,38 @@ pub const COMMANDS: [PickerActionId; 26] = {
         ResetTextSize,
         Settings,
         Actions,
+        KeyboardHelp,
         Copy,
         Deliver,
         Practice,
     ]
 };
 
+/// Fixed navigation handled by the toolkit and the picker, alongside the
+/// command bindings above. The context determines which keys do useful work.
+pub(crate) fn navigation_keys(palette: bool, mac: bool) -> &'static [(&'static str, &'static [&'static str])] {
+    if palette {
+        &[
+            ("picker-key-move", &["Up", "Down"]),
+            ("picker-key-run-action", &["Return"]),
+            ("picker-key-close", &["Escape"]),
+        ]
+    } else if mac {
+        &[
+            ("picker-key-move", &["Up", "Down"]),
+            ("picker-key-next-control", &["Tab"]),
+            ("picker-key-close", &["Escape"]),
+            ("picker-key-remove-last", &["Backspace"]),
+            ("picker-key-deliver-by-number", &["Command+1–9"]),
+        ]
+    } else {
+        &[
+            ("picker-key-move", &["Up", "Down"]),
+            ("picker-key-next-control", &["Tab", "Shift+Tab"]),
+            ("picker-key-close", &["Escape"]),
+        ]
+    }
+}
 /// Each picker command's effective keys on one system, written for shells.
 pub fn picker_keys(
     system: System,

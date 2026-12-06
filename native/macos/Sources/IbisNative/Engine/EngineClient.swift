@@ -143,21 +143,12 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    /// The menu tracks on its own run loop. A hover reads the live session
-    /// once and never reconnects or restores a different citation.
-    func previewFormat(_ request: PickerFormatPreviewRequest, reply: @escaping @Sendable (String?) -> Void) {
-        queue.async {
-            guard let socket = self.socket, !self.restoredSession else { reply(nil); return }
-            do {
-                reply(try self.exchange(PickerFormatPreviewMethod.self, request, on: socket).text)
-            } catch is Rejected {
-                reply(nil)
-            } catch {
-                self.socket = nil
-                self.lastConnectionError = Diagnostics.connectionCode(error)
-                reply(nil)
-            }
-        }
+    func formatMenu(_ request: PickerFormatMenuRequest) async throws -> PickerFormatMenu {
+        try await readShown(PickerFormatMenuMethod.self, request)
+    }
+
+    func previewFormat(_ request: PickerFormatPreviewRequest) async throws -> PickerFormatPreviewResult {
+        try await readShown(PickerFormatPreviewMethod.self, request)
     }
 
     func changeFormat(_ request: PickerChangeFormatRequest, for opening: PickerOpenRequest) async throws -> PickerState {

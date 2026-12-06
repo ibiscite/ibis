@@ -664,6 +664,16 @@ impl Engine {
         locator_labels: &[(String, LocatorTerm)],
         cancel: &Cancellation,
     ) -> Result<(SearchResult, usize), EngineError> {
+        self.search_with_sort(request, locator_labels, cancel, Default::default())
+    }
+
+    pub(crate) fn search_with_sort(
+        &self,
+        request: &SearchRequest,
+        locator_labels: &[(String, LocatorTerm)],
+        cancel: &Cancellation,
+        sort: ibis_core::contract::picker::PickerSort,
+    ) -> Result<(SearchResult, usize), EngineError> {
         cancel.check()?;
         if request.query.len() > 64 * 1024
             || !(1..=1000).contains(&request.limit)
@@ -726,10 +736,11 @@ impl Engine {
         } else {
             shorthand::Reading::default()
         };
-        let parsed = match &shorthand {
+        let mut parsed = match &shorthand {
             Some(read) => ParsedQuery::parse(&read.search, &stop).ok_or_else(cancelled)?,
             None => parsed,
         };
+        parsed.apply_picker_sort(sort);
         let jump = !jumped.is_empty();
         let (mut hits, total, list) = match (pasted, media_hits) {
             _ if jump => {

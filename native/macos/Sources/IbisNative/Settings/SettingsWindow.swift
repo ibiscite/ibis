@@ -49,7 +49,8 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         // The pane names the window; the toolbar stays AppKit's, with no sidebar button, as System Settings has.
         host.sceneBridgingOptions = [.title]
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 720, height: 520))
+        window.setContentSize(NSSize(width: CGFloat(LayoutTokens.settingsWidth),
+                                          height: CGFloat(LayoutTokens.settingsHeight)))
         window.find = { [weak model] in model?.searchFocused = true }
         window.arrow = { [weak model] step in model?.moveHighlight(step) ?? false }
         window.delegate = self
@@ -115,10 +116,11 @@ private final class SettingsHostWindow: NSWindow {
 
     init(shortcuts: OpeningShortcuts) {
         self.shortcuts = shortcuts
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: CGFloat(LayoutTokens.settingsWidth),
+                                          height: CGFloat(LayoutTokens.settingsHeight)),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
-        contentMinSize = NSSize(width: 640, height: 420)
+        contentMinSize = NSSize(width: CGFloat(LayoutTokens.settingsMinWidth), height: CGFloat(LayoutTokens.settingsMinHeight))
         contentMaxSize = NSSize(width: 1000, height: 1000)
         // Icons only: the default mode keeps a band for item labels above every pane.
         let toolbar = NSToolbar(identifier: "Settings")

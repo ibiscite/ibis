@@ -12,7 +12,7 @@ final class EngineClientTests: XCTestCase {
         let client = fixture.client()
         _ = try await client.open(fixture.opening)
         let search = try await client.typed("north")
-        let preview = try XCTUnwrap(search.preview)
+        let preview = try XCTUnwrap(search.screen.preview)
         let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
                                            intent: .copy, ticket: preview.ticket)
         let receipt = try await client.deliver(request) { grant in
@@ -38,10 +38,10 @@ final class EngineClientTests: XCTestCase {
         let client = fixture.client()
         _ = try await client.open(fixture.opening)
         _ = try await client.act(.presentation(presentation: PickerPresentation(
-            copy: nil, hasPreviousZotero: nil, noticeSurface: .delivery, pasteReady: true, targetName: "TextEdit", zoteroPresence: nil
+            copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: "TextEdit", zoteroPresence: nil
         )))
         let search = try await client.typed("north")
-        let preview = try XCTUnwrap(search.preview)
+        let preview = try XCTUnwrap(search.screen.preview)
         let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), intent: .return(refusal: nil, shown: .paste, shownReason: nil), ticket: preview.ticket)
         var copied: String?
         let result = try await client.deliver(request) { grant in
@@ -84,10 +84,10 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(practice.state.query, "")
         let search = try await picker.practice(.type(query: "lantern"))
         XCTAssertEqual(search.preview?.text, "(Vale, 2024) [Sample]")
-        XCTAssertNil(search.state.preview)
+        XCTAssertNil(search.state.screen.preview)
         let completed = try await picker.practice(.complete)
         XCTAssertEqual(completed.completed, "(Vale, 2024) [Sample]")
-        XCTAssertNil(completed.state.preview)
+        XCTAssertNil(completed.state.screen.preview)
         let beforeChoice = try await settings.readSettings()
         XCTAssertTrue(beforeChoice.libraries.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.settings.path))
@@ -118,7 +118,7 @@ final class EngineClientTests: XCTestCase {
         let reopened = try await reopenedPicker.open(opening)
         XCTAssertEqual(reopened.libraries.first?.condition, .ready)
         let real = try await reopenedPicker.typed("north")
-        XCTAssertEqual(real.preview?.text, "(Vale, 2024)")
+        XCTAssertEqual(real.screen.preview?.text, "(Vale, 2024)")
     }
 
     @MainActor
@@ -142,8 +142,8 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(opened.formats.first { $0.id == "pandoc" }?.group, "Key formats")
         _ = try await picker.act(.useFormat(id: "apa"))
         let reply = try await picker.typed("north")
-        XCTAssertNotNil(reply.sections.first?.rows.first)
-        let preview = try XCTUnwrap(reply.preview)
+        XCTAssertNotNil(reply.screen.sections.first?.rows.first)
+        let preview = try XCTUnwrap(reply.screen.preview)
         let missing = fixture.root.appendingPathComponent("Missing.csljson")
         let malformed = fixture.root.appendingPathComponent("Malformed.csljson")
         try Data("[{".utf8).write(to: malformed)
@@ -456,8 +456,7 @@ final class EngineClientTests: XCTestCase {
         _ = try await client.open(text)
         let search = try await client.typed("north")
         XCTAssertEqual(search.format, originalApp.format)
-        let preview = try XCTUnwrap(search.preview)
-        XCTAssertNil(preview.problem)
+        let preview = try XCTUnwrap(search.screen.preview)
         let changedReply = try await otherClient.changeFormat(
             .remember(expected: originalApp, format: "apa"), for: text
         )
@@ -521,8 +520,8 @@ final class EngineClientTests: XCTestCase {
         XCTAssertTrue(opened.libraries.first?.condition == .ready)
         XCTAssertTrue(opened.pasteEnabled)
         let initial = opened.state
-        XCTAssertEqual(initial.sections.first?.kind, .recentlyAdded)
-        let row = try XCTUnwrap(initial.sections.first?.rows.first)
+        XCTAssertEqual(initial.screen.sections.first?.kind, .recentlyAdded)
+        let row = try XCTUnwrap(initial.screen.sections.first?.rows.first)
         XCTAssertEqual(initial.highlight, row.id)
         XCTAssertEqual(row.title, "Invented lanterns of North Quay")
         XCTAssertEqual(row.authors, ["Mira Vale"])
@@ -533,16 +532,15 @@ final class EngineClientTests: XCTestCase {
         _ = try await client.act(.useFormat(id: "apa"))
         let edited = try await client.act(.details(details: details, item: row.id))
         XCTAssertEqual(edited.citation.map(\.added), [true])
-        let preview = try XCTUnwrap(edited.preview)
-        XCTAssertNil(preview.problem)
+        let preview = try XCTUnwrap(edited.screen.preview)
         XCTAssertTrue(preview.text.contains("chapter 12"), preview.text)
         // Browsing beside an added reference keeps the citation; the newest
         // render carries the ticket that delivers it.
         let browse = try await client.typed("bridges")
-        XCTAssertNotEqual(browse.sections.first?.rows.first?.id, row.id)
+        XCTAssertNotEqual(browse.screen.sections.first?.rows.first?.id, row.id)
         let browsed = try await client.typed("")
         XCTAssertEqual(browsed.citation.map(\.row.id), [row.id])
-        let current = try XCTUnwrap(browsed.preview)
+        let current = try XCTUnwrap(browsed.screen.preview)
         XCTAssertEqual(current.text, preview.text)
 
         let preferences = fixture.client()
@@ -567,8 +565,8 @@ final class EngineClientTests: XCTestCase {
         }
         XCTAssertNotNil(copied)
         let recents = try await client.open(fixture.opening).state
-        XCTAssertEqual(recents.sections.map(\.kind), [.citedHere, .recentlyAdded])
-        XCTAssertEqual(recents.sections.first?.rows.map(\.id), [row.id])
+        XCTAssertEqual(recents.screen.sections.map(\.kind), [.citedHere, .recentlyAdded])
+        XCTAssertEqual(recents.screen.sections.first?.rows.map(\.id), [row.id])
 
         do {
             _ = try await client.deliver(request) { _ in
@@ -584,7 +582,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertFalse(copyOnly.pasteEnabled)
         _ = try await client.act(.useFormat(id: "apa"))
         let copyPreviewReply = try await client.act(.details(details: details, item: row.id))
-        let copyPreview = try XCTUnwrap(copyPreviewReply.preview)
+        let copyPreview = try XCTUnwrap(copyPreviewReply.screen.preview)
         let enabled = try await preferences.setPreference(.paste, .boolean(true))
         XCTAssertTrue(enabled.preferences.paste)
         let copyRequest = PickerDeliverRequest(contentHash: copyPreview.contentHash, delivery: freshDelivery(), intent: .return(refusal: nil, shown: .paste, shownReason: nil), ticket: copyPreview.ticket)
@@ -605,14 +603,13 @@ final class EngineClientTests: XCTestCase {
         _ = try await client.open(fixture.opening)
         _ = try await client.act(.useFormat(id: "apa"))
         let original = try await client.typed("north")
-        let row = try XCTUnwrap(original.sections.first?.rows.first)
-        let preview = try XCTUnwrap(original.preview)
-        XCTAssertNil(preview.problem)
+        let row = try XCTUnwrap(original.screen.sections.first?.rows.first)
+        let preview = try XCTUnwrap(original.screen.preview)
         let old = try String(contentsOf: fixture.library, encoding: .utf8)
         let changed = old.replacingOccurrences(of: "North Quay", with: "North Quay after rain")
         try changed.write(to: fixture.library, atomically: true, encoding: .utf8)
         let deadline = ContinuousClock.now + .seconds(10)
-        while try await client.typed("north").sections.first?.rows.first?.cite == row.cite {
+        while try await client.typed("north").screen.sections.first?.rows.first?.cite == row.cite {
             guard ContinuousClock.now < deadline else {
                 return XCTFail("The engine did not publish the changed library.")
             }
@@ -653,7 +650,7 @@ final class EngineClientTests: XCTestCase {
         let reopened = try await client.open(fixture.opening)
         XCTAssertTrue(reopened.state.citation.allSatisfy { !$0.added })
         let recovered = try await client.typed("north")
-        XCTAssertEqual(recovered.sections, before.sections)
+        XCTAssertEqual(recovered.screen.sections, before.screen.sections)
         let restarted = try fixture.identifyDaemon()
         XCTAssertNotEqual(original, restarted)
 
@@ -668,7 +665,7 @@ final class EngineClientTests: XCTestCase {
         let upgraded = fixture.client(binary: newerBinary)
         _ = try await upgraded.open(fixture.opening)
         let upgradedRows = try await upgraded.typed("north")
-        XCTAssertEqual(upgradedRows.sections, before.sections)
+        XCTAssertEqual(upgradedRows.screen.sections, before.screen.sections)
         let replacement = try fixture.identifyDaemon(binary: newerBinary)
         XCTAssertNotEqual(replacement, restarted)
 
@@ -718,7 +715,7 @@ extension EngineClientTests {
         let client = fixture.client(binary: try standIn("ibis-no-daemon", endpointStatus: 5))
         _ = try await client.open(fixture.opening)
         let state = try await client.typed("north")
-        let preview = try XCTUnwrap(state.preview)
+        let preview = try XCTUnwrap(state.screen.preview)
         let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), intent: .copy,
                                            ticket: preview.ticket)
         let delivered = try await client.deliver(request) { grant in

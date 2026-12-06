@@ -118,7 +118,8 @@ private final class WelcomeHostWindow: NSWindow {
 
     init(shortcuts: OpeningShortcuts) {
         self.shortcuts = shortcuts
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 560, height: 440),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: CGFloat(LayoutTokens.welcomeWidth),
+                                          height: CGFloat(LayoutTokens.welcomeHeight)),
                    styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
     }
 
@@ -210,7 +211,8 @@ private struct WelcomeView: View {
             Divider()
             footer
         }
-        .frame(width: 560, height: 440)
+        .frame(width: CGFloat(LayoutTokens.welcomeWidth),
+                                          height: CGFloat(LayoutTokens.welcomeHeight))
     }
 
     private var footer: some View {

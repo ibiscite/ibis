@@ -28,7 +28,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey, System.Action<AppDeliveries> onAppDeliveries) => onAppDeliveries(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, PerAppPaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ShortcutCard, Updates, SettingsFile, WordPane }
+internal enum SettingsCapability { Always, NativePaste, PerAppPaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PickerLayout, PreviewPanel, ShortcutCard, Updates, SettingsFile, WordPane }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -639,6 +639,61 @@ internal static partial class SettingsDeclaration {
                             ["settings-row-details-words"]
                         ),
                         new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowItemType),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-row-item-type-line",
+                            "settings-row-item-type-line",
+                            SettingsRowId.RowItemType,
+                            "settings-row-item-type",
+                            ["settings-item-type-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowCitationKey),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-row-citation-key-line",
+                            "settings-row-citation-key-line",
+                            SettingsRowId.RowCitationKey,
+                            "settings-row-citation-key",
+                            ["settings-citation-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowDoi),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-row-doi-line",
+                            "settings-row-doi-line",
+                            SettingsRowId.RowDoi,
+                            "settings-row-doi",
+                            ["settings-doi-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowTags),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-row-tags-line",
+                            "settings-row-tags-line",
+                            SettingsRowId.RowTags,
+                            "settings-row-tags",
+                            ["settings-tags-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.TypedActions),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-typed-actions-line",
+                            "settings-typed-actions-line",
+                            SettingsRowId.TypedActions,
+                            "settings-typed-actions",
+                            ["settings-typed-actions-words"]
+                        ),
+                        new SettingsRow(
                             new SettingsBinding.Preference(SettingsPreference.PreviewPanel),
                             SettingsCapability.PreviewPanel,
                             new SettingsControl.Toggle(false),
@@ -661,12 +716,12 @@ internal static partial class SettingsDeclaration {
                             ["settings-surprises-words"]
                         )
                     ],
-                    "picker-native-settings-picker"
+                    null
                 )
             ],
             SettingsPageId.Appearance,
             "Font",
-            "settings-look"
+            "picker-native-settings-picker"
         ),
         new SettingsPage(
             [
@@ -915,17 +970,19 @@ internal static partial class SettingsDeclaration {
             ["settings-app-delivery-help"] = "Choose what Enter does in each app. Forget removes the app’s saved choice.",
             ["settings-app-delivery-line"] = "Choose what Enter does in each app.",
             ["settings-appearance-words"] = "dark mode light theme system",
+            ["settings-citation-key-words"] = "citekey citation key identifier",
             ["settings-density-words"] = "rows spacing compact comfortable list size",
+            ["settings-doi-words"] = "digital object identifier DOI",
             ["settings-file"] = "Settings file",
             ["settings-file-line"] = "Every setting lives in one text file you can edit.",
             ["settings-file-open"] = "Open Settings File",
             ["settings-file-words"] = "settings file json text edit editor config configuration advanced",
             ["settings-general"] = "General",
+            ["settings-item-type-words"] = "row icon symbol item type kind",
             ["settings-key-help"] = "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             ["settings-key-line"] = "Works while the picker is open.",
             ["settings-key-notice-action"] = "Notice Action",
             ["settings-key-words"] = "shortcut key keyboard hotkey accelerator binding",
-            ["settings-look"] = "Appearance",
             ["settings-online-actions"] = "Online actions",
             ["settings-online-actions-help"] = "Send only the DOI, PMID, or link needed when you ask.",
             ["settings-online-actions-words"] = "privacy internet network PubMed Crossref Wayback retraction lookup check links archive",
@@ -942,7 +999,15 @@ internal static partial class SettingsDeclaration {
             ["settings-reset-all-words"] = "reset defaults restore clear start over",
             ["settings-row-authors"] = "Show authors",
             ["settings-row-authors-line"] = "Each result names who wrote it under its title.",
+            ["settings-row-citation-key"] = "Show citation key",
+            ["settings-row-citation-key-line"] = "Shows the key you can type to cite the reference.",
             ["settings-row-details-words"] = "row details byline authors year date journal venue website site show hide",
+            ["settings-row-doi"] = "Show DOI",
+            ["settings-row-doi-line"] = "Shows the reference’s DOI when available.",
+            ["settings-row-item-type"] = "Show item type",
+            ["settings-row-item-type-line"] = "Shows a symbol for the kind of reference.",
+            ["settings-row-tags"] = "Show tags",
+            ["settings-row-tags-line"] = "Shows the reference’s keywords when available.",
             ["settings-row-venue"] = "Show journal or site",
             ["settings-row-venue-line"] = "Each result names where it appeared, such as its journal or website.",
             ["settings-row-year"] = "Show year",
@@ -954,7 +1019,11 @@ internal static partial class SettingsDeclaration {
             ["settings-startup"] = "Startup",
             ["settings-startup-words"] = "startup launch restart login",
             ["settings-surprises-words"] = "delight easter egg fun",
+            ["settings-tags-words"] = "keywords tags row details",
             ["settings-text-size-words"] = "text size font bigger smaller larger zoom",
+            ["settings-typed-actions"] = "Type > to search actions",
+            ["settings-typed-actions-line"] = "Opens the action palette when search starts with >.",
+            ["settings-typed-actions-words"] = "action palette command search greater than",
             ["settings-word"] = "Ibis pane in Word",
             ["settings-word-fields"] = "Editable citations in Word",
             ["settings-word-fields-line"] = "Enter puts in citations that update, as Zotero’s do; off pastes plain text.",
@@ -1027,6 +1096,7 @@ internal static partial class SettingsDeclaration {
             ["copiedScreenshot"] = "From your copied screenshot.",
             ["best"] = "Best matches",
             ["closest"] = "Closest matches",
+            ["chosenReferences"] = "Chosen references",
             ["citedHere"] = "Cited here recently",
             ["recentlyAdded"] = "Recently added",
             ["pasted"] = "Pasted list",

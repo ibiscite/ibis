@@ -373,11 +373,37 @@ fn refuses_local_links_and_stops_sending_dois_when_crossref_rate_limits() {
 
 #[test]
 fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
-    use ibis_core::contract::picker::{PickerActionId, PickerIntent, PickerNoticeKind};
+    use ibis_core::contract::picker::{
+        PickerActionId, PickerIntent, PickerLibrary, PickerLibraryCondition, PickerNoticeKind,
+    };
+    use ibis_core::contract::{Language, LibraryKind};
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
     let mut picker = crate::picker::PickerSession::default();
+    let file = folder.path().join("invented.bib");
+    std::fs::write(&file, "@book{coast, title={Invented Coast}}").unwrap();
+    engine.open_file_id(&file, &Cancellation::default()).unwrap();
+    let mut opening = crate::picker::PickerOpening::default();
+    opening.library = Some(PickerLibrary {
+        name: "Invented Library".into(),
+        kind: LibraryKind::File,
+        condition: PickerLibraryCondition::Ready,
+        file: None,
+    });
+    picker.open(
+        &engine,
+        opening,
+        crate::picker::read_format(
+            &crate::settings::Owner::open(folder.path().join("settings.json")),
+            None,
+            None,
+        )
+        .unwrap(),
+        Vec::new(),
+        Language::English,
+        None,
+    );
     let state = picker
         .act(
             &engine,
@@ -406,7 +432,7 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
     let state = picker.act(&engine, PickerIntent::RunPalette { item: None }).unwrap();
     assert_eq!(state.query, "10.5555/lanterns");
     assert!(state.palette.is_none() && state.palette_effect.is_none());
-    let notice = state.notice.unwrap();
+    let notice = state.screen.notice.unwrap();
     assert!(matches!(notice.kind, PickerNoticeKind::OnlineResult));
     assert!(notice.text.contains("The invented lantern trial"), "{}", notice.text);
     let state = picker
@@ -418,7 +444,7 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
         )
         .unwrap();
     assert_eq!(state.palette.unwrap().action, Some(PickerActionId::CopyOnlineResult));
-    assert_eq!(state.notice.unwrap().text, notice.text);
+    assert!(state.screen.notice.is_none());
     let state = picker
         .act(
             &engine,
@@ -427,7 +453,7 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
             },
         )
         .unwrap();
-    assert!(state.notice.is_none());
+    assert!(state.screen.notice.is_none());
     assert!(
         !state
             .screen

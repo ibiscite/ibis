@@ -25,6 +25,7 @@ impl Online {
         Some(PickerNotice {
             text: text.clone(),
             kind: PickerNoticeKind::OnlineResult,
+            placement: PickerNoticePlacement::Preview,
             action: None,
             action_label: None,
             command: None,

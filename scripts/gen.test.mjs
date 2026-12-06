@@ -8,6 +8,7 @@ import { OUTPUTS } from "./generated-paths.mjs";
 
 function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   writeFileSync(join(folder, "picker-schema.json"), "[]");
+  writeFileSync(join(folder, "layout.json"), '[["PICKER_MAC_WIDTH",640]]');
   const pickerWords = Object.fromEntries(WINDOWS_PICKER_WORDS.map((id) => [id, `Word ${id}`]));
   writeFileSync(join(folder, "picker-words.json"),
     JSON.stringify({ "en-US": { ...pickerWords, busy: "Ibis is busy.", open: "Open Ibis" } }));
@@ -185,7 +186,9 @@ test("generation includes the native Settings words and CLI files", () => {
       "fixtures/engine-contract.schema.json", "fixtures/mcp-tools.json", "fixtures/cli-schema.json", "fixtures/cli-surface.json",
       "native/macos/Sources/IbisNative/EngineContract.swift", "native/macos/Sources/IbisNative/PickerWords.swift",
       "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift",
-      "native/windows/IbisPicker/EngineContract.g.cs", "native/windows/IbisPicker/SettingsContract.g.cs", "docs/cli.md",
+      "native/windows/IbisPicker/EngineContract.g.cs", "native/windows/IbisPicker/SettingsContract.g.cs",
+      "native/macos/Sources/IbisNative/Picker/LayoutTokens.swift", "native/windows/IbisPicker/LayoutTokens.g.cs",
+      "native/linux/src/layout_tokens.rs", "docs/cli.md",
     ]);
     assert.equal(files["fixtures/engine-contract.schema.json"], "{}\n");
     assert.match(files["native/macos/Sources/IbisNative/PickerWords.swift"], /\.testSettingLabel: "Mac label"/);
@@ -201,12 +204,18 @@ test("native generation uses the engine inputs alone and emits only native shell
   try {
     writeNativeInputs(folder);
     const files = derived(folder, () => assert.fail("native generation read a client file"), "native");
+    assert.match(files[OUTPUTS.macLayout], /static let pickerMacWidth = 640/);
+    assert.match(files[OUTPUTS.windowsLayout], /const int PickerMacWidth = 640/);
+    assert.match(files[OUTPUTS.linuxLayout], /const PICKER_MAC_WIDTH: u32 = 640/);
     assert.deepEqual(Object.keys(files), [
       "native/macos/Sources/IbisNative/EngineContract.swift",
       "native/macos/Sources/IbisNative/PickerWords.swift",
       "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift",
       "native/windows/IbisPicker/EngineContract.g.cs",
       "native/windows/IbisPicker/SettingsContract.g.cs",
+      "native/macos/Sources/IbisNative/Picker/LayoutTokens.swift",
+      "native/windows/IbisPicker/LayoutTokens.g.cs",
+      "native/linux/src/layout_tokens.rs",
     ]);
   } finally {
     rmSync(folder, { recursive: true, force: true });

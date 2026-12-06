@@ -27,7 +27,7 @@ pub(super) struct ScreenInput<'a> {
     pub can_keep_order: bool,
     pub can_undo: bool,
     pub can_redo: bool,
-    pub resumed: bool,
+    pub has_draft: bool,
     pub scope: Option<&'a PickerFormatScope>,
     pub format: Option<&'a str>,
     pub held: bool,
@@ -118,7 +118,7 @@ impl ScreenInput<'_> {
         // Keys come from settings and the per-system defaults; shells map modifier names to their toolkit.
         #[rustfmt::skip]
         let commands = [
-            (FocusFooter, w("picker-native-focus-footer"), "palette-citation", ready && !self.practice, LibraryRequired, true),
+            (FocusFooter, w("picker-native-focus-footer"), "palette-citation", ready && !self.practice && !self.palette, LibraryRequired, true),
             (Toggle, toggle, "palette-citation", selected, Select, false),
             (Page, w("picker-native-edit-page"), "palette-citation", !self.entries.is_empty(), Select, true),
             (Peek, w("palette-peek"), "palette-citation", selected, Select, false),
@@ -127,7 +127,7 @@ impl ScreenInput<'_> {
             (KeepOrder, w("picker-keep-my-order"), "palette-citation", can_order, Order, false),
             (Undo, w("picker-undo"), "palette-citation", self.can_undo, NothingToUndo, false),
             (Redo, w(crate::keys::label_id(Redo)), "palette-citation", self.can_redo, NothingToRedo, false),
-            (StartOver, w("picker-native-start-over"), "palette-citation", self.resumed, NoDraft, false),
+            (StartOver, w("picker-native-start-over"), "palette-citation", self.has_draft, NoDraft, false),
             (ClearSearch, w(PickerFix::ClearSearch.label_id()), "palette-citation", can_clear, EmptySearch, false),
             (SearchFromScreen, w(crate::keys::label_id(SearchFromScreen)), "palette-citation", ready && !self.practice, LibraryRequired, false),
             (RespondToNotice, w("picker-native-notice-restart-action"), "palette-citation", notice_command == Some(RespondToNotice), NoNotice, true),
@@ -146,6 +146,8 @@ impl ScreenInput<'_> {
             (ResetTextSize, w("picker-native-text-reset"), "palette-ibis", reset, TextSize, false),
             (Settings, w("app-tray-settings"), "palette-ibis", true, LibraryRequired, false),
             (Actions, w("palette-actions-title"), "", true, LibraryRequired, false),
+            (KeyboardHelp, w(crate::keys::label_id(KeyboardHelp)), "palette-ibis", true, LibraryRequired, false),
+            (LargerPicker, w(crate::keys::label_id(LargerPicker)), "palette-ibis", true, LibraryRequired, true),
             (Copy, copy, "", self.can_deliver, NoCitation, false),
             (Deliver, if self.palette { w(crate::keys::label_id(Deliver)) } else { bar_title.clone() }, "", self.can_deliver, NoCitation, false),
             (Practice, w("setup-samples"), "", can_practice, LibraryRequired, true),
@@ -165,8 +167,8 @@ impl ScreenInput<'_> {
                     false,
                 )
             }))
-            .filter(|(_, _, _, _, _, mac_only)| {
-                !self.palette || !mac_only || crate::SYSTEM == ibis_core::destination::System::Macos
+            .filter(|(id, _, _, _, _, mac_only)| {
+                (!self.palette && *id != LargerPicker) || !mac_only || cfg!(target_os = "macos")
             })
             .filter(|(id, ..)| *id != SearchFromScreen || !crate::keys::defaults(*id, crate::SYSTEM).is_empty())
             .filter(|(id, ..)| in_word || !matches!(id, WordBibliography | WordRefresh | WordRestyle))
@@ -194,18 +196,17 @@ impl ScreenInput<'_> {
                 }
             })
             .collect::<Vec<_>>();
-        let empty = if self.has_rows {
+        let empty = if self.has_rows && (ready || self.practice) {
             None
         } else {
             use PickerEmptyKind as E;
-            let (kind, title, detail, primary, secondary, return_runs_primary) = match self.library {
+            let (kind, title, detail, primary, secondary) = match self.library {
                 _ if self.practice => (
                     E::PracticeSearch,
                     w("setup-sample-title"),
                     Some(w("setup-sample-search-help")),
                     None,
                     None,
-                    false,
                 ),
                 None if can_practice => (
                     E::PracticeOffer,
@@ -213,7 +214,6 @@ impl ScreenInput<'_> {
                     Some(w("picker-native-sample-intro")),
                     Some(Practice),
                     Some(ChooseLibrary),
-                    true,
                 ),
                 None => (
                     E::Choose,
@@ -221,15 +221,13 @@ impl ScreenInput<'_> {
                     Some(w("picker-native-choose-sources")),
                     Some(ChooseLibrary),
                     None,
-                    true,
                 ),
                 Some(library) if library.condition == PickerLibraryCondition::Missing => (
                     E::Missing,
                     word(lang, "picker-native-library-missing", &[("name", &library.name)]),
                     None,
                     Some(LocateLibrary),
-                    Some(ChooseLibrary),
-                    true,
+                    None,
                 ),
                 Some(library) if library.condition == PickerLibraryCondition::Unreadable => (
                     E::Unreadable,
@@ -241,12 +239,7 @@ impl ScreenInput<'_> {
                             .map_or_else(|| w("picker-native-library-unreadable-hint"), str::to_owned),
                     ),
                     Some(if opens_zotero { OpenSource } else { ChooseLibrary }),
-                    if opens_zotero {
-                        Some(ChooseLibrary)
-                    } else {
-                        locate.then_some(LocateLibrary)
-                    },
-                    true,
+                    None,
                 ),
                 Some(library) if !self.query.trim().is_empty() => (
                     E::NoMatches,
@@ -254,7 +247,6 @@ impl ScreenInput<'_> {
                     Some(w("picker-no-matches-hint")),
                     Some(ClearSearch),
                     Some(OpenSource),
-                    false,
                 ),
                 Some(library) if self.library_empty => (
                     E::NewLibrary,
@@ -262,7 +254,6 @@ impl ScreenInput<'_> {
                     Some(w("setup-empty-line")),
                     Some(OpenSource),
                     Some(ChooseLibrary),
-                    false,
                 ),
                 Some(_) => (
                     E::NewLibrary,
@@ -270,7 +261,6 @@ impl ScreenInput<'_> {
                     Some(w("picker-native-search-hint")),
                     None,
                     None,
-                    false,
                 ),
             };
             let action = |id| {
@@ -292,14 +282,71 @@ impl ScreenInput<'_> {
                     detail,
                     primary: primary.and_then(action),
                     secondary: secondary.and_then(action),
-                    return_runs_primary,
                 })
             }
         };
+        let enter_action = if self.palette {
+            Some(PickerEnterAction::RunPalette)
+        } else if empty.as_ref().is_some_and(|empty| {
+            matches!(
+                empty.kind,
+                PickerEmptyKind::Choose
+                    | PickerEmptyKind::PracticeOffer
+                    | PickerEmptyKind::Missing
+                    | PickerEmptyKind::Unreadable
+            )
+        }) {
+            Some(PickerEnterAction::Recovery)
+        } else if (ready || self.practice) && (self.can_deliver || self.practice) {
+            Some(PickerEnterAction::Deliver)
+        } else {
+            None
+        };
+        let keys = crate::keys::navigation_keys(self.palette, cfg!(target_os = "macos"))
+            .iter()
+            .filter(|(label, _)| search_prompt.is_some() || *label == "picker-key-close")
+            .map(|(label, keys)| PickerKey {
+                label: w(label),
+                keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+            })
+            .chain(
+                actions
+                    .iter()
+                    .filter(|action| {
+                        !action.keys.is_empty()
+                            && (action.enabled
+                                || empty
+                                    .as_ref()
+                                    .and_then(|empty| empty.primary.as_ref())
+                                    .is_some_and(|primary| primary.id == action.id))
+                            && (!self.palette || matches!(action.id, Actions | KeyboardHelp))
+                    })
+                    .map(|action| PickerKey {
+                        label: action.label.clone(),
+                        keys: action.keys.clone(),
+                    }),
+            )
+            .collect();
         PickerScreen {
             actions,
             empty,
-            search_prompt,
+            sections: Vec::new(),
+            search_prompt: if self.palette {
+                Some(w("palette-search-actions"))
+            } else {
+                search_prompt
+            },
+            empty_search_hint: None,
+            chosen_label: None,
+            filters: Vec::new(),
+            sort: PickerSort::default(),
+            sort_options: Vec::new(),
+            preview: None,
+            notice: None,
+            enter_action,
+            show_action_row: ready && !self.palette,
+            expanded: false,
+            keys,
             format_context,
             format_owner,
             remembered_format_owner,

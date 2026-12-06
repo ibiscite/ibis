@@ -17,8 +17,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private let visibleFrame: (NSScreen) -> NSRect
     private var placement: PickerPlacement
     private var shown = false
-    private var fitsOpening = false
-    private var fittedScale: CGFloat = 1
+    private var largerPicker = false
     private var opening: Task<Void, Never>?
     private var commandHold: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -49,8 +48,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         host.safeAreaRegions = []
         host.sizingOptions = []
         glass = SystemGlass(content: host, corner: 26)
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 640, height: 56),
-                   styleMask: [.borderless, .nonactivatingPanel, .resizable],
+        super.init(contentRect: NSRect(x: 0, y: 0, width: CGFloat(LayoutTokens.pickerMacWidth),
+                                         height: CGFloat(LayoutTokens.pickerEmptyHeight)),
+                   styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         store.panel = self
         title = PickerWords.text(.panel)
@@ -215,8 +215,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         host.displayIfNeeded()
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         shown = true
-        fitsOpening = true
-        fittedScale = store.scale
         alphaValue = reduceMotion ? 1 : 0
         makeKeyAndOrderFront(nil)
         store.focusSearch()
@@ -233,6 +231,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         opening = nil
         guard shown else { return }
         shown = false
+        largerPicker = false
         commandHold?.cancel()
         commandHold = nil
         store.dismiss(forDelivery: forDelivery)
@@ -270,7 +269,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) {
         store.panelKeyChanged(false)
         // A popover takes the keyboard; the picker stays open beneath it.
-        if shown, !choosingLibrary, !store.isCapturingScreen, store.editing == nil, store.explainingFormat == nil { dismiss() }
+        if shown, !choosingLibrary, !store.isCapturingScreen, store.editing == nil, store.explainingFormat == nil,
+           !store.formatMenuOpen, store.clientProblem == nil { dismiss() }
     }
 
     /// Opens a native menu at the control that owns it. Footer menus open upward.
@@ -285,57 +285,53 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         .init(screen, visible: visibleFrame(screen))
     }
 
-    private func constrainResize(to display: PickerPlacement.Display, grid: PickerGrid) {
-        maxSize = display.visible.size
-        let oneRow = grid.heading + grid.row(store.density) + 2 * grid.resultsInset
-        minSize = CGSize(width: min(460 * grid.s, maxSize.width),
-                         height: min(grid.header + grid.footer + oneRow + 2, maxSize.height))
+    private func size(on display: PickerPlacement.Display, grid: PickerGrid, opening: Bool = false) -> CGSize {
+        let limit = PickerPlacement.openingLimit(in: display.visible, inset: grid.edge)
+        let preset = largerPicker ? PickerSize.large : store.pickerSize
+        let width = switch preset {
+        case .compact: LayoutTokens.pickerCompactMacWidth
+        case .standard: LayoutTokens.pickerMacWidth
+        case .large: LayoutTokens.pickerLargeWidth
+        }
+        let height = if preset == .large {
+            min(CGFloat(LayoutTokens.pickerLargeHeight) * grid.s, limit.height)
+        } else if opening {
+            min(CGFloat(LayoutTokens.pickerEmptyHeight) * grid.s, limit.height)
+        } else {
+            store.openingHeight(grid, available: limit)
+        }
+        return CGSize(width: min(CGFloat(width) * grid.s, limit.width), height: height)
     }
 
     private func place(on screen: NSScreen?, size: CGSize? = nil, restore: Bool = true) {
         guard let screen else { return }
         let display = placementDisplay(screen)
         let grid = PickerGrid(s: store.scale)
-        constrainResize(to: display, grid: grid)
-        let limit = PickerPlacement.openingLimit(in: display.visible)
-        let loading = CGSize(width: min(grid.width, limit.width), height: min(grid.header + grid.empty, limit.height))
-        let next = placement.open(on: display, size: size ?? loading, header: grid.header, restore: restore)
+        let next = placement.open(on: display, size: size ?? self.size(on: display, grid: grid, opening: true),
+                                  header: grid.header, restore: restore, inset: grid.edge)
         setFrame(next, display: true)
     }
 
     func fitHeight() {
-        guard shown, !inLiveResize, let display = placement.display else { return }
+        guard shown, let display = placement.display else { return }
         let grid = PickerGrid(s: store.scale)
-        let size: CGSize
-        if fitsOpening {
-            guard !store.isOpening, store.state == nil || store.state?.query == store.query else { return }
-            let limit = PickerPlacement.openingLimit(in: display.visible)
-            let available = CGSize(width: min(grid.width, limit.width), height: limit.height)
-            size = CGSize(width: available.width, height: store.openingHeight(grid, available: available))
-            fitsOpening = false
-        } else if fittedScale != grid.s {
-            let ratio = grid.s / fittedScale
-            size = CGSize(width: frame.width * ratio, height: frame.height * ratio)
-        } else {
-            return
+        if let next = placement.fit(frame, size: size(on: display, grid: grid), inset: grid.edge), frame != next {
+            setFrame(next, display: true)
         }
-        fittedScale = grid.s
-        constrainResize(to: display, grid: grid)
-        if let next = placement.fit(frame, size: size), frame != next { setFrame(next, display: true) }
+    }
+
+    func toggleLargerPicker() {
+        largerPicker.toggle()
+        followStore()
     }
 
     func rememberPosition() {
         guard shown, let screen else { return }
         let display = placementDisplay(screen)
-        constrainResize(to: display, grid: PickerGrid(s: store.scale))
-        let next = placement.remember(frame, on: display, size: frame.size)
+        let next = placement.remember(frame, on: display, size: frame.size, inset: PickerGrid(s: store.scale).edge)
         if frame != next { setFrame(next, display: true) }
         followStore()
     }
-
-    func windowWillStartLiveResize(_ notification: Notification) { fitsOpening = false }
-
-    func windowDidEndLiveResize(_ notification: Notification) { rememberPosition() }
 
     func windowDidResize(_ notification: Notification) { placePeek(PickerGrid(s: store.scale)) }
 
@@ -353,8 +349,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         guard shown else { return }
         let displays = NSScreen.screens.map(placementDisplay)
         let grid = PickerGrid(s: store.scale)
-        if let next = placement.screensChanged(displays, size: frame.size, header: grid.header) {
-            if let display = placement.display { constrainResize(to: display, grid: grid) }
+        if let next = placement.screensChanged(displays, size: frame.size, header: grid.header, inset: grid.edge) {
             setFrame(next, display: true)
             followStore()
         }
@@ -422,6 +417,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let isReturn = key == .carriageReturn || key == .enter
         let character = isReturn ? "\r" : event.charactersIgnoringModifiers?.lowercased()
         let searchFocused = store.searchField?.hasFocus == true
+        if store.keyboardHelpOpen, character != "\u{1b}" {
+            if store.matchingAction(character, modifiers: modifiers) == .keyboardHelp {
+                store.run(.keyboardHelp, repeating: event.isARepeat)
+            }
+            return true
+        }
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
             // Tab moves to the next control, as everywhere on the Mac; ⇧↩ adds. Shift-Tab moves to
             // the footer's last control, and stays in search when nothing can take the keyboard.

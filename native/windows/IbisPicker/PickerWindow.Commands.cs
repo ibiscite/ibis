@@ -102,7 +102,7 @@ public sealed partial class PickerWindow
             return CanActOnNotice(shown);
         return id switch
         {
-            PickerActionId.Settings or PickerActionId.Actions => true,
+            PickerActionId.Settings or PickerActionId.Actions or PickerActionId.KeyboardHelp => true,
             PickerActionId.LargerText or PickerActionId.SmallerText or PickerActionId.ResetTextSize => engine is not null,
             PickerActionId.OpenSource => !opening && (openedLibrary?.File is not null || ZoteroLibrary),
             PickerActionId.FocusFooter => Search.FocusState != FocusState.Unfocused &&
@@ -120,7 +120,7 @@ public sealed partial class PickerWindow
             PickerActionId.ClearSearch => Search.IsEnabled && Search.Text.Length != 0,
             PickerActionId.Undo => Search.IsEnabled && shownState?.CanUndo == true,
             PickerActionId.Redo => Search.IsEnabled && shownState?.CanRedo == true,
-            PickerActionId.StartOver => Search.IsEnabled && shownState?.Resumed is not null,
+            PickerActionId.StartOver => Search.IsEnabled && Action(PickerActionId.StartOver)?.Enabled == true,
             PickerActionId.SearchFromScreen => Search.IsEnabled && !opening,
             PickerActionId.DismissNotice => notice?.Prompt is not null || notice?.Kind == PickerNoticeKind.OnlineResult,
             PickerActionId.LookupOnline or PickerActionId.RetractionCheck or PickerActionId.DeadLinkCheck
@@ -145,6 +145,9 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Actions:
                 OpenActions();
+                break;
+            case PickerActionId.KeyboardHelp:
+                ShowKeyboardHelp();
                 break;
             case PickerActionId.LargerText:
             case PickerActionId.SmallerText:
@@ -300,6 +303,13 @@ public sealed partial class PickerWindow
             return true;
         }
 
+        if (pressed == "Escape" && palette is not null)
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                SubmitAct(new PickerIntentClosePalette());
+            return true;
+        }
+
         foreach (var action in screen?.Actions ?? [])
         {
             if (!action.Keys.Contains(pressed) || (Practicing && action.Id is not (PickerActionId.Settings
@@ -314,7 +324,7 @@ public sealed partial class PickerWindow
                 return true;
             }
             // Return runs the highlighted palette command, or delivers the citation.
-            if (action.Id == PickerActionId.Deliver && Search.IsEnabled && screen?.Empty?.ReturnRunsPrimary != true &&
+            if (action.Id == PickerActionId.Deliver && Search.IsEnabled && screen?.EnterAction != PickerEnterAction.Recovery &&
                 (palette is not null || InputPending))
             {
                 if (!args.KeyStatus.WasKeyDown)
@@ -332,14 +342,18 @@ public sealed partial class PickerWindow
                 // A held key runs its command once.
                 if (!args.KeyStatus.WasKeyDown)
                 {
-                    if (action.Id == PickerActionId.Actions)
+                    if (action.Id == PickerActionId.Actions && !LibraryScreen)
+                    {
                         ReportInputUsed(mouse: false, action.Id);
-                    Run(action.Id, origin);
+                        SubmitAct(palette is null ? new PickerIntentOpenPalette() : new PickerIntentClosePalette());
+                    }
+                    else
+                        Run(action.Id, origin);
                 }
                 return true;
             }
             // Return runs a library screen's first choice, as on the Mac.
-            if (action.Id == PickerActionId.Deliver && screen?.Empty is { ReturnRunsPrimary: true, Primary: { } primary } &&
+            if (action.Id == PickerActionId.Deliver && screen is { EnterAction: PickerEnterAction.Recovery, Empty.Primary: { } primary } &&
                 CanRun(primary.Id))
             {
                 if (!args.KeyStatus.WasKeyDown)
@@ -494,6 +508,22 @@ public sealed partial class PickerWindow
         var heading = new MenuFlyoutItem { Text = label, IsEnabled = false };
         AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
         return heading;
+    }
+
+    private async void ShowKeyboardHelp()
+    {
+        if (screen is not { } shown)
+            return;
+        var text = string.Join("\n", shown.Keys.Select(key =>
+            $"{key.Label}   {string.Join(" / ", key.Keys.Select(PickerKeys.Shown))}"));
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Layout.XamlRoot,
+            Title = Action(PickerActionId.KeyboardHelp)?.Label,
+            CloseButtonText = SettingsDeclaration.Text("closeWindow"),
+            Content = new ScrollViewer { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap } },
+        };
+        await dialog.ShowAsync();
     }
 
     private void ActionsClicked(object sender, RoutedEventArgs args)

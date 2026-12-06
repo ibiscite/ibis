@@ -1,19 +1,19 @@
 //! The shell's side of the picker connection: typed turns over the engine's
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::ItemRef;
+use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::picker::{
     DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
     PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerEditorWaitRequest,
     PickerEditorWaitResult, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
-    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPracticeOpenRequest, PickerPracticeRequest,
-    PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState, PickerWhyFormat,
-    PickerWhyFormatRequest, PickerPeek, PickerPeekRequest, ShellError,
+    PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest,
+    PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
+    PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest,
     SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
-use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use serde::Serialize;
@@ -295,7 +295,6 @@ impl Stream {
             presentation: editor.is_none().then_some(PickerPresentation {
                 copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
                 paste_ready,
-                notice_surface: PickerNoticeSurface::CopyOnlyStatus,
                 target_name: None,
                 zotero_presence: self.zotero,
                 has_previous_zotero: self.previous_zotero,
@@ -406,7 +405,6 @@ mod tests {
                 PickerIntent::Presentation {
                     presentation: PickerPresentation {
                         copy: Some(CopyReason::CopyOnly),
-                        notice_surface: PickerNoticeSurface::CopyOnlyStatus,
                         ..PickerPresentation::default()
                     },
                 },
@@ -432,10 +430,13 @@ mod tests {
         assert_eq!(reply["notice"]["kind"], "problem");
         let state: PickerState = serde_json::from_value(reply).unwrap();
 
-        assert_eq!(state.sections.iter().flat_map(|section| &section.rows).count(), 1);
-        assert_eq!(state.notice.unwrap().text, "1 entry to check");
+        assert_eq!(
+            state.screen.sections.iter().flat_map(|section| &section.rows).count(),
+            1
+        );
+        assert_eq!(state.screen.notice.unwrap().text, "1 entry to check");
         assert!(action(&state.screen, PickerActionId::Copy).unwrap().enabled);
-        assert_eq!(state.preview.unwrap().text, "[@lantern]");
+        assert_eq!(state.screen.preview.unwrap().text, "[@lantern]");
     }
 
     /// The shell turns `ibis`'s daemon tests capture into `target/shell-replies`
@@ -479,6 +480,9 @@ mod tests {
                 "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
                 "picker/editor-wait" => decode::<PickerEditorWaitResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
+                "picker/format-menu" => {
+                    decode::<ibis_core::contract::picker::PickerFormatMenu>(reply.clone(), *id).map(drop)
+                }
                 "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
                 "picker/why-format" => decode::<PickerWhyFormat>(reply.clone(), *id).map(drop),
                 "picker/peek" => decode::<PickerPeek>(reply.clone(), *id).map(drop),
@@ -526,19 +530,20 @@ mod tests {
         let (reply, id) = turn("picker-act", 0);
         let lantern: PickerState = decode(reply, id).unwrap();
         let titles: Vec<_> = lantern
+            .screen
             .sections
             .iter()
             .flat_map(|section| &section.rows)
             .map(|row| row.title.as_str())
             .collect();
         assert!(titles.contains(&"Invented Lantern"), "{titles:?}");
-        assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
+        assert_eq!(lantern.screen.preview.unwrap().text, "[@lantern]");
         let (reply, id) = turn("picker-deliver", 0);
         let grant: PickerDeliverResult = decode(reply, id).unwrap();
         assert_eq!(grant.text, "[@lantern; @bridge]");
         let (reply, id) = turn("picker-deliver", 1);
         let after: PickerState = decode(reply, id).unwrap();
-        assert_eq!(after.preview.unwrap().text, "[@lantern]");
+        assert_eq!(after.screen.preview.unwrap().text, "[@lantern]");
         for refused in [
             "settings-change.refused",
             "picker-deliver.refused",

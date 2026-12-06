@@ -2,7 +2,10 @@
 use crate::format::{self, FormatFrom};
 use crate::outputs;
 use crate::settings::{Owner, Settings, SettingsError};
-use ibis_core::contract::picker::{PickerChangeFormatRequest, PickerFormatChoices, PickerFormatScope};
+use ibis_core::contract::picker::{
+    PickerChangeFormatRequest, PickerFormatChoices, PickerFormatGroup, PickerFormatMenu, PickerFormatOption,
+    PickerFormatScope,
+};
 use ibis_core::contract::{EngineError, ErrorCode, Language};
 use ibis_core::destination::{AppId, FormatKind};
 
@@ -86,6 +89,67 @@ pub(super) fn menu_choices(
     }
 }
 
+pub(super) fn menu(
+    language: Language,
+    query: &str,
+    choices: PickerFormatChoices,
+    pins: &[String],
+    scope: &PickerFormatScope,
+) -> PickerFormatMenu {
+    use ibis_core::search::normalize;
+    let query = normalize(query);
+    let mut groups: Vec<PickerFormatGroup> = Vec::new();
+    let mut formats = super::picker_formats(language);
+    let rank = |id: &str| {
+        if choices.suggested.as_deref() == Some(id) {
+            (0, 0)
+        } else if let Some(index) = choices.recent.iter().position(|recent| recent == id) {
+            (1, index)
+        } else if let Some(index) = pins.iter().position(|pinned| pinned == id) {
+            (2, index)
+        } else {
+            (3, 0)
+        }
+    };
+    formats.sort_by_key(|format| rank(&format.id));
+    let can_remember_for_app = scope.remembers_for.is_some() && scope.project.is_none();
+    for format in formats {
+        let text = normalize(&format!("{} {}", format.name, format.id));
+        if !query.split_whitespace().all(|term| text.contains(term)) {
+            continue;
+        }
+        let label = match rank(&format.id).0 {
+            0 => choices.suggested_label.clone(),
+            1 => choices.recent_label.clone(),
+            2 => super::word(language, "picker-format-pinned", &[]),
+            _ => format.group,
+        };
+        if groups.last().is_none_or(|group| group.label != label) {
+            groups.push(PickerFormatGroup {
+                label,
+                formats: Vec::new(),
+            });
+        }
+        if let Some(group) = groups.last_mut() {
+            group.formats.push(PickerFormatOption {
+                pinned: pins.contains(&format.id),
+                can_remember: can_remember_for_app && !format.once_only,
+                id: format.id,
+                name: format.name,
+            });
+        }
+    }
+    PickerFormatMenu {
+        groups,
+        remembered_format: scope
+            .remembered_for
+            .as_ref()
+            .and(scope.format.as_ref())
+            .and_then(|id| outputs::find(id).map(|format| super::output_name(format, language))),
+        remember_label: can_remember_for_app.then(|| super::word(language, "picker-format-remember-app", &[])),
+    }
+}
+
 /// The format scope the captured destination has now.
 pub fn read_format(owner: &Owner, app: Option<&AppId>, site: Option<&AppId>) -> Result<PickerFormatScope, EngineError> {
     let saved = owner.read();
@@ -108,6 +172,22 @@ pub fn change_format(
     use PickerChangeFormatRequest::*;
     let target = format::remembers_for(app, site);
     let eligible = |id| outputs::find(id).filter(|entry| can_remember(entry));
+    if let Pin { format, pinned } = &request {
+        if !outputs::find(format).is_some_and(|entry| !entry.zotero_items) {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let (settings, ()) = owner
+            .change(|saved| {
+                let pins = &mut saved.portable.pinned_formats;
+                pins.retain(|id| id != format);
+                if *pinned {
+                    pins.push(format.clone());
+                }
+                Ok::<_, SettingsError>(())
+            })
+            .map_err(|error| crate::settings_backup::settings_code(&error))?;
+        return Ok(scope(&settings));
+    }
     let expected = match &request {
         Remember { expected, format } if target.is_some() && eligible(format).is_some() => expected,
         Forget { expected } if target.is_some() && expected.remembered_for.is_some() => expected,

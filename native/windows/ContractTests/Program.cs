@@ -24,6 +24,7 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerPractice.Name] = turn => Decode(EngineMethods.PickerPractice, turn),
     [EngineMethods.PickerAct.Name] = turn => Decode(EngineMethods.PickerAct, turn),
     [EngineMethods.PickerFormat.Name] = turn => Decode(EngineMethods.PickerFormat, turn),
+    [EngineMethods.PickerFormatMenu.Name] = turn => Decode(EngineMethods.PickerFormatMenu, turn),
     [EngineMethods.PickerFormatPreview.Name] = turn => Decode(EngineMethods.PickerFormatPreview, turn),
     [EngineMethods.PickerWhyFormat.Name] = turn => Decode(EngineMethods.PickerWhyFormat, turn),
     [EngineMethods.PickerPeek.Name] = turn => Decode(EngineMethods.PickerPeek, turn),
@@ -77,7 +78,7 @@ var turnsByName = turns.ToDictionary(turn => turn.Name);
 // The capture splits one picker session across several files.
 (string Ticket, string ContentHash) RecordedPreview(string turnName)
 {
-    var preview = turnsByName[turnName].Reply["result"]?["preview"];
+    var preview = turnsByName[turnName].Reply["result"]?["screen"]?["preview"];
     if (preview?["ticket"]?.GetValue<string>() is not string ticket ||
         preview?["content_hash"]?.GetValue<string>() is not string contentHash)
         throw new InvalidDataException($"{turnName}: expected a preview with a ticket and content hash");
@@ -127,6 +128,8 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         new PickerChangeFormatRequestRemember(
             Expected: sent["expected"].Deserialize(EngineContractJson.Default.PickerFormatScope)!,
             Format: (string)sent["format"]!)),
+    ["picker-format-menu.json turn 0"] = (id, sent) => Request(EngineMethods.PickerFormatMenu, id,
+        new PickerFormatMenuRequest(Query: (string)sent["query"]!, Revision: (ulong)sent["revision"]!)),
     ["picker-format-preview.json turn 0"] = (id, sent) => Request(EngineMethods.PickerFormatPreview, id,
         new PickerFormatPreviewRequest((string)sent["id"]!, (ulong)sent["revision"]!)),
     ["picker-why-format.json turn 0"] = (id, sent) => Request(EngineMethods.PickerWhyFormat, id,

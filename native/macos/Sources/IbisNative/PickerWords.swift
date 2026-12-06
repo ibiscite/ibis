@@ -34,6 +34,7 @@ enum PickerWord {
     case chooseHint
     case chooseLibraryFile
     case chooseTitle
+    case chosenReferences
     case cited
     case citedHere
     case clear
@@ -44,6 +45,8 @@ enum PickerWord {
     case copiedScreenshot
     case copyCitation
     case copyDiagnostics
+    case copyEntry
+    case copyInstead
     case copyMode
     case copyVersion
     case dark
@@ -89,6 +92,7 @@ enum PickerWord {
     case moveLater
     case newerEngine
     case noEngine
+    case noFormats
     case noLibrarySelected
     case noticeRestartAction
     case open
@@ -103,6 +107,7 @@ enum PickerWord {
     case pasteTryAgain
     case pasted
     case peek
+    case pinFormat
     case practiceConfirm
     case practiceResult
     case previousZoteroUnreadable
@@ -113,7 +118,9 @@ enum PickerWord {
     case referenceCount
     case references
     case reload
+    case rememberedFormat
     case remove
+    case removeFilter
     case removedToken
     case requestFailed
     case resetConfirm
@@ -125,6 +132,7 @@ enum PickerWord {
     case sampleReferences
     case screenRecordingRequired
     case search
+    case searchFormats
     case searchFromScreen
     case secureInputShortcut
     case settings
@@ -153,6 +161,7 @@ enum PickerWord {
     case showAs
     case snipNoText
     case snipUnavailable
+    case sortResults
     case startOver
     case startupChangeFailed
     case startupDisabledByPolicy
@@ -163,6 +172,7 @@ enum PickerWord {
     case token
     case tryAgain
     case undo
+    case unpinFormat
     case useCopiedScreenshot
     case usePreviousZotero
     case useZotero
@@ -273,6 +283,12 @@ enum PickerWord {
     case pickerNativeTextReset
     case pickerNativeTextSmaller
     case pickerReloadLibrary
+    case pickerSearchIconBird
+    case pickerSearchIconMagnifier
+    case pickerSearchIconNone
+    case pickerSizeCompact
+    case pickerSizeLarge
+    case pickerSizeStandard
     case pickerUndo
     case settingsAdvancedTitle
     case settingsAi
@@ -283,17 +299,22 @@ enum PickerWord {
     case settingsAppDeliveryHelp
     case settingsAppDeliveryLine
     case settingsAppearanceWords
+    case settingsCitationKeyWords
     case settingsDensityWords
+    case settingsDoiWords
+    case settingsDoubleClickSends
+    case settingsDoubleClickSendsLine
+    case settingsDoubleClickWords
     case settingsFile
     case settingsFileLine
     case settingsFileOpen
     case settingsFileWords
     case settingsGeneral
+    case settingsItemTypeWords
     case settingsKeyHelp
     case settingsKeyLine
     case settingsKeyNoticeAction
     case settingsKeyWords
-    case settingsLook
     case settingsOnlineActions
     case settingsOnlineActionsHelp
     case settingsOnlineActionsWords
@@ -303,6 +324,11 @@ enum PickerWord {
     case settingsPermissionWords
     case settingsPermissions
     case settingsPickerKeys
+    case settingsPickerSearchIcon
+    case settingsPickerSearchIconLine
+    case settingsPickerSize
+    case settingsPickerSizeLine
+    case settingsPickerSizeWords
     case settingsPreviewPanel
     case settingsPreviewPanelLine
     case settingsPreviewPanelWords
@@ -312,18 +338,31 @@ enum PickerWord {
     case settingsResetAllWords
     case settingsRowAuthors
     case settingsRowAuthorsLine
+    case settingsRowCitationKey
+    case settingsRowCitationKeyLine
     case settingsRowDetailsWords
+    case settingsRowDoi
+    case settingsRowDoiLine
+    case settingsRowItemType
+    case settingsRowItemTypeLine
+    case settingsRowTags
+    case settingsRowTagsLine
     case settingsRowVenue
     case settingsRowVenueLine
     case settingsRowYear
     case settingsRowYearLine
+    case settingsSearchIconWords
     case settingsShortcutLine
     case settingsShortcutWords
     case settingsShortcuts
     case settingsStartup
     case settingsStartupWords
     case settingsSurprisesWords
+    case settingsTagsWords
     case settingsTextSizeWords
+    case settingsTypedActions
+    case settingsTypedActionsLine
+    case settingsTypedActionsWords
     case settingsUpdates
     case settingsUpdatesAutomatic
     case settingsUpdatesAutomaticDescription
@@ -409,6 +448,7 @@ enum PickerWords {
             .chooseHint: "Choose Zotero or a library file to search.",
             .chooseLibraryFile: "Choose a Library File…",
             .chooseTitle: "Choose a library",
+            .chosenReferences: "Chosen references",
             .cited: "In citation",
             .citedHere: "Cited here recently",
             .clear: "Clear Search",
@@ -419,6 +459,8 @@ enum PickerWords {
             .copiedScreenshot: "From your copied screenshot.",
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
+            .copyEntry: "Copy Bibliography Entry",
+            .copyInstead: "Copy instead",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .copyVersion: "Copy Version",
             .dark: "Dark",
@@ -464,6 +506,7 @@ enum PickerWords {
             .moveLater: "Move Later",
             .newerEngine: "A newer Ibis is running. Quit this Ibis and open the newer one.",
             .noEngine: "Ibis could not start its local engine.",
+            .noFormats: "No matching formats",
             .noLibrarySelected: "No library chosen",
             .noticeRestartAction: "Restart to Update",
             .open: "Open Ibis",
@@ -478,6 +521,7 @@ enum PickerWords {
             .pasteTryAgain: "Return to your document and open Ibis again. Press Return to try again.",
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
+            .pinFormat: "Pin Format",
             .practiceConfirm: "Practice Citation",
             .practiceResult: "Your practice citation",
             .previousZoteroUnreadable: "Ibis couldn’t read the library settings from the previous Nightly. Choose a library to search.",
@@ -488,7 +532,9 @@ enum PickerWords {
             .referenceCount: "{IBIS_VALUE} References",
             .references: "References",
             .reload: "Reload Library",
+            .rememberedFormat: "Remembered for {$app}.",
             .remove: "Remove from Citation",
+            .removeFilter: "Remove Filter",
             .removedToken: "Removed {IBIS_VALUE}",
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
             .resetConfirm: "Reset all settings?",
@@ -500,6 +546,7 @@ enum PickerWords {
             .sampleReferences: "Sample references",
             .screenRecordingRequired: "To draw a box, allow Screen Recording for Ibis in System Settings. You can also copy a screenshot with Control-Shift-Command-4, then choose Search from Screen again and select Use Copied Screenshot.",
             .search: "Search references",
+            .searchFormats: "Search formats",
             .searchFromScreen: "Search from Screen",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
@@ -528,6 +575,7 @@ enum PickerWords {
             .showAs: "Show as",
             .snipNoText: "No text found in that area.",
             .snipUnavailable: "Windows could not open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.",
+            .sortResults: "Sort Results",
             .startOver: "Start Over",
             .startupChangeFailed: "Windows did not change whether Ibis starts when you sign in.",
             .startupDisabledByPolicy: "Windows policy prevents Ibis from starting when you sign in.",
@@ -538,6 +586,7 @@ enum PickerWords {
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
             .undo: "Undo",
+            .unpinFormat: "Unpin Format",
             .useCopiedScreenshot: "Use Copied Screenshot",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useZotero: "Use Zotero",
@@ -648,6 +697,12 @@ enum PickerWords {
             .pickerNativeTextReset: "Default Text Size",
             .pickerNativeTextSmaller: "Smaller Text",
             .pickerReloadLibrary: "Reload Library",
+            .pickerSearchIconBird: "Ibis",
+            .pickerSearchIconMagnifier: "Magnifier",
+            .pickerSearchIconNone: "None",
+            .pickerSizeCompact: "Compact",
+            .pickerSizeLarge: "Large",
+            .pickerSizeStandard: "Standard",
             .pickerUndo: "Undo",
             .settingsAdvancedTitle: "Advanced",
             .settingsAi: "AI & Integrations",
@@ -658,17 +713,22 @@ enum PickerWords {
             .settingsAppDeliveryHelp: "Choose what Enter does in each app. Forget removes the app’s saved choice.",
             .settingsAppDeliveryLine: "Choose what Enter does in each app.",
             .settingsAppearanceWords: "dark mode light theme system",
+            .settingsCitationKeyWords: "citekey citation key identifier",
             .settingsDensityWords: "rows spacing compact comfortable list size",
+            .settingsDoiWords: "digital object identifier DOI",
+            .settingsDoubleClickSends: "Double-click delivers",
+            .settingsDoubleClickSendsLine: "Delivers the preview when you double-click a reference.",
+            .settingsDoubleClickWords: "mouse double click paste copy send",
             .settingsFile: "Settings file",
             .settingsFileLine: "Every setting lives in one text file you can edit.",
             .settingsFileOpen: "Open Settings File",
             .settingsFileWords: "settings file json text edit editor config configuration advanced",
             .settingsGeneral: "General",
+            .settingsItemTypeWords: "row icon symbol item type kind",
             .settingsKeyHelp: "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             .settingsKeyLine: "Works while the picker is open.",
             .settingsKeyNoticeAction: "Notice Action",
             .settingsKeyWords: "shortcut key keyboard hotkey accelerator binding",
-            .settingsLook: "Appearance",
             .settingsOnlineActions: "Online actions",
             .settingsOnlineActionsHelp: "Send only the DOI, PMID, or link needed when you ask.",
             .settingsOnlineActionsWords: "privacy internet network PubMed Crossref Wayback retraction lookup check links archive",
@@ -678,6 +738,11 @@ enum PickerWords {
             .settingsPermissionWords: "permission accessibility privacy security allow access",
             .settingsPermissions: "Permissions",
             .settingsPickerKeys: "In the picker",
+            .settingsPickerSearchIcon: "Search icon",
+            .settingsPickerSearchIconLine: "Chooses the icon beside the search field.",
+            .settingsPickerSize: "Picker size",
+            .settingsPickerSizeLine: "Sets the picker window’s size when it opens.",
+            .settingsPickerSizeWords: "window size width height small large",
             .settingsPreviewPanel: "Open Peek alongside the picker",
             .settingsPreviewPanelLine: "Shows the highlighted reference’s citation and bibliography entry as you search.",
             .settingsPreviewPanelWords: "preview panel citation bibliography peek quick look",
@@ -687,18 +752,31 @@ enum PickerWords {
             .settingsResetAllWords: "reset defaults restore clear start over",
             .settingsRowAuthors: "Show authors",
             .settingsRowAuthorsLine: "Each result names who wrote it under its title.",
+            .settingsRowCitationKey: "Show citation key",
+            .settingsRowCitationKeyLine: "Shows the key you can type to cite the reference.",
             .settingsRowDetailsWords: "row details byline authors year date journal venue website site show hide",
+            .settingsRowDoi: "Show DOI",
+            .settingsRowDoiLine: "Shows the reference’s DOI when available.",
+            .settingsRowItemType: "Show item type",
+            .settingsRowItemTypeLine: "Shows a symbol for the kind of reference.",
+            .settingsRowTags: "Show tags",
+            .settingsRowTagsLine: "Shows the reference’s keywords when available.",
             .settingsRowVenue: "Show journal or site",
             .settingsRowVenueLine: "Each result names where it appeared, such as its journal or website.",
             .settingsRowYear: "Show year",
             .settingsRowYearLine: "Each result shows its date at the end of its row.",
+            .settingsSearchIconWords: "search field icon bird magnifier hide",
             .settingsShortcutLine: "Opens Ibis from any app.",
             .settingsShortcutWords: "keyboard hotkey keybinding",
             .settingsShortcuts: "Shortcuts",
             .settingsStartup: "Startup",
             .settingsStartupWords: "startup launch restart login",
             .settingsSurprisesWords: "delight easter egg fun",
+            .settingsTagsWords: "keywords tags row details",
             .settingsTextSizeWords: "text size font bigger smaller larger zoom",
+            .settingsTypedActions: "Type > to search actions",
+            .settingsTypedActionsLine: "Opens the action palette when search starts with >.",
+            .settingsTypedActionsWords: "action palette command search greater than",
             .settingsUpdates: "Updates",
             .settingsUpdatesAutomatic: "Keep Ibis up to date",
             .settingsUpdatesAutomaticDescription: "Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.",

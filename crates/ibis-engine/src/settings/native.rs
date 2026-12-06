@@ -2,9 +2,9 @@ use super::{LibrarySetting, Owner, Portable, Settings, SettingsError, ZoteroLibr
 use crate::{Cancellation, discovery, health::InspectionPolicy, settings_backup::settings_code};
 use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
-    AboutLink, Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero,
-    SettingsChangeRequest, SettingsEditorEndpoint, SettingsFile, SettingsFix, SettingsKey, SettingsLibrary,
-    SettingsReadRequest, SettingsResult, SettingsUndo, TextSize,
+    AboutLink, Appearance, Density, PickerSize, Preference, PreferenceType, PreferenceValue, Preferences,
+    PreviousNightlyZotero, SearchIcon, SettingsChangeRequest, SettingsEditorEndpoint, SettingsFile, SettingsFix,
+    SettingsKey, SettingsLibrary, SettingsReadRequest, SettingsResult, SettingsUndo, TextSize,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use std::path::{Path, PathBuf};
@@ -241,7 +241,7 @@ macro_rules! saved_as_itself {
         }
     )*};
 }
-saved_as_itself!(bool, Appearance, Density, TextSize);
+saved_as_itself!(bool, Appearance, Density, TextSize, PickerSize, SearchIcon);
 
 macro_rules! saved_preferences {
     ($($variant:ident $field:ident: $type:ty,)*) => {

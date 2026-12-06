@@ -224,7 +224,7 @@ final class UpdateRestartTests: XCTestCase {
         for query in ["north", "bridges"] {
             _ = try await engine.open(fixture.opening)
             let typed = try await engine.typed(query)
-            let preview = try XCTUnwrap(typed.preview)
+            let preview = try XCTUnwrap(typed.screen.preview)
             let delivery = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
             let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: delivery,
                                                intent: .copy, ticket: preview.ticket)

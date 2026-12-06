@@ -51,6 +51,7 @@ enum SettingsCapability: String, Hashable, Sendable {
     case clipboardRestore = "clipboard-restore"
     case loginItem = "login-item"
     case pickerAppearance = "picker-appearance"
+    case pickerLayout = "picker-layout"
     case previewPanel = "preview-panel"
     case shortcutCard = "shortcut-card"
     case updates = "updates"
@@ -788,6 +789,110 @@ enum SettingsDeclaration {
                             searchWords: ["settings-row-details-words"]
                         ),
                         SettingsRow(
+                            binding: .preference(key: .rowItemType),
+                            capability: .always,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-row-item-type-line",
+                            helpLine: "settings-row-item-type-line",
+                            id: .rowItemType,
+                            label: "settings-row-item-type",
+                            searchWords: ["settings-item-type-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .rowCitationKey),
+                            capability: .always,
+                            control: .toggle(default: false),
+                            enabledWhen: nil,
+                            help: "settings-row-citation-key-line",
+                            helpLine: "settings-row-citation-key-line",
+                            id: .rowCitationKey,
+                            label: "settings-row-citation-key",
+                            searchWords: ["settings-citation-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .rowDoi),
+                            capability: .always,
+                            control: .toggle(default: false),
+                            enabledWhen: nil,
+                            help: "settings-row-doi-line",
+                            helpLine: "settings-row-doi-line",
+                            id: .rowDoi,
+                            label: "settings-row-doi",
+                            searchWords: ["settings-doi-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .rowTags),
+                            capability: .always,
+                            control: .toggle(default: false),
+                            enabledWhen: nil,
+                            help: "settings-row-tags-line",
+                            helpLine: "settings-row-tags-line",
+                            id: .rowTags,
+                            label: "settings-row-tags",
+                            searchWords: ["settings-tags-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .doubleClickSends),
+                            capability: .pickerLayout,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-double-click-sends-line",
+                            helpLine: "settings-double-click-sends-line",
+                            id: .doubleClickSends,
+                            label: "settings-double-click-sends",
+                            searchWords: ["settings-double-click-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .typedActions),
+                            capability: .always,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-typed-actions-line",
+                            helpLine: "settings-typed-actions-line",
+                            id: .typedActions,
+                            label: "settings-typed-actions",
+                            searchWords: ["settings-typed-actions-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .pickerSize),
+                            capability: .pickerLayout,
+                            control: .choice(
+                                default: "standard",
+                                options: [
+                                    SettingsOption(id: "compact", label: "picker-size-compact"),
+                                    SettingsOption(id: "standard", label: "picker-size-standard"),
+                                    SettingsOption(id: "large", label: "picker-size-large")
+                                ],
+                                style: .menu
+                            ),
+                            enabledWhen: nil,
+                            help: "settings-picker-size-line",
+                            helpLine: "settings-picker-size-line",
+                            id: .pickerSize,
+                            label: "settings-picker-size",
+                            searchWords: ["settings-picker-size-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .searchIcon),
+                            capability: .pickerLayout,
+                            control: .choice(
+                                default: "bird",
+                                options: [
+                                    SettingsOption(id: "bird", label: "picker-search-icon-bird"),
+                                    SettingsOption(id: "magnifier", label: "picker-search-icon-magnifier"),
+                                    SettingsOption(id: "none", label: "picker-search-icon-none")
+                                ],
+                                style: .menu
+                            ),
+                            enabledWhen: nil,
+                            help: "settings-picker-search-icon-line",
+                            helpLine: "settings-picker-search-icon-line",
+                            id: .searchIcon,
+                            label: "settings-picker-search-icon",
+                            searchWords: ["settings-search-icon-words"]
+                        ),
+                        SettingsRow(
                             binding: .preference(key: .previewPanel),
                             capability: .previewPanel,
                             control: .toggle(default: false),
@@ -810,12 +915,12 @@ enum SettingsDeclaration {
                             searchWords: ["settings-surprises-words"]
                         )
                     ],
-                    title: "picker-native-settings-picker"
+                    title: nil
                 )
             ],
             id: .appearance,
             symbol: "circle.lefthalf.filled",
-            title: "settings-look"
+            title: "picker-native-settings-picker"
         ),
         SettingsPage(
             groups: [
@@ -902,8 +1007,16 @@ enum SettingsDeclaration {
     static let rowAuthors = pages[6].groups[0].rows[3]
     static let rowYear = pages[6].groups[0].rows[4]
     static let rowVenue = pages[6].groups[0].rows[5]
-    static let previewPanel = pages[6].groups[0].rows[6]
-    static let smallSurprises = pages[6].groups[0].rows[7]
+    static let rowItemType = pages[6].groups[0].rows[6]
+    static let rowCitationKey = pages[6].groups[0].rows[7]
+    static let rowDoi = pages[6].groups[0].rows[8]
+    static let rowTags = pages[6].groups[0].rows[9]
+    static let doubleClickSends = pages[6].groups[0].rows[10]
+    static let typedActions = pages[6].groups[0].rows[11]
+    static let pickerSize = pages[6].groups[0].rows[12]
+    static let searchIcon = pages[6].groups[0].rows[13]
+    static let previewPanel = pages[6].groups[0].rows[14]
+    static let smallSurprises = pages[6].groups[0].rows[15]
     static let advancedPage = pages[7]
     static let settingsFile = pages[7].groups[0].rows[0]
     static let resetSettings = pages[7].groups[0].rows[1]
@@ -1169,6 +1282,12 @@ enum SettingsDeclaration {
         "picker-native-text-reset": .pickerNativeTextReset,
         "picker-native-text-smaller": .pickerNativeTextSmaller,
         "picker-reload-library": .pickerReloadLibrary,
+        "picker-search-icon-bird": .pickerSearchIconBird,
+        "picker-search-icon-magnifier": .pickerSearchIconMagnifier,
+        "picker-search-icon-none": .pickerSearchIconNone,
+        "picker-size-compact": .pickerSizeCompact,
+        "picker-size-large": .pickerSizeLarge,
+        "picker-size-standard": .pickerSizeStandard,
         "picker-undo": .pickerUndo,
         "settings-advanced-title": .settingsAdvancedTitle,
         "settings-ai": .settingsAi,
@@ -1179,17 +1298,22 @@ enum SettingsDeclaration {
         "settings-app-delivery-help": .settingsAppDeliveryHelp,
         "settings-app-delivery-line": .settingsAppDeliveryLine,
         "settings-appearance-words": .settingsAppearanceWords,
+        "settings-citation-key-words": .settingsCitationKeyWords,
         "settings-density-words": .settingsDensityWords,
+        "settings-doi-words": .settingsDoiWords,
+        "settings-double-click-sends": .settingsDoubleClickSends,
+        "settings-double-click-sends-line": .settingsDoubleClickSendsLine,
+        "settings-double-click-words": .settingsDoubleClickWords,
         "settings-file": .settingsFile,
         "settings-file-line": .settingsFileLine,
         "settings-file-open": .settingsFileOpen,
         "settings-file-words": .settingsFileWords,
         "settings-general": .settingsGeneral,
+        "settings-item-type-words": .settingsItemTypeWords,
         "settings-key-help": .settingsKeyHelp,
         "settings-key-line": .settingsKeyLine,
         "settings-key-notice-action": .settingsKeyNoticeAction,
         "settings-key-words": .settingsKeyWords,
-        "settings-look": .settingsLook,
         "settings-online-actions": .settingsOnlineActions,
         "settings-online-actions-help": .settingsOnlineActionsHelp,
         "settings-online-actions-words": .settingsOnlineActionsWords,
@@ -1199,6 +1323,11 @@ enum SettingsDeclaration {
         "settings-permission-words": .settingsPermissionWords,
         "settings-permissions": .settingsPermissions,
         "settings-picker-keys": .settingsPickerKeys,
+        "settings-picker-search-icon": .settingsPickerSearchIcon,
+        "settings-picker-search-icon-line": .settingsPickerSearchIconLine,
+        "settings-picker-size": .settingsPickerSize,
+        "settings-picker-size-line": .settingsPickerSizeLine,
+        "settings-picker-size-words": .settingsPickerSizeWords,
         "settings-preview-panel": .settingsPreviewPanel,
         "settings-preview-panel-line": .settingsPreviewPanelLine,
         "settings-preview-panel-words": .settingsPreviewPanelWords,
@@ -1208,18 +1337,31 @@ enum SettingsDeclaration {
         "settings-reset-all-words": .settingsResetAllWords,
         "settings-row-authors": .settingsRowAuthors,
         "settings-row-authors-line": .settingsRowAuthorsLine,
+        "settings-row-citation-key": .settingsRowCitationKey,
+        "settings-row-citation-key-line": .settingsRowCitationKeyLine,
         "settings-row-details-words": .settingsRowDetailsWords,
+        "settings-row-doi": .settingsRowDoi,
+        "settings-row-doi-line": .settingsRowDoiLine,
+        "settings-row-item-type": .settingsRowItemType,
+        "settings-row-item-type-line": .settingsRowItemTypeLine,
+        "settings-row-tags": .settingsRowTags,
+        "settings-row-tags-line": .settingsRowTagsLine,
         "settings-row-venue": .settingsRowVenue,
         "settings-row-venue-line": .settingsRowVenueLine,
         "settings-row-year": .settingsRowYear,
         "settings-row-year-line": .settingsRowYearLine,
+        "settings-search-icon-words": .settingsSearchIconWords,
         "settings-shortcut-line": .settingsShortcutLine,
         "settings-shortcut-words": .settingsShortcutWords,
         "settings-shortcuts": .settingsShortcuts,
         "settings-startup": .settingsStartup,
         "settings-startup-words": .settingsStartupWords,
         "settings-surprises-words": .settingsSurprisesWords,
+        "settings-tags-words": .settingsTagsWords,
         "settings-text-size-words": .settingsTextSizeWords,
+        "settings-typed-actions": .settingsTypedActions,
+        "settings-typed-actions-line": .settingsTypedActionsLine,
+        "settings-typed-actions-words": .settingsTypedActionsWords,
         "settings-updates": .settingsUpdates,
         "settings-updates-automatic": .settingsUpdatesAutomatic,
         "settings-updates-automatic-description": .settingsUpdatesAutomaticDescription,

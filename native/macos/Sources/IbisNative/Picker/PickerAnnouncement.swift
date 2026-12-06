@@ -10,7 +10,7 @@ struct PickerAnnouncement: Equatable {
 
     static func between(_ previous: PickerState?, _ next: PickerState, after intent: PickerIntent? = nil,
                         pending: Self? = nil) -> Self? {
-        let notice = next.notice.flatMap { $0.text != previous?.notice?.text ? $0 : nil }
+        let notice = next.screen.notice.flatMap { $0.text != previous?.screen.notice?.text ? $0 : nil }
         let commandFeedback: String? = if case .runPalette? = intent, next.palette == nil { next.readsAs } else { nil }
         let spokenNotice = commandFeedback ?? notice?.text
         let citation = citationChanges(from: previous, to: next, after: intent, notice: notice)
@@ -45,7 +45,7 @@ struct PickerAnnouncement: Equatable {
 
     private static func selectedRow(in state: PickerState) -> String? {
         guard let highlight = state.highlight,
-              let row = state.sections.lazy.flatMap(\.rows).first(where: { $0.id == highlight }) else { return nil }
+              let row = state.screen.sections.lazy.flatMap(\.rows).first(where: { $0.id == highlight }) else { return nil }
         return [row.title, row.authors.first ?? row.firstAuthor]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
@@ -70,7 +70,7 @@ struct PickerAnnouncement: Equatable {
         let replayedEdit = (intent == .undo && previous.canUndo && !next.canUndo)
             || (intent == .redo && previous.canRedo && !next.canRedo)
         if messages.isEmpty, replayedEdit,
-           let restored = next.preview?.text, !restored.isEmpty, restored != previous.preview?.text {
+           let restored = next.screen.preview?.text, !restored.isEmpty, restored != previous.screen.preview?.text {
             messages.append(restored)
         }
         return messages

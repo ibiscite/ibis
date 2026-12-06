@@ -593,6 +593,36 @@ settings-row-year = Show year
 settings-row-year-line = Each result shows its date at the end of its row.
 settings-row-venue = Show journal or site
 settings-row-venue-line = Each result names where it appeared, such as its journal or website.
+settings-row-item-type = Show item type
+settings-row-item-type-line = Shows a symbol for the kind of reference.
+settings-item-type-words = row icon symbol item type kind
+settings-row-citation-key = Show citation key
+settings-row-citation-key-line = Shows the key you can type to cite the reference.
+settings-citation-key-words = citekey citation key identifier
+settings-row-doi = Show DOI
+settings-row-doi-line = Shows the reference’s DOI when available.
+settings-doi-words = digital object identifier DOI
+settings-row-tags = Show tags
+settings-row-tags-line = Shows the reference’s keywords when available.
+settings-tags-words = keywords tags row details
+settings-double-click-sends = Double-click delivers
+settings-double-click-sends-line = Delivers the preview when you double-click a reference.
+settings-double-click-words = mouse double click paste copy send
+settings-typed-actions = Type > to search actions
+settings-typed-actions-line = Opens the action palette when search starts with >.
+settings-typed-actions-words = action palette command search greater than
+settings-picker-size = Picker size
+settings-picker-size-line = Sets the picker window’s size when it opens.
+settings-picker-size-words = window size width height small large
+picker-size-compact = Compact
+picker-size-standard = Standard
+picker-size-large = Large
+settings-picker-search-icon = Search icon
+settings-picker-search-icon-line = Chooses the icon beside the search field.
+settings-search-icon-words = search field icon bird magnifier hide
+picker-search-icon-bird = Ibis
+picker-search-icon-magnifier = Magnifier
+picker-search-icon-none = None
 settings-row-details-words = row details byline authors year date journal venue website site show hide
 settings-preview-panel = Open Peek alongside the picker
 settings-preview-panel-line = Shows the highlighted reference’s citation and bibliography entry as you search.
@@ -1584,6 +1614,8 @@ picker-matched-in =
         [container] Matched in the journal or book
         [abstract] Matched in the abstract
         [identifier] Matched in an ISBN, PubMed ID or arXiv ID
+        [citekey] Matched in the citation key
+        [year] Matched in the year
        *[other] Matched in { $field }
     }
 # The list's heading when it shows recent references; $state is cited or added.
@@ -1850,6 +1882,11 @@ palette-page-example = Select a PDF reference, then type >open at page 42.
 picker-format-title = Format
 palette-search-formats = Search formats
 palette-no-formats = No matching formats
+picker-format-pinned = Favourites
+picker-format-pin = Pin Format
+picker-format-unpin = Unpin Format
+picker-format-remember-app = Remember for this app
+picker-format-remembered = Remembered for this app: { $format }
 palette-choose = Choose
 palette-no-matches = No matches
 palette-use-again = Use { $format } in { $app } Again
@@ -2485,7 +2522,27 @@ picker-native-resumed-minutes =
 picker-native-format = Format
 picker-native-cite-highlight = Cite This Page
 picker-native-format-value = Format, { $format }
-picker-native-search-hint = Search by title, author, year or key. Type > for actions.
+picker-native-search-hint = Search by title, author, year or key.
+picker-type-for-actions = Type > for actions
+picker-native-resumed-other-app = Your draft is open in a different app.
+picker-chosen-references = Chosen references
+picker-chosen-count = { $count } chosen
+picker-keyboard-help = Keyboard Shortcuts
+picker-key-move = Move the highlight
+picker-key-run-action = Run the highlighted action
+picker-key-next-control = Move between controls
+picker-key-close = Close the current surface, clear search or dismiss
+picker-key-remove-last = Remove the last chosen reference when search is empty
+picker-key-deliver-by-number = Deliver a visible result by number
+picker-larger-picker = Larger Picker
+picker-sort = Sort Results
+picker-sort-relevance = Relevance
+picker-sort-year = Year
+picker-sort-date-added = Date Added
+picker-remove-filter = Remove { $filter }
+picker-copy-instead = Copy instead
+picker-copy-entry = Copy Bibliography Entry
+picker-preview-note = Note
 picker-native-choose-title = Choose a library
 picker-native-sample-intro = Try one citation here before choosing a library.
 picker-native-practice-confirm = Practice Citation

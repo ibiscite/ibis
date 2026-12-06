@@ -135,10 +135,18 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Text="{x:Bind Row.Title}"
-                                       MaxLines="1"
-                                       TextTrimming="CharacterEllipsis"
-                                       Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="{x:Bind KindGlyph}" FontSize="14" Visibility="{x:Bind KindVisibility}"
+                                          AutomationProperties.Name="{x:Bind Row.KindLabel}" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Row.Title}"
+                                           MaxLines="1"
+                                           TextTrimming="CharacterEllipsis"
+                                           Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            </Grid>
                             <!-- The longest byline that fits whole, then why the row matched, as on the Mac. -->
                             <local:RowByline Options="{x:Bind Bylines}" Reasons="{x:Bind Reasons}"
                                              Visibility="{x:Bind BylineVisibility}"

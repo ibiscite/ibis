@@ -16,7 +16,7 @@ public sealed partial record PickerScreen
 
 public sealed partial record PickerState
 {
-    public PickerRow[] Rows => Sections.SelectMany(section => section.Rows).ToArray();
+    public PickerRow[] Rows => Screen.Sections.SelectMany(section => section.Rows).ToArray();
 }
 
 public sealed partial record PickerRow
@@ -110,7 +110,7 @@ internal sealed class PickerEngine : IDisposable
 
     /// <summary>How the citation reads in another format, for the shown revision; null when it cannot be shown.</summary>
     public async Task<string?> PreviewFormatAsync(PickerFormatPreviewRequest request, CancellationToken cancellation) =>
-        (await CallAsync(EngineMethods.PickerFormatPreview, request, cancellation)).Text;
+        (await CallAsync(EngineMethods.PickerFormatPreview, request, cancellation)).Citation?.Text;
 
     public Task<PickerWhyFormat> WhyFormatAsync(ulong revision, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerWhyFormat, new PickerWhyFormatRequest(revision), cancellation);

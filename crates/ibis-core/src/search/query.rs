@@ -1,5 +1,6 @@
 //! The syntax shared by library search and picker discovery.
 use super::{MatchField, TERM_CHECK_INTERVAL};
+use crate::contract::picker::PickerSort;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -222,6 +223,16 @@ pub struct ParsedQuery<'a> {
 }
 
 impl<'a> ParsedQuery<'a> {
+    pub fn apply_picker_sort(&mut self, sort: PickerSort) {
+        if self.sort_name.is_none() {
+            self.sort = match sort {
+                PickerSort::Relevance => Sort::Relevance,
+                PickerSort::Year => Sort::NewestYear,
+                PickerSort::DateAdded => Sort::Added,
+            };
+        }
+    }
+
     pub fn parse(raw: &'a str, stop: &dyn Fn() -> bool) -> Option<Self> {
         let mut parsed = Self { raw, ..Self::default() };
         let tokens = split(raw, char::is_whitespace).filter(|token| !token.is_empty());
@@ -400,6 +411,27 @@ pub fn split(query: &str, delimiter: impl Fn(char) -> bool) -> impl Iterator<Ite
 /// The command palette is a picker mode entered from the shared query box.
 pub fn palette_input(query: &str) -> Option<&str> {
     query.trim_start().strip_prefix('>').map(str::trim)
+}
+
+/// The exact tokens the picker can offer to remove, including their quotes and
+/// negation. Keep unfinished tokens in search so the person can keep typing.
+pub fn picker_filter_tokens(query: &str) -> impl Iterator<Item = (usize, &str)> {
+    split(query, |ch| ch == ';' || ch.is_whitespace()).filter_map(move |token| {
+        let (field, value, _) = field(token.strip_prefix('-').unwrap_or(token));
+        let quotes = value.chars().filter(|&ch| is_quote(ch)).count();
+        let value = value.replace(is_quote, "");
+        let value = value.trim();
+        if value.is_empty() || !quotes.is_multiple_of(2) {
+            return None;
+        }
+        let valid = match field?.kind {
+            FieldKind::Text(MatchField::Author) => true,
+            FieldKind::Year => Years::parse(value.trim_end_matches(',')).is_some(),
+            kind @ (FieldKind::Type | FieldKind::Collection) => filter(kind, value).is_some(),
+            _ => false,
+        };
+        valid.then_some((token.as_ptr() as usize - query.as_ptr() as usize, token))
+    })
 }
 
 pub fn without_filters(query: &str) -> Option<String> {

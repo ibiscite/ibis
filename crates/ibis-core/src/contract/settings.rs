@@ -78,6 +78,14 @@ macro_rules! preference_table {
             RowAuthors row_authors: bool,
             RowYear row_year: bool,
             RowVenue row_venue: bool,
+            RowItemType row_item_type: bool,
+            RowCitationKey row_citation_key: bool,
+            RowDoi row_doi: bool,
+            RowTags row_tags: bool,
+            DoubleClickSends double_click_sends: bool,
+            TypedActions typed_actions: bool,
+            PickerSize picker_size: PickerSize,
+            SearchIcon search_icon: SearchIcon,
             PreviewPanel preview_panel: bool,
             SmallSurprises small_surprises: bool,
             Paste paste: bool,
@@ -382,3 +390,17 @@ impl Appearance {
         *self == Self::System
     }
 }
+
+declared_choice!(
+    PickerSize, default Standard,
+    Compact => ("compact", "picker-size-compact"),
+    Standard => ("standard", "picker-size-standard"),
+    Large => ("large", "picker-size-large"),
+);
+
+declared_choice!(
+    SearchIcon, default Bird,
+    Bird => ("bird", "picker-search-icon-bird"),
+    Magnifier => ("magnifier", "picker-search-icon-magnifier"),
+    None => ("none", "picker-search-icon-none"),
+);

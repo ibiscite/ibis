@@ -57,7 +57,7 @@ final class EditorRequestsTests: XCTestCase {
         XCTAssertEqual(picker.state.screen.deliveryPlan.action, .sendToEditor)
         XCTAssertEqual(picker.state.screen.deliveryPlan.title, "Send to Editor")
         let state = try await engine.act(.type(query: "lanterns"))
-        let preview = try XCTUnwrap(state.preview)
+        let preview = try XCTUnwrap(state.screen.preview)
         let delivery = PickerDeliverRequest(contentHash: preview.contentHash, delivery: token,
                                             intent: .return(refusal: nil, shown: .sendToEditor, shownReason: nil),
                                             ticket: preview.ticket)

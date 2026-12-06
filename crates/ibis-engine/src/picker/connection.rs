@@ -11,7 +11,7 @@ use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload, PreparedZoteroReload};
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::*;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ItemRef, Language};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ItemRef, Language, LibraryObject};
 use ibis_core::destination::{AppId, CopyReason};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -505,6 +505,7 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| self.act(intent)),
             ShellMethod::Format => answer::<shell_methods::Format>(params, |_| self.read_format()),
+            ShellMethod::FormatMenu => answer::<shell_methods::FormatMenu>(params, |request| self.format_menu(request)),
             ShellMethod::FormatPreview => answer::<shell_methods::FormatPreview>(params, |request| {
                 self.session.format_preview(&self.engine, request)
             }),
@@ -707,6 +708,7 @@ impl<'a> Connection<'a> {
             None
         };
         let mut error = None;
+        let mut degraded = false;
         if request.reload || source != self.source {
             self.stop_check();
             self.owed = false;
@@ -731,6 +733,19 @@ impl<'a> Connection<'a> {
             self.checked = None;
             match opened {
                 Ok(()) => self.source = source.clone(),
+                Err(failure)
+                    if source == self.source
+                        && failure.reason != Some(ErrorReason::MissingFile)
+                        && self.engine.snapshot().is_ok_and(|snapshot| {
+                            snapshot
+                                .objects()
+                                .iter()
+                                .any(|object| matches!(object.object, LibraryObject::Record(_)))
+                        }) =>
+                {
+                    degraded = true;
+                    self.checked = source.clone().map(|library| (library, Err(failure.reason)));
+                }
                 Err(failure) => {
                     // The next opening reads the library again.
                     self.source = None;
@@ -793,6 +808,16 @@ impl<'a> Connection<'a> {
             |scope, mut opening| {
                 opening.paste_refusal = refusal;
                 opening.presentation = request.presentation.unwrap_or_default();
+                if degraded {
+                    opening.problem = Some(super::problem_status(
+                        request.language,
+                        PickerProblemKind::LibraryRefreshFailed,
+                        "app-library-not-refreshed",
+                        None,
+                        Some(PickerFix::ReloadLibrary),
+                        None,
+                    ));
+                }
                 let ready = opening.ready();
                 session.open(
                     engine,
@@ -812,13 +837,13 @@ impl<'a> Connection<'a> {
         // fresh as its opening; one still loading leaves the file alone.
         self.saved = (!ready).then(|| (PickerDraft::default(), Instant::now()));
         if ready {
-            if request.reload {
+            if request.reload && !degraded {
                 self.session.set_remark(super::word(
                     self.language,
                     "library-reloaded",
                     &[("name", &result.libraries[0].name)],
                 ));
-            } else if fresh {
+            } else if fresh && !degraded {
                 self.milestone();
             }
             self.keep();
@@ -915,7 +940,7 @@ impl<'a> Connection<'a> {
         }
         let before = matches!(
             intent,
-            PickerIntent::Type { .. } | PickerIntent::InputUsed { mouse: false, .. }
+            PickerIntent::Type { .. } | PickerIntent::OpenPalette | PickerIntent::InputUsed { mouse: false, .. }
         )
         .then(|| self.session.notice_memory().retired.clone());
         if let PickerIntent::NoticeFeedback {
@@ -993,17 +1018,43 @@ impl<'a> Connection<'a> {
         if self.session.is_editor() {
             return Err(ErrorCode::Usage.into());
         }
+        let pin = matches!(request, PickerChangeFormatRequest::Pin { .. });
         let chosen = match &request {
             PickerChangeFormatRequest::Remember { format, .. }
             | PickerChangeFormatRequest::MakeUsual { format, .. } => Some(format.clone()),
-            PickerChangeFormatRequest::Forget { .. } => None,
+            PickerChangeFormatRequest::Forget { .. } | PickerChangeFormatRequest::Pin { .. } => None,
         };
         let owner = self.owner();
         let scope = super::change_format(request, &owner, self.target.as_ref(), self.site.as_ref())?;
+        if pin {
+            let mut state = self.session.state(&self.engine);
+            self.show_format_choices(&mut state);
+            return Ok(state);
+        }
         if let Some(chosen) = chosen {
             self.history().record_format(&chosen);
         }
         Ok(self.set_scope(scope))
+    }
+
+    fn format_menu(&self, request: PickerFormatMenuRequest) -> Result<PickerFormatMenu, EngineError> {
+        let scope = self
+            .session
+            .format_menu_scope(request.revision)
+            .ok_or(ErrorCode::BadInput)?;
+        if request.query.len() > 4096 {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let owner = self.owner();
+        let loaded = owner.read();
+        let saved = loaded.cites().map_err(crate::settings_backup::settings_code)?;
+        Ok(super::format_scope::menu(
+            self.language,
+            &request.query,
+            self.format_choices(),
+            &saved.portable.pinned_formats,
+            scope,
+        ))
     }
 
     fn set_scope(&mut self, scope: PickerFormatScope) -> PickerState {
@@ -1021,18 +1072,17 @@ impl<'a> Connection<'a> {
             && scope.from != ibis_core::destination::FormatFrom::Editor
             && !scope.requires_bibliography
         {
-            let history = self.history();
-            let formats = history
-                .formats
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            state.format_choices = Some(super::format_scope::menu_choices(
-                self.language,
-                self.target.as_ref(),
-                self.site.as_ref(),
-                &formats,
-            ));
+            state.format_choices = Some(self.format_choices());
         }
+    }
+
+    fn format_choices(&self) -> PickerFormatChoices {
+        let history = self.history();
+        let formats = history
+            .formats
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        super::format_scope::menu_choices(self.language, self.target.as_ref(), self.site.as_ref(), &formats)
     }
 
     fn diagnostics(
@@ -1088,6 +1138,9 @@ impl<'a> Connection<'a> {
             }
             Access::Private { .. } => None,
         };
+        if self.session.palette_input().is_some() {
+            return refuse(self, ErrorCode::BadInput.into());
+        }
         let Ok(request) = decode::<shell_methods::Deliver>(params) else {
             return refuse(self, ErrorCode::BadInput.into());
         };
@@ -1126,6 +1179,7 @@ impl<'a> Connection<'a> {
                 editor: editor.as_ref().map(|(request, _)| PickerEditorDelivery {
                     copy: copy_to_clipboard || request.copy,
                 }),
+                bibliography: session.bibliography(),
             },
             |saved| match &editor {
                 Some((request, _)) => session.answers_editor(request),

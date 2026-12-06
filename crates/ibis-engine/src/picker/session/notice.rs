@@ -2,7 +2,7 @@ use super::{PickerStatus, word};
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::{
     NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction, PickerNoticeKind,
-    PickerProblemKind,
+    PickerNoticePlacement, PickerProblemKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,6 +31,7 @@ pub(super) fn learned(intent: &ibis_core::contract::picker::PickerIntent) -> Vec
             action: Some(action),
             mouse: false,
         } => shortcut_tip(*action).into_iter().collect(),
+        PickerIntent::OpenPalette => vec![CommandsTip],
         PickerIntent::Type { query } if super::accepts_query(query) => {
             if palette_input(query).is_some() {
                 return vec![CommandsTip];
@@ -66,6 +67,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
             Some(NoticePrompt::RestartToUpdate) => Some("picker-native-notice-restart-action"),
             _ => None,
         },
+        None if matches!(notice.kind, PickerNoticeKind::ResumedDraft) => Some("picker-native-start-over"),
         None => None,
     };
     notice.command = match notice.action {
@@ -84,6 +86,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
                 PickerFix::AllowScreenRecording | PickerFix::UseCopiedScreenshot => return None,
             })
         }),
+        None if matches!(notice.kind, PickerNoticeKind::ResumedDraft) => Some(PickerActionId::StartOver),
         None => None,
     };
     notice.action_label = id.map(|id| word(language, id, &[]));
@@ -99,6 +102,7 @@ pub(super) fn problem(status: PickerStatus) -> PickerNotice {
         status: Some(status),
         dismissible: false,
         prompt: None,
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
     }
 }
@@ -114,6 +118,7 @@ pub(super) fn removal(text: String) -> PickerNotice {
         status: None,
         dismissible: false,
         prompt: None,
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
     }
 }
@@ -133,6 +138,7 @@ pub(super) fn prompt(text: String, prompt: NoticePrompt) -> PickerNotice {
         status: None,
         dismissible: true,
         prompt: Some(prompt),
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
     }
 }
@@ -147,6 +153,7 @@ pub(super) fn remark(text: String) -> PickerNotice {
         status: None,
         dismissible: false,
         prompt: None,
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
     }
 }
@@ -155,13 +162,13 @@ pub(super) fn resumed(text: String) -> PickerNotice {
     PickerNotice {
         text,
         kind: PickerNoticeKind::ResumedDraft,
-        // Start Over lives in the menu only.
         action: None,
         action_label: None,
         command: None,
         status: None,
         dismissible: false,
         prompt: None,
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
     }
 }
@@ -184,6 +191,7 @@ pub(super) fn copy_notice(text: String, fix: Option<PickerFix>) -> PickerNotice 
         status,
         dismissible: false,
         prompt: None,
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
     }
 }
@@ -262,7 +270,7 @@ impl NoticeOpening {
         // A resumed draft outranks a small surprise: the person needs to know
         // their citation is still there.
         let remark = candidates.remark.filter(|_| candidates.resumed.is_none());
-        if let Some(notice) = candidates.problem.or(remark) {
+        if let Some(notice) = candidates.problem.or(candidates.copy).or(candidates.resumed).or(remark) {
             return Some(notice);
         }
         if let Some((prompt, notice)) = candidates.tip
@@ -273,9 +281,6 @@ impl NoticeOpening {
             && (self.selected_tip == Some(prompt) || self.can_teach(memory) && !memory.retired.contains(&prompt))
         {
             self.selected_tip = Some(prompt);
-            return Some(notice);
-        }
-        if let Some(notice) = candidates.copy.or(candidates.resumed) {
             return Some(notice);
         }
         if self.can_offer {

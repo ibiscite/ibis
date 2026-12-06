@@ -157,6 +157,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::Act => decode::<PickerIntent, PickerState>(turn),
                 ShellMethod::Format => decode::<PickerFormatRequest, PickerState>(turn),
                 ShellMethod::FormatPreview => decode::<PickerFormatPreviewRequest, PickerFormatPreviewResult>(turn),
+                ShellMethod::FormatMenu => decode::<PickerFormatMenuRequest, PickerFormatMenu>(turn),
                 ShellMethod::WhyFormat => decode::<PickerWhyFormatRequest, PickerWhyFormat>(turn),
                 ShellMethod::Peek => decode::<PickerPeekRequest, PickerPeek>(turn),
                 ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
@@ -219,7 +220,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     let opened: PickerOpenResult = serde_json::from_value(reply("picker-open")).unwrap();
     assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready));
     let lantern = typed("picker-act");
-    assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
+    assert_eq!(lantern.screen.preview.unwrap().text, "[@lantern]");
     let both = typed("picker-act.type-more");
     assert_eq!(both.citation.len(), 2);
     assert_eq!(both.citation[0].row.title, "Invented Lantern");

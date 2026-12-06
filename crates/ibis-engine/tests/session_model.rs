@@ -138,9 +138,10 @@ struct Reply {
 impl Reply {
     fn of(state: &PickerState) -> Self {
         let preview = state
+            .screen
             .preview
             .as_ref()
-            .filter(|preview| preview.problem.is_none() && !preview.ticket.is_empty() && !preview.text.is_empty())
+            .filter(|preview| !preview.ticket.is_empty() && !preview.text.is_empty())
             .map(|preview| {
                 (
                     preview.ticket.clone(),
@@ -340,6 +341,7 @@ impl<'s> Model<'s> {
                     })
                     .unwrap();
                 state
+                    .screen
                     .sections
                     .iter()
                     .flat_map(|section| &section.rows)

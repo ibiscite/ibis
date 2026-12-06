@@ -27,14 +27,6 @@ struct PickerResultsLayout {
 
     private static let rounding: CGFloat = 0.000_001
 
-    /// At most eight whole rows at first. Include a heading only when its row fits.
-    static func openingHeight(sections: [PickerSection], grid: PickerGrid, density: Density,
-                              available: CGFloat) -> CGFloat {
-        let (rows, _) = bands(sections, grid: grid, density: density)
-        let last = rows.prefix(8).last { $0.band.upperBound + grid.resultsInset <= available + rounding }
-        return last.map { $0.band.upperBound + grid.resultsInset } ?? available
-    }
-
     private static func bands(_ sections: [PickerSection], grid: PickerGrid, density: Density)
         -> ([(id: ItemRef, band: Range<CGFloat>)], CGFloat) {
         let rowHeight = grid.row(density)

@@ -120,7 +120,11 @@ final class PickerTests: XCTestCase {
                 XCTAssertTrue(store.state?.status.contains { $0.kind == .library } == true)
             }
             XCTAssertEqual(store.screen?.deliveryPlan.reason, reason)
-            XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
+            if decision == IbisCopyOnly {
+                XCTAssertEqual(store.engineNotice?.placement, .banner)
+            } else {
+                XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
+            }
             store.dismiss()
         }
 
@@ -134,12 +138,12 @@ final class PickerTests: XCTestCase {
         store.add()
         try await eventually { store.settled && store.added.count == 2 && store.canRun(.deliver) }
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "TextEdit"))
-        let settledCitation = store.state?.preview?.text
+        let settledCitation = store.state?.screen.preview?.text
         store.pasteTargetActivated(43)
         try await eventually { store.settled && store.screen?.deliveryPlan.reason == .targetChanged }
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
         XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
-        XCTAssertEqual(store.state?.preview?.text, settledCitation)
+        XCTAssertEqual(store.state?.screen.preview?.text, settledCitation)
     }
 
     @MainActor
@@ -199,24 +203,24 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.citation.first?.details.prefix, "see")
         XCTAssertEqual(store.citation.first?.note, "p. 12")
         XCTAssertNotNil(store.state?.readsAs)
-        XCTAssertTrue(store.state?.preview?.text.contains("12") == true)
+        XCTAssertTrue(store.state?.screen.preview?.text.contains("12") == true)
 
         // Tab adds it and clears the field; the citation stays while browsing.
         store.add()
         XCTAssertEqual(store.query, "")
         try await eventually { store.settled && store.added.count == 1 }
-        let ticket = store.state?.preview?.ticket
+        let ticket = store.state?.screen.preview?.ticket
         store.type("invented nonexistent result")
         try await eventually { store.settled && store.rows.isEmpty }
         XCTAssertEqual(store.added.count, 1)
-        XCTAssertEqual(store.state?.preview?.ticket, ticket)
+        XCTAssertEqual(store.state?.screen.preview?.ticket, ticket)
         XCTAssertTrue(store.escape())
         try await eventually { store.settled && store.query.isEmpty }
 
         // Details edit one reference; a second added one keeps its own.
         let added = try XCTUnwrap(store.added.first)
         store.changeDetails(added.row.id, to: added.details.with(suffix: " under glass"))
-        try await eventually { store.settled && store.state?.preview?.text.contains("under glass") == true }
+        try await eventually { store.settled && store.state?.screen.preview?.text.contains("under glass") == true }
         store.toggle(added.row.id == second ? first : second)
         try await eventually { store.settled && store.added.count == 2 }
         XCTAssertEqual(store.entry(added.row.id)?.details.suffix, " under glass")
@@ -278,7 +282,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.rows.count == 1 }
         XCTAssertEqual(store.query, "invented", "A new library keeps the search")
         XCTAssertTrue(store.added.isEmpty, "and starts a new citation.")
-        XCTAssertTrue(store.canRun(.deliver), store.state?.preview?.problem?.text ?? "The new citation should be ready.")
+        XCTAssertTrue(store.canRun(.deliver), store.state?.screen.notice?.text ?? "The new citation should be ready.")
     }
 
     @MainActor
@@ -562,11 +566,11 @@ final class PickerTests: XCTestCase {
         try await eventually { panel.frame.width > 700 }
         let screen = try XCTUnwrap(panel.screen)
         XCTAssertTrue(screen.visibleFrame.insetBy(dx: -1, dy: -1).contains(panel.frame))
-        let largerSize = panel.frame.size
+        let largerWidth = panel.frame.width
 
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 16 }
-        XCTAssertEqual(panel.frame.size, largerSize)
+        XCTAssertEqual(panel.frame.width, largerWidth)
         store.showNumbers(true)
         let layout = store.resultsLayout
         let target = try XCTUnwrap(layout.visibleRows.first)
@@ -610,8 +614,8 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.rows.count == records.count }
 
         let grid = PickerGrid(s: store.scale)
-        let availableHeight: CGFloat = 900 * 0.8
-        XCTAssertGreaterThan(store.openingHeight(grid, available: CGSize(width: grid.width, height: 1_000)), availableHeight)
+        let availableHeight: CGFloat = 520
+        XCTAssertEqual(store.openingHeight(grid, available: CGSize(width: grid.width, height: availableHeight)), availableHeight)
         panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.contentView?.displayIfNeeded()
@@ -619,44 +623,12 @@ final class PickerTests: XCTestCase {
         let searchField = try XCTUnwrap(panel.searchField)
         searchField.focus()
         XCTAssertTrue(searchField.hasFocus)
-        XCTAssertTrue(store.optionHeld)
         XCTAssertFalse(store.hasNotice)
-
-        // At 920 points, the eighth row just fits until the status appears.
-        let numberedHeight: CGFloat = 920 * 0.8
-        panel.setContentSize(NSSize(width: grid.width, height: numberedHeight))
-        store.showNumbers(true)
-        let eighth = store.rows[7].id
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.sections.first).rows.count, 8)
-        let eighthBottom = grid.resultsInset + grid.heading + 8 * grid.row(store.density)
-        let numbered = store.resultsLayout
-        XCTAssertGreaterThan(numbered.viewport.height, eighthBottom)
-        XCTAssertEqual(numbered.number(for: eighth), 8)
-
-        store.setOptionHeld(false)
+        let layout = store.resultsLayout
+        let numbered = try XCTUnwrap(layout.visibleRows.last)
+        XCTAssertTrue(store.selectNumber(try XCTUnwrap(layout.number(for: numbered))))
         try await eventually { store.settled }
-        XCTAssertTrue(store.hasNotice)
-        let clipped = store.resultsLayout
-        XCTAssertEqual(numbered.viewport.height - clipped.viewport.height, grid.status, accuracy: 0.5)
-        XCTAssertLessThan(clipped.viewport.height, eighthBottom - 0.5)
-        XCTAssertNil(clipped.number(for: eighth))
-        XCTAssertFalse(store.selectNumber(8), "A clipped row has no Command-8 action.")
-
-        store.setOptionHeld(true)
-        try await eventually { store.settled }
-        XCTAssertFalse(store.hasNotice)
-        XCTAssertEqual(store.resultsLayout.viewport, numbered.viewport)
-        XCTAssertEqual(store.resultsLayout.number(for: eighth), 8)
-        store.showNumbers(false)
-
-        panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
-        let before = store.resultsLayout.viewport
-        store.setOptionHeld(false)
-        try await eventually { store.settled }
-        let after = store.resultsLayout.viewport
-        XCTAssertEqual(before.height - after.height, grid.status, accuracy: 0.5)
-        XCTAssertEqual(after.minY, grid.header + 1)
-        XCTAssertEqual(after.maxY + grid.status + 1 + grid.footer, availableHeight, accuracy: 0.5)
+        XCTAssertFalse(store.selectNumber(9), "A clipped row has no Command-9 action.")
 
         let last = try XCTUnwrap(store.rows.last?.id)
         for _ in store.rows.dropFirst() {
@@ -811,7 +783,7 @@ final class PickerTests: XCTestCase {
                                            kind: .library, subject: nil, text: "The library could not be refreshed.")
                 store.actOnNotice(PickerNotice(action: .fix, actionLabel: PickerWords.text(.reload),
                                                command: .reload, dismissible: false, kind: .problem,
-                                               opening: 0, prompt: nil, status: problem, text: problem.text))
+                                               opening: 0, placement: .banner, prompt: nil, status: problem, text: problem.text))
             }),
         ]
         for (control, start) in reload {

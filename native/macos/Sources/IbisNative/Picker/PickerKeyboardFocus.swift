@@ -2,8 +2,9 @@ import SwiftUI
 
 enum PickerControl: Hashable {
     case actions, format, citation, references, delivery
+    case clearSearch
+    case filter(UInt64)
     case notice(PickerCommand)
-    case screenRecordingFix(PickerFix)
 }
 
 /// The keyboard belongs to search unless a footer or notice control that can hold it has it.
@@ -14,13 +15,14 @@ extension PickerStore {
         let footer = showsFooter && !practicing
         let reopening = isOpening && focused == control
         return switch control {
+        case .clearSearch: searchVisible && !isOpening && !query.isEmpty
+        case .filter(let start): screen?.filters.contains { $0.start == start } == true
         case .format: footer && (canRun(.format) || reopening)
         case .delivery: footer && (canRun(optionHeld ? .copy : .deliver) || reopening)
         case .actions: footer
-        case .citation: footer && state?.preview?.text.isEmpty == false
-        case .references: footer && added.count > 1
+        case .citation: footer && screen?.preview?.text.isEmpty == false
+        case .references: showsSearchOptions && screen?.chosenLabel != nil
         case .notice(let command): noticeCommands.contains(command) && canRun(command)
-        case .screenRecordingFix(let fix): screenRecordingFixes.contains(fix)
         }
     }
 
@@ -33,8 +35,9 @@ extension PickerStore {
     /// Tab from search: the first control after it, in the order the eye reads them.
     /// False when no picker control can take the keyboard now.
     func focusAfterSearch() -> Bool {
-        let order: [PickerControl] = screenRecordingFixes.map { .screenRecordingFix($0) }
-            + shownNoticeCommands.map { .notice($0) } + [.format, .citation, .references, .delivery, .actions]
+        let filters = (screen?.filters ?? []).map { PickerControl.filter($0.start) }
+        let order: [PickerControl] = [.clearSearch] + filters + [.references] + shownNoticeCommands.map { .notice($0) }
+            + [.citation, .format, .actions, .delivery]
         guard let next = order.first(where: { canHoldFocus($0, focused: nil) }) else { return false }
         moveKeyboardFocus(to: next)
         return true

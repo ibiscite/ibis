@@ -175,7 +175,7 @@ public sealed partial class PickerWindow : Window
             CopyReason? reason = target is null ? CopyReason.NoTarget :
                 target.Refusal ?? (choice is null ? CopyReason.PasteUnavailable : null);
             var presentation = new PickerPresentation(Copy: reason, TargetName: target?.Name,
-                NoticeSurface: PickerNoticeSurface.CopyOnlyStatus, PasteReady: reason is null);
+                PasteReady: reason is null);
             lastPresentation = editor is null ? presentation : null;
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
                 app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned, editor: editor,
@@ -727,8 +727,11 @@ public sealed partial class PickerWindow : Window
                 CopyCitation.Content = deliver.Label;
                 AutomationProperties.SetHelpText(CopyCitation, deliver.Refusal?.Text ?? "");
                 SetLibraryEmpty(state.Screen.Empty);
+                Search.PlaceholderText = state.Screen.SearchPrompt ?? "";
+                CitationFooter.Visibility = state.Screen.ShowActionRow ? Visibility.Visible : Visibility.Collapsed;
+                CopyCitation.Visibility = state.Screen.EnterAction == PickerEnterAction.Deliver ? Visibility.Visible : Visibility.Collapsed;
                 ShowHighlightCard(state);
-                SetNotice(state.Notice, libraryRecovery, state.Screen.Empty?.Primary);
+                SetNotice(state.Screen.Notice, libraryRecovery, state.Screen.Empty?.Primary);
                 if (state.Screen.Empty is { } empty && LibraryScreen)
                     SetStatus(empty.Title);
                 else
@@ -737,7 +740,7 @@ public sealed partial class PickerWindow : Window
                     ShowStatusLine();
                 }
 
-                preview = state.Screen.Action(PickerActionId.Copy).Enabled ? state.Preview : null;
+                preview = state.Screen.Action(PickerActionId.Copy).Enabled ? state.Screen.Preview : null;
                 CopyCitation.IsEnabled = preview is not null;
             }
             finally

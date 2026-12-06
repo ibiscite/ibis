@@ -16,6 +16,7 @@ struct NativeTextField: NSViewRepresentable {
     var placeholderColor: NSColor?
     var register: (NSTextField) -> Void = { _ in }
     var clicked: (() -> Void)?
+    var command: ((Selector) -> Bool)?
     let change: (String) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
@@ -79,6 +80,10 @@ struct NativeTextField: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: NativeTextField
         init(_ parent: NativeTextField) { self.parent = parent }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            (textView.hasMarkedText() ? nil : parent.command)?(commandSelector) ?? false
+        }
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }

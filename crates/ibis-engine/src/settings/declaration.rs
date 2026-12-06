@@ -5,7 +5,7 @@ use super::{DEFAULTS, paste_default};
 use crate::catalogue;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerActionId;
-use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference, TextSize};
+use ibis_core::contract::settings::{Appearance, Density, OptionLabel, PickerSize, Preference, SearchIcon, TextSize};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -193,7 +193,7 @@ impl PageId {
             Self::Permissions => "settings-permissions",
             Self::Ai => "settings-ai",
             Self::Updates => "settings-updates",
-            Self::Appearance => "settings-look",
+            Self::Appearance => "picker-native-settings-picker",
             Self::Advanced => "settings-advanced-title",
         }
     }
@@ -259,6 +259,14 @@ pub enum RowId {
     RowAuthors,
     RowYear,
     RowVenue,
+    RowItemType,
+    RowCitationKey,
+    RowDoi,
+    RowTags,
+    DoubleClickSends,
+    TypedActions,
+    PickerSize,
+    SearchIcon,
     PreviewPanel,
     SmallSurprises,
     SettingsFile,
@@ -322,7 +330,7 @@ impl RowId {
             FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | WhyFormat | AllowPaste | OpenReference
             | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck | ArchiveLink
             | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult
-            | WordBibliography | WordRefresh | WordRestyle => {
+            | WordBibliography | WordRefresh | WordRestyle | KeyboardHelp | LargerPicker => {
                 return None;
             }
         })
@@ -345,6 +353,7 @@ pub enum Capability {
     ClipboardRestore,
     LoginItem,
     PickerAppearance,
+    PickerLayout,
     PreviewPanel,
     ShortcutCard,
     Updates,
@@ -602,6 +611,94 @@ const fn row(preference: Preference) -> Row {
             },
             None,
             Capability::Always,
+        ),
+        Preference::RowItemType => (
+            RowId::RowItemType,
+            "settings-row-item-type",
+            "settings-row-item-type-line",
+            "settings-row-item-type-line",
+            &["settings-item-type-words"] as &[_],
+            Control::Toggle { default: false },
+            None,
+            Capability::Always,
+        ),
+        Preference::RowCitationKey => (
+            RowId::RowCitationKey,
+            "settings-row-citation-key",
+            "settings-row-citation-key-line",
+            "settings-row-citation-key-line",
+            &["settings-citation-key-words"] as &[_],
+            Control::Toggle { default: false },
+            None,
+            Capability::Always,
+        ),
+        Preference::RowDoi => (
+            RowId::RowDoi,
+            "settings-row-doi",
+            "settings-row-doi-line",
+            "settings-row-doi-line",
+            &["settings-doi-words"] as &[_],
+            Control::Toggle { default: false },
+            None,
+            Capability::Always,
+        ),
+        Preference::RowTags => (
+            RowId::RowTags,
+            "settings-row-tags",
+            "settings-row-tags-line",
+            "settings-row-tags-line",
+            &["settings-tags-words"] as &[_],
+            Control::Toggle { default: false },
+            None,
+            Capability::Always,
+        ),
+        Preference::DoubleClickSends => (
+            RowId::DoubleClickSends,
+            "settings-double-click-sends",
+            "settings-double-click-sends-line",
+            "settings-double-click-sends-line",
+            &["settings-double-click-words"] as &[_],
+            Control::Toggle { default: true },
+            None,
+            Capability::PickerLayout,
+        ),
+        Preference::TypedActions => (
+            RowId::TypedActions,
+            "settings-typed-actions",
+            "settings-typed-actions-line",
+            "settings-typed-actions-line",
+            &["settings-typed-actions-words"] as &[_],
+            Control::Toggle { default: true },
+            None,
+            Capability::Always,
+        ),
+        Preference::PickerSize => (
+            RowId::PickerSize,
+            "settings-picker-size",
+            "settings-picker-size-line",
+            "settings-picker-size-line",
+            &["settings-picker-size-words"] as &[_],
+            Control::Choice {
+                options: PickerSize::OPTIONS,
+                default: PickerSize::DEFAULT.id(),
+                style: ChoiceStyle::Menu,
+            },
+            None,
+            Capability::PickerLayout,
+        ),
+        Preference::SearchIcon => (
+            RowId::SearchIcon,
+            "settings-picker-search-icon",
+            "settings-picker-search-icon-line",
+            "settings-picker-search-icon-line",
+            &["settings-search-icon-words"] as &[_],
+            Control::Choice {
+                options: SearchIcon::OPTIONS,
+                default: SearchIcon::DEFAULT.id(),
+                style: ChoiceStyle::Menu,
+            },
+            None,
+            Capability::PickerLayout,
         ),
         Preference::OnlineActions => (
             RowId::OnlineActions,
@@ -926,7 +1023,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
         )],
         PageId::Appearance => vec![group(
             "picker",
-            Some("picker-native-settings-picker"),
+            None,
             vec![
                 row(Preference::Appearance),
                 row(Preference::Density),
@@ -934,6 +1031,19 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 row(Preference::RowAuthors),
                 row(Preference::RowYear),
                 row(Preference::RowVenue),
+                Row {
+                    control: Control::Toggle {
+                        default: matches!(platform, Platform::MacOS),
+                    },
+                    ..row(Preference::RowItemType)
+                },
+                row(Preference::RowCitationKey),
+                row(Preference::RowDoi),
+                row(Preference::RowTags),
+                row(Preference::DoubleClickSends),
+                row(Preference::TypedActions),
+                row(Preference::PickerSize),
+                row(Preference::SearchIcon),
                 row(Preference::PreviewPanel),
                 row(Preference::SmallSurprises),
             ],
@@ -1180,6 +1290,7 @@ impl Platform {
 
     fn supports(self, capability: Capability) -> bool {
         match capability {
+            Capability::PickerLayout => matches!(self, Self::MacOS),
             Capability::Always => true,
             Capability::NativePaste | Capability::LoginItem => true,
             Capability::PerAppPaste => matches!(self, Self::MacOS | Self::Windows),

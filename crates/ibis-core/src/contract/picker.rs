@@ -1,7 +1,7 @@
 //! What the native picker and the engine say to each other (decision 0066).
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
-use super::settings::{Appearance, Density, TextSize, ZoteroPresence};
+use super::settings::{Appearance, Density, PickerSize, SearchIcon, TextSize, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
 use crate::destination::{AppPaste, CopyReason, FormatFrom, FormatKind};
 use schemars::JsonSchema;
@@ -70,6 +70,10 @@ pub struct PickerOpenResult {
     pub appearance: Appearance,
     pub density: Density,
     pub text_size: TextSize,
+    pub picker_size: PickerSize,
+    pub row_item_type: bool,
+    pub search_icon: SearchIcon,
+    pub double_click_sends: bool,
     pub preview_panel: bool,
     /// The session as it opens, drawn before the first key.
     pub state: PickerState,
@@ -110,12 +114,39 @@ pub struct PickerFormatPreviewRequest {
     pub revision: u64,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct PickerFormatPreviewResult {
-    /// Bounded display text. Absent if the revision or citation is unavailable,
-    /// or the choice cannot render it. This read issues no delivery ticket.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
+    /// Absent if this revision or citation is unavailable. No delivery ticket is issued.
+    pub citation: Option<PickerPeekText>,
+    pub entry: Option<PickerPeekText>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerFormatMenuRequest {
+    pub query: String,
+    pub revision: u64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerFormatMenu {
+    pub groups: Vec<PickerFormatGroup>,
+    pub remembered_format: Option<String>,
+    pub remember_label: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerFormatGroup {
+    pub label: String,
+    pub formats: Vec<PickerFormatOption>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerFormatOption {
+    pub id: String,
+    pub name: String,
+    pub pinned: bool,
+    pub can_remember: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -189,6 +220,7 @@ pub struct PickerLocator {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerSectionKind {
+    Chosen,
     Best,
     Closest,
     CitedHere,
@@ -340,8 +372,8 @@ pub struct PickerPreviewResult {
     pub text: String,
     /// Ordered spans owned by request entries, including the rich text runs.
     pub display: DisplayTree,
+    pub entry: Option<PickerPeekText>,
     pub warnings: Vec<PickerWarning>,
-    pub problem: Option<PickerStatus>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -433,6 +465,8 @@ pub enum DeliveryAction {
 pub enum DeliveryIntent {
     /// Explicit Copy Citation, including Option+Return.
     Copy {},
+    /// Copy the entry from the same checked preview ticket.
+    CopyBibliography {},
     /// Return can downgrade the shown action if a proof fails, but cannot
     /// turn a shown Copy into Paste, even when Return had to wait.
     Return {
@@ -500,25 +534,26 @@ pub struct PickerPresentation {
     /// The shell has the native ability to attempt paste for this opening.
     #[serde(default)]
     pub paste_ready: bool,
-    #[serde(default)]
-    pub notice_surface: PickerNoticeSurface,
-}
-
-#[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerNoticeSurface {
-    /// Return may paste. The notice explains the current delivery.
-    #[default]
-    Delivery,
-    /// While Return copies, a library warning takes precedence on the notice line.
-    CopyOnlyStatus,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerScreen {
     pub actions: Vec<PickerAction>,
+    /// The body is an empty state or these ordered sections.
     pub empty: Option<PickerEmpty>,
+    pub sections: Vec<PickerSection>,
     pub search_prompt: Option<String>,
+    pub empty_search_hint: Option<String>,
+    pub chosen_label: Option<String>,
+    pub filters: Vec<PickerFilter>,
+    pub sort: PickerSort,
+    pub sort_options: Vec<PickerSortOption>,
+    pub preview: Option<PickerPreviewResult>,
+    pub notice: Option<PickerNotice>,
+    pub enter_action: Option<PickerEnterAction>,
+    pub show_action_row: bool,
+    pub expanded: bool,
+    pub keys: Vec<PickerKey>,
     pub format_context: Option<String>,
     pub format_owner: Option<String>,
     pub remembered_format_owner: Option<String>,
@@ -526,6 +561,42 @@ pub struct PickerScreen {
     pub format_accessibility_label: String,
     pub delivery_plan: DeliveryPlan,
     pub copy_short_title: String,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerEnterAction {
+    Deliver,
+    Recovery,
+    RunPalette,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerKey {
+    pub label: String,
+    pub keys: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerFilter {
+    /// The byte offset in the query this screen accompanies.
+    pub start: usize,
+    pub label: String,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerSort {
+    #[default]
+    Relevance,
+    Year,
+    DateAdded,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerSortOption {
+    pub value: PickerSort,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
@@ -555,6 +626,8 @@ pub enum PickerActionId {
     ResetTextSize,
     Settings,
     Actions,
+    KeyboardHelp,
+    LargerPicker,
     Copy,
     Deliver,
     ClearSearch,
@@ -622,8 +695,6 @@ pub struct PickerEmpty {
     pub detail: Option<String>,
     pub primary: Option<PickerAction>,
     pub secondary: Option<PickerAction>,
-    /// Return opens the recovery or practice action on these screens.
-    pub return_runs_primary: bool,
 }
 
 /// What the person may change about one reference in the citation.
@@ -653,6 +724,15 @@ pub enum PickerIntent {
     /// The search field changed.
     Type {
         query: String,
+    },
+    OpenPalette,
+    ClosePalette,
+    RemoveFilter {
+        query: String,
+        start: usize,
+    },
+    Sort {
+        sort: PickerSort,
     },
     /// Lines recognized on the device, in top-to-bottom reading order.
     ScreenText {
@@ -750,8 +830,6 @@ pub struct PickerState {
     /// A native action to perform once, after applying this RunPalette reply.
     pub palette_effect: Option<PickerPaletteEffect>,
     pub resumed: Option<String>,
-    pub notice: Option<PickerNotice>,
-    pub sections: Vec<PickerSection>,
     pub count_label: Option<String>,
     pub highlight: Option<ItemRef>,
     pub zotero_highlight: Option<PickerHighlight>,
@@ -776,7 +854,6 @@ pub struct PickerState {
     /// The forms the chosen format offers.
     pub forms: Vec<CitationForm>,
     pub format_choices: Option<PickerFormatChoices>,
-    pub preview: Option<PickerPreviewResult>,
     pub status: Vec<PickerStatus>,
 }
 
@@ -808,6 +885,7 @@ pub struct PickerFormatChoices {
 pub struct PickerNotice {
     pub text: String,
     pub kind: PickerNoticeKind,
+    pub placement: PickerNoticePlacement,
     pub action: Option<PickerNoticeAction>,
     pub action_label: Option<String>,
     pub command: Option<PickerActionId>,
@@ -815,6 +893,13 @@ pub struct PickerNotice {
     pub dismissible: bool,
     pub prompt: Option<NoticePrompt>,
     pub opening: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerNoticePlacement {
+    Banner,
+    Preview,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
@@ -926,6 +1011,10 @@ pub enum PickerChangeFormatRequest {
     MakeUsual {
         expected: PickerFormatScope,
         format: String,
+    },
+    Pin {
+        format: String,
+        pinned: bool,
     },
 }
 

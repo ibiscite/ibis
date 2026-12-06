@@ -1,5 +1,5 @@
 //! One plan for the footer and the held write, and one vocabulary for its outcome.
-use super::word;
+use super::{Bibliography, word};
 use crate::citations::{SessionError, SessionId};
 use crate::grants::Grants;
 use crate::{Engine, settings};
@@ -7,7 +7,7 @@ use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, PickerDeliverRequest,
     PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery, PickerFix,
 };
-use ibis_core::contract::{ErrorCode, ItemRef, Language};
+use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, Target, decide, lookup};
 use std::path::Path;
 
@@ -23,6 +23,7 @@ pub(super) struct Context<'a> {
     pub shares_references: bool,
     pub language: Language,
     pub editor: Option<PickerEditorDelivery>,
+    pub bibliography: Option<&'a Bibliography>,
 }
 
 #[cfg(test)]
@@ -36,6 +37,7 @@ impl Default for Context<'_> {
             shares_references: false,
             language: Language::English,
             editor: None,
+            bibliography: None,
         }
     }
 }
@@ -256,6 +258,11 @@ pub(super) fn deliver<T>(
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
     write: impl FnOnce(PickerDeliverResult) -> T,
 ) -> Result<(T, Vec<ItemRef>), SessionError> {
+    let bibliography = if matches!(request.intent, DeliveryIntent::CopyBibliography {}) {
+        Some(context.bibliography.ok_or(ErrorCode::BadInput)?)
+    } else {
+        None
+    };
     let checked = engine
         .citations()
         .commit(SessionId::PICKER, &request.ticket, &request.content_hash)?;
@@ -266,12 +273,19 @@ pub(super) fn deliver<T>(
         }
         let _publication = engine.lock_picker_delivery(&items)?;
         let guard = checked.check(engine)?;
-        let content = guard.content();
+        let content = bibliography.map_or_else(
+            || guard.content(),
+            |entry| ClipboardContent {
+                text: &entry.content.text,
+                html: entry.html.as_deref(),
+                rtf: entry.rtf.as_deref(),
+            },
+        );
         let enabled = saved.is_some_and(|settings| settings.portable.paste());
         let mut lease = None;
         let (copy, reason) = match request.intent {
             _ if context.editor.is_some() => (true, None),
-            DeliveryIntent::Copy {} => (true, None),
+            DeliveryIntent::Copy {} | DeliveryIntent::CopyBibliography {} => (true, None),
             DeliveryIntent::Return { .. } if context.shares_references => (true, None),
             DeliveryIntent::Return {
                 shown,
@@ -376,6 +390,7 @@ mod tests {
             let app = AppId { system, id: id.into() };
             let mut session = tests::session(&engine, "apa");
             let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
+                .screen
                 .preview
                 .unwrap();
             let request = PickerDeliverRequest {
@@ -427,6 +442,7 @@ mod tests {
             let app = AppId { system, id: id.into() };
             let mut session = tests::session(&engine, "apa");
             let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
+                .screen
                 .preview
                 .unwrap();
             let request = PickerDeliverRequest {
@@ -488,6 +504,7 @@ mod tests {
             };
             let mut session = tests::session(&engine, "apa");
             let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
+                .screen
                 .preview
                 .unwrap();
             let request = PickerDeliverRequest {
@@ -527,6 +544,7 @@ mod tests {
         let deliver_linux = || {
             let mut session = tests::session(&engine, "apa");
             let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
+                .screen
                 .preview
                 .unwrap();
             deliver(

@@ -121,7 +121,7 @@ impl PickerSession {
             Ok::<_, EngineError>(PickerWhyOption {
                 name: name(output),
                 label,
-                text: preview.text,
+                text: preview.citation.map(|citation| citation.text),
                 use_once,
                 make_default,
             })

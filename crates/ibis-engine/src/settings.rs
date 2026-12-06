@@ -14,7 +14,7 @@
 use ibis_os::sync::MutexExt;
 pub mod backup;
 pub mod declaration;
-use ibis_core::contract::settings::{Appearance, Density, TextSize};
+use ibis_core::contract::settings::{Appearance, Density, PickerSize, SearchIcon, TextSize};
 pub mod native;
 mod owner;
 pub use owner::{Owner, Pending, Waited, Watching};
@@ -369,6 +369,33 @@ macro_rules! resolved {
 }
 resolved!(Portable, Interface);
 
+impl Portable {
+    pub fn row_item_type(&self) -> bool {
+        self.row_item_type.unwrap_or(cfg!(target_os = "macos"))
+    }
+    pub fn row_citation_key(&self) -> bool {
+        self.row_citation_key.unwrap_or(false)
+    }
+    pub fn row_doi(&self) -> bool {
+        self.row_doi.unwrap_or(false)
+    }
+    pub fn row_tags(&self) -> bool {
+        self.row_tags.unwrap_or(false)
+    }
+    pub fn double_click_sends(&self) -> bool {
+        self.double_click_sends.unwrap_or(true)
+    }
+    pub fn typed_actions(&self) -> bool {
+        self.typed_actions.unwrap_or(true)
+    }
+    pub fn picker_size(&self) -> PickerSize {
+        self.picker_size.unwrap_or_default()
+    }
+    pub fn search_icon(&self) -> SearchIcon {
+        self.search_icon.unwrap_or_default()
+    }
+}
+
 /// Picker content size in logical pixels and optional top-left position as
 /// fractions of the display's usable width and height. Keys are native stable
 /// display IDs.
@@ -494,6 +521,24 @@ pub struct Portable {
     pub row_year: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row_venue: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_item_type: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_citation_key: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_doi: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_tags: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub double_click_sends: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typed_actions: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picker_size: Option<PickerSize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search_icon: Option<SearchIcon>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pinned_formats: Vec<String>,
     /// Whether Peek opens alongside the picker when a reference is highlighted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_panel: Option<bool>,
@@ -628,12 +673,16 @@ impl Portable {
     /// What these settings choose for the picker on this system.
     pub fn picker_choices(&self) -> crate::picker::PickerChoices {
         crate::picker::PickerChoices {
+            typed_actions: self.typed_actions(),
             keys: crate::keys::picker_keys(crate::SYSTEM, self.shortcut.here(), &self.keys_here()),
             text_size: self.text_size(),
             details: crate::picker::RowDetails {
                 authors: self.row_authors(),
                 year: self.row_year(),
                 venue: self.row_venue(),
+                citation_key: self.row_citation_key(),
+                doi: self.row_doi(),
+                tags: self.row_tags(),
             },
         }
     }
@@ -662,6 +711,15 @@ impl Default for Portable {
             row_authors: None,
             row_year: None,
             row_venue: None,
+            row_item_type: None,
+            row_citation_key: None,
+            row_doi: None,
+            row_tags: None,
+            double_click_sends: None,
+            typed_actions: None,
+            picker_size: None,
+            search_icon: None,
+            pinned_formats: Vec::new(),
             preview_panel: None,
             paste: None,
             give_back_clipboard: None,

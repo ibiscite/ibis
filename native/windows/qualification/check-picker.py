@@ -289,7 +289,7 @@ def exercise_picker(driver, process, automation, reopen):
                                       if driver.owner(candidate) == process.pid and
                                       driver.title(candidate) == "Ibis Settings"), None),
                         "the Settings window")
-        for page in ("Shortcuts", "Libraries", "Appearance"):
+        for page in ("Shortcuts", "Libraries", "Picker"):
             wait(lambda: snapshot(settings, settings_page=page).get("settings"), f"the {page} control in Settings")
         if not foreground(settings):
             bring_forward(settings)

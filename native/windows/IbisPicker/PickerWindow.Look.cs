@@ -127,7 +127,7 @@ public sealed partial class PickerWindow
         ApplySizeLimits(scale, text);
         var before = AppWindow.Position;
         var old = AppWindow.Size;
-        var size = new SizeInt32(Pixels(640 * Zoom, scale), Pixels(ClientHeight(text) * Zoom, scale));
+        var size = new SizeInt32(Pixels(LayoutTokens.PickerDesktopWidth * Zoom, scale), Pixels(ClientHeight(text) * Zoom, scale));
         if (AppWindow.ClientSize.Width != size.Width || AppWindow.ClientSize.Height != size.Height)
             AppWindow.ResizeClient(size);
         var now = AppWindow.Size;

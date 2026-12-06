@@ -50,7 +50,7 @@ public sealed partial class PickerWindow
 
     private void ShowPreview(PickerState? state)
     {
-        if (state is null || state.Preview is not { Text.Length: > 0 } rendered)
+        if (state is null || state.Screen.Preview is not { Text.Length: > 0 } rendered)
         {
             CitationPreviewButton.Visibility = Visibility.Collapsed;
             Preview.Text = "";
@@ -199,12 +199,12 @@ public sealed partial class PickerWindow
         }
 
         var current = state.Citation[index].Details.Form ?? CitationForm.Normal;
-        if (state.Preview is not { Ticket.Length: > 0 } rendered || state.Forms.Length < 2)
+        if (state.Screen.Preview is not { Ticket.Length: > 0 } rendered || state.Forms.Length < 2)
         {
             requestedForms = null;
             // An invalid form can prevent the engine from issuing a ticket for examples.
             // Its edit fix can still return this reference to the format's default form.
-            editing.ShowForms(state.Preview?.Problem is { Cause: PickerProblemKind.InvalidCitation, Fix: PickerFix.EditCitation } problem &&
+            editing.ShowForms(state.Screen.Notice?.Status is { Cause: PickerProblemKind.InvalidCitation, Fix: PickerFix.EditCitation } problem &&
                 problem.Item == editing.Item && state.Forms.Contains(CitationForm.Normal)
                 ? choices.Forms.Where(option => option.Form == current || option.Form == CitationForm.Normal).ToArray()
                 : []);

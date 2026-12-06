@@ -471,7 +471,7 @@ mod picker {
             assert_eq!(added.citation[0].row.id, card.item);
             assert_eq!(added.citation[0].details.locator.as_ref().unwrap().value, "42");
             assert_eq!(
-                added.preview.as_ref().map(|preview| &preview.text),
+                added.screen.preview.as_ref().map(|preview| &preview.text),
                 card.citation.as_ref()
             );
             let undone = picker.act(PickerIntent::Undo);
@@ -634,6 +634,7 @@ mod picker {
         pub fn search(&mut self, query: &str) -> Vec<String> {
             let state = self.act(PickerIntent::Type { query: query.into() });
             state
+                .screen
                 .sections
                 .iter()
                 .flat_map(|section| &section.rows)
@@ -643,7 +644,7 @@ mod picker {
 
         /// `picker/deliver` of the state's citation, copying: whether it was written.
         pub fn deliver(&mut self, state: &PickerState) -> bool {
-            let preview = state.preview.as_ref().expect("a citation to deliver");
+            let preview = state.screen.preview.as_ref().expect("a citation to deliver");
             self.deliveries += 1;
             let request = json!({"ticket": preview.ticket, "content_hash": preview.content_hash,
                 "intent": {"action": "copy"}, "delivery": format!("{:032x}", self.deliveries)});
@@ -720,7 +721,7 @@ fn a_stalled_or_refusing_zotero_never_delays_or_empties_the_opening() {
         picker.inner.finish_check();
         // Moving acts on the rows shown; the next search finds what the check found.
         let moved = picker.act(PickerIntent::Move { step: 1 });
-        assert!(moved.sections.iter().all(|section| section.rows.is_empty()));
+        assert!(moved.screen.sections.iter().all(|section| section.rows.is_empty()));
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
 
         // A check that finds nothing new leaves the opening's citation deliverable.
@@ -736,7 +737,7 @@ fn a_stalled_or_refusing_zotero_never_delays_or_empties_the_opening() {
                 _ => shared.server.instance.store(2, Ordering::SeqCst),
             }
             assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
-            assert!(picker.act(PickerIntent::Add).preview.is_some());
+            assert!(picker.act(PickerIntent::Add).screen.preview.is_some());
             shared.server.requests.lock().unwrap().clear();
             let (ready, reopened) = picker.open(true);
             assert!(ready);
@@ -768,7 +769,12 @@ fn a_check_never_changes_the_rows_a_turn_acts_on() {
         shared.server.gone.store(true, Ordering::SeqCst);
         let (_, reopened) = picker.open(true);
         picker.inner.finish_check();
-        let shown: Vec<_> = reopened.sections.iter().flat_map(|section| &section.rows).collect();
+        let shown: Vec<_> = reopened
+            .screen
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .collect();
         assert_eq!(shown.first().map(|row| row.title.as_str()), Some("Invented atlas"));
         // Neither a refused search nor Add takes up what the check found:
         // Add cites the highlighted row the shell showed.
@@ -839,7 +845,7 @@ fn a_restarted_zotero_is_read_again_beside_the_picker_and_taken_up_without_a_cit
     shared.connect(|picker| {
         assert!(picker.open(false).0);
         picker.search("atlas");
-        assert!(picker.act(PickerIntent::Add).preview.is_some());
+        assert!(picker.act(PickerIntent::Add).screen.preview.is_some());
         // Zotero restarted with a reference added meanwhile: only a whole read finds it.
         *shared.server.added.lock().unwrap() = Some(harbour());
         shared.server.instance.store(2, Ordering::SeqCst);

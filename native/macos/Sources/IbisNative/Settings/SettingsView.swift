@@ -13,7 +13,7 @@ struct SettingsRoot: View {
         NavigationSplitView {
             sidebar
                 .modifier(SettingsScale(size: model.saved?.preferences.textSize ?? .default))
-                .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+                .navigationSplitViewColumnWidth(min: 180, ideal: CGFloat(LayoutTokens.settingsSidebar), max: 260)
         } detail: {
             VStack(spacing: 0) {
                 SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,

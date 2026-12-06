@@ -37,53 +37,17 @@ nothing that macOS already draws.
 - **Colour and symbols:** semantic system colours and the person's accent.
   Icons are SF Symbols. The bird is the brand's: the menu bar, the app icon
   and, by default, the search field. The search field shows the colour bird by
-  default; Settings › Appearance offers the magnifying glass or none (the
+  default; Settings › Picker offers the magnifying glass or none (the
   maintainer, 2026-11-28, confirmed 2026-12-03). Layout places the icon
   against the search text, on its baseline and optical centre at every text
   size and in both directions, never by offsets tuned to one size. More
   appearance choices later, in the spirit of Alfred's themes.
-- **Menus and keys.** **Why this format?** opens the comparison from the
-  format pop-up or Actions (⌘K). Actions is a pull-down menu with every
-  command, unavailable ones dimmed. Each
-  command shows its key in its menu, and a control names its key in its help
-  tag; no control draws a key cap (the maintainer, 2026-12-03, [0066](../decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)).
-- **Layout:** the system's text styles, controls and padding set every
-  height and edge; nothing is a fixed point value. Larger Text and ⌘+ scale
-  the picker. On a short display, the
-  results viewport takes the space left after search, status and delivery.
-  After the engine accepts an arrow key move, a clipped row scrolls fully into
-  view at the nearest edge. Moving to a row already in view keeps the scroll position.
-- **Type:** the system text styles (Title 1 for search, then Headline, Body,
-  Callout and Subheadline) in the semantic colours (primary, secondary,
-  tertiary) (the maintainer, 2026-12-03, [0066](../decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)). The system draws text on the selection
-  and on materials. Actions are buttons, never underlined text.
-- **Footer:** the footer stays while a library is ready. The citation uses
-  primary text. Pending references use secondary text, and the count includes
-  added references. The delivery action is the default button, so Return is
-  implied. A click on the citation opens Details for one reference and the
-  references menu for several. The delivery button falls back to one word
-  ("Paste", "Copy") rather than clip, sits beside Actions. Copy Citation uses its recorded shortcut
-  and defaults to ⌥↩. Without a citation, the bar shows a
-  disabled Copy Citation action. A removal says "Removed Vale" with Undo for
-  four seconds.
-- **Empty states:** a search that misses keeps the previous results height and
-  offers Clear Search and Open Library. Before a library is chosen, the search
-  field says “Choose a library to search” and typing opens the chooser. When
-  the saved file is unreadable, the picker names it and offers Choose Library.
-  When the file is missing, Find File opens the file chooser for the saved
-  library. A library file dropped from Finder opens as the chooser would open it. Peek
-  follows ↑ and ↓.
-- **Review:** `scripts/native-macos.sh shots --before origin/main` makes one
-  offline [gallery](../../native/macos/README.md) with light and dark captures
-  of the picker, Settings and first run, including Settings at Larger Text,
-  with Increase Contrast, in a right-to-left layout and after a failed engine
-  read. The captures use invented data. The command checks column alignment
-  and measures text from every composited PNG against a 4.5:1 floor. In
-  General it also checks that the Open at login supporting text reaches
-  4.5:1 and stays at or below 70% of its label’s contrast, including with
-  Increase Contrast. See the
-  [departures table](../design.md#where-ibis-departs-from-macos) for any
-  system-drawn text the checker excludes.
+- The picker uses the [shared regions](picker.md#native-macos-app). At Default text size the Standard frame is 640 pt wide, with heights of 232 and 400 pt. It grows downward and keeps a 16 pt margin on the usable display. A drag on the header remembers the position for that display. Actions offers **Larger Picker**. Settings has Compact, Standard and Large presets. Text size scales the layout, and short displays leave less room for the list. Arrow navigation scrolls the highlighted row fully into view.
+- The search header holds the launcher field and Clear. The list follows, with **Chosen references** first during an empty search. The full-width preview uses the engine's styled runs above a 52 pt action row. Format and Actions lead. The native default button trails and appears when a citation can be delivered. Option+Return copies. A click on the citation opens its details or the references menu, and the preview context menu can copy its bibliography entry.
+- Format opens an upward popover with search, a live preview, favourites and one **Remember for this app** choice. **Why this format?** stays in Format and Actions. ⌘K opens the palette in the picker, ⇧⌘F opens Format, and ⌘/ opens keyboard help. The Actions button opens the native menu, which shows key equivalents. Control tooltips carry the same keys.
+- The engine names a blocked library and provides its recovery. The card owns the window body and hides search and delivery. A failed refresh with usable data appears under search. A citation problem or unexpected copy fallback appears beside the preview. **No matches** keeps its heading. A copy receipt names ⌘V, and a removal offers Undo for eight seconds.
+- Settings opens at 760 × 540 pt with a 560 × 400 pt minimum and a 200 pt sidebar. Welcome opens at 520 × 400 pt.
+- The [review gallery](picker.md#review-scenarios) uses the same ten scenarios and invented library as the shared review list. `--all` also runs the Larger Text, Increase Contrast, right-to-left and engine failure cases. The contrast checker measures the composited PNGs. See the [departures table](../design.md#where-ibis-departs-from-macos) for system-drawn text excluded by the checker.
 
 ### Native app direction
 
@@ -114,7 +78,7 @@ order; this page stays the design they follow.
   row, paste readiness on the paste row, and the current and saved sources on
   the Library row. General groups the shortcut, paste access and startup
   choices. Settings has five panes, each added once it has content: General,
-  Citations, Libraries, Appearance, and AI Apps and Command Line. Citations
+  Citations, Libraries, Picker, and AI Apps and Command Line. Citations
   lists the apps and sites Ibis has learned and Libraries lists every library
   with its status; each app or library is a row in its pane, never a sidebar
   entry ([0071](../decisions/0071-native-consolidation.md) point 2). Depth
@@ -188,11 +152,11 @@ placement and focus.
   field at the saved position falls off screen, the picker opens at the centre.
 - **Click away keeps the draft:** the search, added references and their
   details, selected row and one-time format return if the shortcut is pressed
-  less than 10 minutes after the picker hides. One line says “Where you left
-  off, 3 minutes ago” with Start Over, also in Actions; Start Over has no key. Clicking away, toggling the picker closed, or Esc when nothing
-  remains to close or clear hides it. Closing Peek or the details popover
+  less than ten minutes after the picker hides. Actions offers Start Over,
+  and a changed destination app gets a short Start Over hint. Clicking away,
+  toggling the picker closed or pressing Esc on an empty search hides it. Closing Peek or the details popover
   leaves it open. Start Over or a successful copy or paste clears the draft.
-- **Keep Open** (⌘K): a small floating picker beside the document that stays
+- **Keep Open** (planned): a small floating picker beside the document that stays
   across pastes; ↩ pastes and clears, a pin shows in the field, Esc closes it.
 - **Edit the citation at the caret:** inside `\cite{…}` or on a Word citation
   the picker opens with that citation and ↩ replaces it; inside `\cite{a,|}`

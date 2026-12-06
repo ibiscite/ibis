@@ -109,7 +109,7 @@ impl Picker {
 
     /// Return on a reply's preview, copying; a granted delivery is acknowledged.
     fn deliver(&mut self, reply: &Value) -> Value {
-        let preview = &state(reply)["preview"];
+        let preview = &state(reply)["screen"]["preview"];
         let delivered = self.call(
             "picker/deliver",
             json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"copy"},
@@ -155,7 +155,7 @@ fn seen(reply: &Value) -> String {
     }
     let state = state(reply);
     let mut parts = Vec::new();
-    let rows: Vec<String> = state["sections"]
+    let rows: Vec<String> = state["screen"]["sections"]
         .as_array()
         .into_iter()
         .flatten()
@@ -178,8 +178,8 @@ fn seen(reply: &Value) -> String {
     }
     for (label, value) in [
         ("reads as", &state["reads_as"]),
-        ("notice", &state["notice"]["text"]),
-        ("preview", &state["preview"]["text"]),
+        ("notice", &state["screen"]["notice"]["text"]),
+        ("preview", &state["screen"]["preview"]["text"]),
         ("format", &state["screen"]["format_context"]),
     ] {
         if let Some(text) = value.as_str() {
@@ -193,7 +193,7 @@ fn seen(reply: &Value) -> String {
 }
 
 fn preview(reply: &Value) -> &str {
-    state(reply)["preview"]["text"].as_str().unwrap_or_default()
+    state(reply)["screen"]["preview"]["text"].as_str().unwrap_or_default()
 }
 
 fn expect(reply: &Value, wanted: &str, describe: &str) -> Result<(), String> {
@@ -581,7 +581,7 @@ fn typing(matrix: &mut Matrix) {
         "picker",
         "Escape again, then the shortcut",
         &seen(&resumed),
-        expect(&resumed, "notice: Where you left off", "the citation resumed"),
+        expect(&resumed, "preview: [@vale2024, p. 12]", "the citation resumed"),
     );
     picker.act(json!({"intent":"dismiss"}));
     let elsewhere = picker.open(WORD, None, false);

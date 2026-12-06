@@ -755,7 +755,7 @@ fn picker_releases_a_delivery_whose_acknowledgement_stops_mid_frame() {
     };
     call(1, "picker/open", json!({"app":null,"file":library,"language":"en-US"}));
     let state = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
-    let preview = &state["preview"];
+    let preview = &state["screen"]["preview"];
     assert!(preview["ticket"].is_string(), "{state}");
     let fence = OpenOptions::new()
         .create(true)
@@ -956,7 +956,7 @@ fn editor_transcript() -> Vec<Value> {
     let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
     let refused = picker.reply("picker/why-format", json!({"revision":state["revision"]}));
     assert_eq!(refused["error"]["data"]["code"], "usage");
-    let preview = &state["preview"];
+    let preview = &state["screen"]["preview"];
     let delivery = json!({
         "ticket":preview["ticket"], "content_hash":preview["content_hash"],
         "intent":{"action":"return","shown":"paste"}, "delivery":"0123456789abcdef0123456789abcdef"
@@ -986,7 +986,7 @@ fn editor_transcript() -> Vec<Value> {
         let pending = wait.call("picker/editor-wait", json!({"after":generation}));
         picker.call("picker/open", json!({"language":"en-US", "editor":pending["request"]}));
         let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
-        let preview = &state["preview"];
+        let preview = &state["screen"]["preview"];
         let grant = picker.call("picker/deliver", json!({
             "ticket":preview["ticket"], "content_hash":preview["content_hash"],
             "intent":if action == "copy" { json!({"action":"copy"}) } else { json!({"action":"return","shown":"send-to-editor"}) },
@@ -1089,7 +1089,7 @@ fn picker_open_shows_and_grants_paste_for_a_ready_resumed_citation() {
     let state = &reopened["state"];
     assert_eq!(state["screen"]["delivery_plan"]["action"], "paste");
     assert_eq!(state["screen"]["delivery_plan"]["target_label"], "Invented Writer");
-    let preview = &state["preview"];
+    let preview = &state["screen"]["preview"];
     let grant = picker.call(
         "picker/deliver",
         json!({
@@ -1215,18 +1215,36 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&run)["result"]["reads_as"], "Search cleared.");
     palette.extend(run);
     transcripts.push(("picker-act.palette", palette));
+    engine.call(
+        "picker/change-format",
+        json!({"action":"pin","format":"chicago-author-date","pinned":true}),
+    );
     let typed = shell_turn(engine, "picker/act", json!({"intent":"type","query":"lantern"}));
-    let preview = reply(&typed)["result"]["preview"].clone();
+    let preview = reply(&typed)["result"]["screen"]["preview"].clone();
     assert!(preview["ticket"].is_string(), "{typed:?}");
     let revision = reply(&typed)["result"]["revision"].clone();
     transcripts.push(("picker-act", typed));
+    let menu = shell_turn(
+        engine,
+        "picker/format-menu",
+        json!({"query":"chicago","revision":revision}),
+    );
+    assert!(
+        reply(&menu)["result"]["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|group| group["formats"].as_array().unwrap())
+            .any(|format| format["id"] == "chicago-author-date" && format["pinned"] == true)
+    );
+    transcripts.push(("picker-format-menu", menu));
     let alternate = shell_turn(
         engine,
         "picker/format-preview",
         json!({"id":"bibtex","revision":revision}),
     );
     assert!(
-        reply(&alternate)["result"]["text"]
+        reply(&alternate)["result"]["citation"]["text"]
             .as_str()
             .unwrap()
             .contains("@book{lantern,")
@@ -1258,7 +1276,7 @@ fn shell_replies_are_captured_for_the_shells() {
     let options = explanation["options"].as_array().unwrap();
     assert!(explanation["reason"].as_str().unwrap().contains("for this citation"));
     assert_eq!(options.len(), 2);
-    assert_eq!(options[0]["text"], state["preview"]["text"]);
+    assert_eq!(options[0]["text"], state["screen"]["preview"]["text"]);
     assert_eq!(options[0]["make_default"]["action"], "remember");
     assert_eq!(options[1]["text"], "[@lantern]");
     assert_eq!(options[1]["use_once"], json!({"id":null}));
@@ -1273,7 +1291,7 @@ fn shell_replies_are_captured_for_the_shells() {
     })
     .unwrap();
     let rendered = &reply(&peek)["result"];
-    assert_eq!(rendered["citation"]["text"], state["preview"]["text"]);
+    assert_eq!(rendered["citation"]["text"], state["screen"]["preview"]["text"]);
     assert!(rendered["entry"]["text"].as_str().unwrap().contains("Invented Lantern"));
     transcripts.push(("picker-peek", peek));
     let format = shell_turn(engine, "picker/format", json!({}));
@@ -1291,7 +1309,7 @@ fn shell_replies_are_captured_for_the_shells() {
         shell_turn(engine, "picker/act", json!({"intent":"add"})),
     ));
     let typed = shell_turn(engine, "picker/act", json!({"intent":"type","query":"bridge"}));
-    let preview = reply(&typed)["result"]["preview"].clone();
+    let preview = reply(&typed)["result"]["screen"]["preview"].clone();
     transcripts.push(("picker-act.type-more", typed));
 
     // The held turn: the grant, the shell's acknowledgement once its write is
@@ -1305,7 +1323,7 @@ fn shell_replies_are_captured_for_the_shells() {
         "picker/act",
         json!({"intent":"type","query":"lantern"}),
     ));
-    let preview = held[4]["engine"]["result"]["preview"].clone();
+    let preview = held[4]["engine"]["result"]["screen"]["preview"].clone();
     transcripts.push(("picker-deliver", held));
     transcripts.push(("picker-delivery-receipt", shell_turn(engine, "picker/delivery-receipt", json!({
         "effect":{"outcome":"paste-sent"},"attempted_paste":true,"target_label":"Invented Writer","language":"en-US"
@@ -1372,7 +1390,7 @@ fn shell_replies_are_captured_for_the_shells() {
         assert_eq!(reply(&opened)["result"]["libraries"][0]["condition"], "ready");
         let mouse = json!({"intent":"input-used","mouse":true,"action":"actions"});
         let turn = shell_turn(&mut tips, "picker/act", mouse.clone());
-        let notice = reply(&turn)["result"]["notice"].clone();
+        let notice = reply(&turn)["result"]["screen"]["notice"].clone();
         if matches!(opening, 4 | 5) {
             assert_eq!(notice["kind"], "tip");
             assert!(notice["text"].as_str().unwrap().contains("F7"));
@@ -1386,13 +1404,13 @@ fn shell_replies_are_captured_for_the_shells() {
                 turn,
             ));
             let feedback = shell_turn(&mut tips, "picker/act", shown);
-            assert_eq!(reply(&feedback)["result"]["notice"]["kind"], "tip");
+            assert_eq!(reply(&feedback)["result"]["screen"]["notice"]["kind"], "tip");
             let saved: Value = serde_json::from_slice(&std::fs::read(&settings_path).unwrap()).unwrap();
             if opening == 4 {
                 assert_eq!(saved["picker_notices"]["tips_shown"]["actions-tip"], 1);
                 transcripts.push(("picker-act.notice-shown", feedback));
                 let field = shell_turn(&mut tips, "picker/act", json!({"intent":"input-used","mouse":true}));
-                assert_eq!(reply(&field)["result"]["notice"]["prompt"], "actions-tip");
+                assert_eq!(reply(&field)["result"]["screen"]["notice"]["prompt"], "actions-tip");
             } else {
                 assert_eq!(saved["picker_notices"]["retired"], json!(["actions-tip"]));
             }
@@ -1409,7 +1427,7 @@ fn shell_replies_are_captured_for_the_shells() {
         "picker/act",
         json!({"intent":"input-used","mouse":true,"action":"page"}),
     );
-    assert_ne!(reply(&page)["result"]["notice"]["kind"], "tip");
+    assert_ne!(reply(&page)["result"]["screen"]["notice"]["kind"], "tip");
     tips.close();
 
     transcripts.push(("picker-editor-wait", editor_transcript()));
@@ -1551,7 +1569,7 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
     assert!(chosen.get("result").is_some(), "{chosen}");
     engine.reply("picker/open", json!({"app":"com.example.writer","language":"en-US"}));
     let typed = engine.reply("picker/act", json!({"intent":"type","query":"lantern"}));
-    let hash = typed["result"]["preview"]["content_hash"].clone();
+    let hash = typed["result"]["screen"]["preview"]["content_hash"].clone();
     assert!(hash.is_string(), "{typed}");
     let unknown = json!({"ticket":"unknown","content_hash":hash,"item":0});
     let refused = engine.reply("picker/forms", unknown);
@@ -1652,8 +1670,8 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         assert_eq!(report["engine"], if warm { "daemon" } else { "private" });
         engine.call("picker/open", open.clone());
         report_paste_ready(&mut engine);
-        let lantern = engine.call("picker/act", search("lantern"))["preview"].clone();
-        let bridge = engine.call("picker/act", search("bridge"))["preview"].clone();
+        let lantern = engine.call("picker/act", search("lantern"))["screen"]["preview"].clone();
+        let bridge = engine.call("picker/act", search("bridge"))["screen"]["preview"].clone();
         // A preview the search has moved past is refused before any grant.
         let stale = refusal(&engine.reply("picker/deliver", deliver(&lantern, '1')));
         // The shell's write fails: nothing is recorded and the ticket is spent.
@@ -1662,13 +1680,13 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         write_frame(&mut engine.input, &json!(false)).unwrap();
         let spent = refusal(&engine.reply("picker/deliver", deliver(&bridge, '3')));
         let after_refusal = recorded(&profile);
-        let renewed = engine.call("picker/act", search("bridge"))["preview"].clone();
+        let renewed = engine.call("picker/act", search("bridge"))["screen"]["preview"].clone();
         assert_ne!(renewed["ticket"], bridge["ticket"]);
         let copied = engine.call("picker/deliver", deliver(&renewed, '4'));
         assert_eq!(copied["text"], renewed["text"]);
         write_frame(&mut engine.input, &json!(true)).unwrap();
         let after_copy = engine.call("picker/act", search("lantern"));
-        assert!(after_copy["preview"]["ticket"].is_string(), "{after_copy}");
+        assert!(after_copy["screen"]["preview"]["ticket"].is_string(), "{after_copy}");
         let after_copy = recorded(&profile);
         engine.close();
 
@@ -1676,7 +1694,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         let mut engine = PrivateEngine::start_with_mode(&home, mode);
         engine.call("picker/open", open.clone());
         report_paste_ready(&mut engine);
-        let preview = engine.call("picker/act", search("lantern"))["preview"].clone();
+        let preview = engine.call("picker/act", search("lantern"))["screen"]["preview"].clone();
         let unanswered = engine.call("picker/deliver", deliver(&preview, '5'));
         assert_eq!(unanswered["text"], preview["text"]);
         let PrivateEngine { mut child, .. } = engine;
@@ -1689,7 +1707,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         let mut engine = PrivateEngine::start_with_mode(&home, mode);
         engine.call("picker/open", open);
         report_paste_ready(&mut engine);
-        let preview = engine.call("picker/act", search("harbor"))["preview"].clone();
+        let preview = engine.call("picker/act", search("harbor"))["screen"]["preview"].clone();
         if warm && system == System::Windows {
             // Someone else holds the delivery fence: the relay refuses the turn
             // itself rather than lend the engine their fence for it.
@@ -1836,7 +1854,7 @@ fn a_warm_picker_delivery_finishes_before_a_drain() {
         "picker/open",
         json!({"app":"org.example.InventedEditor","file":library,"language":"en-US"}),
     );
-    let preview = engine.call("picker/act", json!({"intent":"type","query":"lantern"}))["preview"].clone();
+    let preview = engine.call("picker/act", json!({"intent":"type","query":"lantern"}))["screen"]["preview"].clone();
     let grant = engine.call(
         "picker/deliver",
         json!({
@@ -1917,13 +1935,13 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
             engine.call("settings/change", json!({"operation":"choose-file","file":file}));
             engine.call("picker/open", open());
             let state = engine.call("picker/act", search());
-            let preview = &state["preview"];
+            let preview = &state["screen"]["preview"];
             assert_eq!(preview["text"], "(Vale, 2026)");
             let grant = engine.call("picker/deliver", deliver(preview));
             assert_eq!(grant["text"], "(Vale, 2026)");
             write_frame(&mut engine.input, &json!(true)).unwrap();
             engine.call("picker/act", search());
-            engine.call("picker/act", json!({"intent":"add"}))["preview"].clone()
+            engine.call("picker/act", json!({"intent":"add"}))["screen"]["preview"].clone()
         } else {
             Value::Null
         };
@@ -1958,7 +1976,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         let selected = &typed["state"]["citation"][0]["row"];
         assert_eq!(selected["title"], "Lantern gardens and the rhythm of imaginary cities");
         assert_eq!(selected["id"], typed["state"]["highlight"]);
-        assert!(typed["state"]["preview"].is_null());
+        assert!(typed["state"]["screen"]["preview"].is_null());
         let preview = &typed["preview"];
         assert_eq!(preview["text"], "(Vale, 2024) [Sample]");
         assert_eq!(preview.as_object().unwrap().len(), 2);
@@ -2009,7 +2027,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         );
         if saved_library {
             let ordinary = reopened.call("picker/act", search());
-            let preview = &ordinary["preview"];
+            let preview = &ordinary["screen"]["preview"];
             let grant = reopened.call("picker/deliver", deliver(preview));
             assert_eq!(grant["text"], "(Vale, 2026)");
             assert_eq!(grant["plan"]["action"], "copy");
@@ -2049,11 +2067,11 @@ fn settings_changes_reach_the_open_picker_and_practice() {
     engine.call("picker/open", json!({"language":"en-US"}));
     let search = json!({"intent":"type","query":"lantern"});
     let found = engine.call("picker/act", search.clone());
-    let byline = |state: &Value| state["sections"][0]["rows"][0]["bylines"].clone();
+    let byline = |state: &Value| state["screen"]["sections"][0]["rows"][0]["bylines"].clone();
     assert_ne!(byline(&found), json!([]));
     engine.call("settings/change", set("row_authors", json!(false)));
     // The preview already shown still delivers.
-    let shown = &found["preview"];
+    let shown = &found["screen"]["preview"];
     let grant = engine.call(
         "picker/deliver",
         json!({
@@ -2193,7 +2211,7 @@ fn picker_capture_and_delivery_use_the_native_destination() {
         assert_eq!(opening["format_scope"]["from"], "app");
         report_paste_ready(&mut engine);
         let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
-        let preview = &state["preview"];
+        let preview = &state["screen"]["preview"];
         let grant = engine.call(
             "picker/deliver",
             json!({
@@ -2243,13 +2261,13 @@ fn a_private_picker_refuses_a_citation_from_an_edited_file() {
 
         engine.call("picker/open", open(false));
         let clean = engine.call("picker/act", search());
-        let result = engine.call("picker/deliver", delivery(&clean["preview"]));
+        let result = engine.call("picker/deliver", delivery(&clean["screen"]["preview"]));
         assert_eq!(result["text"], "(Vale, 2026)");
         write_frame(&mut engine.input, &json!(true)).unwrap();
 
         engine.call("picker/open", open(false));
         let old = engine.call("picker/act", search());
-        assert_eq!(old["preview"]["text"], "(Vale, 2026)");
+        assert_eq!(old["screen"]["preview"]["text"], "(Vale, 2026)");
         if atomic {
             let replacement = library.with_extension("new");
             std::fs::write(&replacement, after).unwrap();
@@ -2257,34 +2275,46 @@ fn a_private_picker_refuses_a_citation_from_an_edited_file() {
         } else {
             std::fs::write(&library, after).unwrap();
         }
-        let denied = engine.reply("picker/deliver", delivery(&old["preview"]));
+        let denied = engine.reply("picker/deliver", delivery(&old["screen"]["preview"]));
         assert!(
             denied["error"].is_object(),
             "{filename} granted a stale citation: {denied}"
         );
 
         let reloaded = engine.call("picker/open", open(true));
-        assert_eq!(reloaded["state"]["notice"]["kind"], "remark");
+        assert_eq!(reloaded["state"]["screen"]["notice"]["kind"], "remark");
         assert!(
-            reloaded["state"]["notice"]["text"]
+            reloaded["state"]["screen"]["notice"]["text"]
                 .as_str()
                 .unwrap()
                 .contains(&format!("Reloaded {filename}"))
         );
         let fresh = engine.call("picker/act", search());
-        assert_eq!(fresh["preview"]["text"], "(Vale, 2027)");
-        let denied = engine.reply("picker/deliver", delivery(&old["preview"]));
+        assert_eq!(fresh["screen"]["preview"]["text"], "(Vale, 2027)");
+        let denied = engine.reply("picker/deliver", delivery(&old["screen"]["preview"]));
         assert!(
             denied["error"].is_object(),
             "{filename} reauthorized the old ticket: {denied}"
         );
-        let result = engine.call("picker/deliver", delivery(&fresh["preview"]));
+        let result = engine.call("picker/deliver", delivery(&fresh["screen"]["preview"]));
         assert_eq!(result["text"], "(Vale, 2027)");
         write_frame(&mut engine.input, &json!(true)).unwrap();
+        if filename.ends_with(".csljson") {
+            std::fs::write(&library, "invalid CSL JSON").unwrap();
+            let degraded = engine.call("picker/open", open(true));
+            assert_eq!(degraded["libraries"][0]["condition"], "ready");
+            let no_matches = engine.call("picker/act", json!({"intent":"type","query":"zzqxv"}));
+            assert_eq!(no_matches["screen"]["empty"]["kind"], "no-matches");
+            assert_eq!(no_matches["screen"]["notice"]["placement"], "banner");
+            assert_eq!(
+                no_matches["screen"]["notice"]["status"]["cause"],
+                "library-refresh-failed"
+            );
+        }
         std::fs::remove_file(&library).unwrap();
         let missing = engine.call("picker/open", open(true));
         assert_eq!(missing["libraries"][0]["condition"], "missing");
-        assert_ne!(missing["state"]["notice"]["kind"], "remark");
+        assert_ne!(missing["state"]["screen"]["notice"]["kind"], "remark");
         engine.close();
     }
 }
@@ -2300,7 +2330,7 @@ fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str, be
     );
     report_paste_ready(&mut engine);
     let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let preview = state["preview"].clone();
+    let preview = state["screen"]["preview"].clone();
     assert!(preview["ticket"].is_string(), "{state}");
     before_return();
     let grant = engine.call(
@@ -2358,7 +2388,7 @@ fn a_citation_being_built_survives_its_engine() {
     assert_eq!(replayed["state"]["resumed"], Value::Null);
     let reopened = second.call("picker/open", open(true));
     assert_eq!(added(&reopened["state"]), 1, "{reopened}");
-    let preview = reopened["state"]["preview"].clone();
+    let preview = reopened["state"]["screen"]["preview"].clone();
     let grant = second.call(
         "picker/deliver",
         json!({
@@ -2423,13 +2453,31 @@ fn picker_parity_over_the_daemon() {
     ] {
         let alternate = picker.call("picker/format-preview", json!({"id":id,"revision":state["revision"]}));
         assert!(
-            alternate["text"].as_str().is_some_and(|text| text.contains(expected)),
+            alternate["citation"]["text"]
+                .as_str()
+                .is_some_and(|text| text.contains(expected)),
             "{alternate}"
         );
     }
+    let apa = picker.call("picker/act", json!({"intent":"use-format","id":"apa"}));
+    let preview = &apa["screen"]["preview"];
+    let bibliography = picker.call(
+        "picker/deliver",
+        json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],
+        "intent":{"action":"copy-bibliography"},"delivery":"abcdef0123456789abcdef0123456789"}),
+    );
+    assert_eq!(bibliography["text"], preview["entry"]["text"]);
+    assert!(
+        bibliography["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("Invented Lantern"))
+    );
+    assert_eq!(bibliography["plan"]["action"], "copy");
+    write_frame(&mut picker.input, &json!(true)).unwrap();
+    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
     let state = picker.call("picker/act", json!({"intent":"use-format","id":"doi-links"}));
     assert_eq!(state["screen"]["delivery_plan"]["title"], "Copy References");
-    let preview = &state["preview"];
+    let preview = &state["screen"]["preview"];
     let grant = picker.call(
         "picker/deliver",
         json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],
@@ -2563,7 +2611,7 @@ fn app_delivery_settings_change_the_plan_and_forget_the_rule() {
         )
     };
     let deliver = |engine: &mut PrivateEngine, state: &Value| {
-        let preview = &state["preview"];
+        let preview = &state["screen"]["preview"];
         let shown = &state["screen"]["delivery_plan"];
         let grant = engine.call(
             "picker/deliver",
@@ -2626,7 +2674,7 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
     engine.call("picker/open", json!({"app":app.id,"file":library,"language":"en-US"}));
     report_paste_ready(&mut engine);
     let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let preview = &state["preview"];
+    let preview = &state["screen"]["preview"];
     let grant = engine.call(
         "picker/deliver",
         json!({

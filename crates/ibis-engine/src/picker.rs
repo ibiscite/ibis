@@ -17,6 +17,7 @@ mod delivery;
 mod draft;
 pub mod editors;
 mod format_scope;
+pub mod layout;
 mod practice;
 mod screen_text;
 mod session;
@@ -242,6 +243,10 @@ fn open_result(
         appearance: settings.portable.appearance(),
         density: settings.portable.density(),
         text_size: settings.portable.text_size(),
+        picker_size: settings.portable.picker_size(),
+        row_item_type: settings.portable.row_item_type(),
+        search_icon: settings.portable.search_icon(),
+        double_click_sends: settings.portable.double_click_sends(),
         preview_panel: settings.portable.preview_panel(),
     }
 }
@@ -319,12 +324,24 @@ pub struct PickerOpening {
 
 /// What settings choose for the picker, read at each opening and after each
 /// settings change.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PickerChoices {
     /// Each command's keys; a command missing here has its default keys.
     pub keys: std::collections::BTreeMap<PickerActionId, Vec<String>>,
     pub text_size: settings_contract::TextSize,
     pub details: RowDetails,
+    pub typed_actions: bool,
+}
+
+impl Default for PickerChoices {
+    fn default() -> Self {
+        Self {
+            keys: Default::default(),
+            text_size: Default::default(),
+            details: Default::default(),
+            typed_actions: true,
+        }
+    }
 }
 
 /// Which details a result row shows beside its title. Rows keep every
@@ -334,6 +351,9 @@ pub struct RowDetails {
     pub authors: bool,
     pub year: bool,
     pub venue: bool,
+    pub citation_key: bool,
+    pub doi: bool,
+    pub tags: bool,
 }
 
 impl Default for RowDetails {
@@ -342,6 +362,9 @@ impl Default for RowDetails {
             authors: settings::DEFAULTS.row_authors,
             year: settings::DEFAULTS.row_year,
             venue: settings::DEFAULTS.row_venue,
+            citation_key: false,
+            doi: false,
+            tags: false,
         }
     }
 }
@@ -551,7 +574,7 @@ fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option
     } else {
         &[]
     };
-    let (full_byline, bylines) = bylines(authors, date_text.as_deref(), venue, site, language);
+    let (full_byline, mut bylines) = bylines(authors, date_text.as_deref(), venue, site, language);
     let kind_label = if item_type == "article-journal" {
         word(language, "picker-native-journal-article", &[])
     } else {
@@ -578,6 +601,24 @@ fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option
                     .to_owned(),
             )
         });
+    let extras = [
+        citation_key.clone().filter(|_| details.citation_key),
+        csl_text(csl, "DOI").filter(|_| details.doi),
+        csl_text(csl, "keyword").filter(|_| details.tags),
+    ];
+    let extras = extras.into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    if !extras.is_empty() {
+        if bylines.is_empty() {
+            bylines.push(extras);
+        } else {
+            for byline in &mut bylines {
+                if !byline.is_empty() {
+                    byline.push_str(" · ");
+                }
+                byline.push_str(&extras);
+            }
+        }
+    }
     let title = summary
         .title
         .filter(|title| !title.trim().is_empty())
@@ -612,12 +653,11 @@ fn search_row(hit: &crate::service::SearchHit, language: Language, details: RowD
     } else if hit.typo {
         row.match_reasons.push(word(language, "picker-spelling-match", &[]));
     }
-    let visible = hit
-        .matched
-        .iter()
-        .any(|field| matches!(field, Citekey | Title | Author | Year));
+    let visible = hit.matched.iter().any(|field| matches!(field, Title | Author));
     if !visible {
         let field = match hit.matched.first() {
+            Some(Citekey) => Some("citekey"),
+            Some(Year) => Some("year"),
             Some(Doi) => Some("doi"),
             Some(Keyword) => Some("keyword"),
             Some(Container) => Some("container"),
@@ -671,6 +711,7 @@ pub(crate) fn search(
     recent: &[ItemRef],
     language: Language,
     details: RowDetails,
+    sort: PickerSort,
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
     if typed.len() > 64 * 1024 {
@@ -697,8 +738,8 @@ pub(crate) fn search(
             .map(|term| (word(language, &catalogue::id("locator", term), &[]), term))
             .collect()
     };
-    let search_one = |query: &str| {
-        engine.search_with_total(
+    let search_one = |query: &str, sort| {
+        engine.search_with_sort(
             &crate::request::SearchRequest {
                 query: query.to_owned(),
                 limit: 50,
@@ -709,6 +750,7 @@ pub(crate) fn search(
             },
             &labels,
             cancel,
+            sort,
         )
     };
     let segment = |complete, result: &crate::service::SearchResult| {
@@ -767,7 +809,7 @@ pub(crate) fn search(
         status
     };
     for typed in pieces.into_iter().map(str::trim).filter(|part| !part.is_empty()) {
-        let (found, _) = search_one(typed)?;
+        let (found, _) = search_one(typed, PickerSort::Relevance)?;
         let finished = segment(true, &found);
         if finished.unresolved && status.is_empty() {
             status.push(blocking(&unmatched(typed, &found), &found));
@@ -796,7 +838,7 @@ pub(crate) fn search(
         .collect();
         (sections, None, health::SourceHealth::of(&libraries))
     } else {
-        let (result, total) = search_one(query)?;
+        let (result, total) = search_one(query, sort)?;
         hint = result.hint.clone().or_else(|| {
             let issue = result.ignored.first()?;
             Some(format!(
@@ -805,7 +847,13 @@ pub(crate) fn search(
                 issue.token.chars().take(80).collect::<String>()
             ))
         });
-        let current = segment(false, &result);
+        // Sorting changes the list order, not the evidence used to decide
+        // whether Return can cite a result the person has yet to choose.
+        let current = if sort == PickerSort::Relevance || result.list.is_some() {
+            segment(false, &result)
+        } else {
+            segment(false, &search_one(query, PickerSort::Relevance)?.0)
+        };
         if current.unresolved && status.is_empty() {
             status.push(blocking(&unmatched(query, &result), &result));
         }
@@ -865,15 +913,26 @@ fn citation_draft<'a>(
     }
 }
 
+struct RenderedPreview {
+    shown: PickerPreviewResult,
+    bibliography: Option<Bibliography>,
+}
+
+struct Bibliography {
+    content: PickerPeekText,
+    html: Option<String>,
+    rtf: Option<String>,
+}
+
 /// Render the citation the person would deliver, as one ticket.
-pub(crate) fn preview(
+fn preview(
     engine: &Engine,
     entries: &[PickerEntry],
     format: &str,
     keep_order: bool,
     editor_form: Option<CitationForm>,
     language: Language,
-) -> PickerPreviewResult {
+) -> Result<RenderedPreview, PickerStatus> {
     let mut draft = citation_draft(
         entries.iter().map(|entry| (&entry.row, &entry.details)),
         format,
@@ -908,12 +967,25 @@ pub(crate) fn preview(
             item,
         }
     };
-    match result {
-        Ok(result) => PickerPreviewResult {
+    let result = result.map_err(|error| status(error.problem()))?;
+    if let Some(failure) = result.failure {
+        return Err(status(failure));
+    }
+    let bibliography = bibliography(
+        engine,
+        entries.iter().map(|entry| &entry.row),
+        format,
+        keep_order,
+        language,
+    )
+    .filter(|entry| entry.content.text != result.text);
+    Ok(RenderedPreview {
+        shown: PickerPreviewResult {
             ticket: result.ticket,
             content_hash: result.content_hash,
             text: result.text,
             display: result.display,
+            entry: bibliography.as_ref().map(|entry| entry.content.clone()),
             warnings: result
                 .warnings
                 .into_iter()
@@ -922,17 +994,39 @@ pub(crate) fn preview(
                     text: catalogue::message_in(language, &warning.message, Audience::App),
                 })
                 .collect(),
-            problem: result.failure.map(status),
         },
-        Err(error) => PickerPreviewResult {
-            ticket: String::new(),
-            content_hash: String::new(),
-            text: String::new(),
-            display: DisplayTree::default(),
-            warnings: Vec::new(),
-            problem: Some(status(error.problem())),
-        },
+        bibliography,
+    })
+}
+
+/// Render reference entries without replacing the session's delivery ticket.
+fn bibliography<'a>(
+    engine: &Engine,
+    rows: impl IntoIterator<Item = &'a PickerRow>,
+    format: &str,
+    keep_order: bool,
+    language: Language,
+) -> Option<Bibliography> {
+    let output = outputs::find(format)?;
+    if !matches!(output.output, OutputSpec::Csl { .. }) || output.entries {
+        return None;
     }
+    let defaults = PickerDetails::default();
+    let mut draft = citation_draft(rows.into_iter().map(|row| (row, &defaults)), format, keep_order);
+    draft.form = CitationForm::BibliographyOnly;
+    let count = draft.items.len();
+    let request = crate::citations::draft_request(draft).ok()?;
+    let result = engine.cite(&request, &Cancellation::default()).ok()?;
+    result.copy_content(count)?;
+    Some(Bibliography {
+        content: PickerPeekText {
+            label: word(language, "picker-peek-entry", &[]),
+            text: result.text,
+            display: result.display,
+        },
+        html: result.html,
+        rtf: result.rtf,
+    })
 }
 
 pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation) -> Result<FormDetails, SessionError> {

@@ -30,7 +30,7 @@ final class NoticeHUD {
         hide?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.fade() }
         hide = work
-        let seconds = NSWorkspace.shared.isVoiceOverEnabled ? 4.0 : 1.8
+        let seconds = NSWorkspace.shared.isVoiceOverEnabled ? 4.0 : 3.0
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 

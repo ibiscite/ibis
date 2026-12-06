@@ -53,11 +53,12 @@ final class PickerPlacementTests: XCTestCase {
 
     func testSavedSearchFieldRestoresWithAListAndReturnsWhenItShrinks() {
         var placement = PickerPlacement()
-        let field = CGRect(x: 180, y: 200, width: size.width, height: header)
+        let field = CGRect(x: 180, y: 200, width: size.width, height: CGFloat(LayoutTokens.pickerEmptyHeight))
         XCTAssertEqual(placement.remember(field, on: primary, size: field.size), field)
 
         let list = placement.open(on: primary, size: size, header: header)
-        XCTAssertEqual(list, CGRect(origin: CGPoint(x: field.minX, y: primary.visible.minY), size: size))
+        XCTAssertEqual(list.maxY, field.maxY)
+        XCTAssertEqual(list.size, size)
         XCTAssertEqual(placement.fit(list, size: field.size), field)
     }
 

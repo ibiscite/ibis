@@ -8,7 +8,7 @@ using Windows.Foundation;
 
 namespace IbisPicker;
 
-public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null, string? note = null) : INotifyPropertyChanged
+public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null, string? note = null, bool showKind = false) : INotifyPropertyChanged
 {
     public PickerRow Row { get; } = row;
 
@@ -26,6 +26,13 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     public Visibility BylineVisibility => Bylines.Any(byline => !string.IsNullOrWhiteSpace(byline)) || Reasons.Length > 0
         ? Visibility.Visible : Visibility.Collapsed;
     internal string? Note { get; } = note;
+    public Visibility KindVisibility => showKind ? Visibility.Visible : Visibility.Collapsed;
+    public string KindGlyph => Row.Kind switch
+    {
+        PickerRowKind.Book or PickerRowKind.Chapter => "\uE736",
+        PickerRowKind.Web => "\uE774",
+        _ => "\uE8A5",
+    };
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -145,8 +152,8 @@ public sealed partial class RowByline : Panel
 }
 
 public sealed class PickerResultGroup(PickerSection section, PickerAction[]? commands = null,
-    IReadOnlyDictionary<ItemRef, string>? notes = null)
-    : List<PickerResult>(section.Rows.Select(row => new PickerResult(row, commands, notes?.GetValueOrDefault(row.Id))))
+    IReadOnlyDictionary<ItemRef, string>? notes = null, bool showKind = false)
+    : List<PickerResult>(section.Rows.Select(row => new PickerResult(row, commands, notes?.GetValueOrDefault(row.Id), showKind)))
 {
     private PickerSectionKind Kind { get; } = section.Kind;
 
@@ -155,6 +162,7 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
         ? actions.TrimEnd('…', '.')
         : SettingsDeclaration.Text(Kind switch
     {
+        PickerSectionKind.Chosen => "chosenReferences",
         PickerSectionKind.Best => "best",
         PickerSectionKind.Closest => "closest",
         PickerSectionKind.CitedHere => "citedHere",
@@ -172,7 +180,7 @@ public sealed partial class PickerWindow
 {
     private readonly CollectionViewSource resultsView = new() { IsSourceGrouped = true };
     private PickerResultGroup[] resultGroups = [];
-    private bool showingCommands;
+    private bool showingCommands, showingKinds;
     // The Zotero highlight card shows until the person types, as on the Mac.
     private bool highlightCardHidden;
     private PickerPresentation? lastPresentation;
@@ -184,12 +192,14 @@ public sealed partial class PickerWindow
         var commands = state.Palette is null ? null : state.Screen.Actions;
         var notes = state.Citation.Where(entry => entry.Note is not null)
             .GroupBy(entry => entry.Row.Id).ToDictionary(group => group.Key, group => group.First().Note!);
-        bool changed = resultGroups.Length != state.Sections.Length || showingCommands != (commands is not null) ||
-            resultGroups.Where((group, index) => !group.Matches(state.Sections[index], notes)).Any();
+        bool showKinds = commands is null && (savedSettings?.Preferences.RowItemType ?? catalog?.RowItemType ?? false);
+        bool changed = showingKinds != showKinds || resultGroups.Length != state.Screen.Sections.Length || showingCommands != (commands is not null) ||
+            resultGroups.Where((group, index) => !group.Matches(state.Screen.Sections[index], notes)).Any();
         if (changed)
         {
             showingCommands = commands is not null;
-            resultGroups = state.Sections.Select(section => new PickerResultGroup(section, commands, notes)).ToArray();
+            showingKinds = showKinds;
+            resultGroups = state.Screen.Sections.Select(section => new PickerResultGroup(section, commands, notes, showKinds)).ToArray();
             resultsView.Source = resultGroups;
             Results.ItemsSource = resultsView.View;
         }

@@ -86,7 +86,11 @@ final class PickerScreenTests: XCTestCase {
         try await eventually { store.settled && store.highlight != nil && store.added.count == 1 }
         store.add()
         try await eventually { store.settled && store.added.count == 2 }
-        XCTAssertTrue(holding().isSuperset(of: [.citation, .references, .delivery]))
+        XCTAssertEqual(store.sections.first?.kind, .chosen)
+        XCTAssertTrue(holding().isSuperset(of: [.citation, .delivery]))
+        store.type("zzznevermatched")
+        try await eventually { store.settled && store.screen?.empty?.kind == .noMatches }
+        XCTAssertTrue(holding().contains(.references))
 
         store.offerNotices([.openAtLogin], completedDeliveries: 3)
         store.type("")
@@ -113,9 +117,10 @@ final class PickerScreenTests: XCTestCase {
         XCTAssertNotNil(empty.detail)
         XCTAssertTrue(empty.title.contains("Unreadable.csljson"))
         XCTAssertEqual(empty.primary?.id, .chooseLibrary)
-        XCTAssertEqual(empty.secondary?.id, .locateLibrary)
-        XCTAssertEqual(empty.secondary?.enabled, true)
+        XCTAssertNil(empty.secondary)
+        XCTAssertFalse(store.showsFooter)
+        XCTAssertNil(store.engineNotice)
         XCTAssertNil(store.screen?.searchPrompt)
-        XCTAssertTrue(empty.returnRunsPrimary)
+        XCTAssertEqual(store.screen?.enterAction, .recovery)
     }
 }

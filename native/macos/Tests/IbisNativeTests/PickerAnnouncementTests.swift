@@ -175,10 +175,14 @@ final class PickerAnnouncementTests: XCTestCase {
                        query: String = "", count: String? = nil, canUndo: Bool = false, revision: UInt64 = 1) -> PickerState {
         PickerState(canKeepOrder: false, canRedo: false, canUndo: canUndo, citation: entries, citationDecided: true, countLabel: count, format: nil,
                     formatChoices: nil, formatHeld: false, formatScope: nil, forms: [], highlight: highlight?.id, keepOrder: false,
-                    notice: notice, palette: nil, paletteEffect: nil, preview: nil, query: query, readsAs: nil, resumed: nil, revision: revision, screen: PickerScreen(actions: [], copyShortTitle: "",
-                    deliveryPlan: DeliveryPlan(action: .copy, reason: nil, recovery: nil, shortTitle: "", targetLabel: nil, title: ""),
-                    empty: nil, formatAccessibilityLabel: "", formatContext: nil, formatName: "", formatOwner: nil,
-                    rememberedFormatOwner: nil, searchPrompt: ""), sections: [PickerSection(kind: .best, rows: [lantern, bridge])], status: [],
+                    palette: nil, paletteEffect: nil, query: query, readsAs: nil, resumed: nil, revision: revision,
+                    screen: PickerScreen(actions: [], chosenLabel: nil, copyShortTitle: "",
+                        deliveryPlan: DeliveryPlan(action: .copy, reason: nil, recovery: nil, shortTitle: "", targetLabel: nil, title: ""),
+                        empty: nil, emptySearchHint: nil, enterAction: nil, expanded: true, filters: [],
+                        formatAccessibilityLabel: "", formatContext: nil, formatName: "", formatOwner: nil,
+                        keys: [], notice: notice, preview: nil, rememberedFormatOwner: nil, searchPrompt: "",
+                        sections: [PickerSection(kind: .best, rows: [lantern, bridge])],
+                        showActionRow: true, sort: .relevance, sortOptions: []), status: [],
                     zoteroHighlight: nil, zoteroHighlightPending: false)
     }
 
@@ -187,7 +191,7 @@ final class PickerAnnouncementTests: XCTestCase {
     }
 
     private func notice(_ text: String, kind: PickerNoticeKind = .copy, opening: UInt64 = 1) -> PickerNotice {
-        PickerNotice(action: nil, actionLabel: nil, command: nil, dismissible: false, kind: kind, opening: opening, prompt: nil, status: nil, text: text)
+        PickerNotice(action: nil, actionLabel: nil, command: nil, dismissible: false, kind: kind, opening: opening, placement: .preview, prompt: nil, status: nil, text: text)
     }
 
     private static func row(_ title: String) -> PickerRow {

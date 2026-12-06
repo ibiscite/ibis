@@ -16,7 +16,7 @@ case "$mode" in
       '       scripts/native-macos.sh package-app TARGET NOTICES SPARKLE_ARCHIVE VERSION  build only the Nightly app' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
-      '       scripts/native-macos.sh shots [DIR] [--only STATE] [--before REF]  build the review gallery' >&2
+      '       scripts/native-macos.sh shots [DIR] [--all | --only STATE] [--before REF]  build the review gallery' >&2
     exit 2
     ;;
 esac
@@ -47,9 +47,10 @@ if [[ -z "$identity" && -z "${CI:-}" && -n "${HOME:-}" ]]; then
 fi
 identity=${identity:--}
 if [[ "$mode" == shots ]]; then
-  out='' only='' before=''
+  out='' only='' before='' all_states=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --all) all_states=true; shift ;;
       --only|--before)
         [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { printf 'Provide a value for %s.\n' "$1" >&2; exit 2; }
         if [[ "$1" == --only ]]; then only=$2; else before=$2; fi
@@ -301,7 +302,7 @@ fi
 if [[ "$mode" == shots ]]; then
   mkdir -p "$out"
   out=$(cd "$out" && pwd)
-  config=$(mktemp -d)
+  config=$(mktemp -d "$CARGO_TARGET_DIR/native-macos/review.XXXXXX")
   pid='' baseline=''
   cleanup_shots() {
     if [[ -n "$pid" ]]; then
@@ -321,7 +322,9 @@ if [[ "$mode" == shots ]]; then
 
   manifest() {
     local deadline=$((SECONDS + 15)) result=0
-    IBIS_CONFIG_DIR="$config/list" "$1/Contents/MacOS/IbisNative" --list-review-states > "$2" &
+    local scenarios=''
+    if [[ "$1" == "$app" ]]; then scenarios="$review_scenarios"; fi
+    IBIS_CONFIG_DIR="$config/list" IBIS_REVIEW_SCENARIOS="$scenarios" "$1/Contents/MacOS/IbisNative" --list-review-states > "$2" &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
       if (( SECONDS >= deadline )); then
@@ -376,7 +379,9 @@ if [[ "$mode" == shots ]]; then
         esac
         picture="$destination/$appearance-$state.png"
         rm -f -- "$picture"
-        IBIS_CONFIG_DIR="$config_dir" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
+        local scenarios=''
+        if [[ "$bundle" == "$app" ]]; then scenarios="$review_scenarios"; fi
+        IBIS_CONFIG_DIR="$config_dir" IBIS_REVIEW_SCENARIOS="${scenarios:-}" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
         pid=$!
         for _ in $(seq 450); do
           grep -q '^ready ' "$profile/run.log" && break
@@ -484,9 +489,27 @@ HTML
   }
 
   printf '%s\n' 'This invented library is invalid CSL JSON.' > "$config/Unreadable.csljson"
+  review_scenarios="$root/fixtures/review-scenarios.json"
+  node -e 'const review = require(process.argv[1]); console.log(review.fixture); for (const state of review.scenarios) console.log(state.id)' \
+    "$review_scenarios" > "$config/shared"
+  review="$root/$(head -n 1 "$config/shared")"
+  tail -n +2 "$config/shared" > "$config/shared-names"
   manifest "$app" "$config/states"
-  select_states() { ONLY="$only" awk -F '\t' 'ENVIRON["ONLY"] == "" || $1 == ENVIRON["ONLY"]' "$1"; }
+  select_states() {
+    if [[ -n "$only" ]]; then
+      ONLY="$only" awk -F '\t' '$1 == ENVIRON["ONLY"]' "$1"
+    elif [[ "$all_states" == true ]]; then
+      cat "$1"
+    else
+      awk -F '\t' 'NR == FNR { ids[++n] = $1; next } { rows[$1] = $0 } END { for (i = 1; i <= n; i++) if (ids[i] in rows) print rows[ids[i]] }' \
+        "$config/shared-names" "$1"
+    fi
+  }
   select_states "$config/states" > "$config/selected"
+  if [[ -z "$only" && "$all_states" == false ]] && [[ $(wc -l < "$config/shared-names") != $(wc -l < "$config/selected") ]]; then
+    printf '%s\n' 'A shared review scenario has no Mac capture state.' >&2
+    exit 1
+  fi
   [[ -s "$config/selected" ]] || { printf 'Unknown review state: %s\n' "$only" >&2; exit 2; }
   awk -F '\t' 'BEGIN { OFS = FS } !seen[$2]++ { print $2, $6 }' "$config/selected" > "$config/surfaces"
   status=0
