@@ -241,7 +241,8 @@ pub fn layout(
             .build(),
     );
     let side_bar = adw::ToolbarView::new();
-    side_bar.add_top_bar(&adw::HeaderBar::builder().show_end_title_buttons(false).build());
+    let side_header = adw::HeaderBar::builder().show_end_title_buttons(false).build();
+    side_bar.add_top_bar(&side_header);
     side_bar.set_content(Some(&side));
     let title = word("shortcuts-command-settings");
     let side_page = adw::NavigationPage::builder().title(&title).child(&side_bar).build();
@@ -250,10 +251,26 @@ pub fn layout(
     toolbar.add_top_bar(&adw::HeaderBar::builder().title_widget(&page_title).build());
     toolbar.set_content(Some(&content));
     let content_page = adw::NavigationPage::builder().title(&title).child(&toolbar).build();
-    adw::NavigationSplitView::builder()
+    let split = adw::NavigationSplitView::builder()
         .sidebar(&side_page)
         .content(&content_page)
         .min_sidebar_width(190.0)
         .max_sidebar_width(220.0)
-        .build()
+        .show_content(true)
+        .build();
+    // A narrow window shows one pane at a time, as GNOME Settings does.
+    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        560.0,
+        adw::LengthUnit::Sp,
+    ));
+    narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
+    narrow.add_setter(&side_header, "show-end-title-buttons", Some(&true.to_value()));
+    window.add_breakpoint(narrow);
+    sidebar.connect_row_activated(glib::clone!(
+        #[weak]
+        split,
+        move |_, _| split.set_show_content(true)
+    ));
+    split
 }

@@ -91,6 +91,8 @@ impl Settings {
             .modal(true)
             .default_width(760)
             .default_height(520)
+            .width_request(360)
+            .height_request(320)
             .build();
         window.set_application(parent.application().as_ref());
 

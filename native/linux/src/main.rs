@@ -21,7 +21,7 @@ use ibis_core::contract::picker::{
     PickerLibraryCondition, PickerLocator, PickerNoticeKind, PickerPalette, PickerPracticeRequest, PickerSection,
     PickerSectionKind, PickerState,
 };
-use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsResult};
+use ibis_core::contract::settings::{Appearance, Density, Preference, PreferenceValue, SettingsResult, TextSize};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
@@ -131,7 +131,14 @@ impl PickerApplication {
                 };
                 match action {
                     tray::Action::Open => state.show(&app, None, None, false),
+                    tray::Action::ChooseLibrary => {
+                        state.show(&app, None, None, false);
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window.picker.choose_library.emit_clicked();
+                        }
+                    }
                     tray::Action::Settings => app.activate_action("settings", None),
+                    tray::Action::About => app.activate_action("about", None),
                     tray::Action::Quit => app.activate_action("quit", None),
                 }
             }
@@ -254,6 +261,25 @@ impl PickerApplication {
             }
         ));
         app.add_action(&peek);
+        for (name, step) in [("larger-text", 1), ("smaller-text", -1), ("reset-text-size", 0)] {
+            let size = gio::SimpleAction::new(name, None);
+            size.connect_activate(glib::clone!(
+                #[weak(rename_to = state)]
+                self,
+                move |_, _| {
+                    if let Some(window) = state.window.borrow().as_ref()
+                        && window.picker.search.is_mapped()
+                    {
+                        if step == 0 {
+                            window.picker.save_text_size(TextSize::Default);
+                        } else {
+                            window.picker.step_text_size(step);
+                        }
+                    }
+                }
+            ));
+            app.add_action(&size);
+        }
         let actions = gio::SimpleAction::new("actions", None);
         actions.connect_activate(glib::clone!(
             #[weak(rename_to = state)]
@@ -515,6 +541,7 @@ impl PickerApplication {
                 welcome.set_shortcut(shortcut.as_deref(), Some(&status));
             }
         }
+        tray::set_shortcut(shortcut.as_deref());
         self.shortcut_status.replace(Some(status));
         self.live_shortcut.replace(shortcut);
     }
@@ -598,6 +625,8 @@ struct Picker {
     details_popup: RefCell<Option<gtk::Popover>>,
     /// Peek: the reference it shows and its popover beside that row.
     peek: RefCell<Option<(ItemRef, gtk::Popover)>>,
+    /// The saved text size, which the size keys step from.
+    text_size: Cell<TextSize>,
     entries: RefCell<Vec<PickerEntry>>,
     locators: RefCell<Vec<PickerLocator>>,
     forms: RefCell<Vec<PickerForm>>,
@@ -843,6 +872,7 @@ impl Picker {
             details_button,
             details_popup: RefCell::default(),
             peek: RefCell::default(),
+            text_size: Cell::new(TextSize::Default),
             entries: RefCell::default(),
             locators: RefCell::default(),
             forms: RefCell::default(),
@@ -1314,6 +1344,8 @@ impl Picker {
 
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
         self.delivery.configured(state, &self.search.display());
+        let saved = &state.preferences;
+        self.apply_look(saved.appearance, saved.density, saved.text_size);
         if let Some(view) = self.settings.get() {
             view.saved(state);
         }
@@ -1681,6 +1713,14 @@ impl Picker {
                                 self.choose_library.emit_clicked();
                                 continue;
                             }
+                            Some(LargerText | SmallerText) => {
+                                self.step_text_size(if action == Some(LargerText) { 1 } else { -1 });
+                                continue;
+                            }
+                            Some(ResetTextSize) => {
+                                self.save_text_size(TextSize::Default);
+                                continue;
+                            }
                             Some(Format) if self.format.button.is_sensitive() => {
                                 self.format.button.popup();
                                 continue;
@@ -1935,6 +1975,14 @@ impl Picker {
                     picker.practice.set(false);
                     picker.practice_status.set_visible(false);
                     picker.delivery.enabled.set(opened.paste_enabled);
+                    picker.apply_look(opened.appearance, opened.density, opened.text_size);
+                    tray::set_library(
+                        opened
+                            .libraries
+                            .first()
+                            .filter(|library| library.condition == PickerLibraryCondition::Ready)
+                            .map(|library| library.name.as_str()),
+                    );
                     picker.restarted.set(false);
                     // Settings open beside the picker show what the engine now reads.
                     let refresh = saved.is_none() && picker.settings.get().is_some_and(|view| view.is_visible());
@@ -2375,6 +2423,59 @@ impl Picker {
                 .append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         }
         self.online_actions.set_visible(visible);
+    }
+
+    /// Appearance, row density and text size, as Settings saves them.
+    fn apply_look(&self, appearance: Appearance, density: Density, size: TextSize) {
+        adw::StyleManager::default().set_color_scheme(match appearance {
+            Appearance::System => adw::ColorScheme::Default,
+            Appearance::Light => adw::ColorScheme::ForceLight,
+            Appearance::Dark => adw::ColorScheme::ForceDark,
+        });
+        if density == Density::Comfortable {
+            self.results.add_css_class("ibis-comfortable");
+        } else {
+            self.results.remove_css_class("ibis-comfortable");
+        }
+        self.text_size.set(size);
+        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        let (class, scale) = match size {
+            TextSize::Smaller => (Some("ibis-text-smaller"), 0.85),
+            TextSize::Default => (None, 1.0),
+            TextSize::Larger => (Some("ibis-text-larger"), 1.5),
+        };
+        for known in ["ibis-text-smaller", "ibis-text-larger"] {
+            if Some(known) != class {
+                window.remove_css_class(known);
+            }
+        }
+        if let Some(class) = class
+            && !window.has_css_class(class)
+        {
+            window.add_css_class(class);
+        }
+        // The window grows with its text, as the Mac's grid scales.
+        let size = ((600.0 * scale) as i32, (480.0 * scale) as i32);
+        if window.default_size() != size {
+            window.set_default_size(size.0, size.1);
+        }
+    }
+
+    /// Larger or smaller text, one step along the order Settings lists.
+    fn step_text_size(self: &Rc<Self>, step: i32) {
+        const SIZES: [TextSize; 3] = [TextSize::Smaller, TextSize::Default, TextSize::Larger];
+        let here = SIZES.iter().position(|size| *size == self.text_size.get()).unwrap_or(1) as i32;
+        let next = SIZES[(here + step).clamp(0, 2) as usize];
+        self.save_text_size(next);
+    }
+
+    fn save_text_size(self: &Rc<Self>, size: TextSize) {
+        if size != self.text_size.get() {
+            self.text_size.set(size);
+            self.set_preference(Preference::TextSize, PreferenceValue::Choice(size.id().to_owned()));
+        }
     }
 
     fn toggle_peek(self: &Rc<Self>) {
