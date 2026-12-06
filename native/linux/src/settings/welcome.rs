@@ -35,8 +35,8 @@ impl Welcome {
             .transient_for(parent)
             .destroy_with_parent(true)
             .hide_on_close(true)
-            .modal(true)
-            .default_width(500)
+            .default_width(520)
+            .default_height(400)
             .build();
         window.set_application(parent.application().as_ref());
         let stack = gtk::Stack::builder().vexpand(true).build();

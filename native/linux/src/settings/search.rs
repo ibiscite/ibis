@@ -254,14 +254,14 @@ pub fn layout(
     let split = adw::NavigationSplitView::builder()
         .sidebar(&side_page)
         .content(&content_page)
-        .min_sidebar_width(190.0)
-        .max_sidebar_width(220.0)
+        .min_sidebar_width(200.0)
+        .max_sidebar_width(200.0)
         .show_content(true)
         .build();
     // A narrow window shows one pane at a time, as GNOME Settings does.
     let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
-        560.0,
+        680.0,
         adw::LengthUnit::Sp,
     ));
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
