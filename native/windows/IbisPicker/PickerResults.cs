@@ -334,6 +334,7 @@ public sealed partial class PickerWindow
     {
         if (!hoverRows.Add(container))
             return;
+        TrackRowMenu(container);
         bool over = false;
         void Show() => (container.Content as PickerResult)?.MarkHovered(over || container.FocusState != FocusState.Unfocused);
         container.PointerEntered += (_, _) => { over = true; Show(); };

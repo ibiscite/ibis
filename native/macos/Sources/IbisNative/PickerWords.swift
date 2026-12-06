@@ -45,6 +45,7 @@ enum PickerWord {
     case copyCitation
     case copyDiagnostics
     case copyInstead
+    case copyKey
     case copyMode
     case copyVersion
     case dark
@@ -72,6 +73,7 @@ enum PickerWord {
     case formatPreviewUnavailable
     case formatRememberFor
     case helpMenu
+    case ibisWindow
     case invalidFrame
     case keepOrder
     case largerPicker
@@ -174,7 +176,15 @@ enum PickerWord {
     case versionCopied
     case versionCopyFailed
     case whatsNew
+    case windowCited
+    case windowCitedEmpty
+    case windowDocument
+    case windowDocumentEmpty
+    case windowInbox
+    case windowInboxEmpty
     case windowMenu
+    case windowShare
+    case windowShareEmpty
     case wrongPeer
     case zoteroLibraryHint
     case zoteroPresenceUnknown
@@ -425,6 +435,7 @@ enum PickerWords {
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
             .copyInstead: "Copy instead",
+            .copyKey: "Copy Citation Key",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .copyVersion: "Copy Version",
             .dark: "Dark",
@@ -452,6 +463,7 @@ enum PickerWords {
             .formatPreviewUnavailable: "No preview available",
             .formatRememberFor: "Remember for {IBIS_VALUE}",
             .helpMenu: "Help",
+            .ibisWindow: "Open Ibis Window",
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
             .largerPicker: "Larger Picker",
@@ -554,7 +566,15 @@ enum PickerWords {
             .versionCopied: "Version copied.",
             .versionCopyFailed: "The version could not be copied. Try again.",
             .whatsNew: "What’s New",
+            .windowCited: "Cited",
+            .windowCitedEmpty: "Citations you make show here, by document and app.",
+            .windowDocument: "This Document",
+            .windowDocumentEmpty: "Drop a document here to check its citations and export what it cites.",
+            .windowInbox: "Inbox",
+            .windowInboxEmpty: "Changes AI apps propose to your library wait here for you to approve.",
             .windowMenu: "Window",
+            .windowShare: "Share",
+            .windowShareEmpty: "Build a pack of references, a .bib file and PDFs to share.",
             .wrongPeer: "Ibis could not verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",

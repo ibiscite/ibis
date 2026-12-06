@@ -58,6 +58,7 @@ public sealed partial class PickerWindow : Window
         dispatcher = DispatcherQueue;
         ConfigurePopup();
         ConfigureCommands();
+        ConfigureRows();
         ConfigureCitation();
         ConfigureFormats();
         ConfigureLook();

@@ -307,6 +307,23 @@ public sealed partial class PickerWindow
             Search.Focus(FocusState.Programmatic);
             return true;
         }
+        // Shift+F10 or the menu key opens the highlighted row's menu, not the text box's.
+        if ((string.Equals(pressed, "Shift+F10", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(pressed, "Application", StringComparison.OrdinalIgnoreCase)) && inSearch &&
+            Results.SelectedItem is PickerResult { Toggles: true } &&
+            Results.ContainerFromItem(Results.SelectedItem) is ListViewItem row)
+        {
+            // After the key is done: F10 would otherwise close the menu it opens.
+            if (!args.KeyStatus.WasKeyDown)
+                dispatcher.TryEnqueue(() => ShowRowMenu(row));
+            return true;
+        }
+        if (string.Equals(pressed, "Control+Shift+L", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                OpenIbisWindow();
+            return true;
+        }
         if (pressed is ['A', 'l', 't', '+', >= '1' and <= '9'] && inSearch)
             return args.KeyStatus.WasKeyDown || QuickPick(pressed[^1] - '0');
         if (pressed == "Backspace" && inSearch && RemoveLastReference(args))
@@ -480,7 +497,12 @@ public sealed partial class PickerWindow
             actionsMenu.Items.Add(CommandItem(action));
             // The window's own size sits with the text sizes and Settings.
             if (action.Id == PickerActionId.Settings)
+            {
                 actionsMenu.Items.Add(LargerPickerItem());
+                var window = MenuItem(SettingsDeclaration.Text("ibisWindow"), OpenIbisWindow);
+                window.KeyboardAcceleratorTextOverride = "Ctrl+Shift+L";
+                actionsMenu.Items.Add(window);
+            }
         }
         if (actionsMenu.Items.Count != 0)
             actionsMenu.ShowAt(ActionsButton);

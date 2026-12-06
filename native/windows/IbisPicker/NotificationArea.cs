@@ -8,7 +8,7 @@ internal sealed class NotificationArea : IDisposable
 {
     internal enum Command : uint
     {
-        Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch, OpenLibrary, Welcome, CopyDiagnostics, About,
+        Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch, OpenLibrary, Welcome, CopyDiagnostics, About, IbisWindow,
     }
 
     private const uint Callback = 0x8001;
@@ -121,6 +121,7 @@ internal sealed class NotificationArea : IDisposable
             string open = SettingsDeclaration.Text("open");
             AppendMenu(menu, 0, (nuint)Command.Open, openingLabel() is { } shortcut ? open + "\t" + shortcut : open);
             AppendMenu(menu, 0, (nuint)Command.ScreenSearch, SettingsDeclaration.Text("searchFromScreen"));
+            AppendMenu(menu, 0, (nuint)Command.IbisWindow, SettingsDeclaration.Text("ibisWindow"));
             AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
             // The library, as the Mac's menu gives it: open it where it lives, or choose another.
             if (CanOpenLibrary)

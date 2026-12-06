@@ -386,6 +386,10 @@ public sealed partial class PickerWindow
             // edge and corners.
             return 0;
 
+        // F10 and a lone Alt would enter the menu loop of a window that has no menu, closing any open flyout.
+        if (message == 0x0112 && (key & 0xFFF0) == 0xF100) // WM_SYSCOMMAND, SC_KEYMENU
+            return 0;
+
         if (message == HotKeyMessage && key == (nuint)openingId)
         {
             // Windows grants foreground activation to the registered hotkey handler.
@@ -438,6 +442,11 @@ public sealed partial class PickerWindow
                 break;
             case NotificationArea.Command.Welcome:
                 ReopenWelcome();
+                break;
+            case NotificationArea.Command.IbisWindow:
+                OpenIbisWindow();
+                if (ibisWindow is { } ibis)
+                    SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(ibis));
                 break;
             case NotificationArea.Command.CopyDiagnostics:
                 CopyDiagnosticsFromTray();

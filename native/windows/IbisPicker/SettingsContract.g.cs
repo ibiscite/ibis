@@ -1070,6 +1070,17 @@ internal static partial class SettingsDeclaration {
             ["searchLabel"] = "Search references",
             ["searchFormats"] = "Search formats",
             ["noFormats"] = "No matching formats",
+            ["copyCitation"] = "Copy Citation",
+            ["copyKey"] = "Copy Citation Key",
+            ["ibisWindow"] = "Open Ibis Window",
+            ["windowDocument"] = "This Document",
+            ["windowDocumentEmpty"] = "Drop a document here to check its citations and export what it cites.",
+            ["windowCited"] = "Cited",
+            ["windowCitedEmpty"] = "Citations you make show here, by document and app.",
+            ["windowInbox"] = "Inbox",
+            ["windowInboxEmpty"] = "Changes AI apps propose to your library wait here for you to approve.",
+            ["windowShare"] = "Share",
+            ["windowShareEmpty"] = "Build a pack of references, a .bib file and PDFs to share.",
         },
     };
 }
