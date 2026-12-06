@@ -3,11 +3,19 @@ use gtk::{gio, glib};
 
 use crate::engine::action;
 use ibis_core::contract::picker::{
-    PickerActionId, PickerChangeFormatRequest, PickerFormat, PickerFormatPreviewRequest, PickerScreen, PickerWhyFormat,
+    PickerActionId, PickerChangeFormatRequest, PickerFormat, PickerFormatPreviewRequest, PickerState, PickerWhyFormat,
     PickerWhyFormatRequest,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+
+/// What choosing in the format menu asks for.
+pub enum Choice {
+    /// This citation only; `None` goes back to the usual format.
+    Once(Option<String>),
+    /// From now on in the app the picker was summoned over, as on the Mac.
+    Remember(PickerChangeFormatRequest),
+}
 
 pub struct Selector {
     pub button: gtk::MenuButton,
@@ -15,10 +23,24 @@ pub struct Selector {
     popover: gtk::Popover,
     menu: gtk::Box,
     why: gtk::Button,
+    forget: gtk::Button,
+    usual: gtk::Button,
+    for_one: gtk::Button,
+    back: gtk::Button,
+    heading: gtk::Label,
     choices: gtk::Box,
     preview: gtk::Label,
     highlighted: RefCell<Option<String>>,
     revision: Cell<u64>,
+    /// The scope the engine last sent, the app's name in it, and whether the
+    /// list now chooses for this paste only.
+    scope: RefCell<Option<ibis_core::contract::picker::PickerFormatScope>>,
+    owner: RefCell<Option<String>>,
+    once: Cell<bool>,
+    held: Cell<bool>,
+    format: RefCell<Option<String>>,
+    /// Each format's name, and whether it can only be used once.
+    names: RefCell<std::collections::HashMap<String, (String, bool)>>,
 }
 
 impl Selector {
@@ -62,8 +84,48 @@ impl Selector {
             .margin_end(10)
             .build();
         let why = gtk::Button::new();
+        let flat = |button: &gtk::Button| {
+            button.add_css_class("flat");
+            button.add_css_class("ibis-menu-item");
+            button.set_visible(false);
+        };
+        let forget = gtk::Button::new();
+        let usual = gtk::Button::new();
+        // A submenu, as GNOME popovers open one: a row with an arrow, and a
+        // back row in the page it opens.
+        let for_one = gtk::Button::builder()
+            .child(
+                &gtk::CenterBox::builder()
+                    .start_widget(&gtk::Label::new(Some(&crate::word("picker-pick-heading-this-paste"))))
+                    .end_widget(&gtk::Image::from_icon_name("go-next-symbolic"))
+                    .build(),
+            )
+            .build();
+        let back_row = gtk::Box::builder().spacing(6).build();
+        back_row.append(&gtk::Image::from_icon_name("go-previous-symbolic"));
+        back_row.append(&gtk::Label::new(Some(&crate::word("picker-pick-heading-this-paste"))));
+        let back = gtk::Button::builder().child(&back_row).build();
+        for button in [&forget, &usual, &for_one, &back] {
+            flat(button);
+        }
+        for button in [&forget, &usual] {
+            if let Some(label) = button.child().and_downcast::<gtk::Label>() {
+                label.set_xalign(0.0);
+            }
+        }
+        let heading = gtk::Label::builder()
+            .xalign(0.0)
+            .visible(false)
+            .accessible_role(gtk::AccessibleRole::Heading)
+            .css_classes(["caption-heading", "dim-label", "ibis-menu-heading"])
+            .build();
         content.append(&why);
         content.append(&preview);
+        content.append(&forget);
+        content.append(&usual);
+        content.append(&for_one);
+        content.append(&back);
+        content.append(&heading);
         content.append(&scrolled);
         let popover = gtk::Popover::builder().child(&content).build();
         button.set_popover(Some(&popover));
@@ -73,11 +135,34 @@ impl Selector {
             popover,
             menu: content,
             why,
+            forget,
+            usual,
+            for_one,
+            back,
+            heading,
             choices,
             preview,
             highlighted: RefCell::default(),
             revision: Cell::default(),
+            scope: RefCell::default(),
+            owner: RefCell::default(),
+            once: Cell::default(),
+            held: Cell::default(),
+            format: RefCell::default(),
+            names: RefCell::default(),
         });
+        for (button, once) in [(&selector.for_one, true), (&selector.back, false)] {
+            button.connect_clicked(glib::clone!(
+                #[weak]
+                selector,
+                move |_| {
+                    selector.once.set(once);
+                    selector.show_mode();
+                    let target = if once { &selector.back } else { &selector.for_one };
+                    target.grab_focus();
+                }
+            ));
+        }
         // Open on the current format, so the arrow keys start from it.
         selector.popover.connect_show(glib::clone!(
             #[weak]
@@ -103,6 +188,8 @@ impl Selector {
             search,
             move |_| {
                 selector.popover.set_child(Some(&selector.menu));
+                selector.once.set(false);
+                selector.show_mode();
                 selector.highlighted.take();
                 selector.reset_preview();
                 glib::idle_add_local_once(glib::clone!(
@@ -119,17 +206,83 @@ impl Selector {
         selector
     }
 
-    pub fn connect_select(&self, select: impl Fn(String) + 'static) {
+    pub fn connect_select(self: &Rc<Self>, select: impl Fn(Choice) + 'static) {
+        let select = Rc::new(select);
+        let selector = Rc::downgrade(self);
         self.action.connect_activate(glib::clone!(
-            #[weak(rename_to = button)]
-            self.button,
+            #[strong]
+            select,
             move |_, value| {
-                if let Some(id) = value.and_then(glib::Variant::str) {
-                    button.popdown();
-                    select(id.to_owned());
+                let (Some(selector), Some(id)) = (selector.upgrade(), value.and_then(glib::Variant::str)) else {
+                    return;
+                };
+                // A format that shares references is used once, as on the Mac.
+                // Read the page before closing the menu turns it back.
+                let once_only = selector.names.borrow().get(id).is_some_and(|(_, once)| *once);
+                let remember = (selector.remembering() && !once_only)
+                    .then(|| selector.scope.borrow().clone())
+                    .flatten();
+                selector.button.popdown();
+                select(match remember {
+                    Some(expected) => Choice::Remember(PickerChangeFormatRequest::Remember {
+                        expected,
+                        format: id.to_owned(),
+                    }),
+                    None => Choice::Once(Some(id.to_owned())),
+                });
+            }
+        ));
+        let selector = Rc::downgrade(self);
+        self.forget.connect_clicked(glib::clone!(
+            #[strong]
+            select,
+            move |_| {
+                let Some(selector) = selector.upgrade() else { return };
+                selector.button.popdown();
+                if let Some(expected) = selector.scope.borrow().clone() {
+                    select(Choice::Remember(PickerChangeFormatRequest::Forget { expected }));
                 }
             }
         ));
+        let button = self.button.downgrade();
+        self.usual.connect_clicked(move |_| {
+            if let Some(button) = button.upgrade() {
+                button.popdown();
+            }
+            select(Choice::Once(None));
+        });
+    }
+
+    /// Whether choosing remembers the format for the captured app.
+    fn remembering(&self) -> bool {
+        self.owner.borrow().is_some() && !self.once.get()
+    }
+
+    /// Show the page the menu is on: the app's formats, or this paste only.
+    fn show_mode(&self) {
+        let owner = self.owner.borrow();
+        let once = self.once.get();
+        let remembering = owner.is_some() && !once;
+        self.why.set_visible(!once && self.why.is_sensitive());
+        self.preview.set_visible(!once || owner.is_none());
+        self.for_one.set_visible(remembering);
+        self.back.set_visible(owner.is_some() && once);
+        self.forget.set_visible(remembering && !self.forget.label().unwrap_or_default().is_empty());
+        self.usual.set_visible(!once && !self.usual.label().unwrap_or_default().is_empty());
+        let heading = owner
+            .as_deref()
+            .filter(|_| !once)
+            .map(|owner| crate::word_with("picker-native-remember-format", &[("app", owner)]));
+        self.heading.set_text(heading.as_deref().unwrap_or_default());
+        self.heading.set_visible(heading.is_some());
+        // The tick marks what this page would keep choosing.
+        let current = if remembering {
+            !self.held.get()
+        } else {
+            self.held.get() || owner.is_none()
+        };
+        let checked = self.format.borrow().clone().filter(|_| current).unwrap_or_default();
+        self.action.set_state(&checked.to_variant());
     }
 
     pub fn dismiss(&self) -> bool {
@@ -250,6 +403,12 @@ impl Selector {
             self.choices.remove(&child);
         }
         let preview = Rc::new(preview);
+        self.names.replace(
+            formats
+                .iter()
+                .map(|entry| (entry.id.clone(), (entry.name.clone(), entry.once_only)))
+                .collect(),
+        );
         let mut group = None;
         for entry in formats
             .iter()
@@ -337,7 +496,8 @@ impl Selector {
         }
     }
 
-    pub fn confirm(&self, id: Option<&str>, screen: &PickerScreen, revision: u64) {
+    pub fn confirm(&self, state: &PickerState) {
+        let (screen, revision) = (&state.screen, state.revision);
         if self.revision.replace(revision) != revision {
             if self.popover.is_visible() && !self.showing_menu() {
                 self.dismiss();
@@ -349,7 +509,37 @@ impl Selector {
             self.why.set_visible(why.enabled);
             self.why.set_sensitive(why.enabled);
         }
-        self.action.set_state(&id.unwrap_or_default().to_variant());
+        // An app the picker can name keeps its own format, unless a project chose it.
+        let owner = screen
+            .format_owner
+            .clone()
+            .filter(|_| state.format_scope.as_ref().is_some_and(|scope| scope.project.is_none()));
+        if *self.owner.borrow() != owner {
+            self.once.set(false);
+        }
+        self.owner.replace(owner);
+        self.scope.replace(state.format_scope.clone());
+        self.held.set(state.format_held);
+        self.format.replace(state.format.clone());
+        let forget = screen
+            .remembered_format_owner
+            .as_deref()
+            .map(|owner| crate::word_with("picker-native-forget-format", &[("app", owner)]));
+        self.forget.set_label(forget.as_deref().unwrap_or_default());
+        let usual = state
+            .format_scope
+            .as_ref()
+            .filter(|_| state.format_held)
+            .and_then(|scope| scope.format.as_deref())
+            .and_then(|id| self.names.borrow().get(id).map(|(name, _)| name.clone()))
+            .map(|name| crate::word_with("picker-native-use-usual", &[("format", &name)]));
+        self.usual.set_label(usual.as_deref().unwrap_or_default());
+        for button in [&self.forget, &self.usual] {
+            if let Some(label) = button.child().and_downcast::<gtk::Label>() {
+                label.set_xalign(0.0);
+            }
+        }
+        self.show_mode();
         self.button.set_label(&screen.format_name);
         self.button
             .set_sensitive(action(screen, PickerActionId::Format).is_some_and(|action| action.enabled));

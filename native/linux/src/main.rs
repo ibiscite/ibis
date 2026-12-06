@@ -41,6 +41,10 @@ fn word(id: &str) -> String {
     catalogue::text(id, None, &[]).unwrap_or_default()
 }
 
+fn word_with(id: &str, args: &[(&str, &str)]) -> String {
+    catalogue::text(id, None, args).unwrap_or_default()
+}
+
 fn application_id() -> &'static str {
     env!("IBIS_GTK_APPLICATION_ID")
 }
@@ -1084,6 +1088,7 @@ impl Picker {
                         reload: false,
                         summoned,
                         paste_ready: self.paste_ready(),
+                        app: self.delivery.focus.app(),
                     },
                     stream,
                 );
@@ -1198,9 +1203,13 @@ impl Picker {
             widget.add_controller(click);
         }
         let picker = Rc::downgrade(self);
-        self.format.connect_select(move |id| {
+        self.format.connect_select(move |choice| {
             if let Some(picker) = picker.upgrade() {
-                picker.enqueue(Input::UseFormat(id));
+                picker.enqueue(match choice {
+                    format::Choice::Once(Some(id)) => Input::UseFormat(id),
+                    format::Choice::Once(None) => Input::Edit(PickerIntent::UseFormat { id: None }),
+                    format::Choice::Remember(request) => Input::ChangeFormat(request),
+                });
             }
         });
         let picker = Rc::downgrade(self);
@@ -1712,6 +1721,7 @@ impl Picker {
                     reload: matches!(input, Input::Reload),
                     summoned: matches!(input, Input::Open(_)),
                     paste_ready: self.paste_ready(),
+                    app: self.delivery.focus.app(),
                 },
                 Input::ReadSettings => Turn::ReadSettings,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
@@ -2410,7 +2420,7 @@ impl Picker {
         }
 
         self.format
-            .confirm(state.format.as_deref(), &state.screen, state.revision);
+            .confirm(&state);
         self.revision.set(state.revision);
         if self.format.preview_request().is_some() {
             self.queue_format_preview();

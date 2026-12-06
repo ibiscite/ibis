@@ -45,6 +45,7 @@ impl Process {
                 editor: None,
                 zotero: None,
                 previous_zotero: false,
+                app: None,
             },
         ))
     }
@@ -90,6 +91,7 @@ pub struct Stream {
     editor: Option<u64>,
     zotero: Option<ZoteroPresence>,
     previous_zotero: bool,
+    app: Option<crate::desktop_focus::App>,
 }
 
 pub enum Turn {
@@ -100,6 +102,8 @@ pub enum Turn {
         reload: bool,
         summoned: bool,
         paste_ready: bool,
+        /// The app the picker was summoned over, when Linux can name it.
+        app: Option<crate::desktop_focus::App>,
     },
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
@@ -180,9 +184,12 @@ impl Stream {
                 reload,
                 summoned,
                 paste_ready,
-            } => self
-                .open(editor, file, reload, summoned, paste_ready)
-                .map(|opened| Reply::Opened(Box::new(opened), None)),
+                app,
+            } => {
+                self.app = app;
+                self.open(editor, file, reload, summoned, paste_ready)
+                    .map(|opened| Reply::Opened(Box::new(opened), None))
+            }
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
                 .map(Box::new)
@@ -288,7 +295,7 @@ impl Stream {
         let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             editor,
             file,
-            app: None,
+            app: editor.is_none().then(|| self.app.as_ref().map(|app| app.id.clone())).flatten(),
             identity: None,
             site: None,
             language: catalogue::language(),
@@ -296,7 +303,7 @@ impl Stream {
                 copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
                 paste_ready,
                 notice_surface: PickerNoticeSurface::CopyOnlyStatus,
-                target_name: None,
+                target_name: self.app.as_ref().and_then(|app| app.name.clone()),
                 zotero_presence: self.zotero,
                 has_previous_zotero: self.previous_zotero,
             }),

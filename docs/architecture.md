@@ -428,7 +428,11 @@ the target, picker presentation and clipboard generation:
   checks target identity, clipboard sequence and held keys.
 - **Linux:** paste starts off. With paste enabled, GTK checks focus on X11
   or uses the keyboard granted by the desktop's Wayland portal. It uses the
-  same held delivery turn with a desktop-wide permission and no app ID.
+  same held delivery turn with a desktop-wide permission. Where the
+  destination's process names an app (a Flatpak ID, else the program's file
+  name, found through XRes on X11 or the accessibility bus on Wayland), the
+  app ID chooses formats and recent citations, never the paste choice.
+  Interpreters, sandboxes and bus proxies name no app.
 
 Paste refusals do not retry; permission recovery needs a fresh summon and
 Enter. Platform coverage is in [compatibility](compatibility.md).
