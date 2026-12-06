@@ -129,7 +129,14 @@ impl PickerApplication {
                 };
                 match action {
                     tray::Action::Open => state.show(&app, None, None, false),
+                    tray::Action::ChooseLibrary => {
+                        state.show(&app, None, None, false);
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window.picker.choose_library.emit_clicked();
+                        }
+                    }
                     tray::Action::Settings => app.activate_action("settings", None),
+                    tray::Action::About => app.activate_action("about", None),
                     tray::Action::Quit => app.activate_action("quit", None),
                 }
             }
@@ -448,6 +455,7 @@ impl PickerApplication {
                 welcome.set_shortcut(shortcut.as_deref(), Some(&status));
             }
         }
+        tray::set_shortcut(shortcut.as_deref());
         self.shortcut_status.replace(Some(status));
         self.live_shortcut.replace(shortcut);
     }
@@ -1773,6 +1781,13 @@ impl Picker {
                     picker.practice_status.set_visible(false);
                     picker.delivery.enabled.set(opened.paste_enabled);
                     picker.apply_look(opened.appearance, opened.density, opened.text_size);
+                    tray::set_library(
+                        opened
+                            .libraries
+                            .first()
+                            .filter(|library| library.condition == PickerLibraryCondition::Ready)
+                            .map(|library| library.name.as_str()),
+                    );
                     picker.restarted.set(false);
                     // Settings open beside the picker show what the engine now reads.
                     let refresh = saved.is_none() && picker.settings.get().is_some_and(|view| view.is_visible());
