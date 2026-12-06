@@ -10,8 +10,8 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    private readonly MenuFlyout referencesMenu = new() { Placement = FlyoutPlacementMode.Bottom };
-    private readonly Flyout detailsFlyout = new() { Placement = FlyoutPlacementMode.Bottom };
+    private readonly MenuFlyout referencesMenu = new() { Placement = FlyoutPlacementMode.TopEdgeAlignedRight };
+    private readonly Flyout detailsFlyout = new() { Placement = FlyoutPlacementMode.Top };
     private CitationDetailsEditor? editor;
     private PickerFormsRequest? requestedForms;
 

@@ -89,7 +89,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         card.Content = focus = LoginItemSwitch(card, label, helpLine);
                     return;
                 }
-                var toggle = new ToggleSwitch { IsEnabled = false };
+                var toggle = new ToggleSwitch { IsEnabled = false, OnContent = "", OffContent = "", MinWidth = 0 };
                 AutomationProperties.SetName(toggle, label);
                 toggle.Toggled += (_, _) => ChangePreference(preference, new PreferenceValueBoolean(toggle.IsOn));
                 preferences.Add(new PreferenceRow(row.EnabledWhen, toggle, state => toggle.IsOn = Flag(state, preference)));
@@ -240,7 +240,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private StackPanel EditorControls(SettingsCard card, string label, string helpLine, out Control focus)
     {
-        var toggle = new ToggleSwitch { IsEnabled = false };
+        var toggle = new ToggleSwitch { IsEnabled = false, OnContent = "", OffContent = "", MinWidth = 0 };
         AutomationProperties.SetName(toggle, label);
         toggle.Toggled += (_, _) =>
         {
@@ -751,7 +751,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private ToggleSwitch LoginItemSwitch(SettingsCard card, string label, string helpLine)
     {
-        var toggle = new ToggleSwitch { IsEnabled = false };
+        var toggle = new ToggleSwitch { IsEnabled = false, OnContent = "", OffContent = "", MinWidth = 0 };
         AutomationProperties.SetName(toggle, label);
         bool updating = false;
 
