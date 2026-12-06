@@ -1984,12 +1984,13 @@ impl Picker {
                                 },
                             )
                             .await;
-                        effect = if pasted {
-                            DeliveryEffect::PasteSent {}
-                        } else {
-                            DeliveryEffect::Unknown {
+                        // Nothing sent leaves only a copy; keys sent in part may have pasted.
+                        effect = match pasted {
+                            desktop_focus::Paste::Sent => DeliveryEffect::PasteSent {},
+                            desktop_focus::Paste::Refused(reason) => DeliveryEffect::Copied { reason: Some(reason) },
+                            desktop_focus::Paste::Partial => DeliveryEffect::Unknown {
                                 uncertainty: PasteUncertainty::PartialInput,
-                            }
+                            },
                         };
                     }
                     let ack = gio::spawn_blocking(move || {
