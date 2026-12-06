@@ -80,56 +80,45 @@ public sealed partial class PickerWindow
         peekPopup.VerticalOffset = Math.Min(0, below - height);
     }
 
+    // Theme brushes are bound in markup, so the panel follows the picker's own light or dark choice: a brush read
+    // from the application's resources keeps the system's theme, which left white text on a light panel in dark mode.
+    // The panel sits in its own popup window, where in-app acrylic has nothing to blur, so it is solid like a menu.
+    private const string PeekMarkup = """
+        <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                Padding="16" CornerRadius="8" BorderThickness="1"
+                BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
+                Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}">
+            <StackPanel Spacing="6">
+                <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="WrapWholeWords"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                <TextBlock TextWrapping="WrapWholeWords" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                <TextBlock TextWrapping="WrapWholeWords" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock FontFamily="Cascadia Mono, Consolas" IsTextSelectionEnabled="True" Margin="0,2,0,0"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </Border>
+        """;
+
     private static Border PeekPanel(PickerRow row)
     {
-        var stack = new StackPanel { Spacing = 6 };
-        stack.Children.Add(new TextBlock
+        var panel = (Border)Microsoft.UI.Xaml.Markup.XamlReader.Load(PeekMarkup);
+        panel.Width = PeekWidth;
+        var lines = ((StackPanel)panel.Child).Children.Cast<TextBlock>().ToArray();
+        void Show(TextBlock line, string? text)
         {
-            Text = row.KindLabel,
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-        });
-        stack.Children.Add(new TextBlock
-        {
-            Text = row.Title,
-            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
-            TextWrapping = TextWrapping.WrapWholeWords,
-        });
-        if (row.Authors.Length > 0)
-            stack.Children.Add(new TextBlock { Text = string.Join(", ", row.Authors), TextWrapping = TextWrapping.WrapWholeWords });
-        if (row.Journal is not null || row.Year is not null)
-        {
-            var source = new TextBlock
-            {
-                TextWrapping = TextWrapping.WrapWholeWords,
-                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-            };
-            if (row.Journal is { } journal)
-                source.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = journal, FontStyle = FontStyle.Italic });
-            if (row.Year is { } year)
-                source.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = row.Journal is null ? year : "  " + year });
-            stack.Children.Add(source);
+            line.Text = text ?? "";
+            line.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
         }
-        if (row.CitationKey is { } key)
-            stack.Children.Add(new TextBlock
-            {
-                Text = key,
-                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-                IsTextSelectionEnabled = true,
-                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-                Margin = new Thickness(0, 2, 0, 0),
-            });
-
-        var panel = new Border
-        {
-            Width = PeekWidth,
-            Padding = new Thickness(16),
-            CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(1),
-            BorderBrush = (Brush)Application.Current.Resources["SurfaceStrokeColorFlyoutBrush"],
-            Background = (Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
-            Child = stack,
-        };
+        Show(lines[0], row.KindLabel);
+        Show(lines[1], row.Title);
+        Show(lines[2], row.Authors.Length > 0 ? string.Join(", ", row.Authors) : null);
+        if (row.Journal is { } journal)
+            lines[3].Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = journal, FontStyle = FontStyle.Italic });
+        if (row.Year is { } year)
+            lines[3].Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = row.Journal is null ? year : "  " + year });
+        lines[3].Visibility = row.Journal is null && row.Year is null ? Visibility.Collapsed : Visibility.Visible;
+        Show(lines[4], row.CitationKey);
         AutomationProperties.SetName(panel, row.Title);
         AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         return panel;
