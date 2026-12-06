@@ -2670,7 +2670,7 @@ impl Picker {
         if let Some(deliver) = action(&state.screen, PickerActionId::Deliver) {
             self.copy.set_label(&deliver.label);
         }
-        let ticket = state.screen.preview.filter(|_| copy.is_some_and(|copy| copy.enabled));
+        let ticket = state.screen.preview.clone().filter(|_| copy.is_some_and(|copy| copy.enabled));
         self.copy.set_sensitive(ticket.is_some());
         // Before any library, the empty list holds the choices; the bar has nothing to send.
         let bar = !self.practice.get() && !self.sample_button.is_visible();

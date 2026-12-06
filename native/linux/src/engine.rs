@@ -444,7 +444,7 @@ mod tests {
             state.screen.sections.iter().flat_map(|section| &section.rows).count(),
             1
         );
-        assert_eq!(state.screen.notice.unwrap().text, "1 entry to check");
+        assert_eq!(state.screen.notice.as_ref().unwrap().text, "1 entry to check");
         assert!(action(&state.screen, PickerActionId::Copy).unwrap().enabled);
         assert_eq!(state.screen.preview.unwrap().text, "[@lantern]");
     }
