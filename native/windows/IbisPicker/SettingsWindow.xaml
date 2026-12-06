@@ -28,10 +28,10 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <TextBlock x:Name="PageTitle" Margin="24,16,24,12" MaxWidth="560" HorizontalAlignment="Stretch"
+            <TextBlock x:Name="PageTitle" Margin="24,16,24,12" MaxWidth="600" HorizontalAlignment="Left"
                        Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis"
                        AutomationProperties.HeadingLevel="Level1" />
-            <InfoBar x:Name="Status" Grid.Row="1" Margin="24,0,24,8" MaxWidth="560" IsClosable="False" Severity="Error"
+            <InfoBar x:Name="Status" Grid.Row="1" Margin="24,0,24,8" MaxWidth="600" HorizontalAlignment="Left" IsClosable="False" Severity="Error"
                      AutomationProperties.LiveSetting="Polite" />
             <ScrollViewer x:Name="Layout" Grid.Row="2"
                           HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto" />

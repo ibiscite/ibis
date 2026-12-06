@@ -313,7 +313,7 @@ def exercise_picker(driver, process, automation, reopen):
         wait(lambda: focused(snapshot(), "vale 417") and last.get("readsAs") == "Page 417" and
              last.get("preview") == both, "the second reference and its Page 417 shorthand")
         send_checked(lambda: press(SHIFT, ENTER), "vale 417")
-        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 References" and
+        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 chosen" and
              last.get("preview") == both, "the two confirmed references")
         print("UIA verified two added references and the Page 417 hint", flush=True)
 
@@ -332,7 +332,7 @@ def exercise_picker(driver, process, automation, reopen):
         send_checked(lambda: press(ESCAPE), "harbour")
         wait(lambda: focused(snapshot(), "") and last.get("undo"), "search to clear with Undo still offered")
         send_checked(lambda: press_then_type((CTRL, 0x5A), "muller"), "")
-        wait(lambda: focused(snapshot(), "muller") and last.get("references") == "2 References" and
+        wait(lambda: focused(snapshot(), "muller") and last.get("references") == "2 chosen" and
              last.get("preview") == year_only, "the whole word 'muller' after Ctrl+Z restored the reference, form and locator")
         send_checked(lambda: press(ESCAPE), "muller")
         wait(lambda: focused(snapshot(), ""), "search to clear after Undo")
@@ -351,7 +351,7 @@ def exercise_picker(driver, process, automation, reopen):
         wait(lambda: window in driver.windows(), "the second launch to reopen the owned picker")
         if not foreground():
             bring_forward(window)
-        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 References", "the resumed citation")
+        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 chosen", "the resumed citation")
         if last.get("resumed"):
             print("UIA verified the resumed-session line", flush=True)
         send_checked(lambda: press(CTRL, 0x4B), "")

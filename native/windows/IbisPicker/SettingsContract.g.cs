@@ -1032,7 +1032,7 @@ internal static partial class SettingsDeclaration {
             ["pasted"] = "Pasted list",
             ["cited"] = "In citation",
             ["removedToken"] = "Removed {IBIS_VALUE}",
-            ["referenceCount"] = "{IBIS_VALUE} References",
+            ["referenceCount"] = "{IBIS_VALUE} chosen",
             ["token"] = "Citation: {IBIS_VALUE}",
             ["editPage"] = "Edit Page or Locator",
             ["moveEarlier"] = "Move Earlier",

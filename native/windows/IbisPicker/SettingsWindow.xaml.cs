@@ -69,8 +69,12 @@ public sealed partial class SettingsWindow : Window
         foreach (var page in SettingsDeclaration.Pages)
         {
             string title = Text(page.Title);
-            // The page title stays above the scrolling rows, as Windows Settings pins it.
-            var content = new StackPanel { Padding = new Thickness(24, 0, 24, 24), Spacing = 4, MaxWidth = 608 };
+            // The page title stays above the scrolling rows, as Windows Settings pins it. Both keep to the left
+            // edge, with the content at most 600 wide.
+            var content = new StackPanel
+            {
+                Padding = new Thickness(24, 0, 24, 24), Spacing = 4,
+            };
             titles[page.Id] = title;
             foreach (var group in page.Groups)
             {
@@ -101,14 +105,11 @@ public sealed partial class SettingsWindow : Window
                 }
                 if (group.Footer is { } footer)
                 {
-                    content.Children.Add(new TextBlock
-                    {
-                        Text = Text(footer),
-                        TextWrapping = TextWrapping.Wrap,
-                        Style = Style("CaptionTextBlockStyle"),
-                        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-                        Margin = new Thickness(1, 4, 0, 0),
-                    });
+                    var note = Themed.SecondaryText("CaptionTextBlockStyle");
+                    note.Text = Text(footer);
+                    note.TextWrapping = TextWrapping.Wrap;
+                    note.Margin = new Thickness(1, 4, 0, 0);
+                    content.Children.Add(note);
                 }
             }
 
@@ -131,7 +132,15 @@ public sealed partial class SettingsWindow : Window
         {
             lastPage = id;
             PageTitle.Text = titles[id];
-            Layout.Content = pages[id].Content;
+            // A capped star column fills up to 600 plus insets and keeps to the left, as Windows Settings does.
+            var content = pages[id].Content;
+            if (content.Parent is not Grid frame)
+            {
+                frame = new Grid();
+                frame.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 648 });
+                frame.Children.Add(content);
+            }
+            Layout.Content = frame;
             Layout.ChangeView(null, 0, null, disableAnimation: true);
         }
     }
@@ -213,9 +222,9 @@ public sealed partial class SettingsWindow : Window
     {
         Navigation.Loaded -= SizeOnOpen;
         double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
-        // 760 by 540, resizable down to 560 by 400.
+        // 840 by 540 on Windows, so the settings cards fit; resizable down to 560 by 400.
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(760 * scale), work.Width),
+        AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(840 * scale), work.Width),
             Math.Min((int)Math.Ceiling(540 * scale), work.Height)));
         var size = AppWindow.Size;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
@@ -242,8 +251,9 @@ public sealed partial class SettingsWindow : Window
     /// <summary>Escape closes the window only from inside it, so keep the keyboard there.</summary>
     private void FocusLayoutWhenNothingIs()
     {
+        // Set on open by code, so no keyboard ring shows until a key is used.
         if (Navigation.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is null)
-            FocusPage();
+            (Navigation.SelectedItem as Control)?.Focus(FocusState.Pointer);
     }
 
     private void FocusPage() => (Navigation.SelectedItem as Control)?.Focus(FocusState.Programmatic);

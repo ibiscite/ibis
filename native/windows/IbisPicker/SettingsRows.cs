@@ -691,7 +691,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (apps is null)
             return;
         if (apps.Length == 0)
-            rows.Children.Add(new TextBlock { Text = Text(labels.Empty), TextWrapping = TextWrapping.Wrap });
+        {
+            var empty = Themed.SecondaryText();
+            empty.Text = Text(labels.Empty);
+            empty.TextWrapping = TextWrapping.WrapWholeWords;
+            empty.MaxWidth = 240;
+            rows.Children.Add(empty);
+        }
 
         foreach (var app in apps)
         {

@@ -493,7 +493,7 @@ enum PickerWords {
             .readingScreenText: "Reading…",
             .recentlyAdded: "Recently added",
             .recordShortcut: "Type a shortcut…",
-            .referenceCount: "{IBIS_VALUE} References",
+            .referenceCount: "{IBIS_VALUE} chosen",
             .references: "References",
             .reload: "Reload Library",
             .remove: "Remove from Citation",

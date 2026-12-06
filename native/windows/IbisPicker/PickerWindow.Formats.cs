@@ -7,8 +7,8 @@ using Windows.System;
 
 namespace IbisPicker;
 
-// The format popover: anchored to Format, opening upward, searchable. The suggested and current formats come
-// first, then the grouped catalogue. One "Remember for this app" choice at the top decides whether a pick is
+// The format popover: anchored to Format, opening upward, searchable. The engine's suggested and recent formats
+// come first, then the grouped catalogue. One "Remember for this app" choice at the top decides whether a pick is
 // remembered; otherwise it applies to this citation. Highlighting a style previews how it writes this citation.
 public sealed partial class PickerWindow
 {
@@ -21,31 +21,31 @@ public sealed partial class PickerWindow
     private readonly TextBox formatSearch = new() { IsSpellCheckEnabled = false, IsTextPredictionEnabled = false };
     private readonly CheckBox formatRemember = new() { MinWidth = 0 };
     private readonly ListView formatList = new() { SelectionMode = ListViewSelectionMode.Single, Padding = new Thickness(0) };
-    private readonly TextBlock formatPreview = new()
-    {
-        MaxLines = 3,
-        TextWrapping = TextWrapping.Wrap,
-        TextTrimming = TextTrimming.CharacterEllipsis,
-        IsTextSelectionEnabled = true,
-    };
+    // The live preview sits under a divider; its ink follows the picker's theme.
+    private readonly Border formatPreviewBand = Themed.Divided();
+    private readonly TextBlock formatPreview = Themed.SecondaryText();
     private readonly StackPanel formatMore = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private string? previewedFormat;
 
     private void ConfigureFormats()
     {
-        formatPreview.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        formatPreview.MaxLines = 3;
+        formatPreview.TextWrapping = TextWrapping.Wrap;
+        formatPreview.TextTrimming = TextTrimming.CharacterEllipsis;
+        formatPreview.IsTextSelectionEnabled = true;
+        formatPreviewBand.Child = formatPreview;
         AutomationProperties.SetLiveSetting(formatPreview, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         var content = new Grid { RowSpacing = 8, Width = 320 };
         for (int row = 0; row < 5; row++)
             content.RowDefinitions.Add(new RowDefinition { Height = row == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         Grid.SetRow(formatRemember, 1);
         Grid.SetRow(formatList, 2);
-        Grid.SetRow(formatPreview, 3);
+        Grid.SetRow(formatPreviewBand, 3);
         Grid.SetRow(formatMore, 4);
         content.Children.Add(formatSearch);
         content.Children.Add(formatRemember);
         content.Children.Add(formatList);
-        content.Children.Add(formatPreview);
+        content.Children.Add(formatPreviewBand);
         content.Children.Add(formatMore);
         formatFlyout.Content = content;
         formatFlyout.FlyoutPresenterStyle = new Style(typeof(FlyoutPresenter))
@@ -91,14 +91,14 @@ public sealed partial class PickerWindow
         formatSearch.PlaceholderText = SettingsDeclaration.Text("searchFormats");
         AutomationProperties.SetName(formatSearch, formatSearch.PlaceholderText);
         formatPreview.Text = "";
-        formatPreview.Visibility = Visibility.Collapsed;
+        formatPreviewBand.Visibility = Visibility.Collapsed;
         formatMore.Children.Clear();
         if (shownState is not { FormatScope: { } scope } state || catalog is null)
             return;
 
-        // Never taller than the picker: the popover keeps clear of the action row it opens from.
-        double room = Layout.ActualHeight - CitationFooter.ActualHeight - 16;
-        ((Grid)formatFlyout.Content).MaxHeight = Math.Max(160, Math.Min(320, room - 24));
+        // Capped at the space between search and the action row (320 at 432), so it never covers search.
+        double room = Layout.ActualHeight - SearchArea.ActualHeight - CitationFooter.ActualHeight - 8;
+        ((Grid)formatFlyout.Content).MaxHeight = Math.Max(160, Math.Min(320, room) - 24);
 
         // One choice decides whether a pick is remembered; it starts off, so a pick applies to this citation.
         bool canRemember = scope.Project is null && state.Screen.FormatOwner is not null;
@@ -133,24 +133,25 @@ public sealed partial class PickerWindow
         return button;
     }
 
-    /// <summary>The suggested and current formats, then the catalogue in its groups, filtered by the search.</summary>
+    /// <summary>The engine's suggested and recent formats, then the catalogue in its groups, filtered by the search.</summary>
     private void FillFormats()
     {
         formatList.Items.Clear();
-        if (shownState is not { FormatScope: { } scope } state || catalog is not { } choices)
+        if (shownState is not { FormatScope: not null } state || catalog is not { } choices)
             return;
         string query = formatSearch.Text.Trim();
         bool Matches(PickerFormat format) => query.Length == 0 ||
             format.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
             format.Group.Contains(query, StringComparison.CurrentCultureIgnoreCase);
         var shown = choices.Formats.Where(Matches).ToArray();
-        string[] first = new[] { state.Format, scope.UsualFormat, scope.Format }
-            .Where(id => id is not null).Distinct().Cast<string>().ToArray();
-        var top = first.Select(id => shown.FirstOrDefault(format => format.Id == id)).OfType<PickerFormat>().ToArray();
-        foreach (var format in top)
-            formatList.Items.Add(FormatItem(format, state));
+        var placed = new HashSet<string>();
+        if (state.FormatChoices is { } ranked)
+        {
+            Section(ranked.SuggestedLabel, [ranked.Suggested]);
+            Section(ranked.RecentLabel, ranked.Recent);
+        }
         string? group = null;
-        foreach (var format in shown.Where(format => !top.Contains(format)))
+        foreach (var format in shown.Where(format => !placed.Contains(format.Id)))
         {
             if (format.Group != group)
             {
@@ -162,18 +163,26 @@ public sealed partial class PickerWindow
         if (formatList.Items.Count == 0)
             formatList.Items.Add(FormatHeading(SettingsDeclaration.Text("noFormats")));
         MoveFormat(0);
+
+        void Section(string label, IEnumerable<string?> ids)
+        {
+            var rows = ids.Select(id => shown.FirstOrDefault(format => format.Id == id))
+                .OfType<PickerFormat>().Where(format => placed.Add(format.Id)).ToArray();
+            if (rows.Length == 0)
+                return;
+            formatList.Items.Add(FormatHeading(label));
+            foreach (var format in rows)
+                formatList.Items.Add(FormatItem(format, state));
+        }
     }
 
     private static ListViewItem FormatHeading(string label)
     {
+        var text = Themed.SecondaryText("CaptionTextBlockStyle");
+        text.Text = label;
         var heading = new ListViewItem
         {
-            Content = new TextBlock
-            {
-                Text = label,
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-            },
+            Content = text,
             IsHitTestVisible = false,
             IsTabStop = false,
             MinHeight = 28,
@@ -196,7 +205,7 @@ public sealed partial class PickerWindow
             Grid.SetColumn(check, 1);
             row.Children.Add(check);
         }
-        var item = new FormatRow(() => PickFormat(format)) { Content = row, Tag = format, MinHeight = 36, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var item = new FormatRow(() => PickFormat(format)) { Content = row, Tag = format, MinHeight = 32, Height = 32, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(item, format.Name);
         if (current)
             AutomationProperties.SetItemStatus(item, SettingsDeclaration.Text("cited"));
@@ -269,7 +278,7 @@ public sealed partial class PickerWindow
             if (previewedFormat == id)
             {
                 formatPreview.Text = text ?? SettingsDeclaration.Text("formatPreviewUnavailable");
-                formatPreview.Visibility = Visibility.Visible;
+                formatPreviewBand.Visibility = Visibility.Visible;
                 ToolTipService.SetToolTip(formatPreview, formatPreview.Text);
             }
         });

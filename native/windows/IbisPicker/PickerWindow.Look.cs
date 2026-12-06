@@ -16,7 +16,7 @@ public sealed partial class PickerWindow
     // A group heading's caption grows with Windows' text size.
     private const double HeadingLine = 16;
     private const double FrameWidth = 680, LargerWidth = 760;
-    private const double EmptyHeight = 232, FullHeight = 400, LargerHeight = 600;
+    private const double EmptyHeight = 232, FullHeight = 432, LargerHeight = 600;
     // The usable display's margin on every side.
     private const double DisplayMargin = 16;
 
@@ -73,12 +73,16 @@ public sealed partial class PickerWindow
     }
     private void ConfigureLook()
     {
+        // Windows 11 draws the frame's edge and rounds the corners; Windows 10 gets a drawn 1 px edge.
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            Layout.BorderThickness = new Thickness(1);
+        PreviewLine.SizeChanged += (_, args) => PreviewStrip.Height = args.NewSize.Height > 34 ? 52 : 36;
         Scaler.SizeChanged += (_, args) => FitLayout(args.NewSize.Width, args.NewSize.Height);
         Results.ContainerContentChanging += (_, args) =>
         {
             if (args.ItemContainer is ListViewItem container)
             {
-                ShowDensity(container);
+                ShowDensity(container, args.Item);
                 TrackRowHover(container);
             }
         };
@@ -97,16 +101,18 @@ public sealed partial class PickerWindow
         {
             density = rows;
             foreach (var container in Results.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
-                ShowDensity(container);
+                ShowDensity(container, container.Content);
         }
         textSize = size;
         if (resize)
             Resize();
     }
 
-    private void ShowDensity(ListViewItem container)
+    /// <summary>Reference rows take the density's height; a palette command is one line, 40 tall.</summary>
+    private void ShowDensity(ListViewItem container, object? item)
     {
-        container.Height = RowHeight(appearance.TextScaleFactor);
+        double text = appearance.TextScaleFactor;
+        container.Height = item is PickerResult { Toggles: false } ? 40 * text : RowHeight(text);
         container.MinHeight = 0;
     }
 
@@ -138,8 +144,9 @@ public sealed partial class PickerWindow
             Math.Min(Pixels(height * Zoom, scale), work.Height - 2 * margin));
         var before = AppWindow.Position;
         var old = AppWindow.Size;
-        if (AppWindow.ClientSize.Width != size.Width || AppWindow.ClientSize.Height != size.Height)
-            AppWindow.ResizeClient(size);
+        // The client area is the whole window (no Win32 frame), so the window takes the size itself.
+        if (old.Width != size.Width || old.Height != size.Height)
+            AppWindow.Resize(size);
         var now = AppWindow.Size;
         if (AppWindow.IsVisible && (old.Width != now.Width || old.Height != now.Height))
         {

@@ -389,7 +389,8 @@ public sealed partial class PickerWindow : Window
     {
         Control focus = EmptyPrimary.IsEnabled && LibraryScreen ? EmptyPrimary :
             Search.IsEnabled ? Search : ActionsButton;
-        focus.Focus(FocusState.Programmatic);
+        // Focus set on open shows no keyboard ring until a key is used.
+        focus.Focus(focus == Search ? FocusState.Programmatic : FocusState.Pointer);
     }
 
     /// <summary>A library screen stands alone: no library yet, a practice offer, a missing or unreadable file.</summary>
@@ -407,9 +408,8 @@ public sealed partial class PickerWindow : Window
         bool show = empty is not null;
         EmptyLibrary.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         Results.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
-        SearchArea.Visibility = CitationFooter.Visibility = LibraryScreen ? Visibility.Collapsed : Visibility.Visible;
+        ShowBands();
         ShowStatusLine();
-        ShowPreviewStrip();
         if (empty is null)
             return;
         EmptyTitle.Text = empty.Title;
@@ -417,6 +417,8 @@ public sealed partial class PickerWindow : Window
         EmptyDetail.Text = empty.Detail ?? "";
         EmptyDetail.Visibility = empty.Detail is null ? Visibility.Collapsed : Visibility.Visible;
         ShowEmptyAction(EmptyPrimary, empty.Primary);
+        // One accent at a time: under a search, the action row's primary is the accent.
+        EmptyPrimary.Style = (Style)Application.Current.Resources[LibraryScreen ? "AccentButtonStyle" : "DefaultButtonStyle"];
         ShowEmptyAction(EmptySecondary, empty.Secondary);
         // A search's empty state is read out where it appears; a library screen's title goes to the status.
         if (!LibraryScreen && shown != empty.Title && AppWindow.IsVisible)
@@ -772,8 +774,16 @@ public sealed partial class PickerWindow : Window
         ShowPreviewStrip();
     }
 
-    /// <summary>The strip shows while it has a citation or a status, and never over a library screen.</summary>
-    private void ShowPreviewStrip() => PreviewStrip.Visibility = !LibraryScreen &&
+    /// <summary>A library screen stands alone; palette mode keeps search and the list, and Enter runs the command.</summary>
+    private void ShowBands()
+    {
+        SearchArea.Visibility = LibraryScreen ? Visibility.Collapsed : Visibility.Visible;
+        CitationFooter.Visibility = LibraryScreen || palette is not null ? Visibility.Collapsed : Visibility.Visible;
+        ShowPreviewStrip();
+    }
+
+    /// <summary>The strip shows while it has a citation or a status, never over a library screen or the palette.</summary>
+    private void ShowPreviewStrip() => PreviewStrip.Visibility = !LibraryScreen && palette is null &&
         (CitationPreviewButton.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible)
         ? Visibility.Visible : Visibility.Collapsed;
 

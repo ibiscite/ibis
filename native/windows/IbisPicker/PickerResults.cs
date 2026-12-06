@@ -32,6 +32,9 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     public Visibility ActiveVisibility { get; private set; } = Visibility.Collapsed;
     /// <summary>A reference row can be added or removed with the mouse; a command row cannot.</summary>
     internal bool Toggles { get; } = commands is null;
+    private bool hovered;
+    /// <summary>Add or Remove shows on the active row, and on a row under the pointer or with focus.</summary>
+    public double ToggleOpacity => Toggles && (hovered || ActiveVisibility == Visibility.Visible) ? 1 : 0;
     public string ToggleLabel => SettingsDeclaration.Text(AddedVisibility == Visibility.Visible ? "remove" : "add");
     public string ToggleGlyph => AddedVisibility == Visibility.Visible ? "" : "";
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -51,7 +54,15 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         if (ActiveVisibility == visibility)
             return;
         ActiveVisibility = visibility;
-        Changed(nameof(ActiveVisibility));
+        Changed(nameof(ActiveVisibility), nameof(ToggleOpacity));
+    }
+
+    internal void MarkHovered(bool value)
+    {
+        if (hovered == value)
+            return;
+        hovered = value;
+        Changed(nameof(ToggleOpacity));
     }
 
     private void Changed(params string[] names)
@@ -318,19 +329,13 @@ public sealed partial class PickerWindow
 
     private readonly HashSet<ListViewItem> hoverRows = [];
 
-    /// <summary>The target shows while the pointer is over the row or the row has focus.</summary>
+    /// <summary>The target shows while the pointer is over the row or the row has focus, as well as on the active row.</summary>
     private void TrackRowHover(ListViewItem container)
     {
         if (!hoverRows.Add(container))
             return;
         bool over = false;
-        void Show()
-        {
-            var target = (container.ContentTemplateRoot as FrameworkElement)?.FindName("RowToggle") as UIElement;
-            if (target is not null)
-                target.Opacity = (over || container.FocusState != FocusState.Unfocused) &&
-                    container.Content is PickerResult { Toggles: true } ? 1 : 0;
-        }
+        void Show() => (container.Content as PickerResult)?.MarkHovered(over || container.FocusState != FocusState.Unfocused);
         container.PointerEntered += (_, _) => { over = true; Show(); };
         container.PointerExited += (_, _) => { over = false; Show(); };
         container.PointerCanceled += (_, _) => { over = false; Show(); };
