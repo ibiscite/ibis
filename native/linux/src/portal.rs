@@ -2,6 +2,8 @@
 //! fast response (including a restored permission) cannot pass the shell by.
 use futures_util::StreamExt;
 use gtk::glib;
+use crate::desktop_focus::Paste;
+use ibis_core::destination::CopyReason;
 use std::{collections::HashMap, io, time::Duration};
 use zbus::{
     Connection, MatchRule, MessageStream, Proxy,
@@ -206,12 +208,12 @@ impl Keyboard {
         Ok((Self { portal, session }, token))
     }
 
-    pub async fn paste(&self, still_focused: impl Fn() -> bool) -> bool {
+    pub async fn paste(&self, still_focused: impl Fn() -> bool) -> Paste {
         let Ok(Ok(proxy)) = glib::future_with_timeout(KEY_REPLY, self.portal.proxy(REMOTE)).await else {
-            return false;
+            return Paste::Refused(CopyReason::PasteUnavailable);
         };
         if !still_focused() {
-            return false;
+            return Paste::Refused(CopyReason::TargetChanged);
         }
         let key = |keysym, pressed: bool| {
             let body = (&self.session, Options::new(), keysym, u32::from(pressed));
@@ -227,13 +229,21 @@ impl Keyboard {
         let v = i32::from(b'v');
         if !key(control, true).await {
             key(control, false).await;
-            return false;
+            return Paste::Refused(CopyReason::PasteUnavailable);
         }
-        let attempted = still_focused();
-        let pressed = attempted && key(v, true).await;
-        let released = !attempted || key(v, false).await;
+        // Focus that moves after Ctrl alone pastes nothing.
+        if !still_focused() {
+            key(control, false).await;
+            return Paste::Refused(CopyReason::TargetChanged);
+        }
+        let pressed = key(v, true).await;
+        let released = key(v, false).await;
         let control_released = key(control, false).await;
-        pressed && released && control_released
+        if pressed && released && control_released {
+            Paste::Sent
+        } else {
+            Paste::Partial
+        }
     }
 }
 
@@ -408,10 +418,13 @@ mod tests {
                 .unwrap();
             assert_eq!(token.as_deref(), Some("replacement-token"));
             let checks = RefCell::new([true, false].into_iter());
-            assert!(!keyboard.paste(|| checks.borrow_mut().next().unwrap()).await);
+            assert_eq!(
+                keyboard.paste(|| checks.borrow_mut().next().unwrap()).await,
+                Paste::Refused(CopyReason::TargetChanged)
+            );
             assert_eq!(*keys.lock().unwrap(), [(0xffe3, 1), (0xffe3, 0)]);
             keys.lock().unwrap().clear();
-            assert!(keyboard.paste(|| true).await);
+            assert_eq!(keyboard.paste(|| true).await, Paste::Sent);
             assert_eq!(*keys.lock().unwrap(), [(0xffe3, 1), (118, 1), (118, 0), (0xffe3, 0)]);
         });
     }

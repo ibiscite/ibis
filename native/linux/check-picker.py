@@ -77,8 +77,12 @@ def clipboard():
 def engine_child(app):
     # The picker's relay and the relay that waits for editors to ask for a citation.
     # The kernel lists a child under the thread that started it, and GTK starts some from worker threads.
-    return sorted(pid for task in Path(f"/proc/{app.pid}/task").iterdir()
-                  for pid in (task / "children").read_text().split())
+    def children(task):
+        try:
+            return (task / "children").read_text().split()
+        except FileNotFoundError:  # The thread ended while the list was read.
+            return []
+    return sorted(pid for task in Path(f"/proc/{app.pid}/task").iterdir() for pid in children(task))
 
 
 def daemon_pid(runtime):
