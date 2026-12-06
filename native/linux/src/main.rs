@@ -22,6 +22,7 @@ use ibis_core::contract::picker::{
     PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerPalette, PickerPracticeRequest,
     PickerSection, PickerSectionKind, PickerState,
 };
+use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::settings::{Appearance, Density, Preference, PreferenceValue, SettingsResult, TextSize};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
@@ -2535,7 +2536,11 @@ impl Picker {
             });
         }
         let preview_text = state.preview.as_ref().map_or("", |preview| preview.text.as_str());
-        self.preview.set_text(preview_text);
+        // Italic titles and other styling show as they will paste, as on the Mac.
+        match state.preview.as_ref().and_then(|preview| display_markup(&preview.display, &preview.text)) {
+            Some(markup) => self.preview.set_markup(&markup),
+            None => self.preview.set_text(preview_text),
+        }
         self.details_button
             .update_property(&[gtk::accessible::Property::Label(preview_text)]);
         if let Some(app) = gio::Application::default().and_downcast::<gtk::Application>() {
@@ -3298,6 +3303,36 @@ fn citation_content(text: &str, html: Option<&str>, rtf: Option<&str>) -> gdk::C
 }
 
 /// The notice fixes this picker runs itself.
+/// Pango markup for a rich citation, or None when its runs do not spell the plain text.
+fn display_markup(display: &DisplayTree, text: &str) -> Option<String> {
+    let runs = || display.nodes.iter().flat_map(|node| &node.content);
+    if runs().map(|run| run.text.as_str()).collect::<String>() != text
+        || runs().all(|run| !run.italic && !run.bold && !run.small_caps && !run.underline && run.script == Script::Normal)
+    {
+        return None;
+    }
+    Some(
+        runs()
+            .map(|run| {
+                let mut markup = glib::markup_escape_text(&run.text).to_string();
+                for (on, open, close) in [
+                    (run.italic, "<i>", "</i>"),
+                    (run.bold, "<b>", "</b>"),
+                    (run.underline, "<u>", "</u>"),
+                    (run.small_caps, "<span font_variant=\"small-caps\">", "</span>"),
+                    (run.script == Script::Superscript, "<sup>", "</sup>"),
+                    (run.script == Script::Subscript, "<sub>", "</sub>"),
+                ] {
+                    if on {
+                        markup = format!("{open}{markup}{close}");
+                    }
+                }
+                markup
+            })
+            .collect(),
+    )
+}
+
 /// The empty screen's choices the picker runs itself; Practice has its own button.
 fn runs_from_empty(id: PickerActionId) -> bool {
     use PickerActionId::*;
@@ -3438,6 +3473,36 @@ fn actions_menu(app: &adw::Application, start_over: &gio::SimpleAction, online: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+
+    #[test]
+    fn rich_preview_marks_styled_runs_and_escapes_text() {
+        let run = |text: &str, italic| DisplayRun {
+            text: text.to_owned(),
+            italic,
+            ..DisplayRun::default()
+        };
+        let display = DisplayTree {
+            nodes: vec![DisplayNode {
+                item: Some(0),
+                content: vec![run("Reed & Vale, ", false), run("Maps <new>", true), run(", 2025", false)],
+                blocks: Vec::new(),
+            }],
+        };
+        assert_eq!(
+            display_markup(&display, "Reed & Vale, Maps <new>, 2025").as_deref(),
+            Some("Reed &amp; Vale, <i>Maps &lt;new&gt;</i>, 2025")
+        );
+        assert_eq!(display_markup(&display, "different text"), None);
+        let plain = DisplayTree {
+            nodes: vec![DisplayNode {
+                item: None,
+                content: vec![run("(Reed, 2025)", false)],
+                blocks: Vec::new(),
+            }],
+        };
+        assert_eq!(display_markup(&plain, "(Reed, 2025)"), None);
+    }
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
