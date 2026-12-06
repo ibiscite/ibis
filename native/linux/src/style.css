@@ -7,14 +7,32 @@
   .ibis-mark, .ibis-search > image.left { color: #F2552F; }
 }
 
+/* The shared layout (docs/design/layout.md), scaled with the text size. */
+window { --ibis-scale: 1; }
+/* Dimmed text and icons meet 4.5:1: libadwaita's 55% gives about 3:1 on the light surface.
+   High contrast keeps libadwaita's own, stronger value. */
+@media (prefers-contrast: no-preference) {
+  window { --dim-opacity: 75%; }
+}
+.ibis-header { min-height: calc(56px * var(--ibis-scale)); }
+.ibis-header > windowhandle > box { padding-left: 16px; padding-right: 8px; }
+.ibis-search { min-height: calc(40px * var(--ibis-scale)); font-size: calc(18px * var(--ibis-scale)); }
+/* The search owns the keyboard from the moment the picker opens; its caret is the focus mark, so no ring. */
+.ibis-search:focus-within { outline-color: transparent; }
+.ibis-action-row { min-height: calc(48px * var(--ibis-scale)); }
+/* The strip text lines up with the row text above it. */
+.ibis-preview-strip { min-height: calc(36px * var(--ibis-scale)); padding: 2px 18px; }
+
 /* Results: flat, rows rounded like the sidebar, the highlight an accent tint. */
 .ibis-results { background: none; }
-.ibis-results > row { padding: 0; }
+.ibis-results > row { padding: 0; min-height: calc(44px * var(--ibis-scale)); }
+.ibis-results.ibis-comfortable > row { min-height: calc(52px * var(--ibis-scale)); }
 .ibis-results > row:selected,
 .ibis-results > row:selected:hover {
   background-color: color-mix(in srgb, var(--accent-bg-color) 24%, transparent);
 }
-.ibis-results.ibis-comfortable > row { padding: 4px 0; }
+.ibis-row-title { font-size: calc(14px * var(--ibis-scale)); font-weight: 600; }
+.ibis-row-byline { font-size: calc(13px * var(--ibis-scale)); }
 .ibis-match-reason { font-style: italic; }
 .ibis-results-heading { margin: 6px 12px 4px 12px; }
 
@@ -27,5 +45,5 @@ checkbutton.ibis-menu-item:hover { background-color: alpha(currentColor, .07); }
 .ibis-submenu-title { font-weight: bold; }
 
 /* Text size, as Settings saves it: the Mac's 0.85 and 1.5 scales. */
-window.ibis-text-smaller { font-size: 85%; }
-window.ibis-text-larger { font-size: 150%; }
+window.ibis-text-smaller { font-size: 85%; --ibis-scale: 0.85; }
+window.ibis-text-larger { font-size: 150%; --ibis-scale: 1.5; }

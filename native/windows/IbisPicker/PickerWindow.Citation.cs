@@ -40,7 +40,7 @@ public sealed partial class PickerWindow
         if (added > 1)
         {
             string label = SettingsDeclaration.Text("referenceCount", added.ToString(CultureInfo.CurrentCulture));
-            ReferencesButton.Content = label;
+            ReferencesLabel.Text = label;
             AutomationProperties.SetName(ReferencesButton, label);
         }
         ShowPreview(state);

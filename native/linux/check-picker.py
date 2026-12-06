@@ -257,8 +257,12 @@ def move_then_copy(frame, citation, _reopen):
 
 
 def open_format_control(control):
-    # The format menu opens on the current format, so a choice may lie either way.
-    for step in ["Tab"] * 40 + ["shift+Tab"] * 80:
+    # Tab reaches a bar button. Inside the format menu the arrows move between choices and stop
+    # at its ends, where Tab would leave and close the menu. It opens on the current format, so
+    # a choice may lie either way.
+    inside = control.getRole() in (pyatspi.ROLE_RADIO_BUTTON, pyatspi.ROLE_CHECK_BOX)
+    forward, back = ("Down", "Up") if inside else ("Tab", "shift+Tab")
+    for step in [forward] * 60 + [back] * 120:
         if any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(control)):
             key("space")
             return

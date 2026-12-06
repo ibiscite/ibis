@@ -380,15 +380,11 @@ public sealed partial class PickerWindow
 
     private nint PopupWindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
     {
-        if (message == NonClientSize && key != 0 && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
-        {
-            // Windows 10 keeps a blank resize strip above a window with no title bar, white even in dark
-            // mode. The client area starts at the window's top instead, as Windows Terminal does.
-            int top = Marshal.ReadInt32(data, 4);
-            nint result = DefSubclassProc(hwnd, message, key, data);
-            Marshal.WriteInt32(data, 4, top);
-            return result;
-        }
+        if (message == NonClientSize && key != 0)
+            // No Win32 frame: without a title bar Windows still draws a 3 px dialog bevel and, on Windows 10, a
+            // blank strip above. The client area is the whole window; DWM keeps the shadow and the Windows 11
+            // edge and corners.
+            return 0;
 
         if (message == HotKeyMessage && key == (nuint)openingId)
         {

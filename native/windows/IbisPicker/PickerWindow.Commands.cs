@@ -48,7 +48,13 @@ public sealed partial class PickerWindow
 
     private void TrackFlyout(FlyoutBase flyout)
     {
-        flyout.Opening += (_, _) => openFlyout = flyout;
+        flyout.Opening += (_, _) =>
+        {
+            openFlyout = flyout;
+            // A flyout's content takes the picker's own light or dark, not the system's.
+            if (flyout is Flyout { Content: FrameworkElement content })
+                content.RequestedTheme = Layout.ActualTheme;
+        };
         // WinUI can return focus to the search before Closed; keys typed from
         // then on belong to the picker.
         flyout.Closing += (_, _) =>
@@ -74,6 +80,7 @@ public sealed partial class PickerWindow
     {
         screen = state?.Screen;
         palette = state?.Palette;
+        ShowBands();
         Hint(ActionsButton, Action(PickerActionId.Actions), "Ctrl+K");
         if (Action(PickerActionId.Actions) is { } actions)
             ActionsButton.Content = actions.Label.TrimEnd('…', '.');

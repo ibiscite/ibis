@@ -137,8 +137,10 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
     if let Ok(mut pending) = PENDING.lock() {
         *pending = None;
     }
+    let mut selected = None;
     let (front, replaced) = site::read(own, || {
-        let (front, window) = windows::capture();
+        let (mut front, window) = windows::capture();
+        selected = front.as_mut().and_then(|front| front.search.take()).map(capture::SelectedText::into_search);
         let captured = capture::captured(System::Windows, front, own);
         let replaced = captured.is_some();
         TARGET.publish_capture(captured, window, generation, || GENERATION.load(Ordering::Acquire));
@@ -155,6 +157,11 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
             describe_capture(generation, captured, site)
         })
         .unwrap_or_else(|| describe_capture(generation, None, None));
+    let mut described = described;
+    // One short line selected in the app in front seeds the search; it is not kept.
+    if let Some(selected) = selected {
+        described["selection"] = selected.into();
+    }
     // SAFETY: The caller's buffer contract is passed on.
     unsafe { give(&described.to_string(), out, capacity) }
 }

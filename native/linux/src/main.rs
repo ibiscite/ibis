@@ -614,15 +614,13 @@ impl PickerWindow {
             self.window.set_startup_id(token);
         }
         gtk::prelude::GtkWindowExt::set_focus(&self.window, Some(&self.picker.search));
-        // Each summon opens at the fitted height again, as the Mac's panel does.
-        self.picker.fit_height();
+        self.picker.fit_frame();
         self.window.present();
         self.picker.search.grab_focus();
     }
 
     fn set_shortcut_status(&self, status: Option<&str>) {
         self.picker.shortcut_status.set_text(status.unwrap_or_default());
-        self.picker.shortcut_status.set_visible(status.is_some());
         if let Some(settings) = self.picker.settings.get() {
             settings.set_shortcut(status);
         }
@@ -760,9 +758,8 @@ struct Picker {
     highlighted: RefCell<Option<ItemRef>>,
     /// A lost connection was started again and has not opened yet.
     restarted: Cell<bool>,
-    /// The look the results band was last measured for.
-    band: Cell<Option<(Density, TextSize)>>,
-    density: Cell<Density>,
+    /// The frame's step: 232 when fresh and empty, 432 once results or a draft show.
+    tall: Cell<bool>,
     /// The next opening is the first on a new engine connection.
     new_connection: Cell<bool>,
     presentation: Cell<u64>,
@@ -801,8 +798,6 @@ impl Picker {
             .child(&results)
             .can_focus(false)
             .hscrollbar_policy(gtk::PolicyType::Never)
-            // Eight compact rows until the first results are measured.
-            .min_content_height(480)
             .vexpand(true)
             .build();
 
@@ -824,10 +819,12 @@ impl Picker {
         let citation = gtk::Box::new(gtk::Orientation::Vertical, 2);
         citation.append(&preview);
         citation.append(&reference_count);
+        // The citation Return delivers, in a full-width strip above the action row.
         let details_button = gtk::Button::builder()
             .child(&citation)
             .hexpand(true)
             .visible(false)
+            .css_classes(["flat", "ibis-preview-strip"])
             .build();
         details_button.set_tooltip_text(Some(&word("picker-citation-details")));
         let status = gtk::Label::builder().wrap(true).xalign(0.0).build();
@@ -902,23 +899,28 @@ impl Picker {
             .hexpand(true)
             .visible(false)
             .build();
-        let delivery = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        // Format and Actions lead, the one primary button trails, on all three systems.
+        let delivery = gtk::Box::builder()
+            .spacing(8)
+            .css_classes(["ibis-action-row"])
+            .build();
         format.button.set_valign(gtk::Align::Center);
         copy.set_valign(gtk::Align::Center);
+        copy.set_visible(false);
         delivery.append(&format.button);
-        delivery.append(&details_button);
+        let action_gap = gtk::Box::builder().hexpand(true).build();
+        delivery.append(&action_gap);
         delivery.append(&practice_status);
         delivery.append(&copy);
         delivery.append(&practice_button);
-        // Actions is the footer's last control, as on the Mac and Windows; it never moves.
 
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(12)
-            .margin_top(12)
-            .margin_bottom(12)
-            .margin_start(12)
-            .margin_end(12)
+            .spacing(8)
+            .margin_top(4)
+            .margin_bottom(4)
+            .margin_start(16)
+            .margin_end(16)
             .build();
         content.append(&scrolled);
         content.append(&hint);
@@ -938,14 +940,10 @@ impl Picker {
         notice_line.append(&notice_fix);
         notice_line.append(&notice_dismiss);
         content.append(&notice_line);
+        content.append(&details_button);
         content.append(&delivery);
-        let shortcut_status = gtk::Label::builder()
-            .wrap(true)
-            .xalign(0.0)
-            .visible(false)
-            .css_classes(["dim-label"])
-            .build();
-        content.append(&shortcut_status);
+        // Standing state is no notice: the shortcut's status lives in Settings and Welcome.
+        let shortcut_status = gtk::Label::builder().visible(false).build();
 
         let online_actions = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -974,15 +972,23 @@ impl Picker {
             .css_classes(["flat"])
             .popover(&actions)
             .build();
-        delivery.append(&menu_button);
+        delivery.insert_child_after(&menu_button, Some(&format.button));
         let header = adw::HeaderBar::new();
+        header.add_css_class("ibis-header");
         header.set_title_widget(Some(&search));
         header.set_decoration_layout(Some(":close"));
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&content));
+        // A window that cannot be resized takes its content's natural size; the clamp
+        // holds that to the frame's width, so long titles ellipsize instead of widening it.
+        let clamp = adw::Clamp::builder()
+            .maximum_size(680)
+            .tightening_threshold(680)
+            .child(&toolbar)
+            .build();
         let toast = adw::ToastOverlay::new();
-        toast.set_child(Some(&toolbar));
+        toast.set_child(Some(&clamp));
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(if cfg!(feature = "nightly") {
@@ -990,7 +996,7 @@ impl Picker {
             } else {
                 "Ibis"
             })
-            .default_width(600)
+            .resizable(false)
             .content(&toast)
             .build();
         window.add_action(&start_over);
@@ -1067,8 +1073,7 @@ impl Picker {
             closed: Cell::new(false),
             highlighted: RefCell::default(),
             restarted: Cell::new(false),
-            band: Cell::new(None),
-            density: Cell::new(Density::Compact),
+            tall: Cell::new(false),
             new_connection: Cell::new(false),
             presentation: Cell::new(0),
         });
@@ -1673,6 +1678,10 @@ impl Picker {
     }
 
     fn enqueue(self: &Rc<Self>, input: Input) {
+        // Start Over returns the frame to its short step.
+        if matches!(input, Input::Command(PickerActionId::StartOver)) {
+            self.tall.set(false);
+        }
         self.pending.borrow_mut().push_back(input);
         self.next();
     }
@@ -2114,6 +2123,10 @@ impl Picker {
                         .replace(opened.libraries.first().and_then(|library| library.file.clone()));
                     picker.restarted.set(false);
                     let new_connection = picker.new_connection.replace(false);
+                    // A fresh summon starts at the short step; content grows it again.
+                    if summoning {
+                        picker.tall.set(false);
+                    }
                     // Settings open beside the picker show what the engine now reads.
                     let refresh = saved.is_none() && picker.settings.get().is_some_and(|view| view.is_visible());
                     let needs_library = opened
@@ -2476,8 +2489,9 @@ impl Picker {
                 .collect(),
         );
         self.show_online_actions(&state);
+        // The palette takes the frame: no preview strip or action row beside it.
         self.details_button
-            .set_visible(!self.practice.get() && !state.citation.is_empty());
+            .set_visible(!self.practice.get() && !state.citation.is_empty() && state.palette.is_none());
         let added = state.citation.len();
         self.reference_count.set_visible(added > 1);
         if added > 1 {
@@ -2539,9 +2553,7 @@ impl Picker {
             }
             self.rows.replace(rows);
             self.marked.replace(marked);
-            if !palette {
-                self.fit_band();
-            }
+
         }
         let row = highlight.and_then(|index| self.results.row_at_index(index as i32));
         self.results.select_row(row.as_ref());
@@ -2662,8 +2674,17 @@ impl Picker {
         self.copy.set_sensitive(ticket.is_some());
         // Before any library, the empty list holds the choices; the bar has nothing to send.
         let bar = !self.practice.get() && !self.sample_button.is_visible();
-        self.copy.set_visible(bar);
+        // With nothing to deliver there is no primary button, never a disabled one.
+        self.copy.set_visible(bar && ticket.is_some());
+        if let Some(row) = self.copy.parent() {
+            row.set_visible(!palette);
+        }
         self.format.button.set_visible(bar);
+        // The frame grows once, when results, a draft or a search appear.
+        if !self.rows.borrow().is_empty() || !self.entries.borrow().is_empty() || !self.search.text().is_empty() {
+            self.tall.set(true);
+        }
+        self.fit_frame();
         self.ticket.replace(ticket);
         self.stream.set(Some(stream));
         if let Some(effect) = state.palette_effect {
@@ -2895,43 +2916,32 @@ impl Picker {
 
     /// Room for eight rows under two headings, whatever the results hold, so the
     /// picker keeps one height while it is open and never ends on part of a row.
-    fn fit_band(&self) {
-        let look = (self.density.get(), self.text_size.get());
-        if self.band.get() == Some(look) || self.results.row_at_index(0).is_none() {
-            return;
-        }
-        let height = |widget: &gtk::Widget| widget.measure(gtk::Orientation::Vertical, -1).1;
-        let (mut rows, mut row, mut heading) = (0, i32::MAX, 0);
-        let mut index = 0;
-        while let Some(item) = self.results.row_at_index(index) {
-            let own = height(item.upcast_ref());
-            row = row.min(own);
-            rows += own;
-            if let Some(header) = item.header() {
-                heading = heading.max(height(&header));
-                rows += height(&header);
-            }
-            index += 1;
-        }
-        let inset = (height(self.results.upcast_ref()) - rows).max(0);
-        let band = 8 * row + 2 * heading.max(row / 2) + inset;
-        let Some(scrolled) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
+    /// The frame's two steps, 680 wide, scaled with the text and kept on the display.
+    fn fit_frame(&self) {
+        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };
-        let scrolled = scrolled.downcast::<gtk::ScrolledWindow>().expect("results scroll");
-        self.band.set(Some(look));
-        if scrolled.min_content_height() != band {
-            scrolled.set_min_content_height(band);
-            self.fit_height();
+        let scale = match self.text_size.get() {
+            TextSize::Smaller => 0.85,
+            TextSize::Default => 1.0,
+            TextSize::Larger => 1.5,
+        };
+        let mut height: f64 = if self.tall.get() { 432.0 } else { 232.0 } * scale;
+        if let Some(monitor) = window
+            .surface()
+            .and_then(|surface| surface.display().monitor_at_surface(&surface))
+        {
+            height = height.min(f64::from(monitor.geometry().height() - 32));
         }
-    }
-
-    /// Open at the band's height; a person who resizes keeps their size until the next summon.
-    fn fit_height(&self) {
-        if let Some(window) = self.search.root().and_downcast::<gtk::Window>() {
-            let width = window.default_width();
-            let height = window.measure(gtk::Orientation::Vertical, width).1;
-            window.set_default_size(width, height);
+        let size = ((680.0 * scale) as i32, height as i32);
+        if let Some(clamp) = self.toast.child().and_downcast::<adw::Clamp>()
+            && clamp.maximum_size() != size.0
+        {
+            clamp.set_maximum_size(size.0);
+            clamp.set_tightening_threshold(size.0);
+        }
+        if self.toast.size_request() != size {
+            self.toast.set_size_request(size.0, size.1);
         }
     }
 
@@ -2942,7 +2952,6 @@ impl Picker {
             Appearance::Light => adw::ColorScheme::ForceLight,
             Appearance::Dark => adw::ColorScheme::ForceDark,
         });
-        self.density.set(density);
         if density == Density::Comfortable {
             self.results.add_css_class("ibis-comfortable");
         } else {
@@ -2952,10 +2961,10 @@ impl Picker {
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };
-        let (class, scale) = match size {
-            TextSize::Smaller => (Some("ibis-text-smaller"), 0.85),
-            TextSize::Default => (None, 1.0),
-            TextSize::Larger => (Some("ibis-text-larger"), 1.5),
+        let class = match size {
+            TextSize::Smaller => Some("ibis-text-smaller"),
+            TextSize::Default => None,
+            TextSize::Larger => Some("ibis-text-larger"),
         };
         for known in ["ibis-text-smaller", "ibis-text-larger"] {
             if Some(known) != class {
@@ -2967,27 +2976,7 @@ impl Picker {
         {
             window.add_css_class(class);
         }
-        // The window grows with its text, as the Mac's grid scales.
-        let width = (600.0 * scale) as i32;
-        if window.default_width() != width {
-            window.set_default_size(width, -1);
-        }
-        // Measure on the frame after the new look is styled.
-        let ticks = Cell::new(0);
-        window.add_tick_callback(glib::clone!(
-            #[weak(rename_to = picker)]
-            self,
-            #[upgrade_or]
-            glib::ControlFlow::Break,
-            move |_, _| {
-                ticks.set(ticks.get() + 1);
-                if ticks.get() < 2 {
-                    return glib::ControlFlow::Continue;
-                }
-                picker.fit_band();
-                glib::ControlFlow::Break
-            }
-        ));
+        self.fit_frame();
     }
 
     /// Larger or smaller text, one step along the order Settings lists.
@@ -3390,6 +3379,7 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
             pango::EllipsizeMode::End
         })
         .xalign(0.0)
+        .css_classes(["ibis-row-title"])
         .build();
     // The locator follows the people and venue, as on the Mac.
     let shown_byline = match note {
@@ -3416,6 +3406,7 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
         options
     });
     byline_label.add_css_class("dim-label");
+    byline_label.add_css_class("ibis-row-byline");
     // Why the row matched, in italics after the byline, as on the Mac.
     let reasons = row.match_reasons.join(" · ");
     let reasons_label = gtk::Label::builder()
@@ -3423,51 +3414,55 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
         .ellipsize(pango::EllipsizeMode::End)
         .xalign(0.0)
         .visible(!reasons.is_empty())
-        .css_classes(["dim-label", "ibis-match-reason"])
+        .css_classes(["dim-label", "ibis-row-byline", "ibis-match-reason"])
         .build();
-    let fill = gtk::Box::builder().hexpand(true).build();
+    // The year keeps a fixed trailing column, its figures tabular.
     let date_label = gtk::Label::builder()
         .label(date.unwrap_or_default())
         .ellipsize(pango::EllipsizeMode::End)
-        .max_width_chars(20)
+        .width_chars(4)
+        .max_width_chars(12)
+        .xalign(1.0)
         .visible(date.is_some())
-        .css_classes(["dim-label", "numeric"])
+        .css_classes(["dim-label", "numeric", "ibis-row-byline"])
         .build();
     if let Some(date) = date {
         date_label.set_tooltip_text(Some(date));
     }
     let metadata = gtk::Box::builder()
         .spacing(12)
-        .visible(!shown_byline.is_empty() || !reasons.is_empty() || date.is_some())
+        .visible(!shown_byline.is_empty() || !reasons.is_empty())
         .build();
     metadata.append(&byline_label);
     metadata.append(&reasons_label);
-    metadata.append(&fill);
-    metadata.append(&date_label);
-    let content = gtk::Box::builder()
-        .accessible_role(gtk::AccessibleRole::Presentation)
+    let text = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .margin_top(4)
-        .margin_bottom(4)
-        .margin_start(12)
-        .margin_end(12)
+        .valign(gtk::Align::Center)
+        .hexpand(true)
         .build();
-    let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    title.set_hexpand(true);
-    heading.append(&title);
+    text.append(&title);
+    text.append(&metadata);
+    // A chosen reference's check sits beside the year, never above it.
+    let trailing = gtk::Box::builder().spacing(6).valign(gtk::Align::Center).build();
     let cited = word("picker-native-cited");
     if added {
         let check = gtk::Image::builder()
             .icon_name("object-select-symbolic")
-            .accessible_role(gtk::AccessibleRole::Presentation)
-            .valign(gtk::Align::Start)
             .tooltip_text(&cited)
             .css_classes(["accent"])
             .build();
-        heading.append(&check);
+        check.update_property(&[gtk::accessible::Property::Label(&cited)]);
+        trailing.append(&check);
     }
-    content.append(&heading);
-    content.append(&metadata);
+    trailing.append(&date_label);
+    let content = gtk::Box::builder()
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .spacing(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    content.append(&text);
+    content.append(&trailing);
     let view = gtk::ListBoxRow::builder().focusable(false).child(&content).build();
     let name = [
         row.title.as_str(),
@@ -3974,6 +3969,8 @@ mod tests {
             let row = make_row(&command, true, false, None);
             let byline = row
                 .child()
+                .unwrap()
+                .first_child()
                 .unwrap()
                 .last_child()
                 .unwrap()

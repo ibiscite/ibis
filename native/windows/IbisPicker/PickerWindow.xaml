@@ -6,9 +6,9 @@
     Title="Ibis Picker">
     <!-- Text size scales the whole picker, as the Mac scales its grid: Layout is drawn larger or smaller to fill the window. -->
     <Canvas x:Name="Scaler">
-    <!-- The layout spec's bands, top to bottom: the 56 search header, the body, the 48 preview strip and the
-         52 action row. A hidden band leaves no gap. -->
-    <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown">
+    <!-- The layout spec's bands, top to bottom: the 56 search header, the body, the 36 or 52 preview strip and
+         the 48 action row. A hidden band leaves no gap. Windows 10 draws no frame, so the picker draws its own edge. -->
+    <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -69,20 +69,36 @@
             </Border>
         </StackPanel>
         <ListView x:Name="Results"
-                  Grid.Row="2" Padding="4,0,4,4"
+                  Grid.Row="2" Padding="12,0,12,4"
                   AutomationProperties.Name="Search results"
                   SelectionMode="Single"
                   SelectionChanged="ResultSelected">
             <ListView.Resources>
+                <ResourceDictionary>
                 <!-- A heading is a quiet caption over its rows, not a ruled section. -->
                 <SolidColorBrush x:Key="ListViewHeaderItemDividerStroke" Color="Transparent" />
+                <!-- The active row must read clearly on Acrylic: a deeper fill than the default, light and dark. -->
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#14000000" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#1A000000" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#10000000" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="Dark">
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#18FFFFFF" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#20FFFFFF" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#12FFFFFF" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="HighContrast" />
+                </ResourceDictionary.ThemeDictionaries>
+                </ResourceDictionary>
             </ListView.Resources>
             <ListView.GroupStyle>
                 <GroupStyle>
                     <GroupStyle.HeaderContainerStyle>
                         <Style TargetType="ListViewHeaderItem">
                             <Setter Property="MinHeight" Value="0" />
-                            <Setter Property="Padding" Value="12,6,12,2" />
+                            <Setter Property="Padding" Value="15,6,12,2" />
                             <Setter Property="Margin" Value="4,0" />
                         </Style>
                     </GroupStyle.HeaderContainerStyle>
@@ -100,11 +116,14 @@
                 <Style TargetType="ListViewItem">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                     <Setter Property="VerticalContentAlignment" Value="Stretch" />
-                    <Setter Property="Padding" Value="0,0,8,0" />
+                    <Setter Property="Padding" Value="8,0,8,0" />
+                    <Setter Property="CornerRadius" Value="4" />
                 </Style>
             </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:PickerResult">
+                    <!-- Everything in a row shares one centre line: the title and byline as a block, the target,
+                         the check and the year. The pill sits inside the rounded selection fill. -->
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="3" />
@@ -117,7 +136,7 @@
                         <Border Width="3" Height="16" CornerRadius="1.5" VerticalAlignment="Center"
                                 Background="{ThemeResource AccentFillColorDefaultBrush}"
                                 Visibility="{x:Bind ActiveVisibility, Mode=OneWay}" />
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,0,0">
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock Text="{x:Bind Row.Title}"
                                        MaxLines="1" FontSize="14"
                                        TextTrimming="CharacterEllipsis"
@@ -129,7 +148,7 @@
                         </StackPanel>
                         <!-- Add or Remove, shown while the pointer is over the row or it has focus. -->
                         <Button x:Name="RowToggle" Grid.Column="2" Width="36" Height="36" Padding="0"
-                                VerticalAlignment="Center" Opacity="0" IsTabStop="False"
+                                VerticalAlignment="Center" Opacity="{x:Bind ToggleOpacity, Mode=OneWay}" IsTabStop="False"
                                 Style="{StaticResource SubtleButtonStyle}"
                                 AutomationProperties.Name="{x:Bind ToggleLabel, Mode=OneWay}"
                                 ToolTipService.ToolTip="{x:Bind ToggleLabel, Mode=OneWay}"
@@ -150,7 +169,7 @@
             </ListView.ItemTemplate>
         </ListView>
         <StackPanel x:Name="EmptyLibrary" Grid.Row="2" Margin="16,0" Spacing="8" Visibility="Collapsed"
-                    HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440">
+                    HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520">
             <TextBlock x:Name="EmptyTitle" Style="{StaticResource SubtitleTextBlockStyle}"
                        AutomationProperties.LiveSetting="Polite"
                        AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" TextAlignment="Center" />
@@ -159,15 +178,17 @@
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                 <Button x:Name="EmptyPrimary"
                         Style="{StaticResource AccentButtonStyle}" Click="EmptyPrimaryClicked" />
-                <Button x:Name="EmptySecondary" Visibility="Collapsed"
+                <!-- One fix is the accent; the other way out stays, in the neutral style. -->
+                <Button x:Name="EmptySecondary" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}"
                         Click="EmptySecondaryClicked" />
             </StackPanel>
         </StackPanel>
-        <!-- The preview strip: exactly what Enter delivers, up to two lines, and how many references. A status
-             such as a refusal takes the citation's place. With nothing to deliver and nothing to say, it hides. -->
-        <Border x:Name="PreviewStrip" Grid.Row="3" Height="48" Padding="12,0,16,0" Visibility="Collapsed"
+        <!-- The preview strip: exactly what Enter delivers, up to two lines, and how many are chosen. A status
+             such as a refusal takes the citation's place. 36 tall for one line, 52 for two. With nothing to deliver
+             and nothing to say, and in palette mode, it hides. -->
+        <Border x:Name="PreviewStrip" Grid.Row="3" Height="36" Padding="12,0,16,0" Visibility="Collapsed"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
-            <Grid ColumnSpacing="8" VerticalAlignment="Center">
+            <Grid x:Name="PreviewLine" ColumnSpacing="8" VerticalAlignment="Center">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -183,12 +204,18 @@
                            AutomationProperties.LiveSetting="Polite"
                            TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Button x:Name="ReferencesButton" Grid.Column="1" Visibility="Collapsed"
-                        Style="{StaticResource SubtleButtonStyle}" Click="ReferencesClicked" />
+                <Button x:Name="ReferencesButton" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
+                        Style="{StaticResource SubtleButtonStyle}" Click="ReferencesClicked">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock x:Name="ReferencesLabel" VerticalAlignment="Center" />
+                        <FontIcon Glyph="&#xE70E;" FontSize="10" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
             </Grid>
         </Border>
-        <!-- The action row: the format and Actions on the leading side, Enter's own accent button at the far end. -->
-        <Grid x:Name="CitationFooter" Grid.Row="4" Height="52" Padding="12,0,16,0" ColumnSpacing="4"
+        <!-- The action row: the format and Actions on the leading side, Enter's own accent button at the far end.
+             It hides in palette mode, where Enter runs the command. -->
+        <Grid x:Name="CitationFooter" Grid.Row="4" Height="48" Padding="12,0,16,0" ColumnSpacing="4"
               BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />

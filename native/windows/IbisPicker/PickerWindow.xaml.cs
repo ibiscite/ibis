@@ -151,6 +151,8 @@ public sealed partial class PickerWindow : Window
         string? problem = null;
         NativeCapture? captured = capture;
         ulong? editor = editorRequest;
+        // Keys typed while it opens are newer than the open's reply, which then gives way to their search.
+        long input = inputRevision;
         try
         {
             openedFor = captured;
@@ -203,7 +205,7 @@ public sealed partial class PickerWindow : Window
                 peekOverride = null;
             openedLibrary = opened.Libraries.FirstOrDefault();
             Search.IsEnabled = ready;
-            ApplyReply(state, libraryRevision, inputRevision, libraryRecovery: opened.Status.FirstOrDefault(
+            ApplyReply(state, libraryRevision, input, libraryRecovery: opened.Status.FirstOrDefault(
                 status => status.Cause == PickerProblemKind.LibraryMissing && status.Fix == PickerFix.LocateLibrary));
             if (summoned)
                 ShowKeptReceipt();
@@ -218,6 +220,9 @@ public sealed partial class PickerWindow : Window
 
         if (captured == capture)
         {
+            // A short line selected in the app seeds the search, as on the Mac.
+            if (pendingScreenLines is null && captured?.Selection is { Length: > 0 } selected && Search.IsEnabled && Search.Text.Length == 0)
+                Search.Text = selected;
             ApplyScreenText();
             if (active && AppWindow.IsVisible && settingsWindow is null)
                 FocusPicker();
@@ -258,7 +263,7 @@ public sealed partial class PickerWindow : Window
         reopenFor = capture;
         if (summoned)
             highlightCardHidden = false;
-        BeginLibraryOpen();
+        BeginLibraryOpen(keepTyping: summoned);
         Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned));
     }
 
@@ -271,7 +276,11 @@ public sealed partial class PickerWindow : Window
         Enqueue(client => OpenLibrary(client, reload: true, summoned: false));
     }
 
-    private void BeginLibraryOpen()
+    /// <summary>
+    /// A summon over a ready library keeps search open, so keys typed while the engine reopens reach it in
+    /// order; they are searched once the open is shown.
+    /// </summary>
+    private void BeginLibraryOpen(bool keepTyping = false)
     {
         opening = true;
         ShowScreen(null);
@@ -280,7 +289,7 @@ public sealed partial class PickerWindow : Window
         BeginInput();
         ResetPickerState();
         SetNotice(null);
-        Search.IsEnabled = false;
+        Search.IsEnabled = keepTyping && Search.IsEnabled && openedLibrary?.Condition == PickerLibraryCondition.Ready;
         FormatChooser.IsEnabled = false;
         SetSearchText("");
         SetStatus("");
@@ -380,7 +389,8 @@ public sealed partial class PickerWindow : Window
     {
         Control focus = EmptyPrimary.IsEnabled && LibraryScreen ? EmptyPrimary :
             Search.IsEnabled ? Search : ActionsButton;
-        focus.Focus(FocusState.Programmatic);
+        // Focus set on open shows no keyboard ring until a key is used.
+        focus.Focus(focus == Search ? FocusState.Programmatic : FocusState.Pointer);
     }
 
     /// <summary>A library screen stands alone: no library yet, a practice offer, a missing or unreadable file.</summary>
@@ -398,9 +408,8 @@ public sealed partial class PickerWindow : Window
         bool show = empty is not null;
         EmptyLibrary.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         Results.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
-        SearchArea.Visibility = CitationFooter.Visibility = LibraryScreen ? Visibility.Collapsed : Visibility.Visible;
+        ShowBands();
         ShowStatusLine();
-        ShowPreviewStrip();
         if (empty is null)
             return;
         EmptyTitle.Text = empty.Title;
@@ -408,6 +417,8 @@ public sealed partial class PickerWindow : Window
         EmptyDetail.Text = empty.Detail ?? "";
         EmptyDetail.Visibility = empty.Detail is null ? Visibility.Collapsed : Visibility.Visible;
         ShowEmptyAction(EmptyPrimary, empty.Primary);
+        // One accent at a time: under a search, the action row's primary is the accent.
+        EmptyPrimary.Style = (Style)Application.Current.Resources[LibraryScreen ? "AccentButtonStyle" : "DefaultButtonStyle"];
         ShowEmptyAction(EmptySecondary, empty.Secondary);
         // A search's empty state is read out where it appears; a library screen's title goes to the status.
         if (!LibraryScreen && shown != empty.Title && AppWindow.IsVisible)
@@ -763,8 +774,16 @@ public sealed partial class PickerWindow : Window
         ShowPreviewStrip();
     }
 
-    /// <summary>The strip shows while it has a citation or a status, and never over a library screen.</summary>
-    private void ShowPreviewStrip() => PreviewStrip.Visibility = !LibraryScreen &&
+    /// <summary>A library screen stands alone; palette mode keeps search and the list, and Enter runs the command.</summary>
+    private void ShowBands()
+    {
+        SearchArea.Visibility = LibraryScreen ? Visibility.Collapsed : Visibility.Visible;
+        CitationFooter.Visibility = LibraryScreen || palette is not null ? Visibility.Collapsed : Visibility.Visible;
+        ShowPreviewStrip();
+    }
+
+    /// <summary>The strip shows while it has a citation or a status, never over a library screen or the palette.</summary>
+    private void ShowPreviewStrip() => PreviewStrip.Visibility = !LibraryScreen && palette is null &&
         (CitationPreviewButton.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible)
         ? Visibility.Visible : Visibility.Collapsed;
 
