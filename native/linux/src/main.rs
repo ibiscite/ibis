@@ -648,6 +648,8 @@ struct Picker {
     forms: RefCell<Vec<PickerForm>>,
     offered_forms: RefCell<Vec<ibis_core::contract::CitationForm>>,
     section_heads: RefCell<Vec<(usize, PickerSectionKind)>>,
+    /// The rows drawn with the citation's check.
+    marked: RefCell<Vec<ItemRef>>,
     action_keys: RefCell<Vec<(PickerActionId, Vec<Binding>)>>,
     applying_query: Cell<bool>,
     practice: Cell<bool>,
@@ -917,6 +919,7 @@ impl Picker {
             forms: RefCell::default(),
             offered_forms: RefCell::default(),
             section_heads: RefCell::default(),
+            marked: RefCell::default(),
             action_keys: RefCell::default(),
             applying_query: Cell::default(),
             practice: Cell::default(),
@@ -2334,16 +2337,27 @@ impl Picker {
         let (rows, heads) = section_rows(state.sections);
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
-        let results_changed = *self.rows.borrow() != rows || *self.section_heads.borrow() != heads;
+        // An added row shows a check, as on the Mac.
+        let marked: Vec<ItemRef> = self
+            .entries
+            .borrow()
+            .iter()
+            .filter(|entry| entry.added)
+            .map(|entry| entry.row.id.clone())
+            .collect();
+        let results_changed =
+            *self.rows.borrow() != rows || *self.section_heads.borrow() != heads || *self.marked.borrow() != marked;
         if results_changed {
             while let Some(row) = self.results.row_at_index(0) {
                 self.results.remove(&row);
             }
             self.section_heads.replace(heads);
             for row in &rows {
-                self.results.append(&make_row(row, palette));
+                self.results
+                    .append(&make_row(row, palette, !palette && marked.contains(&row.id)));
             }
             self.rows.replace(rows);
+            self.marked.replace(marked);
         }
         let row = highlight.and_then(|index| self.results.row_at_index(index as i32));
         self.results.select_row(row.as_ref());
@@ -2874,7 +2888,7 @@ fn section_header(kind: PickerSectionKind, palette: bool) -> gtk::Label {
         .build()
 }
 
-fn make_row(row: &Row, palette: bool) -> gtk::ListBoxRow {
+fn make_row(row: &Row, palette: bool, added: bool) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
     let byline = if palette && Binding::parse(byline).is_some() {
         keys::shown(byline)
@@ -2914,14 +2928,33 @@ fn make_row(row: &Row, palette: bool) -> gtk::ListBoxRow {
         .margin_start(12)
         .margin_end(12)
         .build();
-    content.append(&title);
+    let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    title.set_hexpand(true);
+    heading.append(&title);
+    let cited = word("picker-native-cited");
+    if added {
+        let check = gtk::Image::builder()
+            .icon_name("object-select-symbolic")
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .valign(gtk::Align::Start)
+            .tooltip_text(&cited)
+            .css_classes(["accent"])
+            .build();
+        heading.append(&check);
+    }
+    content.append(&heading);
     content.append(&metadata);
     let view = gtk::ListBoxRow::builder().focusable(false).child(&content).build();
-    let name = [row.title.as_str(), &byline, date.unwrap_or_default()]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let name = [
+        row.title.as_str(),
+        &byline,
+        date.unwrap_or_default(),
+        if added { cited.as_str() } else { "" },
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" ");
     view.update_property(&[gtk::accessible::Property::Label(&name)]);
     view
 }
@@ -3234,7 +3267,7 @@ mod tests {
     fn row_ellipsizes_a_long_literal_date_but_keeps_the_full_label_and_tooltip() {
         let literal_date = "The first week of spring in the year the imaginary city opened its lantern gardens";
         let reference = invented_row(literal_date);
-        let row = make_row(&reference, false);
+        let row = make_row(&reference, false, false);
         let date = row
             .child()
             .unwrap()
@@ -3270,7 +3303,7 @@ mod tests {
             ("Choose a library first.", "Choose a library first."),
         ] {
             command.bylines = vec![binding.into()];
-            let row = make_row(&command, true);
+            let row = make_row(&command, true, false);
             let byline = row
                 .child()
                 .unwrap()
