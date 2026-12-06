@@ -72,6 +72,8 @@ public sealed partial class PickerWindow
         palette = state?.Palette;
         Hint(OpenSettingsButton, Action(PickerActionId.Settings), "Ctrl+,");
         Hint(ActionsButton, Action(PickerActionId.Actions), "Ctrl+K");
+        if (Action(PickerActionId.Actions) is { } actions)
+            ActionsButton.Content = actions.Label.TrimEnd('…', '.');
         if (Action(PickerActionId.Deliver) is { } deliver && PickerKeys.Shown(deliver) is { } key)
             ToolTipService.SetToolTip(CopyCitation, $"{deliver.Label} ({key})");
     }
@@ -97,6 +99,10 @@ public sealed partial class PickerWindow
         return id switch
         {
             PickerActionId.Settings or PickerActionId.Actions => true,
+            PickerActionId.LargerText or PickerActionId.SmallerText or PickerActionId.ResetTextSize => engine is not null,
+            PickerActionId.OpenSource => !opening && (openedLibrary?.File is not null || ZoteroLibrary),
+            PickerActionId.FocusFooter => Search.FocusState != FocusState.Unfocused &&
+                CitationFooter.Visibility == Visibility.Visible && FooterTarget() is not null,
             PickerActionId.Practice => !opening && !Practicing,
             PickerActionId.ChooseLibrary or PickerActionId.Reload => !opening,
             PickerActionId.LocateLibrary => !opening && openedLibrary?.File is not null,
@@ -135,6 +141,17 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Actions:
                 OpenActions();
+                break;
+            case PickerActionId.LargerText:
+            case PickerActionId.SmallerText:
+            case PickerActionId.ResetTextSize:
+                ChangeTextSize(id);
+                break;
+            case PickerActionId.OpenSource:
+                OpenSource();
+                break;
+            case PickerActionId.FocusFooter:
+                FooterTarget()?.Focus(FocusState.Keyboard);
                 break;
             case PickerActionId.Practice:
                 StartPractice();
@@ -341,6 +358,38 @@ public sealed partial class PickerWindow
         return false;
     }
 
+    /// <summary>Shift+Tab from the search goes to the footer, as on the Mac: the references, then the citation, then the delivery.</summary>
+    private Control? FooterTarget() => new Control[] { ReferencesButton, CitationPreviewButton, CopyCitation }
+        .FirstOrDefault(control => control.Visibility == Visibility.Visible && control.IsEnabled);
+
+    private bool ZoteroLibrary => openedLibrary?.Kind == LibraryKind.Zotero ||
+        catalog?.Status.Any(status => status.Fix == PickerFix.OpenZotero) == true;
+
+    /// <summary>The library file in the app that opens it, or Zotero for a Zotero library, as the Mac opens them.</summary>
+    private async void OpenSource()
+    {
+        string? file = openedLibrary?.File;
+        if (file is not null && openedLibrary?.Kind != LibraryKind.Zotero)
+        {
+            HidePopup(returnFocus: false);
+            try
+            {
+                var target = await Windows.Storage.StorageFile.GetFileFromPathAsync(file);
+                if (await Launcher.LaunchFileAsync(target))
+                    return;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+            }
+            notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
+            return;
+        }
+        HidePopup(returnFocus: false);
+        // Zotero registers its own scheme on Windows; selecting the library brings its window forward.
+        if (!await Launcher.LaunchUriAsync(new Uri("zotero://select/library")))
+            notificationArea?.Notify(SettingsDeclaration.Text("requestFailed"));
+    }
+
     private bool RemoveLastReference(KeyRoutedEventArgs args)
     {
         if (InputPending || Search.Text.Length != 0 || shownState is not { Query.Length: 0 } state ||
@@ -362,13 +411,16 @@ public sealed partial class PickerWindow
         long source = libraryRevision;
         bool waiting = InputPending;
         var seen = shownState?.Highlight;
+        // What the footer said Enter does when it was pressed, not what a later reply says.
+        var shownPlan = shownState?.Screen.DeliveryPlan;
         // Resolve the highlighted command after queued input and navigation reach the engine.
         Enqueue(engine => palette is { } shown && IsCurrent(source, input)
-            ? RunPalette(engine, shown, source, input, origin)
-            : Copy(engine, source, input, copyOnly: false, waiting, seen, shownState?.Screen.DeliveryPlan));
+            ? RunPalette(engine, shown, source, input, origin, shownPlan)
+            : Copy(engine, source, input, copyOnly: false, waiting, seen, shownPlan));
     }
 
-    private async Task RunPalette(PickerEngine engine, PickerPalette shown, long source, long input, Control? origin)
+    private async Task RunPalette(PickerEngine engine, PickerPalette shown, long source, long input, Control? origin,
+        DeliveryPlan? shownPlan)
     {
         if (shown.Uri is { } uri)
         {
@@ -384,13 +436,12 @@ public sealed partial class PickerWindow
             case PickerActionId.Copy:
             case PickerActionId.Deliver:
                 await Copy(engine, source, input, action == PickerActionId.Copy, waiting: false, shownState?.Highlight,
-                    shownState?.Screen.DeliveryPlan);
+                    shownPlan);
                 return;
-            case PickerActionId.Settings or PickerActionId.ChooseLibrary or PickerActionId.Format or PickerActionId.WhyFormat or PickerActionId.Reload:
-            case PickerActionId.CopyOnlineResult or PickerActionId.SearchFromScreen:
-            case PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle:
-                if (CanRun(action))
-                    Run(action, origin);
+            // As on the Mac, the palette runs the command as its key would, here; only Add or Remove
+            // goes back to the engine, which knows the palette's reference.
+            case not PickerActionId.Toggle when CanRun(action):
+                Run(action, origin);
                 return;
         }
 

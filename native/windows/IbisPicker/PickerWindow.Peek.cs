@@ -97,14 +97,23 @@ public sealed partial class PickerWindow
         var panel = PeekPanel(row, rendered);
         panel.RequestedTheme = Layout.ActualTheme;
         peekPopup.XamlRoot = Layout.XamlRoot;
-        peekPopup.Child = panel;
+        // Peek grows with the picker's text size, as everything does on the Mac.
+        double zoom = Zoom;
         panel.Measure(new Windows.Foundation.Size(PeekWidth, double.PositiveInfinity));
-        PlacePeek(panel.DesiredSize.Height);
+        double height = panel.DesiredSize.Height;
+        peekPopup.Child = zoom == 1 ? panel : new Viewbox
+        {
+            Child = panel,
+            Width = PeekWidth * zoom,
+            Height = height * zoom,
+            Stretch = Stretch.Uniform,
+        };
+        PlacePeek(PeekWidth * zoom, height * zoom);
         peekPopup.IsOpen = true;
     }
 
     // Beside the picker on the side with room, as the Mac places it.
-    private void PlacePeek(double height)
+    private void PlacePeek(double peekWidth, double height)
     {
         double scale = Layout.XamlRoot?.RasterizationScale ?? 1;
         var picker = AppWindow.Position;
@@ -112,9 +121,9 @@ public sealed partial class PickerWindow
         double width = AppWindow.Size.Width / scale;
         double right = (work.X + work.Width - picker.X) / scale;
         double left = (picker.X - work.X) / scale;
-        peekPopup.HorizontalOffset = right >= width + PeekGap + PeekWidth || right - width >= left
+        peekPopup.HorizontalOffset = right >= width + PeekGap + peekWidth || right - width >= left
             ? width + PeekGap
-            : -(PeekWidth + PeekGap);
+            : -(peekWidth + PeekGap);
         double below = (work.Y + work.Height - picker.Y) / scale;
         peekPopup.VerticalOffset = Math.Min(0, below - height);
     }
@@ -140,8 +149,12 @@ public sealed partial class PickerWindow
             {
                 if (part is not null)
                 {
-                    AddText(part.Label, "CaptionTextBlockStyle");
-                    AddText(part.Text, "BodyTextBlockStyle").IsTextSelectionEnabled = true;
+                    AddText(part.Label, "CaptionTextBlockStyle").Opacity = SecondaryOpacity;
+                    // The citation and entry as the format writes them: italics, small caps and all.
+                    var text = AddText("", "BodyTextBlockStyle");
+                    ShowDisplay(text, part.Display, part.Text, singleLine: false);
+                    text.IsTextSelectionEnabled = true;
+                    AutomationProperties.SetName(text, part.Text);
                 }
             }
             if (rendered.Note is { } note)

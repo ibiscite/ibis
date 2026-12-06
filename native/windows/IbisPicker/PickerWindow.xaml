@@ -4,8 +4,11 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:IbisPicker"
     Title="Ibis Picker">
+    <!-- Text size scales the whole picker, as the Mac scales its grid: Layout is drawn larger or smaller to fill the window. -->
+    <Canvas x:Name="Scaler">
     <Grid x:Name="Layout" Padding="12" RowSpacing="8" PreviewKeyDown="PickerKeyDown">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -54,13 +57,6 @@
                         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                     </Style>
                 </StackPanel.Resources>
-                <Button x:Name="ActionsButton"
-                        AutomationProperties.Name="Actions"
-                        AutomationProperties.AcceleratorKey="Ctrl+K"
-                        ToolTipService.ToolTip="Actions (Ctrl+K)"
-                        Click="ActionsClicked">
-                    <SymbolIcon Symbol="More" />
-                </Button>
                 <Button x:Name="ScreenSearchButton" Click="ScreenSearchClicked">
                     <SymbolIcon Symbol="Camera" />
                 </Button>
@@ -73,8 +69,31 @@
                 </Button>
             </StackPanel>
         </Grid>
+        <!-- The latest Zotero PDF highlight, as on the Mac: its words, page and citation, and one button to cite it. -->
+        <Border x:Name="HighlightCard" Grid.Row="1" Visibility="Collapsed"
+                Padding="12,8" CornerRadius="6"
+                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                AutomationProperties.AutomationId="ZoteroHighlight">
+            <Grid ColumnSpacing="12" RowSpacing="4">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="HighlightExcerpt" Grid.ColumnSpan="2" MaxLines="2"
+                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Style="{StaticResource CaptionTextBlockStyle}" />
+                <TextBlock x:Name="HighlightSource" Grid.Row="1" MaxLines="1" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionTextBlockStyle}" />
+                <Button x:Name="HighlightCite" Grid.Row="1" Grid.Column="1" Click="HighlightCiteClicked" />
+            </Grid>
+        </Border>
         <ListView x:Name="Results"
-                  Grid.Row="1"
+                  Grid.Row="2"
                   AutomationProperties.Name="Search results"
                   SelectionMode="Single"
                   SelectionChanged="ResultSelected">
@@ -119,12 +138,10 @@
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <TextBlock Text="{x:Bind Byline}"
-                                       Visibility="{x:Bind BylineVisibility}"
-                                       MaxLines="1"
-                                       TextTrimming="CharacterEllipsis"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                            <!-- The longest byline that fits whole, then why the row matched, as on the Mac. -->
+                            <local:RowByline Options="{x:Bind Bylines}" Reasons="{x:Bind Reasons}"
+                                             Visibility="{x:Bind BylineVisibility}"
+                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
                         <FontIcon Grid.Column="1" Glyph="&#xE73E;" FontSize="14"
                                   Visibility="{x:Bind AddedVisibility, Mode=OneWay}"
@@ -137,18 +154,21 @@
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>
-        <StackPanel x:Name="EmptyLibrary" Grid.Row="1" Spacing="8" Visibility="Collapsed"
+        <StackPanel x:Name="EmptyLibrary" Grid.Row="2" Spacing="8" Visibility="Collapsed"
                     HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
             <TextBlock x:Name="EmptyTitle" Style="{StaticResource SubtitleTextBlockStyle}"
+                       AutomationProperties.LiveSetting="Polite"
                        AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" TextAlignment="Center" />
             <TextBlock x:Name="EmptyDetail" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        TextWrapping="Wrap" TextAlignment="Center" />
-            <Button x:Name="EmptyPrimary" HorizontalAlignment="Center"
-                    Style="{StaticResource AccentButtonStyle}" Click="EmptyPrimaryClicked" />
-            <HyperlinkButton x:Name="EmptySecondary" HorizontalAlignment="Center" Visibility="Collapsed"
-                             Click="EmptySecondaryClicked" />
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                <Button x:Name="EmptyPrimary"
+                        Style="{StaticResource AccentButtonStyle}" Click="EmptyPrimaryClicked" />
+                <Button x:Name="EmptySecondary" Visibility="Collapsed"
+                        Click="EmptySecondaryClicked" />
+            </StackPanel>
         </StackPanel>
-        <Border x:Name="CitationFooter" Grid.Row="2"
+        <Border x:Name="CitationFooter" Grid.Row="3"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                 BorderThickness="0,1,0,0"
                 Padding="12,8,0,0">
@@ -157,12 +177,15 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
+                <!-- As on the Mac: the format, exactly what Enter delivers and how many references, Enter's own
+                     button, then Actions. -->
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <DropDownButton x:Name="FormatChooser"
+                <DropDownButton x:Name="FormatChooser" VerticalAlignment="Center"
                                 AutomationProperties.Name="Citation format"
                                 IsEnabled="False"
                                 MaxWidth="148">
@@ -171,7 +194,7 @@
                         <MenuFlyout x:Name="FormatMenu" />
                     </DropDownButton.Flyout>
                 </DropDownButton>
-                <Grid Grid.Column="1" ColumnSpacing="4">
+                <Grid Grid.Column="1" ColumnSpacing="4" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -186,21 +209,30 @@
                             Style="{StaticResource SubtleButtonStyle}" Click="ReferencesClicked" />
                 </Grid>
                 <Button x:Name="CopyCitation"
-                        Grid.Column="2"
+                        Grid.Column="2" VerticalAlignment="Center"
                         Content="Copy"
                         Style="{StaticResource AccentButtonStyle}"
                         IsEnabled="False"
                         Click="CopyClicked" />
+                <Button x:Name="ActionsButton"
+                        Grid.Column="3" VerticalAlignment="Center"
+                        Content="Actions"
+                        AutomationProperties.Name="Actions"
+                        AutomationProperties.AcceleratorKey="Ctrl+K"
+                        ToolTipService.ToolTip="Actions (Ctrl+K)"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        Click="ActionsClicked" />
                 <TextBlock x:Name="Status"
-                           Grid.Row="1" Grid.ColumnSpan="3"
+                           Grid.Row="1" Grid.ColumnSpan="4"
                            AutomationProperties.LiveSetting="Polite"
                            TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Style="{StaticResource CaptionTextBlockStyle}" />
             </Grid>
         </Border>
-        <InfoBar x:Name="NoticeBar" Grid.Row="3" Visibility="Collapsed"
+        <InfoBar x:Name="NoticeBar" Grid.Row="4" Visibility="Collapsed"
                  AutomationProperties.AutomationId="PickerNotice"
                  IsClosable="False" IsTabStop="False" />
     </Grid>
+    </Canvas>
 </Window>
