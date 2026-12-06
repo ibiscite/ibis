@@ -300,6 +300,8 @@ public sealed partial class PickerWindow
             Search.Focus(FocusState.Programmatic);
             return true;
         }
+        if (pressed is ['A', 'l', 't', '+', >= '1' and <= '9'] && inSearch)
+            return args.KeyStatus.WasKeyDown || QuickPick(pressed[^1] - '0');
         if (pressed == "Backspace" && inSearch && RemoveLastReference(args))
             return true;
         // Return makes the practice citation; the practice has no other citation commands.

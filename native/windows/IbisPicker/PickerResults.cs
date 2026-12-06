@@ -283,6 +283,30 @@ public sealed partial class PickerWindow
             : Task.CompletedTask);
     }
 
+    /// <summary>
+    /// Alt+1 to 9: highlight that visible row and deliver it, as the Mac's Command+number does. Rows count
+    /// from the top of the list as it is scrolled.
+    /// </summary>
+    private bool QuickPick(int number)
+    {
+        if (!Search.IsEnabled || palette is not null || Practicing || Results.Visibility != Visibility.Visible ||
+            Results.ItemsPanelRoot is not { } panel)
+            return false;
+        var visible = panel.Children.OfType<ListViewItem>()
+            .Select(item => (Item: item, Top: item.TransformToVisual(Results).TransformPoint(default).Y))
+            .Where(row => row.Top >= -1 && row.Top + row.Item.ActualHeight <= Results.ActualHeight + 1 &&
+                row.Item.Content is PickerResult { Toggles: true })
+            .OrderBy(row => row.Top).Select(row => (PickerResult)row.Item.Content).ToList();
+        if (number > visible.Count)
+            return false;
+        var chosen = visible[number - 1].Row.Id;
+        if (shownState?.Highlight != chosen)
+            SubmitAct(new PickerIntentHighlight(chosen));
+        long input = inputRevision;
+        long source = libraryRevision;
+        Enqueue(engine => Copy(engine, source, input, copyOnly: false, waiting: true, chosen, shownState?.Screen.DeliveryPlan));
+        return true;
+    }
     /// <summary>A row's Add or Remove target, at the trailing edge, for the mouse; search keeps the keyboard.</summary>
     private void RowToggleClicked(object sender, RoutedEventArgs args)
     {
