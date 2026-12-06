@@ -2611,8 +2611,9 @@ impl Picker {
             .screen
             .empty
             .as_ref()
-            .filter(|_| notice.is_none() && hint.is_none())
-            .map(|empty| empty.title.as_str());
+            .map(|empty| empty.title.as_str())
+            // The empty screen keeps its heading under a footer status, as on the Mac.
+            .filter(|title| notice.as_deref() != Some(*title));
         self.empty_title.set_text(empty_title.unwrap_or_default());
         self.empty_title.set_visible(empty_title.is_some());
         let detail = state
@@ -2620,7 +2621,7 @@ impl Picker {
             .empty
             .as_ref()
             .and_then(|empty| empty.detail.as_deref())
-            .filter(|_| notice.is_none());
+            .filter(|detail| notice.as_deref() != Some(*detail));
         self.empty_detail.set_text(detail.unwrap_or_default());
         self.empty_detail.set_visible(detail.is_some());
         // Screen readers hear how many results a new search found, as on the Mac.
