@@ -1173,6 +1173,7 @@ struct PickerOpenRequest: Codable, Hashable, Sendable {
     let file: String?
     let identity: String?
     let language: Language
+    let presentation: PickerPresentation?
     let reload: Bool?
     let resume: Bool?
     let site: String?
@@ -1221,6 +1222,7 @@ struct PickerPeek: Codable, Hashable, Sendable {
     let entry: PickerPeekText?
     let heading: String
     let note: String?
+    let pending: Bool
 }
 
 struct PickerPeekRequest: Codable, Hashable, Sendable {

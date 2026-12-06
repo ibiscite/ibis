@@ -7,9 +7,9 @@ use crate::app_context::output;
 use crate::cayw::{self, CaywOutput, CaywPick, Refusal};
 use crate::outputs::{self, OutputInfo};
 use crate::settings::{self, EditorEndpoint, Owner};
-use ibis_core::contract::CitationForm;
 use ibis_core::contract::picker::PickerEditorWaitResult;
 use ibis_core::contract::settings::SettingsEditorEndpoint;
+use ibis_core::contract::{CitationForm, EngineError};
 use ibis_os::sync::MutexExt;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,7 +27,7 @@ pub(super) struct Request {
 struct Pending {
     request: Request,
     claimed: bool,
-    answer: mpsc::SyncSender<String>,
+    answer: Option<mpsc::SyncSender<http::Answer>>,
 }
 
 #[derive(Default)]
@@ -42,15 +42,10 @@ struct State {
     note: Option<&'static str>,
 }
 
-impl State {
-    fn close(&mut self) {
-        self.listener = None;
-        self.pending = None;
-    }
-}
-
 pub struct Editors {
     owner: Arc<Owner>,
+    /// Serialize bind and shutdown without holding state while joining the listener.
+    lifecycle: Mutex<()>,
     state: Mutex<State>,
     changed: Condvar,
 }
@@ -59,6 +54,7 @@ impl Editors {
     pub(super) fn new(owner: Arc<Owner>) -> Arc<Self> {
         Arc::new(Self {
             owner,
+            lifecycle: Mutex::default(),
             // A shell can tell when its first wait has reached the daemon.
             state: Mutex::new(State {
                 generation: 1,
@@ -69,6 +65,7 @@ impl Editors {
     }
 
     pub(super) fn attach(self: &Arc<Self>) -> Attached {
+        let _lifecycle = self.lifecycle.recover_lock();
         self.state.recover_lock().shells += 1;
         Attached(Arc::clone(self))
     }
@@ -80,6 +77,11 @@ impl Editors {
     /// Settings changes take effect before the reply. Each waiting turn also
     /// takes up outside edits published by the settings owner.
     fn refresh(self: &Arc<Self>) {
+        let _lifecycle = self.lifecycle.recover_lock();
+        self.refresh_listener();
+    }
+
+    fn refresh_listener(self: &Arc<Self>) {
         let mut state = self.state.recover_lock();
         let wanted = self.configured();
         if state
@@ -89,9 +91,13 @@ impl Editors {
         {
             return;
         }
-        if state.listener.is_some() {
-            state.close();
+        if let Some((_, listener)) = state.listener.take() {
+            let pending = state.pending.take();
             self.notify(&mut state);
+            drop(state);
+            drop(listener);
+            drop(pending);
+            state = self.state.recover_lock();
         }
         let Some(wanted) = wanted else {
             if state.refused.is_none() {
@@ -133,18 +139,27 @@ impl Editors {
 
     pub(super) fn status(self: &Arc<Self>) -> SettingsEditorEndpoint {
         self.refresh();
+        self.current_status()
+    }
+
+    pub(super) fn change<T>(
+        self: &Arc<Self>,
+        save: impl FnOnce() -> Result<T, EngineError>,
+    ) -> Result<(T, SettingsEditorEndpoint), EngineError> {
+        let _lifecycle = self.lifecycle.recover_lock();
+        let saved = save()?;
+        self.state.recover_lock().note = None;
+        self.refresh_listener();
+        Ok((saved, self.current_status()))
+    }
+
+    fn current_status(&self) -> SettingsEditorEndpoint {
         let state = self.state.recover_lock();
         let saved = self.configured();
         let on = saved.is_some() && saved != state.refused;
         let address = state.listener.as_ref().and_then(|(endpoint, _)| {
-            (saved.as_ref() == Some(endpoint)).then(|| {
-                format!(
-                    "http://127.0.0.1:{}/{}/{}?format=pandoc",
-                    endpoint.port,
-                    endpoint.token,
-                    cayw::PATH
-                )
-            })
+            (saved.as_ref() == Some(endpoint))
+                .then(|| format!("http://127.0.0.1:{}/{}/{}", endpoint.port, endpoint.token, cayw::PATH))
         });
         let note = state
             .note
@@ -165,7 +180,11 @@ impl Editors {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         PickerEditorWaitResult {
             generation: state.generation,
-            request: state.pending.as_ref().map(|pending| pending.request.id),
+            request: state
+                .pending
+                .as_ref()
+                .filter(|pending| !pending.claimed)
+                .map(|pending| pending.request.id),
         }
     }
 
@@ -189,21 +208,32 @@ impl Editors {
     }
 
     pub(super) fn answer(&self, id: u64, text: String) -> bool {
-        self.finish(id, Some(text))
+        let (written, result) = mpsc::sync_channel(1);
+        {
+            let mut state = self.state.recover_lock();
+            if !self.enabled(&state) {
+                return false;
+            }
+            let Some(sender) = state
+                .pending
+                .as_mut()
+                .filter(|pending| pending.request.id == id)
+                .and_then(|pending| pending.answer.take())
+            else {
+                return false;
+            };
+            let _ = sender.try_send(http::Answer { text, written });
+        }
+        let sent = result.recv_timeout(http::WRITE_DEADLINE).unwrap_or(false);
+        self.cancel(id);
+        sent
     }
 
     pub(super) fn cancel(&self, id: u64) {
-        self.finish(id, None);
-    }
-
-    fn finish(&self, id: u64, text: Option<String>) -> bool {
         let mut state = self.state.recover_lock();
-        let Some(pending) = state.pending.take_if(|pending| pending.request.id == id) else {
-            return false;
-        };
-        let sent = text.is_some_and(|text| self.enabled(&state) && pending.answer.try_send(text).is_ok());
-        self.notify(&mut state);
-        sent
+        if state.pending.take_if(|pending| pending.request.id == id).is_some() {
+            self.notify(&mut state);
+        }
     }
 
     /// End long polls so the daemon can shut down.
@@ -233,7 +263,7 @@ impl Editors {
                 .is_ok_and(|saved| saved.portable.library.is_some())
     }
 
-    fn begin(&self, pick: CaywPick, stopped: &AtomicBool) -> Result<(u64, mpsc::Receiver<String>), Refusal> {
+    fn begin(&self, pick: CaywPick, stopped: &AtomicBool) -> Result<(u64, mpsc::Receiver<http::Answer>), Refusal> {
         let loaded = self.owner.view();
         let saved = loaded.cites().map_err(|_| Refusal::Unavailable)?;
         let format = pick_format(&pick, saved)?;
@@ -256,7 +286,7 @@ impl Editors {
                 copy: pick.clipboard,
             },
             claimed: false,
-            answer,
+            answer: Some(answer),
         });
         self.notify(&mut state);
         Ok((id, receive))
@@ -288,10 +318,16 @@ pub(super) struct Attached(Arc<Editors>);
 
 impl Drop for Attached {
     fn drop(&mut self) {
+        let _lifecycle = self.0.lifecycle.recover_lock();
         let mut state = self.0.state.recover_lock();
         state.shells -= 1;
         if state.shells == 0 {
-            state.close();
+            let listener = state.listener.take();
+            let pending = state.pending.take();
+            self.0.notify(&mut state);
+            drop(state);
+            drop(listener);
+            drop(pending);
         }
     }
 }

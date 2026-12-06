@@ -225,8 +225,9 @@ LibreOffice. An Ibis client for Word on Windows is in [PR #2649](https://github.
 
 In **Settings › General**, turn on **Cite from your editor**. Use **Copy
 Address** and paste it into your editor extension's Cite as You Write URL
-setting. With Ibis running, invoke a citation from the editor, choose a
-reference in the picker and press Enter to send it in the editor's format.
+setting. The extension requests the citation format in its query. With Ibis
+running, invoke a citation from the editor, choose a reference in the picker
+and press Enter to send it in the editor's format.
 Escape closes the picker and cancels the request.
 
 The address works on this computer. Turning the switch off and back on

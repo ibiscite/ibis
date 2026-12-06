@@ -109,14 +109,14 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   settings on this computer to find the `ibis` server entry. When you change
   a connection, Ibis edits that entry or uses the app’s own MCP command.
   For each direct edit to an existing file, Ibis keeps a private numbered
-  backup beside it and an empty writer lock to serialize edits. The pane
+  backup beside it. Empty writer locks in Ibis’s cache serialize edits by target. The pane
   displays the proposed new entry when replacing a connection and keeps its
   existing values private. The manual setup button copies only the new entry.
 - **Settings:** `settings.json` holds library choices, formats, appearance,
   shortcuts, update consent, optional project names/paths and selections per
   app, and formats per app or website site name. Atomic saves use `.tmp`, `.bak` and a writer `.lock`. `apps.json` keeps
-  remembered app IDs and paste choices. For an unlisted app it can keep a
-  fingerprint of its location so you can choose Paste in Settings. Forget
+  remembered app IDs and paste choices. For an unlisted app it can keep the
+  app’s display name and a fingerprint of its location so you can choose Paste in Settings. Forget
   removes that app's entry. An empty `apps.json.lock` serializes changes between Ibis
   processes and shows the choices were once saved: if `apps.json` is then
   missing, Ibis pastes into no app until it is chosen again. [Backups](docs/moving-to-a-new-computer.md) exclude device-local

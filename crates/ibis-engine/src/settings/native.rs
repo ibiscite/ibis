@@ -116,14 +116,17 @@ pub fn change_settings(
             });
         }
         SettingsChangeRequest::SetEditorEndpoint { on } => {
-            let endpoint = if on {
-                Some(super::EditorEndpoint::fresh().ok_or(ErrorCode::Internal)?)
-            } else {
-                None
-            };
             let (saved, ()) = owner
                 .change(|settings| {
-                    settings.device.editor_endpoint = endpoint;
+                    let endpoint = &mut settings.device.editor_endpoint;
+                    if !on {
+                        *endpoint = None;
+                    } else if endpoint.is_none() {
+                        *endpoint =
+                            Some(super::EditorEndpoint::fresh().ok_or_else(|| {
+                                std::io::Error::other("an editor endpoint token could not be created")
+                            })?);
+                    }
                     Ok::<_, SettingsError>(())
                 })
                 .map_err(|problem| settings_code(&problem))?;

@@ -22,6 +22,7 @@ pub const COMMAND: &str = "ibis";
 pub const ARGS: [&str; 2] = ["mcp", "--app-libraries"];
 pub const GUIDE: &str = "https://ibiscite.org/setup";
 const CHANGED: &str = "its settings changed while Ibis was working; nothing was written, so run the command again";
+const RESTORE_ENTRY: &str = "\nTo restore it, put back:\n";
 
 /// How an app keeps its MCP servers.
 #[derive(Clone, Copy)]
@@ -188,6 +189,8 @@ pub struct Home {
     /// macOS Application Support, Windows Roaming AppData or Linux XDG config.
     pub config: Option<PathBuf>,
     pub path: Vec<PathBuf>,
+    pub program_dirs: Vec<PathBuf>,
+    pub locks: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
     pub copilot_home: Option<PathBuf>,
     /// The `ibis` connections name; None blocks the apps that need a full path.
@@ -222,6 +225,15 @@ impl Home {
             path: std::env::var_os("PATH")
                 .map(|path| std::env::split_paths(&path).collect())
                 .unwrap_or_default(),
+            program_dirs: if cfg!(target_os = "macos") {
+                ["/opt/homebrew/bin", "/usr/local/bin"]
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            locks: crate::identity::cache_dir().map(|dir| dir.join("agent-app-locks")),
             codex_home: absolute_env_path("CODEX_HOME"),
             copilot_home: absolute_env_path("COPILOT_HOME"),
             ibis: None,
@@ -270,7 +282,9 @@ impl Home {
             {
                 [".local/bin", ".claude/local"]
                     .into_iter()
-                    .map(|dir| self.root.join(dir).join(program))
+                    .map(|dir| self.root.join(dir))
+                    .chain(self.program_dirs.iter().cloned())
+                    .map(|dir| dir.join(program))
                     .find(|path| executable(path))
             }
             #[cfg(not(unix))]
@@ -726,6 +740,7 @@ fn settings_app(home: &Home, app: &AgentApp) -> SettingsAiApp {
     use AgentAppState::*;
     use SettingsAiOperation::{Connect, Remove};
     let program = matches!(app.client.store, Store::Program { .. });
+    let program_missing = program && app.client.program(home).is_none();
     let (status, action) = match app.state {
         Blocked => (
             if matches!(app.planned, Found::Blocked(_)) {
@@ -736,15 +751,12 @@ fn settings_app(home: &Home, app: &AgentApp) -> SettingsAiApp {
             None,
         ),
         Plugin => (ai_text("ai-apps-plugin", &[]), None),
-        Connected if program && app.client.program(home).is_none() => (ai_text("ai-apps-claude-connected", &[]), None),
-        NotConnected if program && app.client.program(home).is_none() => {
-            (ai_text("ai-apps-claude-not-connected", &[]), None)
-        }
-        Stale if program => (
-            ai_text("ai-apps-claude-repair", &[]),
-            app.client.program(home).map(|_| (Remove, "ai-apps-disconnect")),
+        Connected if program_missing => (ai_text("ai-apps-claude-connected", &[]), None),
+        _ if program_missing => (ai_text("ai-apps-claude-command-missing", &[]), None),
+        Different if program => (
+            ai_text("ai-apps-claude-replace", &[]),
+            Some((Connect, "ai-apps-replace")),
         ),
-        Different if program => (ai_text("ai-apps-claude-replace", &[]), None),
         Connected => (ai_text("ai-apps-connected", &[]), Some((Remove, "ai-apps-disconnect"))),
         NotConnected => (
             ai_text("ai-apps-not-connected", &[]),
@@ -753,11 +765,10 @@ fn settings_app(home: &Home, app: &AgentApp) -> SettingsAiApp {
         Stale => (ai_text("ai-apps-stale", &[]), Some((Connect, "ai-apps-repair"))),
         Different => (ai_text("ai-apps-different", &[]), Some((Connect, "ai-apps-replace"))),
     };
-    let preview =
-        (!program && matches!(app.state, Different | Stale) && action.is_some()).then(|| match app.client.store {
-            Store::Toml { .. } => toml_text(&command(app.client, home)),
-            _ => wanted(app.client, home),
-        });
+    let preview = (matches!(app.state, Different | Stale) && action.is_some()).then(|| match app.client.store {
+        Store::Toml { .. } => toml_text(&command(app.client, home)),
+        _ => wanted(app.client, home),
+    });
     SettingsAiApp {
         id: app.id.to_owned(),
         name: app.name.to_owned(),
@@ -819,13 +830,19 @@ pub(crate) fn change_settings(home: &Home, request: SettingsAiChangeRequest) -> 
             SettingsAiOperation::Connect => app.connect(home, true, false, true),
             SettingsAiOperation::Remove => app.disconnect(home, true, false),
         };
-        let message = match change.outcome {
-            Outcome::Connected | Outcome::Replaced => "ai-apps-connected-outcome",
-            Outcome::Removed => "ai-apps-removed-outcome",
-            _ if change.detail == CHANGED => "ai-apps-changed",
-            _ => "ai-apps-failed",
-        };
-        ai_text(message, &[("app", app.name)])
+        match change.outcome {
+            Outcome::Connected | Outcome::Replaced => ai_text("ai-apps-connected-outcome", &[("app", app.name)]),
+            Outcome::Removed => ai_text("ai-apps-removed-outcome", &[("app", app.name)]),
+            _ if change.detail == CHANGED => ai_text("ai-apps-changed", &[]),
+            _ if change.detail.is_empty() => ai_text("ai-apps-failed", &[]),
+            _ => {
+                let guide = format!(". Set it up by hand: {GUIDE}");
+                let detail = change.detail.strip_suffix(&guide).unwrap_or(&change.detail);
+                // The terminal's recovery text can include the old server's private settings.
+                let detail = detail.split_once(RESTORE_ENTRY).map_or(detail, |(reason, _)| reason);
+                ai_text("ai-apps-failed-detail", &[("detail", detail)])
+            }
+        }
     };
     Ok(SettingsAiResult {
         outcome: Some(outcome),
@@ -942,31 +959,30 @@ impl AgentApp {
         if state(client, home) != *planned {
             return Change::new(Outcome::Failed, CHANGED.into());
         }
-        let done =
-            match client.store {
-                Store::Json { file, key, .. } => file(home)
-                    .ok_or_else(|| "its settings folder is unknown here".to_owned())
-                    .and_then(|path| edit_json(&path, key, planned.entry(), Some(wanted))),
-                Store::Toml { file } => edit_toml(&file(home), planned.entry(), Some(&command(client, home))),
-                Store::Program {
-                    program, add, remove, ..
-                } => {
-                    let removed = if replacing.is_some() {
-                        run_program(home, program, remove)
-                    } else {
-                        Ok(())
-                    };
-                    removed.and_then(|()| {
-                        let command = command(client, home);
-                        run_program(home, program, &add_args(add, &command)).map_err(|reason| match &replacing {
-                    Some(old) => {
-                        format!("{reason}; the old ibis entry was taken out. To restore it, put back:\n\"ibis\": {old}")
-                    }
-                    None => reason,
-                })
+        let done = match client.store {
+            Store::Json { file, key, .. } => file(home)
+                .ok_or_else(|| "its settings folder is unknown here".to_owned())
+                .and_then(|path| edit_json(home, &path, key, planned.entry(), Some(wanted))),
+            Store::Toml { file } => edit_toml(home, &file(home), planned.entry(), Some(&command(client, home))),
+            Store::Program {
+                program, add, remove, ..
+            } => {
+                let removed = if replacing.is_some() {
+                    run_program(home, program, remove)
+                } else {
+                    Ok(())
+                };
+                removed.and_then(|()| {
+                    let command = command(client, home);
+                    run_program(home, program, &add_args(add, &command)).map_err(|reason| match &replacing {
+                        Some(old) => {
+                            format!("{reason}. The previous Ibis connection was removed.{RESTORE_ENTRY}\"ibis\": {old}")
+                        }
+                        None => reason,
                     })
-                }
-            };
+                })
+            }
+        };
         match (done, replacing) {
             (Ok(()), Some(_)) => Change::new(Outcome::Replaced, diff.unwrap_or_default()),
             (Ok(()), None) => Change::new(Outcome::Connected, "added; start a new session in the app".into()),
@@ -1008,8 +1024,8 @@ impl AgentApp {
         let done = match client.store {
             Store::Json { file, key, .. } => file(home)
                 .ok_or_else(|| "its settings folder is unknown here".to_owned())
-                .and_then(|path| edit_json(&path, key, planned.entry(), None)),
-            Store::Toml { file } => edit_toml(&file(home), planned.entry(), None),
+                .and_then(|path| edit_json(home, &path, key, planned.entry(), None)),
+            Store::Toml { file } => edit_toml(home, &file(home), planned.entry(), None),
             Store::Program { program, remove, .. } => run_program(home, program, remove),
         };
         match done {
@@ -1087,14 +1103,20 @@ fn finish_program(
 
 /// Put `entry` under `key` as `ibis`, or take `ibis` out when it is `None`,
 /// keeping every other value's text and order, and the file's indentation.
-fn edit_json(path: &Path, key: &str, expected: Option<&Value>, entry: Option<String>) -> Result<(), String> {
-    edit_file(path, |text| json_edited(text, key, expected, entry))
+fn edit_json(
+    home: &Home,
+    path: &Path,
+    key: &str,
+    expected: Option<&Value>,
+    entry: Option<String>,
+) -> Result<(), String> {
+    edit_file(home, path, |text| json_edited(text, key, expected, entry))
 }
 
 /// Put setup's `[mcp_servers.ibis]` table naming `command`, or take it out
 /// when it is `None`, keeping every other line, comment and table.
-fn edit_toml(path: &Path, expected: Option<&Value>, command: Option<&str>) -> Result<(), String> {
-    edit_file(path, |text| {
+fn edit_toml(home: &Home, path: &Path, expected: Option<&Value>, command: Option<&str>) -> Result<(), String> {
+    edit_file(home, path, |text| {
         if toml_servers(text)?.get(COMMAND) != expected {
             return Err(CHANGED.to_owned());
         }
@@ -1181,15 +1203,19 @@ fn json_edited(text: &str, key: &str, expected: Option<&Value>, entry: Option<St
 
 /// Write the file `edit` makes of its text: staged beside it, with a private
 /// backup of what was there, and only if nothing changed it meanwhile.
-fn edit_file(path: &Path, edit: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
+fn edit_file(home: &Home, path: &Path, edit: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|_| "its settings folder could not be created")?;
     }
     // Serialize Ibis writers of this file, including separate CLI and daemon processes.
-    let mut lock_path = path.as_os_str().to_os_string();
-    lock_path.push(".ibis-lock");
-    let lock = ibis_os::atomic_file::open_private(Path::new(&lock_path))
-        .map_err(|_| "its settings file could not be locked".to_owned())?;
+    let lock_error = "its settings file could not be locked";
+    let locks = home.locks.as_ref().ok_or(lock_error)?;
+    fs::create_dir_all(locks).map_err(|_| lock_error)?;
+    let target = fs::canonicalize(path.parent().ok_or(lock_error)?)
+        .map_err(|_| lock_error)?
+        .join(path.file_name().ok_or(lock_error)?);
+    let key = Fingerprint::of_bytes(target.as_os_str().as_encoded_bytes());
+    let lock = ibis_os::atomic_file::open_private(&locks.join(key.as_str())).map_err(|_| lock_error)?;
     ibis_os::atomic_file::lock_within(&lock, Duration::from_millis(500)).map_err(|_| CHANGED.to_owned())?;
     let before = read_file(path)?;
     let text = before.as_deref().unwrap_or_default();

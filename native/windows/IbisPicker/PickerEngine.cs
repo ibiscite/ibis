@@ -79,11 +79,12 @@ internal sealed class PickerEngine : IDisposable
 
     /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
     public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
-        string? app = null, string? identity = null, string? site = null, bool resume = false, bool? summoned = null, ulong? editor = null)
+        string? app = null, string? identity = null, string? site = null, bool resume = false, bool? summoned = null,
+        ulong? editor = null, PickerPresentation? presentation = null)
     {
         this.language = language;
         return CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, Editor: editor, File: file, Identity: identity,
-            Reload: reload, Resume: resume, Site: site, Summoned: summoned), cancellation);
+            Presentation: presentation, Reload: reload, Resume: resume, Site: site, Summoned: summoned), cancellation);
     }
 
     public Task<PickerEditorWaitResult> WaitForEditorAsync(ulong after, CancellationToken cancellation) =>
@@ -121,11 +122,6 @@ internal sealed class PickerEngine : IDisposable
 
     public Task<PickerState> ChangeFormatAsync(PickerChangeFormatRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerChangeFormat, request, cancellation);
-
-    /// <summary>Report the capture's capability. The engine combines it with saved policy.</summary>
-    public Task<PickerState> SetCopyPresentationAsync(CopyReason? copy, CancellationToken cancellation, string? target = null) =>
-        ActAsync(new PickerIntentPresentation(new PickerPresentation(Copy: copy, TargetName: target,
-            NoticeSurface: PickerNoticeSurface.CopyOnlyStatus, PasteReady: copy is null)), cancellation);
 
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation, bool discover = false) =>
         CallAsync(EngineMethods.SettingsRead, discover ? new SettingsReadRequestDiscover() : new SettingsReadRequestRead(), cancellation);
@@ -177,7 +173,15 @@ internal sealed class PickerEngine : IDisposable
             await WriteFrameAsync(receipt != 0 ? "true"u8.ToArray() : "false"u8.ToArray(), cancellation);
         }
         if (grant.Editor is not null)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            using var abort = deadline.Token.Register(Stop);
+            using var response = JsonDocument.Parse(await ReadFrameAsync(deadline.Token));
+            if (ReplyResult(response.RootElement, nextId).ValueKind != JsonValueKind.True)
+                throw new IOException("Ibis engine did not confirm editor delivery.");
             return null;
+        }
 
         return await CallAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(
             AttemptedPaste: pasting, Effect: effect, Language: language, TargetLabel: grant.Plan.TargetLabel), cancellation);
@@ -216,11 +220,17 @@ internal sealed class PickerEngine : IDisposable
     internal static TReply Reply<TParams, TReply>(EngineMethod<TParams, TReply> method, long id, ReadOnlyMemory<byte> frame)
     {
         using var response = JsonDocument.Parse(frame);
-        if (response.RootElement.ValueKind != JsonValueKind.Object ||
-            !response.RootElement.TryGetProperty("id", out var replyId) ||
+        return ReplyResult(response.RootElement, id).Deserialize(method.Reply)
+            ?? throw new IOException("Ibis engine returned an empty picker result.");
+    }
+
+    private static JsonElement ReplyResult(JsonElement response, long id)
+    {
+        if (response.ValueKind != JsonValueKind.Object ||
+            !response.TryGetProperty("id", out var replyId) ||
             replyId.ValueKind != JsonValueKind.Number || !replyId.TryGetInt64(out long receivedId) || receivedId != id)
             throw new IOException("Ibis engine returned a reply for a different turn.");
-        if (response.RootElement.TryGetProperty("error", out var error))
+        if (response.TryGetProperty("error", out var error))
         {
             if (error.ValueKind != JsonValueKind.Object || !error.TryGetProperty("code", out var code) ||
                 code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int number))
@@ -231,10 +241,10 @@ internal sealed class PickerEngine : IDisposable
             throw new PickerRequestException(number,
                 refusal ?? throw new IOException("Ibis engine returned a refusal without its error."));
         }
-        if (!response.RootElement.TryGetProperty("result", out var result))
+        if (!response.TryGetProperty("result", out var result))
             throw new IOException("Ibis engine did not return a picker result.");
 
-        return result.Deserialize(method.Reply) ?? throw new IOException("Ibis engine returned an empty picker result.");
+        return result;
     }
 
     private async Task WriteFrameAsync(byte[] body, CancellationToken cancellation)

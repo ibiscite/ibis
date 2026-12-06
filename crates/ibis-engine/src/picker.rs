@@ -209,6 +209,7 @@ fn open_result(
             problem_detail,
             target_app: app.cloned(),
             paste_refusal: None,
+            presentation: PickerPresentation::default(),
         },
     );
     let status = problem.into_iter().collect();
@@ -312,6 +313,7 @@ pub struct PickerOpening {
     pub problem_detail: Option<String>,
     pub target_app: Option<AppId>,
     pub(crate) paste_refusal: Option<CopyReason>,
+    pub(crate) presentation: PickerPresentation,
     editor_form: Option<CitationForm>,
 }
 

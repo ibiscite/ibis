@@ -71,14 +71,25 @@ public sealed partial class PickerWindow
         long source = libraryRevision;
         long input = inputRevision;
         bool Current() => ReferenceEquals(peekRequest, request) && IsCurrent(source, input) && AppWindow.IsVisible;
-        Enqueue(async engine =>
+        void Poll() => Enqueue(async engine =>
         {
             if (!Current())
                 return;
             var rendered = await engine.PeekAsync(request, closing.Token);
-            if (Current())
+            if (!Current())
+                return;
+            if (rendered.Pending)
+                _ = PollAfterDelay();
+            else
                 ShowPeek(row, rendered);
         });
+        async Task PollAfterDelay()
+        {
+            await Task.Delay(35);
+            if (Current())
+                Poll();
+        }
+        Poll();
     }
 
     private void ShowPeek(PickerRow row, PickerPeek? rendered)

@@ -513,18 +513,15 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
                 let editors = self.editors();
-                if editors.is_none()
-                    && matches!(
-                        request,
-                        ibis_core::contract::settings::SettingsChangeRequest::SetEditorEndpoint { on: true }
-                    )
-                {
+                use ibis_core::contract::settings::SettingsChangeRequest;
+                if editors.is_none() && matches!(request, SettingsChangeRequest::SetEditorEndpoint { on: true }) {
                     return Err(ErrorCode::SourceUnavailable.into());
                 }
+                let endpoint_change = matches!(request, SettingsChangeRequest::SetEditorEndpoint { .. });
                 let engine = self.services.engine;
                 let mut checked = None;
-                let mut saved = {
-                    let opened = self.opened();
+                let opened = self.opened();
+                let edit = || {
                     settings::native::change_settings(request, &self.owner(), opened.as_ref(), |library| {
                         // Validate a replacement off to the side so the current picker ticket stays usable.
                         let engine = engine()?;
@@ -533,7 +530,20 @@ impl<'a> Connection<'a> {
                         let references = crate::health::counts(&snapshot).values().sum();
                         checked = Some((library.clone(), Ok(references)));
                         Ok(references)
-                    })?
+                    })
+                };
+                let saved = match editors {
+                    Some(editors) if endpoint_change => {
+                        let (mut saved, endpoint) = editors.change(edit)?;
+                        saved.editor_endpoint = endpoint;
+                        saved
+                    }
+                    Some(editors) => {
+                        let mut saved = edit()?;
+                        saved.editor_endpoint = editors.status();
+                        saved
+                    }
+                    None => edit()?,
                 };
                 if checked.is_some() {
                     self.checked = checked;
@@ -544,9 +554,6 @@ impl<'a> Connection<'a> {
                 if let Ok(settings) = self.owner().read().cites() {
                     self.session
                         .set_choices(&self.engine, settings.portable.picker_choices());
-                }
-                if let Some(editors) = editors {
-                    saved.editor_endpoint = editors.status();
                 }
                 Ok(saved)
             }),
@@ -594,6 +601,15 @@ impl<'a> Connection<'a> {
         {
             editors.cancel(request.id);
         }
+    }
+
+    fn end_editor_delivery(&mut self) {
+        self.leave_editor();
+        let loaded = self.owner().view();
+        let defaults = settings::Settings::default();
+        let scope = super::format_scope::for_destination(loaded.cites().unwrap_or(&defaults), None, None);
+        self.engine.citations().invalidate(SessionId::PICKER);
+        self.session.end_editor(scope);
     }
 
     fn history(&self) -> Arc<History> {
@@ -659,7 +675,7 @@ impl<'a> Connection<'a> {
             continuing_editor
                 .then(|| self.session.take_resume(request.resume))
                 .flatten()
-        } else if self.source.is_some() && !self.session.is_editor() {
+        } else if self.source.is_some() && self.session.keeps_draft() {
             self.session.take_resume(request.resume)
         } else if request.resume && self.history().enabled(&self.settings) {
             self.drafts.load().map(|(draft, age)| PickerResume {
@@ -756,6 +772,7 @@ impl<'a> Connection<'a> {
             request.language,
             |scope, mut opening| {
                 opening.paste_refusal = refusal;
+                opening.presentation = request.presentation.unwrap_or_default();
                 let ready = opening.ready();
                 session.open(
                     engine,
@@ -1020,7 +1037,15 @@ impl<'a> Connection<'a> {
         let editor = self
             .editor
             .and_then(|request| self.editors().map(|editors| (request, editors)));
-        let mut ended = false;
+        if editor
+            .as_ref()
+            .is_some_and(|(request, editors)| !editors.waiting(request.id))
+        {
+            self.end_editor_delivery();
+            return refuse(self, ErrorCode::Cancelled.into());
+        }
+        let copy_to_clipboard = matches!(request.intent, DeliveryIntent::Copy {});
+        let mut editor_finished = false;
         let mut pasting = false;
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
         let target_label = session.delivery_target();
@@ -1041,12 +1066,12 @@ impl<'a> Connection<'a> {
                 }),
                 shares_references: session.shares_references(),
                 language: self.language,
-                editor: editor
-                    .as_ref()
-                    .map(|(request, _)| PickerEditorDelivery { copy: request.copy }),
+                editor: editor.as_ref().map(|(request, _)| PickerEditorDelivery {
+                    copy: copy_to_clipboard || request.copy,
+                }),
             },
             |saved| match &editor {
-                Some((request, editors)) => session.answers_editor(request) && editors.waiting(request.id),
+                Some((request, _)) => session.answers_editor(request),
                 None => session
                     .scope()
                     .is_some_and(|scope| super::scope_is_current(scope, saved, target, site)),
@@ -1055,25 +1080,33 @@ impl<'a> Connection<'a> {
                 if let Some((request, editors)) = &editor {
                     // The request may have ended between checking the ticket and the grant.
                     if !editors.waiting(request.id) {
-                        ended = true;
+                        editor_finished = true;
                         return Ok(false);
                     }
-                    let acknowledged = grant(&result);
-                    // Deliver the citation the person selected even if the optional copy failed.
-                    // Wait for the shell first so the editor cannot race its clipboard write.
-                    let answered = editors.answer(request.id, result.text);
-                    return acknowledged.map(|_| answered);
+                    let accepted = grant(&result)?;
+                    editor_finished = true;
+                    if copy_to_clipboard {
+                        return Ok(accepted);
+                    }
+                    // The optional clipboard effect ends before the editor receives its citation.
+                    return Ok(accepted && editors.answer(request.id, result.text));
                 }
                 pasting = result.plan.action == DeliveryAction::Paste;
                 // The shell keeps the restart fence until its last native effect.
                 grant(&result)
             },
         );
-        if ended {
-            self.session.forget_preview();
-            return refuse(self, ErrorCode::Cancelled.into());
+        if editor_finished {
+            self.end_editor_delivery();
         }
         match delivered {
+            Ok((completed, _)) if editor.is_some() => {
+                if completed? {
+                    Ok(Turned::Reply(Ok(Value::Bool(true))))
+                } else {
+                    refuse(self, ErrorCode::Cancelled.into())
+                }
+            }
             Ok((copied, items)) => {
                 // A paste granted but never acknowledged may have happened:
                 // it is not offered again after a restart.
@@ -1084,20 +1117,22 @@ impl<'a> Connection<'a> {
                 if copied? {
                     let (settings, target) = (self.settings.clone(), self.target.clone());
                     self.history().record(&settings, target.as_ref(), &items);
-                    if editor.is_none() {
-                        if let Some(app) = &target {
-                            crate::grants::Grants::beside(&settings).remember(app, self.target_identity.as_deref());
-                        }
-                        let _ = self.owner().change(|saved| {
-                            let surprises = saved.portable.small_surprises();
-                            let delights = saved.device.delights.get_or_insert_default();
-                            delights.paste_count = delights.paste_count.saturating_add(1);
-                            if surprises && matches!(delights.paste_count, 1 | 10 | 100 | 1_000 | 10_000) {
-                                delights.citation_milestone = Some(delights.paste_count);
-                            }
-                            Ok::<_, settings::SettingsError>(())
-                        });
+                    if let Some(app) = &target {
+                        crate::grants::Grants::beside(&settings).remember(
+                            app,
+                            self.target_identity.as_deref(),
+                            self.session.captured_name(),
+                        );
                     }
+                    let _ = self.owner().change(|saved| {
+                        let surprises = saved.portable.small_surprises();
+                        let delights = saved.device.delights.get_or_insert_default();
+                        delights.paste_count = delights.paste_count.saturating_add(1);
+                        if surprises && matches!(delights.paste_count, 1 | 10 | 100 | 1_000 | 10_000) {
+                            delights.citation_milestone = Some(delights.paste_count);
+                        }
+                        Ok::<_, settings::SettingsError>(())
+                    });
                     self.session.delivered();
                     self.keep();
                 } else {
@@ -1117,7 +1152,7 @@ impl<'a> Connection<'a> {
     /// (decision 0065). Nothing is kept while recent citations are off, and a
     /// file that cannot be written costs only that.
     fn keep(&mut self) {
-        if self.session.is_editor() {
+        if !self.session.keeps_draft() {
             return;
         }
         let draft = if self.history().enabled(&self.settings) {

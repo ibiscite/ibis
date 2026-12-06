@@ -26,6 +26,9 @@ pub struct PickerOpenRequest {
     pub identity: Option<String>,
     pub site: Option<String>,
     pub language: Language,
+    /// The native capture and its paste capability before the first reply.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<PickerPresentation>,
     #[serde(default)]
     pub reload: bool,
     /// Ask to recover a recent saved citation on a new connection, or
@@ -47,7 +50,9 @@ pub struct PickerEditorWaitRequest {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerEditorWaitResult {
+    /// An unchanged generation is a timeout. Keep any editor already open.
     pub generation: u64,
+    /// A request still available for the picker to claim.
     pub request: Option<u64>,
 }
 
@@ -151,15 +156,17 @@ pub struct PickerPeekRequest {
     pub item: ItemRef,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerPeek {
+    /// The citation is rendering. Poll this same revision and item for the result.
+    pub pending: bool,
     pub heading: String,
     pub citation: Option<PickerPeekText>,
     pub entry: Option<PickerPeekText>,
     pub note: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerPeekText {
     pub label: String,
     pub text: String,
@@ -370,13 +377,15 @@ pub struct PickerDeliverResult {
     pub plan: DeliveryPlan,
     /// A paste puts back what the clipboard held before, once the paste lands.
     pub give_back: bool,
-    /// The engine sends this citation to the editor after the shell acknowledges.
+    /// An editor delivery has a second reply to this turn after the shell's
+    /// acknowledgement: true on completion, or a refusal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor: Option<PickerEditorDelivery>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerEditorDelivery {
+    /// Write to the clipboard for Copy or when the editor also requested a copy.
     pub copy: bool,
 }
 
@@ -449,7 +458,7 @@ pub struct PickerDeliveryReceiptRequest {
     pub language: Language,
 }
 
-#[derive(Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerPresentation {
     pub target_name: Option<String>,

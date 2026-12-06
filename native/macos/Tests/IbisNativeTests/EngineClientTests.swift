@@ -77,7 +77,7 @@ final class EngineClientTests: XCTestCase {
         let picker = fixture.client()
         let settings = fixture.client()
         let opening = PickerOpenRequest(app: nil, editor: nil, file: nil, identity: nil, language: .enUS,
-                                        reload: nil, resume: nil, site: nil, summoned: false)
+                                        presentation: nil, reload: nil, resume: nil, site: nil, summoned: false)
         let regular = try await picker.open(opening)
         XCTAssertTrue(regular.libraries.isEmpty)
         let practice = try await picker.openPractice(.enUS)
@@ -109,7 +109,7 @@ final class EngineClientTests: XCTestCase {
         try await picker.leavePractice()
         _ = try await picker.capturePolicy(capture)
         let resuming = PickerOpenRequest(app: capture.app, editor: nil, file: nil, identity: nil, language: .enUS,
-                                         reload: nil, resume: true, site: nil, summoned: false)
+                                         presentation: nil, reload: nil, resume: true, site: nil, summoned: false)
         let empty = try await picker.open(resuming)
         XCTAssertTrue(empty.libraries.isEmpty)
         _ = try await settings.chooseLibrary(fixture.library)
@@ -127,7 +127,7 @@ final class EngineClientTests: XCTestCase {
         try fixture.identifyDaemon()
         let settings = fixture.client()
         let opening = PickerOpenRequest(app: nil, editor: nil, file: nil, identity: nil, language: .enUS,
-                                        reload: nil, resume: nil, site: nil, summoned: nil)
+                                        presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil)
         let empty = try await settings.open(opening)
         XCTAssertTrue(empty.libraries.isEmpty)
         let saved = try await settings.chooseLibrary(fixture.library)
@@ -419,7 +419,7 @@ final class EngineClientTests: XCTestCase {
 
         func browser(_ site: String) -> PickerOpenRequest {
             PickerOpenRequest(app: "com.apple.Safari", editor: nil, file: fixture.library.path, identity: nil, language: .enUS,
-                              reload: nil, resume: nil, site: site, summoned: nil)
+                              presentation: nil, reload: nil, resume: nil, site: site, summoned: nil)
         }
         let overleaf = browser("overleaf.com")
         let googleDocs = browser("docs.google.com")

@@ -342,6 +342,9 @@ impl PickerApplication {
                 };
                 let waiting = if let Ok(Ok((connected, reply))) = reply {
                     connection = Some(connected);
+                    if generation == reply.generation && reply.request.is_none() {
+                        continue;
+                    }
                     generation = reply.generation;
                     reply.request
                 } else {
@@ -353,6 +356,7 @@ impl PickerApplication {
                 if let Some(window) = &current
                     && let Some(editor) = window.picker.editor.get()
                     && Some(editor) != waiting
+                    && !window.picker.editor_delivering.get()
                 {
                     window.picker.editor.set(None);
                     if window.window.is_visible() {
@@ -617,6 +621,7 @@ struct Picker {
     shown_notice: Cell<Option<(u64, NoticePrompt)>>,
     file: RefCell<Option<String>>,
     editor: Cell<Option<u64>>,
+    editor_delivering: Cell<bool>,
     library_extensions: RefCell<Vec<String>>,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
@@ -799,6 +804,7 @@ impl Picker {
             shown_notice: Cell::default(),
             file: RefCell::new(file),
             editor: Cell::new(None),
+            editor_delivering: Cell::new(false),
             library_extensions: RefCell::new(Vec::new()),
             process: RefCell::new(None),
             stream: Cell::new(None),
@@ -1692,6 +1698,7 @@ impl Picker {
             match reply {
                 Ok(Reply::Copy(grant)) => {
                     let to_editor = grant.editor.is_some();
+                    picker.editor_delivering.set(to_editor);
                     let pasting = grant.plan.action == DeliveryAction::Paste;
                     let text = grant.text;
                     // The engine holds its checked delivery only through the ack deadline.
@@ -1699,13 +1706,14 @@ impl Picker {
                         && picker.search_revision.get() == submitted_revision
                         && started.elapsed() < Duration::from_millis(PASTE_DEADLINE_MS);
                     let copied = current
-                        && (grant.editor.is_some_and(|editor| !editor.copy)
-                            || (!text.contains('\0')
-                                && picker
-                                    .search
-                                    .clipboard()
-                                    .set_content(Some(&gdk::ContentProvider::for_value(&text.to_value())))
-                                    .is_ok()));
+                        && grant.editor.as_ref().is_none_or(|editor| editor.copy)
+                        && !text.contains('\0')
+                        && picker
+                            .search
+                            .clipboard()
+                            .set_content(Some(&gdk::ContentProvider::for_value(&text.to_value())))
+                            .is_ok();
+                    let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     let mut receipt_presentation = presentation;
                     let mut hid = false;
                     let mut effect = if copied {
@@ -1719,43 +1727,39 @@ impl Picker {
                     } else {
                         DeliveryEffect::WriteFailed {}
                     };
-                    if (copied && pasting || to_editor && current)
+                    if copied
+                        && pasting
                         && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
                     {
                         picker.hide();
-                        if to_editor {
-                            picker.editor.set(None);
-                            window.set_visible(false);
+                        let keyboard = picker.delivery.keyboard.borrow().clone();
+                        let display = picker.search.display();
+                        picker.delivery.focus.handoff();
+                        window.set_visible(false);
+                        hid = true;
+                        receipt_presentation = picker.presentation.get();
+                        let pasted = picker
+                            .delivery
+                            .focus
+                            .paste(
+                                &display,
+                                keyboard.as_deref(),
+                                started + Duration::from_millis(PASTE_DEADLINE_MS),
+                                || {
+                                    !window.is_visible()
+                                        && !picker.closed.get()
+                                        && picker.delivery.enabled.get()
+                                        && picker.presentation.get() == receipt_presentation
+                                },
+                            )
+                            .await;
+                        effect = if pasted {
+                            DeliveryEffect::PasteSent {}
                         } else {
-                            let keyboard = picker.delivery.keyboard.borrow().clone();
-                            let display = picker.search.display();
-                            picker.delivery.focus.handoff();
-                            window.set_visible(false);
-                            hid = true;
-                            receipt_presentation = picker.presentation.get();
-                            let pasted = picker
-                                .delivery
-                                .focus
-                                .paste(
-                                    &display,
-                                    keyboard.as_deref(),
-                                    started + Duration::from_millis(PASTE_DEADLINE_MS),
-                                    || {
-                                        !window.is_visible()
-                                            && !picker.closed.get()
-                                            && picker.delivery.enabled.get()
-                                            && picker.presentation.get() == receipt_presentation
-                                    },
-                                )
-                                .await;
-                            effect = if pasted {
-                                DeliveryEffect::PasteSent {}
-                            } else {
-                                DeliveryEffect::Unknown {
-                                    uncertainty: PasteUncertainty::PartialInput,
-                                }
-                            };
-                        }
+                            DeliveryEffect::Unknown {
+                                uncertainty: PasteUncertainty::PartialInput,
+                            }
+                        };
                     }
                     let ack = gio::spawn_blocking(move || {
                         let request = (!to_editor).then(|| PickerDeliveryReceiptRequest {
@@ -1764,24 +1768,54 @@ impl Picker {
                             target_label: grant.plan.target_label,
                             language: catalogue::language(),
                         });
-                        stream.acknowledge(copied, request).map(|receipt| (stream, receipt))
+                        let receipt = stream.acknowledge(accepted, request);
+                        (stream, receipt)
                     })
                     .await;
                     if picker.closed.get() {
                         return;
                     }
                     let same_presentation = picker.presentation.get() == receipt_presentation;
+                    if to_editor {
+                        picker.editor_delivering.set(false);
+                        picker.editor.set(None);
+                        match ack {
+                            Ok((stream, Ok(_))) => {
+                                if same_presentation
+                                    && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                                {
+                                    picker.hide();
+                                    window.set_visible(false);
+                                }
+                                if picker.search_revision.get() == submitted_revision {
+                                    picker.search.set_text("");
+                                }
+                                picker.stream.set(Some(stream));
+                                picker.next();
+                            }
+                            Ok((stream, Err(error))) if error.kind() == io::ErrorKind::InvalidInput => {
+                                if same_presentation {
+                                    picker.toast.add_toast(adw::Toast::new(&error.to_string()));
+                                    picker.search_changed();
+                                }
+                                picker.stream.set(Some(stream));
+                                picker.next();
+                            }
+                            _ => picker.connection_lost(false),
+                        }
+                        return;
+                    }
                     if picker.search_revision.get() == submitted_revision {
-                        if (copied || to_editor && current) && !submitted_query.is_empty() {
+                        if copied && !submitted_query.is_empty() {
                             picker.search.set_text("");
                         } else {
                             picker.search_changed();
                         }
-                        if copied && same_presentation && !to_editor {
+                        if copied && same_presentation {
                             picker.search.grab_focus();
                         }
                     }
-                    if let Ok(Ok((stream, receipt))) = ack {
+                    if let Ok((stream, Ok(receipt))) = ack {
                         if same_presentation && let Some(receipt) = receipt {
                             picker.toast.add_toast(adw::Toast::new(&receipt.text));
                             if hid

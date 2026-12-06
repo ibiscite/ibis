@@ -306,7 +306,7 @@ pub(super) fn deliver<T>(
                 (false, reason)
             }
         };
-        let plan = if context.editor.is_some() {
+        let plan = if context.editor.is_some() && !matches!(request.intent, DeliveryIntent::Copy {}) {
             editor_plan(context.language)
         } else {
             plan(

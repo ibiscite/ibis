@@ -389,6 +389,7 @@ final class PickerStore: ObservableObject {
         pasteTargetChanged = false
         pasteDecision = nil
         open(PickerOpenRequest(app: app, editor: nil, file: file?.path, identity: identity, language: PickerWords.language,
+                               presentation: initialPresentation(),
                                reload: nil, resume: true, site: site, summoned: true))
     }
 
@@ -406,13 +407,15 @@ final class PickerStore: ObservableObject {
         pasteTargetChanged = false
         pasteDecision = nil
         open(PickerOpenRequest(app: nil, editor: request, file: file?.path, identity: nil,
-                               language: PickerWords.language, reload: nil, resume: false, site: nil, summoned: true))
+                               language: PickerWords.language, presentation: nil,
+                               reload: nil, resume: false, site: nil, summoned: true))
     }
 
     func reload() {
         guard let opening else { return }
         open(PickerOpenRequest(app: opening.app, editor: opening.editor, file: file?.path,
                                identity: opening.identity, language: opening.language,
+                               presentation: opening.editor == nil ? initialPresentation() : nil,
                                reload: true, resume: true, site: opening.site, summoned: false))
     }
 
@@ -425,6 +428,7 @@ final class PickerStore: ObservableObject {
         state = nil
         open(PickerOpenRequest(app: opening.app, editor: opening.editor, file: nil,
                                identity: opening.identity, language: opening.language,
+                               presentation: opening.editor == nil ? initialPresentation() : nil,
                                reload: nil, resume: true, site: opening.site, summoned: false))
     }
 
@@ -589,6 +593,12 @@ final class PickerStore: ObservableObject {
                                   noticeSurface: .delivery, pasteReady: proof == IbisPasted,
                                   targetName: pinnedDestination?.name ?? targetName,
                                   zoteroPresence: discoveredZotero)
+    }
+
+    private func initialPresentation() -> PickerPresentation {
+        // The engine applies saved consent to the native capability.
+        refreshPasteDecision(updateNotice: false, pasteEnabled: true)
+        return presentation()
     }
 
     /// Saves the next size in the order Settings lists them; the engine's
@@ -917,8 +927,8 @@ final class PickerStore: ObservableObject {
                         return
                     }
                     open(PickerOpenRequest(app: opening.app, editor: nil, file: opening.file, identity: opening.identity,
-                                           language: opening.language, reload: nil, resume: true, site: opening.site,
-                                           summoned: false))
+                                           language: opening.language, presentation: initialPresentation(),
+                                           reload: nil, resume: true, site: opening.site, summoned: false))
                     return
                 }
             }
@@ -1167,9 +1177,8 @@ final class PickerStore: ObservableObject {
                     guard let self, self.delivery == attempt, self.opening != nil,
                           self.state?.preview?.ticket == request.ticket else { return 0 }
                     if let editor = grant.editor {
-                        let receipt = editor.copy ? self.beginCitationWrite()?(grant) ?? 0 : 1
-                        self.panel?.dismiss(forDelivery: true)
-                        return receipt
+                        let copied = editor.copy ? self.beginCitationWrite()?(grant) ?? 0 : 0
+                        return grant.plan.action == .sendToEditor ? 1 : copied
                     }
                     let receipt = writeCitation?(grant) ?? 0
                     if receipt != 0 { self.panel?.dismiss(forDelivery: true) }
@@ -1177,6 +1186,7 @@ final class PickerStore: ObservableObject {
                 }
                 guard delivery == attempt else { return }
                 guard let result else {
+                    panel?.dismiss(forDelivery: true)
                     query = ""
                     hiddenDraft = .empty
                     didDeliver?()
@@ -1409,10 +1419,16 @@ final class PickerStore: ObservableObject {
         peekTask?.cancel()
         peekRequest = request
         peekTask = Task { [weak self, engine] in
-            let preview = try? await engine.peek(request)
-            guard !Task.isCancelled, let self, settled, peekRequest == request,
-                  state?.revision == request.revision else { return }
-            renderedPeek = preview
+            while !Task.isCancelled {
+                let preview = try? await engine.peek(request)
+                guard !Task.isCancelled, let self, settled, peekRequest == request,
+                      state?.revision == request.revision else { return }
+                if preview?.pending != true {
+                    renderedPeek = preview
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(35))
+            }
         }
     }
 

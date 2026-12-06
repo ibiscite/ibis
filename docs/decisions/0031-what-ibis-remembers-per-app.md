@@ -2,9 +2,10 @@
 
 Formats and projects live in `settings.json`, resolved by
 [0042](0042-formats-apps-and-writings.md). `apps.json` holds at most 200 app
-entries: operating system, normalized app ID, delivery choice, identity binding
-and whether the plugin note was shown. A clipboard write from a supported
-captured app can remember it for the App delivery list. Remembering an app
+entries: operating system, normalized app ID, display name for an unlisted app,
+delivery choice, identity binding and whether the plugin note was shown. A
+clipboard write from a supported captured app can remember it for the App
+delivery list. Remembering an app
 keeps its existing rule and evicts only entries without an explicit delivery
 choice. Forget removes that app’s entry. No document title, URL, text or
 citation is saved there.

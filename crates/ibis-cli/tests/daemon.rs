@@ -831,6 +831,13 @@ impl PrivateEngine {
         response
     }
 
+    fn finish_editor_delivery(&mut self) -> Value {
+        write_frame(&mut self.input, &json!(true)).unwrap();
+        let reply = read_response_frame(&mut self.output).unwrap().unwrap();
+        assert_eq!(reply["id"], self.next - 1, "{reply}");
+        reply
+    }
+
     fn close(self) {
         let Self { mut child, input, .. } = self;
         drop(input);
@@ -906,8 +913,10 @@ fn editor_transcript() -> Vec<Value> {
     assert_eq!(state["editor_endpoint"]["on"], true);
     assert_eq!(
         state["editor_endpoint"]["address"],
-        format!("http://127.0.0.1:{port}/{INVENTED_EDITOR_TOKEN}/better-bibtex/cayw?format=pandoc")
+        format!("http://127.0.0.1:{port}/{INVENTED_EDITOR_TOKEN}/better-bibtex/cayw")
     );
+    let unchanged = picker.call("settings/change", json!({"operation":"set-editor-endpoint","on":true}));
+    assert_eq!(unchanged["editor_endpoint"], state["editor_endpoint"]);
     assert!(http_reply(editor_http(port, "probe=true", "")).ends_with("\r\n\r\nready"));
     let browser = http_reply(editor_http(
         port,
@@ -917,7 +926,11 @@ fn editor_transcript() -> Vec<Value> {
     assert!(browser.starts_with("HTTP/1.1 403 "));
     assert!(!browser.contains(INVENTED_EDITOR_TOKEN));
 
+    picker.call("picker/open", json!({"language":"en-US"}));
+    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    picker.call("picker/act", json!({"intent":"add"}));
     let mut editor = editor_http(port, "format=citet&clipboard=1", "");
+    editor.shutdown(std::net::Shutdown::Write).unwrap();
     let waiting = shell_turn(&mut wait, "picker/editor-wait", json!({"after":idle["generation"]}));
     let request = &waiting[1]["engine"]["result"];
     assert!(request["request"].is_u64(), "{request}");
@@ -934,6 +947,9 @@ fn editor_transcript() -> Vec<Value> {
     assert_eq!(opened["paste_enabled"], false);
     let wrong_connection = wait.reply("picker/open", open);
     assert_eq!(wrong_connection["error"]["data"]["code"], "not-found");
+    let claimed = wait.call("picker/editor-wait", json!({"after":0}));
+    assert_eq!(claimed["generation"], request["generation"]);
+    assert!(claimed["request"].is_null());
     let refused = picker.reply("picker/act", json!({"intent":"use-format","id":"apa"}));
     assert!(refused["error"].is_object());
 
@@ -958,14 +974,50 @@ fn editor_transcript() -> Vec<Value> {
         error.kind(),
         std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
     )));
-    write_frame(&mut picker.input, &json!(true)).unwrap();
     editor.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert_eq!(picker.finish_editor_delivery()["result"], true);
     assert!(http_reply(editor).ends_with("\r\n\r\n\\citet{lantern}"));
 
     let ended = wait.call("picker/editor-wait", json!({"after":request["generation"]}));
     assert!(ended["request"].is_null());
+    let mut generation = ended["generation"].clone();
+    for action in ["copy", "return"] {
+        let socket = editor_http(port, "format=citet", "");
+        let pending = wait.call("picker/editor-wait", json!({"after":generation}));
+        picker.call("picker/open", json!({"language":"en-US", "editor":pending["request"]}));
+        let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+        let preview = &state["preview"];
+        let grant = picker.call("picker/deliver", json!({
+            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+            "intent":if action == "copy" { json!({"action":"copy"}) } else { json!({"action":"return","shown":"send-to-editor"}) },
+            "delivery":"fedcba9876543210fedcba9876543210"
+        }));
+        if action == "copy" {
+            assert_eq!(grant["plan"]["action"], "copy");
+            assert_eq!(grant["editor"]["copy"], true);
+            assert_eq!(grant["text"], r"\citet{lantern}");
+            assert_eq!(picker.finish_editor_delivery()["result"], true);
+            assert!(http_reply(socket).ends_with("\r\n\r\n"));
+        } else {
+            socket2::SockRef::from(&socket)
+                .set_linger(Some(Duration::ZERO))
+                .unwrap();
+            drop(socket);
+            assert_eq!(picker.finish_editor_delivery()["error"]["data"]["code"], "cancelled");
+        }
+        let state = picker.call("picker/format", json!({}));
+        assert_ne!(state["format_scope"]["from"], "editor");
+        assert_ne!(state["screen"]["delivery_plan"]["action"], "send-to-editor");
+        let ended = wait.call("picker/editor-wait", json!({"after":pending["generation"]}));
+        assert!(ended["request"].is_null());
+        generation = ended["generation"].clone();
+    }
+    picker.call("picker/act", json!({"intent":"dismiss"}));
+    let resumed = picker.call("picker/open", json!({"language":"en-US","resume":true}));
+    assert_eq!(resumed["state"]["citation"][0]["row"]["title"], "Invented Lantern");
+
     let cancelled = editor_http(port, "format=pandoc", "");
-    let pending = wait.call("picker/editor-wait", json!({"after":ended["generation"]}));
+    let pending = wait.call("picker/editor-wait", json!({"after":generation}));
     picker.call("picker/open", json!({"language":"en-US", "editor":pending["request"]}));
     picker.call("picker/act", json!({"intent":"dismiss"}));
     assert!(http_reply(cancelled).ends_with("\r\n\r\n"));
@@ -1004,6 +1056,46 @@ fn editor_endpoint_forgets_an_address_when_the_port_is_taken() {
     assert!(state["editor_endpoint"]["address"].is_null());
     assert!(state["editor_endpoint"]["note"].as_str().unwrap().contains("port"));
     assert!(!std::fs::read_to_string(path).unwrap().contains(INVENTED_EDITOR_TOKEN));
+    let saved = picker.call("settings/change", json!({"operation":"set-editor-endpoint","on":false}));
+    assert!(saved["editor_endpoint"]["note"].is_null());
+    picker.close();
+}
+
+#[test]
+fn picker_open_shows_and_grants_paste_for_a_ready_resumed_citation() {
+    use ibis_core::destination::System;
+
+    let home = Home::new();
+    let profile = home.config().join(PICKER_PROFILE);
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(profile.join("settings.json"), r#"{"paste":true}"#).unwrap();
+    let app = match ibis_engine::SYSTEM {
+        System::Macos => Some("com.apple.TextEdit"),
+        System::Windows => Some("winword.exe"),
+        _ => None,
+    };
+    let mut picker = PrivateEngine::start(&home);
+    let mut opening = json!({
+        "app": app, "file":home.library(), "language":"en-US",
+        "presentation":{"target_name":"Invented Writer","paste_ready":true}
+    });
+    picker.call("picker/open", opening.clone());
+    picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    opening["resume"] = json!(true);
+    let reopened = picker.call("picker/open", opening);
+    let state = &reopened["state"];
+    assert_eq!(state["screen"]["delivery_plan"]["action"], "paste");
+    assert_eq!(state["screen"]["delivery_plan"]["target_label"], "Invented Writer");
+    let preview = &state["preview"];
+    let grant = picker.call(
+        "picker/deliver",
+        json!({
+            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+            "intent":{"action":"return","shown":"paste"}, "delivery":"0123456789abcdef0123456789abcdef"
+        }),
+    );
+    assert_eq!(grant["plan"]["action"], "paste");
+    write_frame(&mut picker.input, &json!(true)).unwrap();
     picker.close();
 }
 
@@ -1145,11 +1237,15 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(options[1]["text"], "[@lantern]");
     assert_eq!(options[1]["use_once"], json!({"id":null}));
     transcripts.push(("picker-why-format", why));
-    let peek = shell_turn(
-        engine,
-        "picker/peek",
-        json!({"item":state["highlight"],"revision":state["revision"]}),
-    );
+    let request = json!({"item":state["highlight"],"revision":state["revision"]});
+    let peek = wait_for("Peek to render", READINESS_TIMEOUT, || {
+        let turn = shell_turn(engine, "picker/peek", request.clone());
+        match reply(&turn)["result"]["pending"].as_bool() {
+            Some(false) => Ok(turn),
+            other => Err(format!("Peek pending: {other:?}")),
+        }
+    })
+    .unwrap();
     let rendered = &reply(&peek)["result"];
     assert_eq!(rendered["citation"]["text"], state["preview"]["text"]);
     assert!(rendered["entry"]["text"].as_str().unwrap().contains("Invented Lantern"));
@@ -2421,14 +2517,17 @@ fn app_delivery_settings_change_the_plan_and_forget_the_rule() {
     } else {
         "org.example.invented-writer"
     };
+    let name = "Invented Drafting";
     let identity = "1".repeat(64);
     let mut engine = PrivateEngine::start(&home);
     let open = |engine: &mut PrivateEngine| {
         engine.call(
             "picker/open",
-            json!({"app":app,"file":library,"identity":identity,"language":"en-US"}),
+            json!({
+                "app":app, "file":library, "identity":identity, "language":"en-US",
+                "presentation":{"paste_ready":true,"target_name":name}
+            }),
         );
-        report_paste_ready(engine);
         engine.call("picker/act", json!({"intent":"type","query":"lantern"}))
     };
     let edit = |engine: &mut PrivateEngine, choice: Value| {
@@ -2459,7 +2558,7 @@ fn app_delivery_settings_change_the_plan_and_forget_the_rule() {
     assert_eq!(
         learned["app_deliveries"],
         json!([{
-            "app":app,"name":app,"choice":"copy-only","can_paste":true
+            "app":app,"name":name,"choice":"copy-only","can_paste":true
         }])
     );
 

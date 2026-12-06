@@ -49,6 +49,8 @@ enum PickerUndo {
 pub struct PickerSession {
     language: Language,
     opening: PickerOpening,
+    /// An editor opening never replaces the ordinary draft, even after delivery.
+    opened_for_editor: bool,
     practice: bool,
     presentation: PickerPresentation,
     recent: Vec<ItemRef>,
@@ -72,6 +74,7 @@ pub struct PickerSession {
     redo: Option<PickerUndo>,
     rendered: Option<(Vec<PickerEntry>, String, bool, PickerPreviewResult)>,
     format_previews: HashMap<String, Option<String>>,
+    peeks: peek::Peeks,
     problem: Option<PickerStatus>,
     screen_problem: Option<PickerStatus>,
     revision: u64,
@@ -114,7 +117,7 @@ impl PickerSession {
     pub fn open(
         &mut self,
         engine: &Engine,
-        opening: PickerOpening,
+        mut opening: PickerOpening,
         scope: PickerFormatScope,
         recent: Vec<ItemRef>,
         language: Language,
@@ -139,6 +142,8 @@ impl PickerSession {
         let ready = opening.ready();
         *self = Self {
             language,
+            opened_for_editor: opening.editor_form.is_some(),
+            presentation: std::mem::take(&mut opening.presentation),
             opening,
             recent,
             scope: Some(scope),
@@ -185,12 +190,16 @@ impl PickerSession {
         self.presentation.paste_ready
     }
 
+    pub(super) fn captured_name(&self) -> Option<&str> {
+        self.presentation.target_name.as_deref()
+    }
+
     pub(super) fn delivery_target(&self) -> Option<String> {
         super::delivery::target_label(
             self.language,
             crate::SYSTEM,
             self.opening.target_app.as_ref(),
-            self.presentation.target_name.as_deref(),
+            self.captured_name(),
         )
     }
 
@@ -349,6 +358,7 @@ impl PickerSession {
     pub fn delivered(&mut self) {
         self.revision += 1;
         self.format_previews.clear();
+        self.peeks = peek::Peeks::default();
         self.clear_zotero_highlight();
         self.added.clear();
         self.undo = None;
@@ -393,10 +403,20 @@ impl PickerSession {
         self.opening.editor_form.is_some()
     }
 
+    pub(super) fn keeps_draft(&self) -> bool {
+        !self.opened_for_editor
+    }
+
     pub(super) fn answers_editor(&self, request: &super::editors::Request) -> bool {
         self.opening.editor_form == Some(request.form)
             && self.held.is_none()
             && self.scope.as_ref().and_then(|scope| scope.format.as_deref()) == Some(request.format.id.as_str())
+    }
+
+    pub(super) fn end_editor(&mut self, scope: PickerFormatScope) {
+        self.opening.editor_form = None;
+        self.scope = Some(scope);
+        self.delivered();
     }
 
     /// A remembered format changed: the one used once gives way to it. The
@@ -1028,6 +1048,7 @@ impl PickerSession {
         }
         self.revision += 1;
         self.format_previews.clear();
+        self.peeks = peek::Peeks::default();
         let language = self.language;
         let (pending, citation_decided) = self.pending_decided();
         let entries: Vec<PickerEntry> = pending

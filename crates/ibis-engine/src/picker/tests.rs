@@ -764,16 +764,24 @@ fn rendered_peek_uses_the_row_without_editing_the_citation() {
     let mut picker = session(&engine, "apa");
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
     let item = state.highlight.unwrap();
-    let show = |picker: &PickerSession, revision| {
-        picker.peek(
-            &engine,
-            PickerPeekRequest {
-                item: item.clone(),
-                revision,
-            },
-        )
+    let request = |revision| PickerPeekRequest {
+        item: item.clone(),
+        revision,
     };
-    let peek = show(&picker, state.revision).unwrap();
+    let show = |picker: &mut PickerSession, revision| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let reply = picker.peek(&engine, request(revision))?;
+            if !reply.pending {
+                return Ok::<_, EngineError>(reply);
+            }
+            assert!(std::time::Instant::now() < deadline, "Peek did not finish");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    assert!(picker.peek(&engine, request(state.revision),).unwrap().pending);
+    let peek = show(&mut picker, state.revision).unwrap();
+    assert!(!picker.peek(&engine, request(state.revision)).unwrap().pending);
     assert_eq!(peek.citation.unwrap().text, "(Vale, 2024)");
     assert!(peek.entry.unwrap().text.contains("Imaginary lanterns"));
     let delivery = state.preview.unwrap();
@@ -786,11 +794,16 @@ fn rendered_peek_uses_the_row_without_editing_the_citation() {
     );
 
     let numbered = act(&mut picker, &engine, json!({"intent":"use-format","id":"ieee"}));
-    assert!(show(&picker, state.revision).is_err());
-    let peek = show(&picker, numbered.revision).unwrap();
+    assert!(show(&mut picker, state.revision).is_err());
+    let peek = show(&mut picker, numbered.revision).unwrap();
     assert!(peek.citation.is_none());
     assert!(peek.entry.is_some());
     assert!(peek.note.unwrap().contains("document supplies"));
+
+    let sharing = act(&mut picker, &engine, json!({"intent":"use-format","id":"reading-list"}));
+    let peek = show(&mut picker, sharing.revision).unwrap();
+    assert_eq!(peek.citation.unwrap().text, "(Vale, 2024)");
+    assert!(peek.entry.is_some());
 }
 
 #[test]

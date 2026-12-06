@@ -5,49 +5,55 @@ use crate::cayw::{self, CaywRequest, Refusal};
 use crate::settings::EditorEndpoint;
 use ibis_os::sync::MutexExt;
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const HEAD_DEADLINE: Duration = Duration::from_secs(5);
-const WRITE_DEADLINE: Duration = Duration::from_secs(5);
+pub(super) const WRITE_DEADLINE: Duration = Duration::from_secs(5);
 const ANSWER_DEADLINE: Duration = Duration::from_secs(30 * 60);
 const MAX_CLIENTS: usize = 8;
 type Clients = Mutex<[Option<TcpStream>; MAX_CLIENTS]>;
 
 pub(super) struct Listener {
-    address: SocketAddr,
     stopped: Arc<AtomicBool>,
     clients: Arc<Clients>,
     accepting: Option<JoinHandle<()>>,
 }
 
+pub(super) struct Answer {
+    pub(super) text: String,
+    pub(super) written: mpsc::SyncSender<bool>,
+}
+
 impl Listener {
     pub(super) fn bind(endpoint: &EditorEndpoint, editors: Weak<Editors>) -> io::Result<Self> {
         let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, endpoint.port))?;
-        let address = socket.local_addr()?;
+        socket.set_nonblocking(true)?;
         let clients = Arc::new(Clients::default());
         let stopped = Arc::new(AtomicBool::new(false));
         let (open, stop) = (clients.clone(), stopped.clone());
-        let (port, token) = (address.port(), Arc::<str>::from(endpoint.token.as_str()));
+        let port = socket.local_addr()?.port();
+        let token = Arc::<str>::from(endpoint.token.as_str());
         let accepting = thread::Builder::new()
             .name("ibis-editor-endpoint".into())
             .spawn(move || {
-                for stream in socket.incoming() {
-                    if stop.load(Ordering::Acquire) {
-                        break;
-                    }
-                    let stream = match stream {
-                        Ok(stream) => stream,
+                while !stop.load(Ordering::Acquire) {
+                    let stream = match socket.accept() {
+                        Ok((stream, _)) => stream,
                         Err(error) => {
                             if error.kind() != io::ErrorKind::Interrupted {
-                                thread::sleep(Duration::from_millis(20));
+                                thread::park_timeout(Duration::from_millis(20));
                             }
                             continue;
                         }
                     };
+                    // Some systems inherit the listener's nonblocking mode.
+                    if stream.set_nonblocking(false).is_err() {
+                        continue;
+                    }
                     let Some(slot) = Slot::register(&open, &stop, &stream) else {
                         continue;
                     };
@@ -61,7 +67,6 @@ impl Listener {
                 }
             })?;
         Ok(Self {
-            address,
             stopped,
             clients,
             accepting: Some(accepting),
@@ -75,10 +80,8 @@ impl Drop for Listener {
         for client in self.clients.recover_lock().iter().flatten() {
             let _ = client.shutdown(Shutdown::Both);
         }
-        // Wake the blocking accept so the port is free before the next bind.
-        if TcpStream::connect_timeout(&self.address, Duration::from_millis(100)).is_ok()
-            && let Some(accepting) = self.accepting.take()
-        {
+        if let Some(accepting) = self.accepting.take() {
+            accepting.thread().unpark();
             let _ = accepting.join();
         }
     }
@@ -139,6 +142,7 @@ fn read_head(stream: &mut TcpStream) -> Result<Vec<u8>, Refusal> {
 }
 
 fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>, stopped: &AtomicBool) {
+    let mut written = None;
     let response = read_head(&mut stream)
         .and_then(|head| cayw::parse(&head, port, token))
         .and_then(|request| {
@@ -150,11 +154,19 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
                     watched.set_read_timeout(None).map_err(|_| Refusal::Unavailable)?;
                     let (id, answer) = editors.begin(pick, stopped)?;
                     let peer = Arc::downgrade(&editors);
-                    // EOF or extra bytes end this request. Sending the answer
-                    // shuts down the socket and releases the blocking read.
+                    // EOF is legal after a GET: the reader may have only shut
+                    // down its write half. A reset or extra bytes still cancel.
                     let disconnect = thread::Builder::new().name("ibis-editor-client".into()).spawn(move || {
-                        let _ = watched.read(&mut [0]);
-                        if let Some(editors) = peer.upgrade() {
+                        let mut byte = [0];
+                        let read = loop {
+                            match watched.read(&mut byte) {
+                                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                                read => break read,
+                            }
+                        };
+                        if !matches!(read, Ok(0))
+                            && let Some(editors) = peer.upgrade()
+                        {
                             editors.cancel(id);
                         }
                     });
@@ -162,10 +174,18 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
                         editors.cancel(id);
                         return Err(Refusal::Unavailable);
                     }
-                    let text = answer.recv_timeout(ANSWER_DEADLINE);
-                    editors.cancel(id);
-                    // A reply that won the lock at the deadline is already queued.
-                    Ok(text.or_else(|_| answer.try_recv()).unwrap_or_default())
+                    let text = answer.recv_timeout(ANSWER_DEADLINE).or_else(|_| {
+                        editors.cancel(id);
+                        // A reply that won the lock at the deadline is already queued.
+                        answer.try_recv()
+                    });
+                    Ok(text.map_or_else(
+                        |_| String::new(),
+                        |answer| {
+                            written = Some(answer.written);
+                            answer.text
+                        },
+                    ))
                 }
             }
         });
@@ -173,8 +193,12 @@ fn serve(mut stream: TcpStream, port: u16, token: &str, editors: &Weak<Editors>,
         Ok(text) => cayw::response((200, "OK"), &text),
         Err(error) => cayw::response(error.status(), error.message()),
     };
-    if !stopped.load(Ordering::Acquire) && stream.set_write_timeout(Some(WRITE_DEADLINE)).is_ok() {
-        let _ = stream.write_all(&bytes);
-    }
+    let sent = !stopped.load(Ordering::Acquire)
+        && stream.set_write_timeout(Some(WRITE_DEADLINE)).is_ok()
+        && stream.write_all(&bytes).is_ok()
+        && stream.take_error().is_ok_and(|error| error.is_none());
     let _ = stream.shutdown(Shutdown::Both);
+    if let Some(written) = written {
+        let _ = written.send(sent);
+    }
 }

@@ -323,9 +323,14 @@ final class EngineClient: @unchecked Sendable {
                     } catch {
                         // The effect already happened. Reconnect on the next read.
                         self.socket = nil
+                        if grant.editor != nil { throw error }
                     }
-                    // The acknowledgement lets the engine answer the editor's request.
-                    guard grant.editor == nil else { return nil }
+                    if grant.editor != nil {
+                        let completed = try Self.reply(Bool.self, id: self.nextID, from: socket.receive(), decoder: self.decoder)
+                        guard completed else { throw DaemonError.invalidFrame }
+                        self.lastOpening = nil
+                        return nil
+                    }
                     self.deliveries.record(app: app, result: result)
                     let effect: DeliveryEffect
                     switch result {
@@ -419,7 +424,8 @@ final class EngineClient: @unchecked Sendable {
         if restoring, let opening = lastOpening, opening.editor == nil {
             // The same opening continues, so the new engine takes back the saved citation.
             let continued = PickerOpenRequest(app: opening.app, editor: nil, file: opening.file, identity: opening.identity,
-                                              language: opening.language, reload: opening.reload, resume: true,
+                                              language: opening.language, presentation: opening.presentation,
+                                              reload: opening.reload, resume: true,
                                               site: opening.site, summoned: false)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)
             restoredSession = true
@@ -460,7 +466,12 @@ final class EngineClient: @unchecked Sendable {
     /// The reply frame to request `id`; the contract fixture tests decode through it too.
     static func reply<M: PickerRPC>(_ method: M.Type, id: UInt64, from frame: Data,
                                     decoder: JSONDecoder = JSONDecoder()) throws -> M.Reply {
-        let reply = try decoder.decode(Reply<M.Reply>.self, from: frame)
+        try reply(M.Reply.self, id: id, from: frame, decoder: decoder)
+    }
+
+    private static func reply<T: Decodable>(_ resultType: T.Type, id: UInt64, from frame: Data,
+                                             decoder: JSONDecoder) throws -> T {
+        let reply = try decoder.decode(Reply<T>.self, from: frame)
         guard reply.jsonrpc == "2.0", reply.id == id else { throw DaemonError.invalidFrame }
         if let error = reply.error { throw error }
         guard let result = reply.result else { throw DaemonError.invalidFrame }

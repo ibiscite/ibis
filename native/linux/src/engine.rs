@@ -262,35 +262,26 @@ impl Stream {
         summoned: bool,
         paste_ready: bool,
     ) -> io::Result<PickerOpenResult> {
-        let mut opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
+        let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             editor,
             file,
             app: None,
             identity: None,
             site: None,
             language: catalogue::language(),
+            presentation: editor.is_none().then_some(PickerPresentation {
+                copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
+                paste_ready,
+                notice_surface: PickerNoticeSurface::CopyOnlyStatus,
+                target_name: None,
+                zotero_presence: self.zotero,
+                has_previous_zotero: self.previous_zotero,
+            }),
             reload,
             resume: true,
             summoned: Some(summoned),
         })?;
         self.editor = editor;
-        if editor.is_some() {
-            return Ok(opened);
-        }
-        opened.state = self.call::<shell_methods::Act>(&PickerIntent::Presentation {
-            presentation: PickerPresentation {
-                copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
-                paste_ready,
-                notice_surface: if opened.paste_enabled && paste_ready {
-                    PickerNoticeSurface::Delivery
-                } else {
-                    PickerNoticeSurface::CopyOnlyStatus
-                },
-                target_name: None,
-                zotero_presence: self.zotero,
-                has_previous_zotero: self.previous_zotero,
-            },
-        })?;
         Ok(opened)
     }
 
@@ -306,6 +297,10 @@ impl Stream {
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });
         protocol::write_frame(&mut self.input, &request).map_err(io::Error::other)?;
+        self.read_reply()
+    }
+
+    fn read_reply<T: serde::de::DeserializeOwned>(&mut self) -> io::Result<T> {
         let reply = protocol::read_response_frame(&mut self.output)
             .map_err(io::Error::other)?
             .ok_or(io::ErrorKind::UnexpectedEof)?;
@@ -322,9 +317,15 @@ impl Stream {
         receipt: Option<PickerDeliveryReceiptRequest>,
     ) -> io::Result<Option<DeliveryReceipt>> {
         protocol::write_frame(&mut self.input, &json!(wrote)).map_err(io::Error::other)?;
-        receipt
-            .map(|request| self.call::<shell_methods::DeliveryReceipt>(&request))
-            .transpose()
+        if let Some(request) = receipt {
+            return self.call::<shell_methods::DeliveryReceipt>(&request).map(Some);
+        }
+        self.editor = None;
+        if self.read_reply::<bool>()? {
+            Ok(None)
+        } else {
+            Err(io::ErrorKind::InvalidData.into())
+        }
     }
 }
 

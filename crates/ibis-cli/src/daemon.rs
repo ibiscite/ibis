@@ -705,6 +705,10 @@ fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<(
                     shell.send_in_time(&reply)?;
                     let acknowledged = acknowledgement_while_granted(&mut shell, &mut engine)?;
                     engine.send(&Value::Bool(acknowledged))?;
+                    if reply["result"]["editor"].is_object() {
+                        let completed: Value = engine.framed.receive()?;
+                        shell.send(&completed)?;
+                    }
                 } else {
                     shell.send(&reply)?;
                 }

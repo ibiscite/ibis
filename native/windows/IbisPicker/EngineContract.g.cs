@@ -1703,6 +1703,7 @@ public sealed partial record PickerOpenRequest(
     [property: JsonPropertyName("editor")] ulong? Editor = null,
     [property: JsonPropertyName("file")] string? File = null,
     [property: JsonPropertyName("identity")] string? Identity = null,
+    [property: JsonPropertyName("presentation")] PickerPresentation? Presentation = null,
     [property: JsonPropertyName("reload")] bool? Reload = null,
     [property: JsonPropertyName("resume")] bool? Resume = null,
     [property: JsonPropertyName("site")] string? Site = null,
@@ -1729,6 +1730,7 @@ public sealed partial record PickerPalette(
 
 public sealed partial record PickerPeek(
     [property: JsonPropertyName("heading"), JsonRequired] string Heading,
+    [property: JsonPropertyName("pending"), JsonRequired] bool Pending,
     [property: JsonPropertyName("citation")] PickerPeekText? Citation = null,
     [property: JsonPropertyName("entry")] PickerPeekText? Entry = null,
     [property: JsonPropertyName("note")] string? Note = null);

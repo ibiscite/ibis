@@ -181,17 +181,18 @@ public sealed partial class PickerWindow : Window
             var choice = await CapturePolicy(client, target);
             if (captured is not null)
                 NativePaste.Choose(captured, choice);
+            CopyReason? reason = target is null ? CopyReason.NoTarget :
+                target.Refusal ?? (choice is null ? CopyReason.PasteUnavailable : null);
+            var presentation = new PickerPresentation(Copy: reason, TargetName: target?.Name,
+                NoticeSurface: PickerNoticeSurface.CopyOnlyStatus, PasteReady: reason is null);
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
-                app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned, editor: editor);
+                app: target?.App, identity: target?.Identity, site: target?.Site, resume: true, summoned: summoned, editor: editor,
+                presentation: editor is null ? presentation : null);
             if (closing.IsCancellationRequested)
                 return;
 
-            CopyReason? reason = target is null ? CopyReason.NoTarget :
-                target.Refusal ?? (choice is null ? CopyReason.PasteUnavailable : null);
-            state = editor is not null ? opened.State
-                : opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready
-                ? await client.SetCopyPresentationAsync(reason, closing.Token, target?.Name ?? target?.App)
-                : opened.Libraries.Length == 0 ? await PresentWithoutLibrary(client)
+            state = editor is null && opened.Libraries.Length == 0
+                ? await PresentWithoutLibrary(client, presentation)
                 : opened.State;
         }
         catch (PickerRequestException refusal)
@@ -248,12 +249,12 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>With no library, the engine offers practice only when no Zotero library is waiting to be used.</summary>
-    private async Task<PickerState> PresentWithoutLibrary(PickerEngine client)
+    private async Task<PickerState> PresentWithoutLibrary(PickerEngine client, PickerPresentation presentation)
     {
         var sources = await client.ReadSettingsAsync(closing.Token, discover: true);
-        return await client.ActAsync(new PickerIntentPresentation(new PickerPresentation(
-            HasPreviousZotero: sources.PreviousNightlyZotero is not null, NoticeSurface: PickerNoticeSurface.Delivery,
-            ZoteroPresence: sources.ZoteroPresence)), closing.Token);
+        return await client.ActAsync(new PickerIntentPresentation(presentation with {
+            HasPreviousZotero = sources.PreviousNightlyZotero is not null, ZoteroPresence = sources.ZoteroPresence
+        }), closing.Token);
     }
 
     private async Task<PasteChoice?> CapturePolicy(PickerEngine client, PasteTarget? target)
@@ -529,10 +530,14 @@ public sealed partial class PickerWindow : Window
                 if (!active || !IsCurrent(source, input))
                     return 0;
                 bool pasting = grant.Plan.Action == DeliveryAction.Paste;
-                uint receipt = grant.Editor is { } editor
-                    ? editor.Copy ? NativePaste.Write(NativePaste.Begin(null), grant, paste: false) : 1u
-                    : NativePaste.Write(request, grant, pasting);
-                if (receipt == 0 && grant.Editor is null)
+                if (grant.Editor is { } editor)
+                {
+                    editorDelivering = true;
+                    uint copied = editor.Copy ? NativePaste.Write(NativePaste.Begin(null), grant, paste: false) : 0u;
+                    return grant.Plan.Action == DeliveryAction.SendToEditor ? 1u : copied;
+                }
+                uint receipt = NativePaste.Write(request, grant, pasting);
+                if (receipt == 0)
                     return 0;
 
                 // The acknowledgement resets the engine's search. Reset the field
@@ -540,7 +545,7 @@ public sealed partial class PickerWindow : Window
                 input = BeginInput();
                 SetSearchText("");
                 ShowCitation(null);
-                if (pasting || grant.Editor is not null)
+                if (pasting)
                 {
                     // The paste waits for the captured window to come back in front.
                     hidden = true;
@@ -551,6 +556,12 @@ public sealed partial class PickerWindow : Window
         }
         catch (PickerRequestException refusalReply)
         {
+            if (editorDelivering)
+            {
+                editorRequest = null;
+                if (IsCurrent(source, input))
+                    ApplyReply(await engine.ActAsync(new PickerIntentType(inputQuery), closing.Token), source, input);
+            }
             if (!closing.IsCancellationRequested && input == inputRevision)
             {
                 SetNotice(null);
@@ -558,9 +569,18 @@ public sealed partial class PickerWindow : Window
             }
             return;
         }
+        finally
+        {
+            editorDelivering = false;
+        }
 
-        if (delivered is null || !IsCurrent(source, input))
+        if (!IsCurrent(source, input))
             return;
+        if (delivered is null)
+        {
+            HidePopup(forDelivery: true);
+            return;
+        }
 
         if (delivered.Effect is DeliveryEffectWriteFailed)
         {

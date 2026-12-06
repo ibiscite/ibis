@@ -24,8 +24,9 @@ final class EditorRequests {
                 do {
                     let reply = try await engine.waitForEditor(after: generation)
                     guard !Task.isCancelled else { break }
+                    let changed = generation != reply.generation
                     generation = reply.generation
-                    if let previous = shown, previous != reply.request {
+                    if changed, let previous = shown, previous != reply.request {
                         ended(previous)
                         shown = nil
                     }

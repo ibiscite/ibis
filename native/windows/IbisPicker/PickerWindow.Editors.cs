@@ -3,6 +3,7 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private ulong? editorRequest;
+    private bool editorDelivering;
 
     private async Task WaitForEditors()
     {
@@ -17,8 +18,9 @@ public sealed partial class PickerWindow
                 while (!closing.IsCancellationRequested)
                 {
                     var reply = await waiting.WaitForEditorAsync(generation, closing.Token);
+                    var changed = generation != reply.Generation;
                     generation = reply.Generation;
-                    if (editorRequest is { } previous && previous != reply.Request)
+                    if (changed && !editorDelivering && editorRequest is { } previous && previous != reply.Request)
                         HidePopup();
                     if (reply.Request is { } request && shown != request && editorRequest is null && !running &&
                         settingsWindow is null && welcomeWindow is null && !choosingLibraryFile &&
