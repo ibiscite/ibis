@@ -1157,7 +1157,7 @@ onboarding-paste-title =
 onboarding-paste-line =
     { $platform ->
         [macos] macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.
-        [windows] Return pastes the citation into the app you came from. Alt+Return copies it instead.
+        [windows] Enter pastes the citation into the app you came from. Alt+Enter copies it instead.
         [linux] On Wayland, your desktop asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press Ctrl+V.
        *[other] Ibis copies the citation, and you press Ctrl+V where you’re typing.
     }
