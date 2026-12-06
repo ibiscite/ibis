@@ -16,6 +16,26 @@ public partial class App : Application
         InitializeComponent();
     }
 
+    /// <summary>
+    /// A grey system accent makes Paste and the switches look turned off, worst in dark mode. Then Ibis
+    /// uses its scarlet, the bird's colour, so the one thing Enter does still stands out.
+    /// </summary>
+    private void UseBrandAccentIfGrey()
+    {
+        var accent = new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent);
+        int chroma = Math.Max(accent.R, Math.Max(accent.G, accent.B)) - Math.Min(accent.R, Math.Min(accent.G, accent.B));
+        if (chroma > 40)
+            return;
+        (string Key, uint Rgb)[] shades =
+        [
+            ("SystemAccentColorDark3", 0x6E1C0C), ("SystemAccentColorDark2", 0x8E2612), ("SystemAccentColorDark1", 0xC23A1C),
+            ("SystemAccentColor", 0xD9482A), ("SystemAccentColorLight1", 0xE84E2C), ("SystemAccentColorLight2", 0xF2552F),
+            ("SystemAccentColorLight3", 0xF6835F),
+        ];
+        foreach (var (key, rgb) in shades)
+            Resources[key] = Windows.UI.Color.FromArgb(0xFF, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+    }
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -67,6 +87,7 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        UseBrandAccentIfGrey();
         WordPane.StartServer();
         var window = new PickerWindow();
         var dispatcher = window.DispatcherQueue;
