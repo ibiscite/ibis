@@ -6,7 +6,10 @@ namespace IbisPicker;
 // Explorer owns the icon and the native menu handles mouse and keyboard input.
 internal sealed class NotificationArea : IDisposable
 {
-    internal enum Command : uint { Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch }
+    internal enum Command : uint
+    {
+        Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch, OpenLibrary, Welcome, CopyDiagnostics, About,
+    }
 
     private const uint Callback = 0x8001;
     private const uint Add = 0, Modify = 1, Delete = 2, SetFocus = 3, SetVersion = 4;
@@ -23,6 +26,7 @@ internal sealed class NotificationArea : IDisposable
 
     internal bool IsRegistered { get; private set; }
     internal string? FindLibraryLabel { get; set; }
+    internal bool CanOpenLibrary { get; set; }
 
     internal NotificationArea(nint window, Func<string?> openingLabel, Action<Command, nint> invoke)
     {
@@ -117,10 +121,19 @@ internal sealed class NotificationArea : IDisposable
             string open = SettingsDeclaration.Text("open");
             AppendMenu(menu, 0, (nuint)Command.Open, openingLabel() is { } shortcut ? open + "\t" + shortcut : open);
             AppendMenu(menu, 0, (nuint)Command.ScreenSearch, SettingsDeclaration.Text("searchFromScreen"));
+            AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
+            // The library, as the Mac's menu gives it: open it where it lives, or choose another.
+            if (CanOpenLibrary)
+                AppendMenu(menu, 0, (nuint)Command.OpenLibrary, SettingsDeclaration.Text("openLibrary"));
             if (FindLibraryLabel is null)
                 AppendMenu(menu, 0, (nuint)Command.ChooseLibrary, SettingsDeclaration.Text("choose"));
             AppendMenu(menu, 0, (nuint)Command.Settings, SettingsDeclaration.Text("settings"));
-            AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
+            AppendMenu(menu, 0x0800, 0, null);
+            // The Mac's Help menu and About.
+            AppendMenu(menu, 0, (nuint)Command.Welcome, SettingsDeclaration.Text(SettingsDeclaration.Onboarding.Title));
+            AppendMenu(menu, 0, (nuint)Command.CopyDiagnostics, SettingsDeclaration.Text("copyDiagnostics"));
+            AppendMenu(menu, 0, (nuint)Command.About, SettingsDeclaration.Text("about"));
+            AppendMenu(menu, 0x0800, 0, null);
             AppendMenu(menu, 0, (nuint)Command.Quit, SettingsDeclaration.Text("quit"));
             SetForegroundWindow(window);
             // Return the selected command and accept right-click selection.

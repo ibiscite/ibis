@@ -144,6 +144,9 @@ internal sealed class PickerEngine : IDisposable
     public Task<SettingsSearchResult> SearchSettingsAsync(string query, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsSearch, new SettingsSearchRequest(query), cancellation);
 
+    public Task<DiagnosticsReport> DiagnosticsAsync(ShellFacts facts, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.DiagnosticsReport, new DiagnosticsRequest(facts), cancellation);
+
     public async Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
         (await DeliverAsync(preview, new DeliveryIntentCopy(), grant => write(grant.Text) ? 1u : 0u,
             _ => throw new InvalidOperationException("A copy cannot run a paste."), cancellation))?.Effect is DeliveryEffectCopied;

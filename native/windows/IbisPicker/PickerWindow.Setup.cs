@@ -128,7 +128,8 @@ public sealed partial class PickerWindow
         }
 
         Control? returnFocus = AppWindow.IsVisible ? origin : null;
-        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, SearchSettings, OpenSettingsFile);
+        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, SearchSettings, OpenSettingsFile,
+            CopyDiagnostics);
         settingsWindow = window;
         ApplyAppearance(window);
         window.Activated += (_, args) =>
@@ -306,6 +307,8 @@ public sealed partial class PickerWindow
         if (notificationArea is { } area)
             area.FindLibraryLabel = engine is not null && MissingLibrary is { } missing
                 ? SettingsDeclaration.Text("findLibrary").Replace("{IBIS_VALUE}", missing.Name) : null;
+        if (notificationArea is { } tray)
+            tray.CanOpenLibrary = engine is not null && savedSettings?.Libraries.FirstOrDefault() is { Missing: false };
         settingsWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         welcomeWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         if (savedSettings is { } state)

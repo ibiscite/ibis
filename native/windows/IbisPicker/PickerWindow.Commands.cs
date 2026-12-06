@@ -368,7 +368,8 @@ public sealed partial class PickerWindow
     /// <summary>The library file in the app that opens it, or Zotero for a Zotero library, as the Mac opens them.</summary>
     private async void OpenSource()
     {
-        string? file = openedLibrary?.File;
+        // From the notification area the picker may not have opened the library yet: Settings knows its file.
+        string? file = openedLibrary is { } opened ? opened.File : savedSettings?.Libraries.FirstOrDefault()?.File;
         if (file is not null && openedLibrary?.Kind != LibraryKind.Zotero)
         {
             HidePopup(returnFocus: false);

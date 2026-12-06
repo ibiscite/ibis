@@ -159,7 +159,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         if (actionKey == SettingsAction.OpenSettingsFile)
                             openFile?.Invoke(this);
                         else
-                            submit(this, new SettingsChangeRequestResetAll());
+                            ConfirmReset();
                     });
                     button.IsEnabled = false;
                     fileActions.Add(button);
@@ -212,6 +212,24 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         return action;
     }
 
+    /// <summary>Reset asks first, as on the Mac; Cancel is the default, and Undo stays for a few seconds after.</summary>
+    private async void ConfirmReset()
+    {
+        if (window.Content is not FrameworkElement { XamlRoot: { } root } content || closed)
+            return;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            RequestedTheme = content.ActualTheme,
+            Title = Text("resetConfirm"),
+            Content = new TextBlock { Text = Text("resetConfirmLine"), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = Text("resetConfirmButton"),
+            CloseButtonText = Text("cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary && !closed)
+            submit(this, new SettingsChangeRequestResetAll());
+    }
     private static Button Button(string label, Action run)
     {
         var button = new Button { Content = label };
