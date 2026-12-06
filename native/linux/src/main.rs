@@ -357,17 +357,29 @@ impl PickerApplication {
 
     fn wait_for_editors(self: &Rc<Self>, app: &adw::Application) {
         let owner = Rc::downgrade(self);
+        // The wait blocks a worker thread for up to 15 seconds, so quitting stops its relay itself.
+        let relay = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        app.connect_shutdown(glib::clone!(
+            #[strong]
+            relay,
+            move |_| match relay.swap(0, std::sync::atomic::Ordering::AcqRel) {
+                0 => {}
+                id => engine::terminate(id),
+            }
+        ));
         let app = app.downgrade();
         glib::spawn_future_local(async move {
             let mut connection = None;
             let mut generation = 0;
             let mut shown = None;
             loop {
+                let holder = relay.clone();
                 let reply = gio::spawn_blocking(move || {
                     let (process, mut stream) = match connection {
                         Some(connection) => connection,
                         None => Process::start()?,
                     };
+                    holder.store(process.id(), std::sync::atomic::Ordering::Release);
                     let reply = stream.wait_for_editor(generation)?;
                     Ok::<_, std::io::Error>(((process, stream), reply))
                 })
@@ -383,6 +395,8 @@ impl PickerApplication {
                     generation = reply.generation;
                     reply.request
                 } else {
+                    // The failed wait dropped its relay, which has exited.
+                    relay.store(0, std::sync::atomic::Ordering::Release);
                     connection = None;
                     generation = 0;
                     None

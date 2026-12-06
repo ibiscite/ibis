@@ -27,8 +27,8 @@ def output(*command, **kwargs):
     return subprocess.check_output(command, text=True, timeout=10, **kwargs).rstrip("\n")
 
 
-def wait(check, description):
-    deadline = time.monotonic() + 10
+def wait(check, description, seconds=10):
+    deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         try:
             if result := check():
@@ -75,7 +75,10 @@ def clipboard():
 
 
 def engine_child(app):
-    return Path(f"/proc/{app.pid}/task/{app.pid}/children").read_text().split()
+    # The picker's relay and the relay that waits for editors to ask for a citation.
+    # The kernel lists a child under the thread that started it, and GTK starts some from worker threads.
+    return sorted(pid for task in Path(f"/proc/{app.pid}/task").iterdir()
+                  for pid in (task / "children").read_text().split())
 
 
 def daemon_pid(runtime):
@@ -103,10 +106,12 @@ def recover(binary, app, window, frame, environment, citation, reopen):
     daemon = wait(lambda: daemon_pid(runtime), "the picker did not start a warm daemon")
     os.kill(daemon, signal.SIGTERM)
     wait(lambda: daemon_pid(runtime) is None, "the warm daemon did not exit")
-    old_child, = engine_child(app)
+    old_relays = set(engine_child(app))
     subprocess.run([binary], env=environment, check=True, timeout=5)
     wait(lambda: (pid := daemon_pid(runtime)) and pid != daemon, "summoning did not restart the daemon")
-    wait(lambda: (children := engine_child(app)) and old_child not in children, "the old relay did not exit")
+    # The picker's relay restarts; the editor relay may ride through on its own.
+    wait(lambda: len(children := engine_child(app)) == 2 and set(children) - old_relays,
+         "the picker's old relay did not exit and restart")
     output("xdotool", "windowactivate", "--sync", window)
     wait(lambda: (entry := named(frame, say("picker-search-label")))
          and entry.getState().contains(pyatspi.STATE_FOCUSED)
@@ -154,11 +159,12 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                     and entry.getState().contains(pyatspi.STATE_FOCUSED),
                     "the search field did not receive initial keyboard focus",
                 )
-                child, = wait(lambda: engine_child(app), "the adjacent picker engine did not start")
+                relays = wait(lambda: len(found := engine_child(app)) == 2 and found,
+                              "the adjacent picker engine did not start")
                 subprocess.run([binary], env=environment, check=True, timeout=5)
                 windows = output("xdotool", "search", "--onlyvisible", "--name", "^Ibis$").splitlines()
                 assert windows == [window], "a second launch opened another Ibis window"
-                assert engine_child(app) == [child], "a second launch started another picker engine"
+                assert engine_child(app) == relays, "a second launch started another picker engine"
 
                 def citation(citekey, *format_args):
                     return output(binary.with_name("ibis"), "cite", citekey, "--file", str(fixture),
@@ -179,7 +185,7 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                 drive(frame, citation, reopen)
                 if restart:
                     recover(binary, app, window, frame, environment, citation, reopen)
-                relay, = engine_child(app)
+                relays = engine_child(app)
                 reopen()
                 if close_key == "app.quit":
                     output("gapplication", "action", output(binary, "--application-id"), "quit", env=environment)
@@ -188,7 +194,9 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                 if close_key == "Escape" and app.poll() is None:
                     key("Escape")
                 assert app.wait(timeout=5) == 0
-                wait(lambda: not Path(f"/proc/{relay}").exists(), "closing the window left the picker relay running")
+                # A relay that restarted the warm engine ends with its editor wait, up to 15 seconds on.
+                wait(lambda: not any(Path(f"/proc/{relay}").exists() for relay in relays),
+                     "quitting left a picker relay running", seconds=20)
                 if restart:
                     assert daemon_pid(environment["XDG_RUNTIME_DIR"]), "closing the window stopped the warm engine"
             finally:
@@ -309,10 +317,9 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     assert selected(frame, title), "the format choice changed the reference"
     key("Return")
     wait(lambda: clipboard() == pandoc.encode(), "Return did not copy exact Pandoc bytes")
-    wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "delivery did not hide the picker")
-    frame = reopen()
-    search = named(frame, search_label)
+    # A copy on Linux keeps the picker open and shows its receipt there.
     wait(lambda: search.queryText().getText(0, -1) == "" and focused(), "delivery did not clear and refocus Search")
+    assert frame.getState().contains(pyatspi.STATE_SHOWING), "a copy hid the picker"
     type_text("maps of islands")
     wait(lambda: selected(frame, title) and named(frame, "Format, APA") and named(frame, apa),
          "the next citation did not return to APA")
@@ -564,7 +571,7 @@ def x11_paste(binary):
                 wait(lambda: clipboard() == expected.encode(), "Alt+Enter did not copy the citation")
                 assert entry.queryText().getText(0, -1) == expected, "Alt+Enter also pasted into the editor"
                 print("Alt+Enter copied while the writing field stayed as it was.")
-                wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "Alt+Enter did not hide the picker")
+                assert frame.getState().contains(pyatspi.STATE_SHOWING), "Alt+Enter's copy hid the picker"
                 output("xdotool", "windowactivate", "--sync", editor_window)
                 subprocess.run([binary], env=environment, check=True, timeout=5)
                 output("xdotool", "windowactivate", "--sync", window)
