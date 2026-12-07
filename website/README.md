@@ -105,13 +105,10 @@ Missing weeks are gaps, not zeroes. Group installer files by platform, keeping
 testing, repeat downloads and some updates; they omit nightly and direct
 versioned-release downloads. They are neither installations nor active users.
 
-Cloudflare's separate Web Analytics site is configured for automatic Real
-User Measurements excluding the EU, but the checked production response has a
-self-only script policy and did not contain a beacon. Its dashboard has reported
-some measurements; their origin and coverage are unverified. Do not combine
-those numbers with edge visits or assume they cover all visitors. Check the
-live response and privacy disclosure before changing the Cloudflare setting
-or allowing its script.
+Cloudflare Real User Measurements is disabled; the site does not use its
+analytics beacon. Use the filtered domain Visitors view for approximate traffic
+and keep the privacy disclosure accurate: Cloudflare's dashboard can show
+client IP addresses as well as aggregate statistics.
 
 ## Design
 
