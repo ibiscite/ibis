@@ -300,41 +300,55 @@ final class EngineClient: @unchecked Sendable {
 
     private func read<M: ReconnectableRPC>(_ method: M.Type, _ params: M.Parameters, restoring: Bool = true) throws -> M.Reply {
         do {
-            return try exchange(method, params, on: connect(restoring: restoring))
-        } catch let error as Rejected {
-            throw error
-        } catch {
-            socket = nil
-            lastConnectionError = Diagnostics.connectionCode(error)
-            // An incompatible engine or unauthenticated peer must be fixed before retry.
-            if let reason = error as? DaemonError, reason == .wrongPeer || reason == .newerEngine {
-                throw reason
-            }
+            let link = try openLink()
             do {
-                return try exchange(method, params, on: connect(restoring: restoring))
+                return try exchange(method, params, on: attach(link, restoring: restoring))
             } catch let error as Rejected {
                 throw error
             } catch {
                 socket = nil
                 lastConnectionError = Diagnostics.connectionCode(error)
+                return try exchange(method, params, on: connect(restoring: restoring))
+            }
+        } catch let error as Rejected {
+            throw error
+        } catch {
+            socket = nil
+            lastConnectionError = Diagnostics.connectionCode(error)
+            throw error
+        }
+    }
+
+    private func connect(restoring: Bool) throws -> any EngineLink {
+        try attach(openLink(), restoring: restoring)
+    }
+
+    private func openLink() throws -> any EngineLink {
+        if let socket { return socket }
+        let endpoint: DaemonEndpoint
+        do {
+            endpoint = try DaemonEndpoint(binary: binary, configuration: configuration)
+        } catch DaemonError.noEngine {
+            return try PrivateEngine(binary: binary, configuration: configuration)
+        }
+        do {
+            return try DaemonSocket(endpoint)
+        } catch let error as DaemonError where [.disconnected, .atCapacity, .draining, .differentBuild].contains(error) {
+            // Discovery and the picker handshake use separate connections. Give
+            // the bundled helper one chance to resolve the race, including build skew.
+            Thread.sleep(forTimeInterval: 0.01)
+            do {
+                let replacement = try DaemonEndpoint(binary: binary, configuration: configuration)
+                return try DaemonSocket(replacement)
+            } catch DaemonError.noEngine {
+                // Discovery had succeeded. A failed probe cannot authorize a private engine.
                 throw error
             }
         }
     }
 
-    private func connect(restoring: Bool) throws -> any EngineLink {
+    private func attach(_ connected: any EngineLink, restoring: Bool) throws -> any EngineLink {
         if let socket { return socket }
-        let connected: any EngineLink
-        do {
-            let endpoint = try DaemonEndpoint(binary: binary, configuration: configuration)
-            connected = try DaemonSocket(endpoint)
-        } catch DaemonError.noEngine {
-            // No daemon could be started: an engine of the app's own serves the
-            // same turns and files. Only that failure, before any daemon has
-            // answered, falls back, so a newer engine or a wrong peer is never
-            // bypassed; anything later is retried through the endpoint.
-            connected = try PrivateEngine(binary: binary, configuration: configuration)
-        }
         if restoring, let opening = lastOpening {
             // The same opening continues, so the new engine takes back the saved citation.
             let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
