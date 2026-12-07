@@ -32,6 +32,7 @@ const CONTENT = [
   /^\.github\/pull_request_template\.md$/,
   /^website\/(?:pages\/[^/]+\.html|content\/status\.json)$/,
 ];
+const PREVIEW_WORKFLOW = ".github/workflows/preview.yml";
 // The web job tests links, site page templates and the generated parity page.
 const DOCS = [
   ...CONTENT,
@@ -261,6 +262,11 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
     if (Array.isArray(paths) && !paths.length) return { ...NONE, full: false, reason: "identical trees" };
     const isContent = (path) => !runsEverything(path) && CONTENT.some((rule) => rule.test(path));
     if (Array.isArray(paths) && paths.length && paths.every(isContent)) return { ...NONE, full: false, reason: "documentation and website copy only" };
+    // Preview qualifies its own packages. Check workflow policy and scripts for edits to its definition.
+    if (Array.isArray(paths) && tracked.has(PREVIEW_WORKFLOW) && paths.includes(PREVIEW_WORKFLOW)
+        && paths.every((path) => path === PREVIEW_WORKFLOW || isContent(path))) {
+      return { ...NONE, full: false, policy: true, reason: "Preview workflow and content only" };
+    }
     return plan(paths, read.workspaceCrates());
   } catch (error) {
     return { ...FULL, full: true, reason: `${error.message}` };
@@ -295,7 +301,7 @@ export function hostedChecks(chosen, env) {
     csl: broad && chosen.csl,
     release: broad && chosen.workspace,
     broad,
-    policy: chosen.full,
+    policy: chosen.full || chosen.policy === true,
   };
 }
 
