@@ -681,6 +681,7 @@ fn serve(
 }
 
 /// `--with-app`: a stop the app acts on, as one line it can read.
+#[cfg(any(target_os = "macos", windows))]
 fn app_outcome(output: &mut impl Write, problem: &document::Problem) -> Result<(), Failure> {
     let outcome = match problem {
         #[cfg(target_os = "macos")]
