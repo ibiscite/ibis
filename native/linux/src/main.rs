@@ -776,6 +776,7 @@ enum Input {
     ReadAiAdditions,
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
+    SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
     ResetSettings,
@@ -1663,6 +1664,7 @@ impl Picker {
                         settings::SettingsAct::Reset => Input::ResetSettings,
                         settings::SettingsAct::Undo(token) => Input::UndoReset(token),
                         settings::SettingsAct::SetEditorEndpoint(on) => Input::SetEditorEndpoint(on),
+                        settings::SettingsAct::SetUnpaywallEmail(email) => Input::SetUnpaywallEmail(email),
                         settings::SettingsAct::Read => Input::ReadSettings,
                         settings::SettingsAct::ReloadLibrary => Input::Reload,
                         settings::SettingsAct::Diagnostics => Input::Diagnostics(shortcut_registered),
@@ -1990,6 +1992,7 @@ impl Picker {
                     | Input::Discover
                     | Input::Edit(_)
                     | Input::SetPreference(..)
+                    | Input::SetUnpaywallEmail(_)
                     | Input::SetKey(..)
                     | Input::OpenSettingsFile
                     | Input::ResetSettings
@@ -2056,6 +2059,7 @@ impl Picker {
                 Input::ReadAiAdditions => Turn::ReadAiAdditions,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
+                Input::SetUnpaywallEmail(email) => Turn::SetUnpaywallEmail(email),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
                 Input::OpenSettingsFile => Turn::OpenSettingsFile,
                 Input::ResetSettings => Turn::ResetSettings,
@@ -2224,6 +2228,7 @@ impl Picker {
         let sets_query = matches!(turn, Turn::RunPalette(_) | Turn::Edit(_));
         let reading_settings = matches!(turn, Turn::ReadSettings | Turn::Discover);
         let reading_ai_additions = matches!(turn, Turn::ReadAiAdditions);
+        let updating_unpaywall_email = matches!(turn, Turn::SetUnpaywallEmail(_));
         let previewing_format = matches!(turn, Turn::FormatPreview(_) | Turn::WhyFormat(_));
         let editing = match &turn {
             Turn::Forms(request) => Some(request.item),
@@ -2233,6 +2238,7 @@ impl Picker {
             turn,
             Turn::SetPreference(..)
                 | Turn::SetEditorEndpoint(_)
+                | Turn::SetUnpaywallEmail(_)
                 | Turn::SetKey(..)
                 | Turn::OpenSettingsFile
                 | Turn::ResetSettings
@@ -2416,6 +2422,9 @@ impl Picker {
                     }
                 }
                 Ok(Reply::Settings(saved)) => {
+                    if updating_unpaywall_email && let Some(view) = picker.settings.get() {
+                        view.unpaywall_email_finished(true);
+                    }
                     picker.settings_saved(&saved);
                     picker.stream.set(Some(stream));
                     picker.next();
@@ -2487,6 +2496,7 @@ impl Picker {
                                     | Input::ReadAiAdditions
                                     | Input::SetPreference(..)
                                     | Input::SetEditorEndpoint(_)
+                                    | Input::SetUnpaywallEmail(_)
                                     | Input::SetKey(..)
                                     | Input::OpenSettingsFile
                                     | Input::ResetSettings
@@ -2710,6 +2720,10 @@ impl Picker {
                         }
                         if let Some(view) = picker.welcome.get() {
                             view.unavailable();
+                        }
+                    } else if updating_unpaywall_email {
+                        if let Some(view) = picker.settings.get() {
+                            view.unpaywall_email_finished(false);
                         }
                     } else if changing_preference {
                         if let Some(view) = picker.settings.get() {

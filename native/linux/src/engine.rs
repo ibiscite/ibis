@@ -117,6 +117,7 @@ pub enum Turn {
     ReadAiAdditions,
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
+    SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
     ResetSettings,
@@ -229,6 +230,10 @@ impl Stream {
                 .map(Reply::Settings),
             Turn::SetEditorEndpoint(on) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetEditorEndpoint { on })
+                .map(Box::new)
+                .map(Reply::Settings),
+            Turn::SetUnpaywallEmail(email) => self
+                .change_settings(&SettingsChangeRequest::SetUnpaywallEmail { email })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetKey(command, binding) => self

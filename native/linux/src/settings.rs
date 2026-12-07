@@ -32,16 +32,18 @@ pub struct Settings {
     /// The settings file row, whose line names settings Ibis leaves alone.
     file: Option<(adw::ActionRow, String)>,
     editor: Option<Rc<EditorRow>>,
+    unpaywall_email: Option<Rc<UnpaywallEmailRow>>,
     settings_act: Rc<dyn Fn(SettingsAct)>,
 }
 
 /// Settings actions whose controls do not bind a portable preference.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum SettingsAct {
     OpenFile,
     Reset,
     Undo(u64),
     SetEditorEndpoint(bool),
+    SetUnpaywallEmail(Option<String>),
     Read,
     ReloadLibrary,
     Diagnostics,
@@ -106,6 +108,7 @@ impl Settings {
         let mut keys = Vec::new();
         let mut file = None;
         let mut editor = None;
+        let mut unpaywall_email = None;
         let settings_act: Rc<dyn Fn(SettingsAct)> = Rc::new(settings_act);
         let text = |id| declaration.words[id].as_str();
         let pages = adw::ViewStack::new();
@@ -273,15 +276,16 @@ impl Settings {
                             shown.add_suffix(&press);
                             shown.set_activatable_widget(Some(&press));
                             let settings_act = Rc::clone(&settings_act);
+                            let opens_file = matches!(act, SettingsAct::OpenFile);
                             press.connect_clicked(glib::clone!(
                                 #[weak]
                                 window,
                                 move |_| match act {
                                     SettingsAct::Reset => confirm_reset(&window, Rc::clone(&settings_act)),
-                                    _ => settings_act(act),
+                                    _ => settings_act(act.clone()),
                                 }
                             ));
-                            if matches!(act, SettingsAct::OpenFile) {
+                            if opens_file {
                                 file = Some((shown.clone(), text(row.help_line).to_owned()));
                             }
                             shown
@@ -312,6 +316,14 @@ impl Settings {
                                     move |_| pages.set_visible_child_name(target)
                                 ));
                             }
+                            shown
+                        }
+                        Control::Text { placeholder }
+                            if matches!(row.binding, Binding::Action { key: Action::SetUnpaywallEmail }) =>
+                        {
+                            let email = UnpaywallEmailRow::new(row, &declaration.words, placeholder, settings_act.clone());
+                            let shown = email.row.clone();
+                            unpaywall_email = Some(email);
                             shown
                         }
                         Control::Text { .. } => continue,
@@ -386,6 +398,7 @@ impl Settings {
             toast,
             file,
             editor,
+            unpaywall_email,
             settings_act,
         }
     }
@@ -409,6 +422,9 @@ impl Settings {
             preference.set_enabled(false);
         }
         self.keys.set_enabled(false);
+        if let Some(email) = &self.unpaywall_email {
+            email.row.set_sensitive(false);
+        }
         self.window.present();
     }
 
@@ -448,6 +464,9 @@ impl Settings {
         if let Some(editor) = &self.editor {
             editor.saved(&state.editor_endpoint);
         }
+        if let Some(email) = &self.unpaywall_email {
+            email.saved(state);
+        }
         if let Some((row, line)) = &self.file {
             row.set_subtitle(state.file.note.as_deref().unwrap_or(line));
         }
@@ -473,6 +492,16 @@ impl Settings {
         }
     }
 
+    pub fn unpaywall_email_finished(&self, saved: bool) {
+        if let Some(email) = &self.unpaywall_email {
+            email.applying.set(false);
+            if !saved {
+                email.row.set_subtitle(&word("settings-choice-failed"));
+                email.row.set_sensitive(true);
+            }
+        }
+    }
+
     pub fn unavailable(&self) {
         for preference in &self.preferences {
             preference.set_enabled(false);
@@ -482,6 +511,10 @@ impl Settings {
             editor.toggle.set_sensitive(false);
             editor.copy.set_visible(false);
         }
+        if let Some(email) = &self.unpaywall_email {
+            email.row.set_sensitive(false);
+            email.applying.set(false);
+        }
         self.library.unavailable();
     }
 
@@ -489,6 +522,76 @@ impl Settings {
         if let Some(access) = &self.paste_access {
             access.update(enabled, ready);
         }
+    }
+}
+
+struct UnpaywallEmailRow {
+    row: adw::ActionRow,
+    entry: gtk::Entry,
+    help: String,
+    saved: RefCell<Option<String>>,
+    applying: Cell<bool>,
+}
+
+impl UnpaywallEmailRow {
+    fn new(
+        row: &Row,
+        words: &BTreeMap<&'static str, String>,
+        placeholder: Option<&str>,
+        act: Rc<dyn Fn(SettingsAct)>,
+    ) -> Rc<Self> {
+        let shown = action_row(row, words);
+        let entry = gtk::Entry::builder()
+            .valign(gtk::Align::Center)
+            .input_purpose(gtk::InputPurpose::Email)
+            .build();
+        entry.set_placeholder_text(placeholder.map(|id| words[id].as_str()));
+        entry.update_property(&[gtk::accessible::Property::Label(&words[row.label])]);
+        let apply = gtk::Button::builder()
+            .label(word("picker-apply"))
+            .valign(gtk::Align::Center)
+            .build();
+        shown.add_suffix(&entry);
+        shown.add_suffix(&apply);
+        shown.set_activatable_widget(Some(&entry));
+        shown.set_sensitive(false);
+        let email = Rc::new(Self {
+            row: shown,
+            entry,
+            help: words[row.help_line].clone(),
+            saved: RefCell::default(),
+            applying: Cell::new(false),
+        });
+        let submit = Rc::new(glib::clone!(
+            #[weak]
+            email,
+            move || {
+                let text = email.entry.text();
+                let value = (!text.trim().is_empty()).then(|| text.trim().to_owned());
+                if email.row.is_sensitive() && value != *email.saved.borrow() && !email.applying.replace(true) {
+                    email.row.set_sensitive(false);
+                    act(SettingsAct::SetUnpaywallEmail(value));
+                }
+            }
+        ));
+        email.entry.connect_activate({
+            let submit = submit.clone();
+            move |_| submit()
+        });
+        apply.connect_clicked(move |_| submit());
+        email
+    }
+
+    fn saved(&self, state: &SettingsResult) {
+        if self.applying.get() {
+            return;
+        }
+        if *self.saved.borrow() != state.unpaywall_email {
+            self.entry.set_text(state.unpaywall_email.as_deref().unwrap_or(""));
+            self.saved.replace(state.unpaywall_email.clone());
+            self.row.set_subtitle(&self.help);
+        }
+        self.row.set_sensitive(state.preferences.online_actions);
     }
 }
 
@@ -1190,15 +1293,34 @@ mod tests {
         adw::init().unwrap();
         let parent = adw::ApplicationWindow::builder().build();
         let declaration = Rc::new(declaration::compile(Platform::Linux, catalogue::language()).unwrap());
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let recorded = changes.clone();
         let settings = Settings::new(
             &parent,
             declaration.clone(),
             |_| panic!("opening Settings saved a library"),
             |_, _| panic!("opening Settings saved a preference"),
             |_, _| panic!("opening Settings saved a key"),
-            |_| panic!("opening Settings acted on the settings file"),
+            move |action| match action {
+                SettingsAct::SetUnpaywallEmail(value) => recorded.borrow_mut().push(value),
+                _ => panic!("opening Settings acted on the settings file"),
+            },
             |_| panic!("opening Settings asked for paste access"),
         );
+        let email = settings.unpaywall_email.as_ref().unwrap();
+        email.entry.set_text("reader@example.org");
+        email.entry.emit_by_name::<()>("activate", &[]);
+        assert!(changes.borrow().is_empty());
+        email.row.set_sensitive(true);
+        email.entry.set_text(" reader@example.org ");
+        assert!(changes.borrow().is_empty());
+        email.entry.emit_by_name::<()>("activate", &[]);
+        email.entry.emit_by_name::<()>("activate", &[]);
+        assert_eq!(changes.borrow().as_slice(), [Some("reader@example.org".to_owned())]);
+        settings.unpaywall_email_finished(false);
+        assert!(email.entry.is_sensitive());
+        assert_eq!(email.row.subtitle().as_deref(), Some(word("settings-choice-failed").as_str()));
+
         fn labels(widget: &gtk::Widget, found: &mut Vec<gtk::Label>) {
             if let Some(label) = widget.downcast_ref::<gtk::Label>() {
                 found.push(label.clone());
@@ -1242,6 +1364,9 @@ mod tests {
                         settings.paste_access.as_ref().unwrap().row.title()
                     }
                     Control::EditorEndpoint => settings.editor.as_ref().unwrap().row.title(),
+                    Control::Text { .. } if row.id == RowId::UnpaywallEmail => {
+                        settings.unpaywall_email.as_ref().unwrap().row.title()
+                    }
                     Control::Toggle { .. } | Control::Choice { .. } => {
                         let Binding::Preference { key } = row.binding else {
                             panic!("{:?} saves no preference", row.id);
