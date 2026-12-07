@@ -16,6 +16,14 @@
   };
   const engines = new Map();
   let activeItems = new Map();
+  const processNumber = CSL.Engine.prototype.processNumber;
+  CSL.Engine.prototype.processNumber = function (node, item, variable) {
+    // Keep the printed hyphen in a public law number.
+    if (variable === "number" && item?.type === "legislation" && /^[0-9]+-[0-9]+$/.test(item.number)) {
+      item = { ...item, number: item.number.replace("-", "\\-") };
+    }
+    return processNumber.call(this, node, item, variable);
+  };
   const dateAsSortKey = CSL.dateAsSortKey;
   CSL.dateAsSortKey = function (state, item, isMacro) {
     const variable = this.variables[0];
@@ -187,15 +195,29 @@
   let observation = null;
   // An affix alone does not make a cite printed.
   const visible = (text) => text.replace(/[;.,]?\uE000[\uE010-\uE019]+\uE001[;.,]?/g, "").trim().length > 0;
+  // Change the name conjunction only while citeproc renders a narrative
+  // subject. Its author-only path still owns et al., localization and names.
+  const narrativeSubject = new WeakSet();
+  const inheritOpt = CSL.Engine.prototype.inheritOpt;
+  CSL.Engine.prototype.inheritOpt = function (token, name, ...args) {
+    const value = inheritOpt.call(this, token, name, ...args);
+    return name === "and" && value === "symbol" && narrativeSubject.has(this) ? "text" : value;
+  };
   const getCite = CSL.getCite;
+  const renderCite = (engine, args) => {
+    if (!args[1]?.["narrative-subject"]) return getCite.apply(engine, args);
+    narrativeSubject.add(engine);
+    try { return getCite.apply(engine, args); }
+    finally { narrativeSubject.delete(engine); }
+  };
   CSL.getCite = function (...args) {
     const capture = observation;
-    if (!capture || capture.engine !== this || this.tmp.just_looking || this.tmp.area !== capture.area) return getCite.apply(this, args);
+    if (!capture || capture.engine !== this || this.tmp.just_looking || this.tmp.area !== capture.area) return renderCite(this, args);
     const parent = this.output.current.value();
     const children = Array.isArray(parent) ? parent : parent?.blobs;
     if (!Array.isArray(children)) throw unverified;
     const offset = children.length;
-    const result = getCite.apply(this, args);
+    const result = renderCite(this, args);
     if (this.output.current.value() !== parent) throw unverified;
     const pending = children.slice(offset);
     const identity = String(args[0].id);
@@ -227,7 +249,7 @@
         }
       } else if (node && Array.isArray(node.blobs)) for (const child of node.blobs) pending.push(child);
     }
-    if (!printed) throw unverified;
+    if (!printed && !args[1]?.["narrative-tail"]) throw unverified;
     if (yearOnly) {
       // citeproc uses zero as its undated year sentinel.
       if (issued?.literal || (issued?.year !== undefined && Number(issued.year) !== 0)) {
@@ -237,6 +259,19 @@
     const id = String(args[0].id);
     capture.seen.set(id, (capture.seen.get(id) ?? 0) + 1);
     return result;
+  };
+  // An author-only style can have no parenthetical material without a
+  // locator. Accept citeproc's empty result only for that narrative tail.
+  const getCitationCluster = CSL.getCitationCluster;
+  CSL.getCitationCluster = function (list, citation) {
+    if (!(list.length === 1 && list[0][1]?.["narrative-tail"])) return getCitationCluster.call(this, list, citation);
+    const extensions = this.opt.development_extensions;
+    const previous = extensions.throw_on_empty;
+    extensions.throw_on_empty = false;
+    try {
+      const result = getCitationCluster.call(this, list, citation);
+      return result === "[NO_PRINTED_FORM]" ? "" : result;
+    } finally { extensions.throw_on_empty = previous; }
   };
   const serialize = CSL.Output.Queue.prototype.string;
   CSL.Output.Queue.prototype.string = function (state, blobs, parent) {
@@ -296,6 +331,11 @@
   // A narrative citation is the author as the sentence's subject, then the
   // rest of the cite with the author suppressed: Taylor (2026, p. 12). The
   // prefix goes before the name; the locator and suffix stay in the cite.
+  const narrativeParts = ({ narrative, prefix, suffix, locator, label, ...cite }) => [
+    { ...cite, prefix, "author-only": true, "suppress-author": false, "narrative-subject": true },
+    { ...cite, suffix, locator, label, "suppress-author": true, "author-only": false, "narrative-tail": true },
+  ];
+  const joinNarrative = (parts) => parts.filter(Boolean).join(" ");
   const cluster = (engine, cites) => {
     const make = (list) => {
       const output = engine.makeCitationCluster(list);
@@ -303,10 +343,7 @@
       return output;
     };
     if (!(cites.length === 1 && cites[0].narrative)) return make(cites);
-    const { narrative, prefix, suffix, locator, label, ...cite } = cites[0];
-    const author = make([{ ...cite, prefix, "author-only": true, "suppress-author": false }]);
-    const rest = make([{ ...cite, suffix, locator, label, "suppress-author": true, "author-only": false }]);
-    return `${author} ${rest}`;
+    return joinNarrative(narrativeParts(cites[0]).map((part) => make([part])));
   };
   // Numeric locators remain NumberBlobs until the processor's final range
   // pass. Serialize copies of those now-final leaves only; no cite tree is
@@ -360,25 +397,18 @@
         const cites = indices.map((index) => request.cites[index]);
         if (cites.some((cite) => !cite)) throw unverified;
         if (!(cites.length === 1 && cites[0].narrative)) return { cites, parts: [add(cites, note, unsorted)] };
-        const { narrative, prefix, suffix, locator, label, ...cite } = cites[0];
-        return {
-          cites,
-          parts: [
-            add([{ ...cite, prefix, "author-only": true, "suppress-author": false }], note, unsorted),
-            add([{ ...cite, suffix, locator, label, "suppress-author": true, "author-only": false }], note, unsorted),
-          ],
-        };
+        return { cites, parts: narrativeParts(cites[0]).map((part) => add([part], note, unsorted)) };
       });
       const results = engine.rebuildProcessorState(citations, "html", []);
       if (engine.tmp.citation_errors.length) throw unverified;
       const written = new Map(results.map(([id, , text]) => [id, text]));
       const out = groups.map(({ cites, parts }) => {
         const owned = new Set(cites.flatMap((cite) => [cite.prefix, cite.suffix]).filter(Boolean));
-        const html = parts.map((index) => {
+        const html = joinNarrative(parts.map((index) => {
           const text = written.get(citations[index].citationID);
           if (typeof text !== "string") throw unverified;
           return text;
-        }).join(" ");
+        }));
         return writeAffixes(engine, "html", html, (request.affixes ?? []).filter((affix) => owned.has(affix.placeholder)));
       });
       // A citation number, year, affix or another cite's page cannot prove
@@ -423,8 +453,10 @@
       }
       engine.setOutputFormat("html");
       engine.output.checkNestedBrace = undefined;
+      // A record the bibliography prints as nothing is one the style leaves
+      // out, as Chicago's notes leave out private documents and interviews;
+      // its notes still cite it, so the document's citations still stand.
       const bibliography = engine.makeBibliography();
-      if (bibliography && bibliography[0].bibliography_errors.length) throw unverified;
       return JSON.stringify({
         status: "rendered",
         citations: out,

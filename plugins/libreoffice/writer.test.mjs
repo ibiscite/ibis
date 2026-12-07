@@ -32,7 +32,8 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
     const draft = join(folder, "invented draft.txt");
     const document = join(folder, "invented draft.odt");
     await writeFile(bib, library);
-    await writeFile(draft, "Lanterns on blue shelves.\nClouds over paper hills.\nOne more lantern.\n");
+    // Empty lines between paragraphs are not counted by --at.
+    await writeFile(draft, "Lanterns on blue shelves.\n\nClouds over paper hills.\n\nOne more lantern.\n\n");
     execFileSync(office.soffice, [
       `-env:UserInstallation=${pathToFileURL(join(folder, "profile")).href}`,
       "--headless", "--convert-to", "odt:writer8", "--outdir", folder, draft,
@@ -91,5 +92,13 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
     assert.equal(entries.length, 2);
     assert.match(entries[0], /Clouds over [Ii]nvented [Hh]ills/);
     assert.match(entries[1], /Lanterns of the [Nn]orth/);
+
+    // A second citation at the end of a paragraph stays its own field.
+    if (!notes) {
+      writer("insert", "--at", "1", "--key", "fen2023");
+      const [vale, fen] = writer("read").fields;
+      assert.equal(vale.text, first.text);
+      assert.match(fen.text, /^\(Fen/);
+    }
   });
 }

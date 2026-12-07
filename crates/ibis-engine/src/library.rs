@@ -13,7 +13,7 @@ mod status;
 #[cfg(test)]
 mod tests;
 
-pub use error::{LoadError, words};
+pub use error::LoadError;
 pub use status::{LibraryProblem, LibraryState, LibraryStatus, ReadingNotice, native_source};
 
 use std::path::{Path, PathBuf};
@@ -817,7 +817,11 @@ impl Shared {
                     false
                 }
                 Err(error) => {
-                    state.choice_save_warning = Some(words("app-library-not-saved", &[("error", &error)]));
+                    state.choice_save_warning = Some(crate::catalogue::say(
+                        None,
+                        "app-library-not-saved",
+                        &[("error", &error)],
+                    ));
                     true
                 }
             }

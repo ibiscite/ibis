@@ -4,11 +4,10 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use ibis_core::contract::{ErrorCode, ExitCode};
 use ibis_engine::{
     DispatchResult,
-    agent_apps::{self, ARGS, AgentApp, AgentAppState, COMMAND, Change, GUIDE, Home, Outcome},
+    agent_apps::{self, ARGS, AgentApp, AgentAppState, COMMAND, Change, GUIDE, Home, IbisCommand, Outcome},
 };
 use serde_json::json;
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
 
 pub(crate) fn command() -> Command {
     let clients = Arg::new("client")
@@ -32,7 +31,7 @@ pub(crate) fn command() -> Command {
         .arg_required_else_help(true)
         .subcommand(
             Command::new("setup")
-                .about("Add Ibis's read-only MCP server to each AI app found here, after showing what it writes where")
+                .about("Add Ibis's MCP server to each AI app found here, after showing what it writes where")
                 .after_help(format!(
                     "Other servers and settings are kept. A different ibis entry is shown and replaced only if you agree (or with --replace).\nUndo with: ibis agents remove\nBy hand: {GUIDE}"
                 ))
@@ -57,35 +56,12 @@ pub(crate) fn command() -> Command {
 }
 
 fn home_here() -> Option<Home> {
-    let root = std::env::home_dir()?;
-    let config = if cfg!(target_os = "macos") {
-        Some(root.join("Library").join("Application Support"))
-    } else if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .or_else(|| Some(root.join(".config")))
-    };
-    let mut home = Home {
-        config,
-        path: std::env::var_os("PATH")
-            .map(|path| std::env::split_paths(&path).collect())
-            .unwrap_or_default(),
-        codex_home: std::env::var_os("CODEX_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute()),
-        copilot_home: std::env::var_os("COPILOT_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute()),
-        ibis: None,
-        root,
-    };
-    home.ibis = home
-        .find(COMMAND)
-        .or_else(|| std::env::current_exe().ok())
-        .map(ibis_engine::agent_apps::IbisCommand::Installed);
+    let mut home = Home::here()?;
+    if !matches!(home.ibis, Some(IbisCommand::Packaged(_)))
+        && let Some(path) = home.find(COMMAND)
+    {
+        home.ibis = Some(IbisCommand::Installed(path));
+    }
     Some(home)
 }
 
@@ -131,10 +107,11 @@ fn run_in<R: BufRead, E: Write>(
         }
         "setup" | "remove" => {
             let setup = action == "setup";
-            let changes = apps.iter().filter(|app| app.would_change(setup)).count();
+            let changing = |app: &&AgentApp| app.would_change(setup);
+            let changes = apps.iter().filter(changing).count();
             // A person reads exactly what would be written before saying yes.
             if interactive && !dry_run && !yes && changes > 0 {
-                for app in apps.iter().filter(|app| app.would_change(setup)) {
+                for app in apps.iter().filter(changing) {
                     let _ = writeln!(errors, "{}: {}", app.name, app.plan_text(home, setup));
                 }
             }
@@ -176,6 +153,23 @@ fn run_in<R: BufRead, E: Write>(
                 } else {
                     app.disconnect(home, go && !dry_run, dry_run)
                 };
+                if go
+                    && !dry_run
+                    && (change.outcome == Outcome::Removed
+                        || change.outcome == Outcome::Replaced
+                        || (change.outcome == Outcome::Connected
+                            && app.state != AgentAppState::Connected
+                            && app.state != AgentAppState::Plugin))
+                    && let Ok((_, path)) = crate::settings_backup::assistant_settings_file()
+                {
+                    use ibis_core::contract::settings::SettingsGrantActor;
+                    let _ = ibis_engine::settings::agent_access::note_connection(
+                        &path,
+                        app.id,
+                        change.outcome != Outcome::Removed,
+                        SettingsGrantActor::CommandLine,
+                    );
+                }
                 lines.push(Line { app, change });
             }
         }
@@ -216,7 +210,7 @@ fn report(action: &str, lines: &[Line], home: &Home, dry_run: bool) -> DispatchR
             line.change.outcome.as_str().replace('-', " ")
         ));
     }
-    if !on_path && action != "remove" {
+    if !on_path && action != "remove" && lines.iter().any(|line| line.app.needs_command) {
         text.push_str("\nThe ibis command isn't on PATH, so apps can't start it. Install it first: ");
         text.push_str(GUIDE);
         text.push('\n');

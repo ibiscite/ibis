@@ -103,7 +103,7 @@ fn attachment_arg() -> Arg {
     Arg::new("attachment")
         .value_name("ATTACHMENT")
         .required(true)
-        .help("The attachment's id, as ibis outline prints it")
+        .help("The attachment's id, as ibis attachments prints it")
 }
 
 /// `--pages 3-5` or `--pages 3`: the first and last page, from 1.
@@ -208,18 +208,36 @@ pub fn command() -> Command {
             .help_heading(LIBRARIES)
             .display_order(1005)
             .help(
-                "Read the libraries chosen in the Ibis app, read-only; search, show, cite, libraries and doctor do this when no library is named",
+                "Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named.",
             ),
     );
     // `records` is `cite --records` here, and `ibis call records`; a
     // document's fields come from its add-in, through `ibis call fields`.
-    for method in Method::ALL
-        .into_iter()
-        .filter(|method| !matches!(method, Method::Records | Method::Fields | Method::Clues))
-    {
+    for method in Method::ALL.into_iter().filter(|method| {
+        !matches!(
+            method,
+            Method::Records
+                | Method::Fields
+                | Method::Clues
+                | Method::ExportBib
+                | Method::RetractionCheck
+                | Method::DeadLinkCheck
+                | Method::OpenAccess
+                | Method::CheckIdentifiers
+                | Method::SuggestNames
+        )
+    }) {
         let subcommand = Command::new(method.as_str());
         root = root.subcommand(match method {
-            Method::Records | Method::Fields | Method::Clues => subcommand,
+            Method::Records
+            | Method::Fields
+            | Method::Clues
+            | Method::ExportBib
+            | Method::RetractionCheck
+            | Method::DeadLinkCheck
+            | Method::OpenAccess
+            | Method::CheckIdentifiers
+            | Method::SuggestNames => subcommand,
             Method::Libraries => subcommand.about("List the libraries and their warnings"),
             Method::Search => subcommand
                 .about("Find references")
@@ -349,12 +367,13 @@ pub fn command() -> Command {
                         .help_heading(OUTPUT)
                         .help(format!(
                             "Output to write: a key syntax, a template or a common style [default: {}]; list them with: ibis outputs",
-                            ibis_engine::outputs::DEFAULT
+                            ibis_engine::outputs::DEFAULT_STYLE
                         ))
                         .hide_possible_values(true)
                         .conflicts_with("style")
                         .value_parser(output_ids()),
                 )
+                .args(bib_dialect_args().map(|arg| arg.help_heading(OUTPUT)))
                 .arg(
                     Arg::new("style")
                         .long("style")
@@ -450,7 +469,7 @@ pub fn command() -> Command {
                         .help("Leave out the author of the key before it"),
                 ),
             Method::Project => subcommand
-                .about("Check citation keys against a project's own .bib, read-only")
+                .about(about_line(method))
                 .after_help(
                     "Each exact key is reported as in the file, missing, repeated, doubtful or not checkable.\n\
                      Name a library too, and a key whose entry disagrees with it is flagged.\n\n\
@@ -463,29 +482,167 @@ pub fn command() -> Command {
                         .value_name("BIB_FILE")
                         .required(true)
                         .value_parser(clap::value_parser!(PathBuf))
-                        .help("The .bib the document compiles against; it is never changed"),
+                        .help("The project's own .bib file"),
                 )
                 .arg(
                     Arg::new("keys")
                         .value_name("KEY")
-                        .required(true)
+                        .required_unless_present("undo")
                         .num_args(1..)
                         .help("Citation keys, exactly as the document uses them"),
-                ),
+                )
+                .arg(Arg::new("append").long("append").action(ArgAction::SetTrue)
+                    .help("Append entries for missing keys from the open libraries"))
+                .arg(Arg::new("undo").long("undo").value_name("TOKEN").conflicts_with_all(["append", "keys"])
+                    .help("Undo the most recent append if the bibliography is unchanged")),
+            Method::Bib => {
+                let yes = || Arg::new("yes").long("yes").action(ArgAction::SetTrue).help("Write the change without asking");
+                let file = |help: &'static str| {
+                    Arg::new("bib")
+                        .value_name("BIB_FILE")
+                        .required(true)
+                        .value_parser(clap::value_parser!(PathBuf))
+                        .help(help)
+                };
+                let keys_from = Arg::new("keys-from")
+                    .long("keys-from")
+                    .value_name("FILE")
+                    .value_parser(clap::value_parser!(PathBuf))
+                    .conflicts_with("document")
+                    .help("Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments");
+                subcommand
+                    .about("Check or change a .bib file, with every change shown first and one exact undo")
+                    .subcommand_required(true)
+                    .arg_required_else_help(true)
+                    .after_help(
+                        "A change is shown as a diff first. At a terminal Ibis asks before writing; --yes writes\n\
+                         without asking. Each write prints a token for one exact undo. @comment groups (BibDesk,\n\
+                         JabRef), @string and @preamble blocks are kept byte for byte.\n\n\
+                         Examples:\n  \
+                         ibis bib check refs.bib\n  \
+                         ibis bib fix refs.bib --protect-capitals --sort\n  \
+                         ibis bib fix refs.bib --key-style author-year-word --document thesis.tex\n  \
+                         ibis bib replace refs.bib --field journal --find '^J\\. ' --replace 'Journal of '\n  \
+                         ibis bib merge refs.bib colleague.bib --yes\n  \
+                         ibis bib export --document thesis.tex --file library.bib --to references.bib\n  \
+                         ibis bib undo refs.bib TOKEN",
+                    )
+                    .subcommand(
+                        Command::new("check")
+                            .about("Check a .bib file without changing it")
+                            .arg(file("The .bib file to check")),
+                    )
+                    .subcommand(
+                        Command::new("fix")
+                            .about("Tidy a .bib file: capitals, journal spellings, key style and order")
+                            .arg(file("The .bib file to change"))
+                            .arg(Arg::new("key-style").long("key-style").value_name("PATTERN")
+                                .value_parser(["author-year-word", "author-year-title", "author-title-year", "author-year", "author-colon-year"])
+                                .help("Rename keys that do not follow PATTERN, such as author-year-word (vale2024paper)"))
+                            .arg(Arg::new("document").long("document").value_name("MANUSCRIPT").action(ArgAction::Append)
+                                .value_parser(clap::value_parser!(PathBuf))
+                                .help("With --key-style, report which renamed keys this manuscript cites"))
+                            .arg(Arg::new("journals").long("journals").action(ArgAction::SetTrue)
+                                .help("Give each journal the spelling the file uses most"))
+                            .arg(Arg::new("protect-capitals").long("protect-capitals").action(ArgAction::SetTrue)
+                                .help("Put capitals a style would lowercase in braces, such as {DNA}"))
+                            .arg(Arg::new("sort").long("sort").action(ArgAction::SetTrue).help("Sort entries by key"))
+                            .arg(yes()),
+                    )
+                    .subcommand(
+                        Command::new("replace")
+                            .about("Find and replace text in chosen fields")
+                            .arg(file("The .bib file to change"))
+                            .arg(Arg::new("find").long("find").value_name("REGEX").required(true).help("The regular expression to find"))
+                            .arg(Arg::new("replace").long("replace").value_name("TEXT").required(true).help("The replacement; $1 names a group"))
+                            .arg(Arg::new("field").long("field").value_name("FIELD").required(true).action(ArgAction::Append)
+                                .help("A field to change, such as journal; repeat for more"))
+                            .arg(yes()),
+                    )
+                    .subcommand(
+                        Command::new("merge")
+                            .about("Add another .bib file's entries, keeping what is the same")
+                            .arg(file("The .bib file to add to"))
+                            .arg(Arg::new("other").value_name("OTHER_BIB").required(true).help("The .bib file to add"))
+                            .arg(yes()),
+                    )
+                    .subcommand(
+                        Command::new("export")
+                            .about("Write a .bib of chosen references, for Overleaf's Git or Dropbox sync")
+                            .after_help(
+                                "References come from the open libraries by KEY, --keys-from or --document, or from a\n\
+                                 .bib file with --from, keeping what a manuscript cites (--document).\n\
+                                 From open libraries, entries are sorted by citation key and keep the key the library\n\
+                                 gives them, so the same references always give the same file. Running again changes\n\
+                                 nothing, a changed file is replaced all at once, and only a file Ibis wrote is replaced.\n\
+                                 The file keeps its dialect, or follows the manuscript and selected libraries. Choose\n\
+                                 classic BibTeX with --bibtex or biblatex with --biblatex. Without --to, the entries are printed.\n\
+                                 From a file, the change is shown as a diff first and written with --yes, with one exact undo.\n\n\
+                                 Examples:\n  \
+                                 ibis bib export --document paper.tex --file library.bib --to ~/Overleaf/paper/refs.bib\n  \
+                                 ibis bib export vale2024lanterns fen2023clouds | pbcopy\n  \
+                                 ibis bib export --from library.bib --document thesis.tex --to references.bib --yes",
+                            )
+                            .arg(
+                                Arg::new("keys")
+                                    .value_name("KEY")
+                                    .num_args(1..)
+                                    .required_unless_present_any(["keys-from", "document"])
+                                    .conflicts_with_all(["keys-from", "document", "from"])
+                                    .help("Citation keys of the references"),
+                            )
+                            .arg(keys_from.conflicts_with("from"))
+                            .arg(
+                                Arg::new("document")
+                                    .long("document")
+                                    .value_name("MANUSCRIPT")
+                                    .value_parser(clap::value_parser!(PathBuf))
+                                    .help("Use the references this manuscript cites"),
+                            )
+                            .arg(
+                                Arg::new("from")
+                                    .long("from")
+                                    .value_name("BIB_FILE")
+                                    .value_parser(clap::value_parser!(PathBuf))
+                                    .requires_all(["document", "to"])
+                                    .help("Take the references from this .bib file instead of the open libraries"),
+                            )
+                            .arg(
+                                Arg::new("to")
+                                    .long("to")
+                                    .value_name("PATH")
+                                    .value_parser(clap::value_parser!(PathBuf))
+                                    .help("Keep this .bib file, such as one in an Overleaf Git or Dropbox folder"),
+                            )
+                            .args(bib_dialect_args().map(|arg| arg.conflicts_with("from")))
+                            .arg(yes().requires("from")),
+                    )
+                    .subcommand(
+                        Command::new("undo")
+                            .about("Undo a write if the file is unchanged since")
+                            .arg(file("The .bib file the write changed"))
+                            .arg(Arg::new("other").value_name("TOKEN").required(true).help("The token the write printed")),
+                    )
+            }
             Method::Check => subcommand
-                .about("Check a manuscript's citations before it builds or is shared")
+                .about("Check a manuscript's citations before it builds or is shared, or a library online")
                 .after_help(
                     "Each problem is named at its line and column: keys no library holds or holds twice,\n\
                      damaged citations and, with --set, keys the reference set lacks and records that changed\n\
                      since it was written. Exit 0 means no problems in the markers read. Exit 1 means findings.\n\n\
+                     With --online, one named check runs against the manuscript's cited references (retractions,\n\
+                     links, open-access), every open library (--library) or one DOI or link (--item). identifiers\n\
+                     and names suggest changes to a library and print a diff; nothing is written.\n\n\
                      Examples:\n  \
                      ibis check thesis.md --file library.bib\n  \
-                     ibis check thesis.tex --set references.json --quotes --json",
+                     ibis check thesis.tex --set references.json --quotes --json\n  \
+                     ibis check --online retractions --item 10.5555/invented.1\n  \
+                     ibis check --online identifiers --library --file refs.bib",
                 )
                 .arg(
                     Arg::new("document")
                         .value_name("MANUSCRIPT")
-                        .required(true)
+                        .required_unless_present_any(["library", "item"])
                         .value_parser(clap::value_parser!(PathBuf))
                         .help("The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument; it is never changed"),
                 )
@@ -493,6 +650,7 @@ pub fn command() -> Command {
                     Arg::new("set")
                         .long("set")
                         .value_name("SET_FILE")
+                        .conflicts_with("online")
                         .value_parser(clap::value_parser!(PathBuf))
                         .help("A reference set (CSL-JSON) the cited records must still match"),
                 )
@@ -500,8 +658,49 @@ pub fn command() -> Command {
                     Arg::new("quotes")
                         .long("quotes")
                         .action(ArgAction::SetTrue)
+                        .conflicts_with("online")
                         .help("Look for each quotation on the cited page of its reference's PDF text"),
-                ),
+                )
+                .arg(
+                    Arg::new("online")
+                        .long("online")
+                        .value_name("CHECK")
+                        .value_parser(["identifiers", "retractions", "links", "open-access", "names"])
+                        .help("Ask an online service: identifiers, retractions, links, open-access or names"),
+                )
+                .arg(Arg::new("library").long("library").action(ArgAction::SetTrue).requires("online")
+                    .conflicts_with_all(["document", "item"]).help("With --online: check every open library"))
+                .arg(Arg::new("item").long("item").value_name("DOI_OR_URL").requires("online")
+                    .conflicts_with("document").help("With --online: check this one DOI, or link for links")),
+            Method::Verify => subcommand
+                .about(about_line(method))
+                .arg(Arg::new("text").value_name("TEXT").help("Citations or a reference list. Omit to read stdin."))
+                .arg(Arg::new("online").long("online").action(ArgAction::SetTrue)
+                    .help("Resolve missing DOIs when Online actions is enabled")),
+            Method::ImportPreflight => subcommand.about(about_line(method))
+                .arg(Arg::new("input").value_name("FILE").value_parser(clap::value_parser!(PathBuf)).required(true)
+                    .help("The BibTeX, RIS or EndNote XML file to check")),
+            Method::Format => subcommand
+                .about(about_line(method))
+                .arg(Arg::new("document").value_name("DOCX_OR_ODT").required(true)
+                    .value_parser(clap::value_parser!(PathBuf)).help("The original document with citation markers"))
+                .arg(Arg::new("to").long("to").value_name("NEW_FILE").required(true)
+                    .value_parser(clap::value_parser!(PathBuf)).help("A new file of the same document type"))
+                .arg(Arg::new("style").long("style").value_name("STYLE").default_value("apa").help("The CSL style to apply"))
+                .arg(Arg::new("locale").long("locale").value_name("LOCALE").help("Override the style's output locale")),
+            Method::ReferenceSet => subcommand
+                .about(about_line(method))
+                .arg(Arg::new("set").value_name("SET_FILE").required(true)
+                    .value_parser(clap::value_parser!(PathBuf)).help("The project's CSL-JSON reference set"))
+                .arg(Arg::new("mint").long("mint").value_name("KEY").action(ArgAction::Append)
+                    .help("Save a reference by its current library key"))
+                .arg(Arg::new("id").long("id").value_name("ID_JSON").action(ArgAction::Append).conflicts_with("mint")
+                    .help("Save a reference by the item id from search --json and mint a key if needed"))
+                .arg(Arg::new("forget").long("forget").value_name("KEY").conflicts_with("bibliography")
+                    .help("Remove an old key from the set"))
+                .arg(Arg::new("bibliography").long("bibliography").value_name("BIB_FILE")
+                    .value_parser(clap::value_parser!(PathBuf)).help("Use this project's bibliography to avoid keys in use"))
+                .group(clap::ArgGroup::new("edit").args(["mint", "id", "forget"]).required(true)),
             Method::Entry => subcommand
                 .about("Print a reference's original BibTeX entry, with what it needs to stand alone")
                 .after_help(
@@ -509,9 +708,9 @@ pub fn command() -> Command {
                      Example:\n  ibis entry vale2024lanterns --file refs.bib >> thesis.bib",
                 )
                 .arg(Arg::new("key").value_name("KEY").required(true).help("The citation key of the reference")),
-            Method::Outline => subcommand
-                .about("List a reference's attachments and whether Ibis can read their text")
-                .after_help("Example:\n  ibis outline vale2024lanterns\n  ibis read ATTACHMENT --pages 3-5")
+            Method::Outline | Method::IndexPdfs => subcommand
+                .about(about_line(method))
+                .after_help("Example:\n  ibis attachments vale2024lanterns\n  ibis read ATTACHMENT --pages 3-5")
                 .arg(
                     Arg::new("key")
                         .value_name("KEY")
@@ -525,6 +724,7 @@ pub fn command() -> Command {
                         .value_name("ID_JSON")
                         .help("The reference's id, as the JSON that ibis search --json prints"),
                 ),
+            Method::IndexStatus => subcommand.about(about_line(method)),
             Method::Read => subcommand
                 .about("Print up to five pages of an attachment's text")
                 .after_help(
@@ -548,7 +748,7 @@ pub fn command() -> Command {
                 ),
             Method::FindIn => subcommand
                 .about("Find short passages of an attachment that hold some words")
-                .after_help("Example:\n  ibis find-in ATTACHMENT \"brass lantern\"")
+                .after_help("Example:\n  ibis find ATTACHMENT \"brass lantern\"")
                 .arg(attachment_arg())
                 .arg(
                     Arg::new("query")
@@ -568,18 +768,29 @@ pub fn command() -> Command {
                     .help("The printed page to cite when the PDF does not give one"))
                 .arg(Arg::new("style").long("style").value_name("STYLE")
                     .help("The CSL citation style (default: APA)")),
+            Method::PageImage => subcommand
+                .about(about_line(method))
+                .after_help("Only the Mac app's helper draws pages.\n\nExample:\n  ibis page-image ATTACHMENT 3 --width 1200 --json")
+                .arg(attachment_arg())
+                .arg(Arg::new("pdf-page").value_name("PAGE").required(true)
+                    .value_parser(clap::value_parser!(u32).range(1..))
+                    .help("The file's own page number, from 1"))
+                .arg(Arg::new("width").long("width").value_name("PIXELS")
+                    .value_parser(clap::value_parser!(u32))
+                    .help("The image's width, from 200 to 1600 (default: 800)")),
             Method::Share => subcommand
-                .about("Make a pack of references to send: a reading list, BibTeX, RIS and optional PDFs")
+                .about("Make a pack of references to send: a reading list, BibTeX, RIS, CSV and optional PDFs")
                 .after_help(
                     "The pack includes reading lists in plain text, Markdown and HTML.\n\
                      Use References.bib in Pandoc or Quarto, or import it into a reference manager.\n\
+                     Upload References.ris or References.csv to a course reading list or library reserves system.\n\
                      Add --pdfs to include a PDFs folder.\n\
                      The metadata omits library notes, annotations and private links. Without --to, preview the pack.\n\n\
                      Examples:\n  \
-                     ibis share vale2024lanterns fen2023clouds --pdfs\n  \
-                     ibis share vale2024lanterns fen2023clouds --pdfs --to \"Reading pack.zip\"\n  \
-                     ibis share --keys-from keys.txt --style ieee --folder --to pack\n  \
-                     ibis share --document paper.qmd --file library.bib --folder --to pack",
+                     ibis pack vale2024lanterns fen2023clouds --pdfs\n  \
+                     ibis pack vale2024lanterns fen2023clouds --pdfs --to \"Reading pack.zip\"\n  \
+                     ibis pack --keys-from keys.txt --style ieee --folder --to pack\n  \
+                     ibis pack --document paper.qmd --file library.bib --folder --to pack",
                 )
                 .arg(
                     Arg::new("keys")
@@ -622,6 +833,13 @@ pub fn command() -> Command {
                         .help("Write a plain folder instead of a zip file"),
                 )
                 .arg(
+                    Arg::new("sources")
+                        .long("sources")
+                        .action(ArgAction::SetTrue)
+                        .help("Make a source pack: add Sources.csv with the last online checks, Wayback snapshots and access dates kept on this computer"),
+                )
+                .args(bib_dialect_args())
+                .arg(
                     Arg::new("style")
                         .long("style")
                         .value_name("STYLE_ID")
@@ -633,31 +851,31 @@ pub fn command() -> Command {
                         .value_name("LOCALE")
                         .help("Language of the reading list, such as de-DE; default the style's own"),
                 ),
-            Method::Lookup => subcommand.about(method.docs())
-                .arg(Arg::new("identifier").value_name("DOI_OR_PMID").required(true).help("A DOI, PMID or arXiv ID to look up"))
+            Method::Lookup => subcommand.about(about_line(method))
+                .group(clap::ArgGroup::new("lookup-input").args(["identifier", "pdf"]).required(true))
+                .arg(Arg::new("identifier").value_name("REFERENCE").help("An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, pasted reference, title or search phrase"))
+                .arg(Arg::new("pdf").long("pdf").value_name("FILE").value_parser(clap::value_parser!(PathBuf))
+                    .help("Read the reference from this local PDF"))
                 .arg(Arg::new("style").long("style").value_name("STYLE").help("CSL style ID, default APA")),
-            Method::RetractionCheck | Method::DeadLinkCheck => subcommand.about(method.docs())
-                .group(clap::ArgGroup::new("check-target").args(["value", "library", "document"]).required(true))
-                .arg(Arg::new("value").value_name(if method == Method::RetractionCheck { "DOI" } else { "URL" })
-                    .help(if method == Method::RetractionCheck { "The DOI to check" } else { "The link to check" }))
-                .arg(Arg::new("library").long("library").action(ArgAction::SetTrue).help("Check every open library"))
-                .arg(Arg::new("document").long("document").value_name("FILE")
-                    .value_parser(clap::value_parser!(PathBuf)).help("Check a manuscript and the references it cites")),
-            Method::ArchiveLink => subcommand.about(method.docs())
+            Method::ArchiveLink => subcommand.about(about_line(method))
                 .arg(Arg::new("url").value_name("URL").required(true).help("The link to find or save a snapshot of"))
                 .arg(Arg::new("save").long("save").action(ArgAction::SetTrue)
                     .help("Ask Wayback to make a public snapshot if none exists")),
-            Method::AddLookup => subcommand.about(method.docs())
+            Method::AddLookup => subcommand.about(about_line(method))
                 .after_help("Read one CSL-JSON record from stdin.")
                 .group(clap::ArgGroup::new("lookup-destination").args(["bib", "to-zotero"]).required(true))
                 .arg(Arg::new("bib").long("bib").value_name("FILE").value_parser(clap::value_parser!(PathBuf))
                     .help("Add the record to this BibTeX file"))
                 .arg(Arg::new("to-zotero").long("to-zotero").action(ArgAction::SetTrue)
-                    .help("Add the record to Zotero through its connector")),
-            Method::UndoLookup => subcommand.about(method.docs())
-                .after_help("Read the undo receipt from stdin.")
-                .arg(Arg::new("bib").long("bib").value_name("FILE").value_parser(clap::value_parser!(PathBuf)).required(true)
-                    .help("The BibTeX file the lookup was added to")),
+                    .help("Add the record to Zotero, My Library unless --library names another"))
+                .arg(Arg::new("library").long("library").value_name("ID").requires("to-zotero")
+                    .help("The Zotero library to add to, by its id in `ibis libraries`"))
+                .arg(Arg::new("pdf").long("pdf").value_name("FILE").value_parser(clap::value_parser!(PathBuf))
+                    .requires("to-zotero").help("Attach this local PDF to the Zotero record"))
+                .arg(Arg::new("confirm").long("confirm").value_name("TOKEN")
+                    .help("Save the exact addition from an earlier preview")),
+            Method::UndoLookup => subcommand.about(about_line(method))
+                .after_help("Read the undo receipt from stdin."),
             Method::Styles => subcommand
                 .about("Find bundled CSL styles and citation languages")
                 .after_help("Examples:\n  ibis styles            # the common styles first\n  ibis styles nature\n  ibis styles \"gb/t 7714\"\n  ibis styles --locales")
@@ -733,16 +951,23 @@ pub fn command() -> Command {
                         .required(true)
                         .action(ArgAction::SetTrue)
                         .help("Use stdin and stdout, the only transport"),
+                )
+                .arg(
+                    Arg::new("picker-profile")
+                        .long("picker-profile")
+                        .hide(true)
+                        .help("Read the library chosen in the native picker")
+                        .action(ArgAction::SetTrue),
                 ),
         )
         .subcommand(
             Command::new("mcp")
-                .about("Serve read-only search and citation tools to AI agents (MCP over stdio)")
+                .about("Serve Ibis to AI agents: search, cite, check, read attachments, look up and add references, over MCP on stdio")
                 .arg(
-                    Arg::new("allow-writes")
-                        .long("allow-writes")
-                        .action(ArgAction::SetTrue)
-                        .help("Also offer tools that propose library changes; you apply or reject each one in the Ibis app"),
+                    Arg::new("settings-client")
+                        .long("settings-client")
+                        .hide(true)
+                        .value_parser(ibis_engine::agent_apps::ids().collect::<Vec<_>>()),
                 ),
         )
         .subcommand(
@@ -776,7 +1001,7 @@ pub fn command() -> Command {
         .subcommand(writings::command())
         .subcommand(proposals::command())
         .subcommand(sources::command())
-        .subcommand(word::command())
+        .subcommand(word::command([&file, &group, &source, &profile]))
         .subcommand(
             Command::new("completions").about("Print shell completions").arg(
                 Arg::new("shell")
@@ -804,12 +1029,28 @@ pub fn command() -> Command {
             ),
     )
     .mut_subcommands(|subcommand| {
-        subcommand
+        let subcommand = subcommand
             .arg(file.clone())
             .arg(group.clone())
             .arg(source.clone())
-            .arg(profile.clone())
+            .arg(profile.clone());
+        // `bib export` reads the open libraries, so each `bib` action takes the library options too.
+        if subcommand.get_name() == "bib" {
+            return subcommand.mut_subcommands(|action| {
+                action
+                    .arg(file.clone())
+                    .arg(group.clone())
+                    .arg(source.clone())
+                    .arg(profile.clone())
+            });
+        }
+        subcommand
     })
+}
+
+/// A method's catalogue line as a command's help line: sentence case, no leading space or full stop.
+fn about_line(method: Method) -> String {
+    method.docs().trim().trim_end_matches('.').to_owned()
 }
 
 /// Help, version and early errors may have no parsed matches.
@@ -1057,15 +1298,14 @@ fn reads_attachment_text(matches: &ArgMatches) -> bool {
     let quotes = |params: Option<&String>| {
         params.is_none_or(|params| serde_json::from_str::<Value>(params).is_ok_and(|params| params["quotes"] == true))
     };
-    matches!(
-        matches.subcommand_name(),
-        Some("outline" | "read" | "find-in" | "quote")
-    ) || matches
-        .subcommand_matches("check")
-        .is_some_and(|check| check.get_flag("quotes"))
+    let reads = |name: &str| Method::parse(name).is_ok_and(Method::reads_attachment_text);
+    matches.subcommand_name().is_some_and(reads)
+        || matches
+            .subcommand_matches("check")
+            .is_some_and(|check| check.get_flag("quotes"))
         || matches.subcommand_matches("call").is_some_and(|call| {
             match call.get_one::<String>("method").map(String::as_str) {
-                Some("outline" | "read" | "find-in" | "quote") => true,
+                Some(name) if reads(name) => true,
                 // Parameters on stdin are read later; allow for quotations.
                 Some("check") => quotes(call.get_one::<String>("params")),
                 _ => false,
@@ -1193,8 +1433,11 @@ pub(crate) fn split_source(value: &str) -> (&str, Option<&str>) {
 
 fn source_values<T: Clone + Eq + Send + Sync + 'static>(matches: &ArgMatches, id: &str) -> Vec<T> {
     let mut values = Vec::new();
-    for scope in std::iter::once(matches).chain(matches.subcommand().map(|(_, args)| args)) {
-        for value in scope.get_many::<T>(id).into_iter().flatten() {
+    // Nested commands such as `word serve` take library options too.
+    let scopes = std::iter::successors(Some(matches), |scope| scope.subcommand().map(|(_, args)| args));
+    for scope in scopes {
+        // A nested command without library options has none to give.
+        for value in scope.try_get_many::<T>(id).ok().flatten().into_iter().flatten() {
             if !values.contains(value) {
                 values.push(value.clone());
             }
@@ -1402,7 +1645,7 @@ fn failed_citation_key(engine: &Backend<'_>, matches: &ArgMatches, keys: &[KeyIt
 /// A reason has its own sentence; front ends never guess one from the code.
 fn explain<T>(result: Result<T, EngineError>, message: impl FnOnce(EngineError) -> String) -> Result<T, Failure> {
     result.map_err(|error| {
-        if error.reason.is_some() || error.citation_error.is_some() {
+        if error.reason.is_some() || error.citation_error.is_some() || error.refusal.is_some() {
             error.into()
         } else {
             Failure::explained(error, message(error))
@@ -1420,8 +1663,27 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     mode: OutputMode,
 ) -> Result<Execution, Failure> {
     let (name, args) = matches.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
+    // `bib export` from the open libraries is the engine's `export-bib`; from a file it is a `bib` change.
+    let (name, args) = match args.subcommand() {
+        Some(("export", export)) if name == "bib" && export.get_one::<PathBuf>("from").is_none() => {
+            ("export-bib", export)
+        }
+        _ => (name, args),
+    };
+    // `check --online WHAT` is one of the engine's online checks.
+    let (name, args) = match (
+        name,
+        args.try_get_one::<String>("online").ok().flatten().map(String::as_str),
+    ) {
+        ("check", Some("identifiers")) => ("check-identifiers", args),
+        ("check", Some("retractions")) => ("retraction-check", args),
+        ("check", Some("links")) => ("dead-link-check", args),
+        ("check", Some("open-access")) => ("open-access", args),
+        ("check", Some("names")) => ("suggest-names", args),
+        _ => (name, args),
+    };
     if name == "word" {
-        return word::run(engine, matches, args, defaults, output).map(Execution::Stdio);
+        return word::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
     }
     let keep_folder = name == "sources" && args.get_one::<String>("action").map(String::as_str) == Some("keep");
     let shared = Method::parse(name).is_ok()
@@ -1498,14 +1760,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             )
             .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
         }
-        let allow_writes = args.get_flag("allow-writes");
-        let mut warned = false;
-        let mut missing_writes = || {
-            if std::mem::replace(&mut warned, true) {
-                return Ok(());
-            }
-            write_stream(errors, b"ibis: proposals are kept beside the app's settings, which cannot be found here, so this server offers no proposal tools\n")
-        };
+        let settings_client = args.get_one::<String>("settings-client").map(String::as_str);
         let resume = match &backend {
             Backend::Remote(remote) => {
                 let problem = startup.as_ref().map(|failure| match failure.error {
@@ -1517,9 +1772,10 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
                     &mut remote,
                     &mut *input,
                     &mut *output,
-                    allow_writes,
-                    problem,
-                    &mut missing_writes,
+                    crate::headless::McpOptions {
+                        client: settings_client.map(str::to_owned),
+                        library_problem: problem,
+                    },
                 )
             }
             Backend::Local(_) => Ok(Some(daemon::mcp::Resume::default())),
@@ -1531,11 +1787,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
                 } else {
                     startup
                 };
-                let (session, missing) = mcp_session(allow_writes, startup.as_ref().map(Failure::refusal));
-                if missing {
-                    missing_writes()
-                        .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
-                }
+                let session = mcp_session(settings_client, startup.as_ref().map(Failure::refusal));
                 resume.serve(engine, session, input, output)
             }
             Ok(None) => Ok(()),
@@ -1572,21 +1824,28 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         write_stream(errors, format!("ibis: {}\n", cli("cli-keys-waiting", &[])).as_bytes())
             .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
     }
-    run_method(&backend, matches, name, args, names, input, mode)
+    run_method(&backend, matches, name, args, names, input, mode).map_err(|failure| {
+        if backend.lost() {
+            Failure::new(ErrorCode::SourceUnavailable, cli("cli-engine-stopped", &[]))
+        } else {
+            failure
+        }
+    })
 }
 
-fn mcp_session(allow_writes: bool, startup: Option<crate::mcp::Refusal>) -> (crate::mcp::Session, bool) {
-    let session = startup.map_or_else(crate::mcp::Session::default, crate::mcp::Session::without_libraries);
+fn mcp_session(settings_client: Option<&str>, startup: Option<crate::mcp::Refusal>) -> crate::mcp::Session {
+    let session = startup
+        .map_or_else(crate::mcp::Session::default, crate::mcp::Session::without_libraries)
+        .with_settings_client(settings_client);
     // `for_app` follows the same settings as `cite --for-app`. Proposals live beside them.
-    match settings_backup::settings_file(false) {
-        Ok((_, path)) if allow_writes => (
-            session
-                .allowing_writes(ibis_engine::write::Proposals::beside(&path))
-                .with_formats(path),
-            false,
-        ),
-        Ok((_, path)) => (session.with_formats(path), false),
-        Err(failure) => (session.without_formats(failure.refusal()), allow_writes),
+    let settings = if settings_client.is_some() {
+        settings_backup::assistant_settings_file()
+    } else {
+        settings_backup::settings_file(false)
+    };
+    match settings {
+        Ok((_, path)) => session.with_formats(path),
+        Err(failure) => session.without_formats(failure.refusal()),
     }
 }
 
@@ -1614,7 +1873,10 @@ fn open_libraries(
     let named = !files.is_empty() || !groups.is_empty() || personal || !sources.is_empty();
     // Named libraries replace the app's; servers read the app's only when asked. A
     // preloaded engine never reads the app's settings, and says so if asked to.
-    let asked = matches.get_flag("app-libraries");
+    let picker_libraries = matches
+        .subcommand_matches("serve")
+        .is_some_and(|args| args.get_flag("picker-profile"));
+    let asked = matches.get_flag("app-libraries") || picker_libraries;
     if asked && defaults == Defaults::None {
         return Err(Failure::new(
             ErrorCode::Usage,
@@ -1632,26 +1894,39 @@ fn open_libraries(
             Ok(OpenedLibraries::default())
         };
     }
-    // Generic calls read the same default libraries as their direct commands.
+    // An explicit libraries call manages its own sources.
     let called = matches
         .subcommand_matches("call")
-        .and_then(|call| call.get_one::<String>("method"));
-    let reads_app = matches!(
-        name,
-        "search" | "show" | "cite" | "entry" | "libraries" | "outline" | "read" | "find-in" | "quote" | "share"
-    ) || called.is_some_and(|called| {
-        matches!(
-            called.as_str(),
-            "search" | "show" | "cite" | "outline" | "read" | "find-in" | "quote" | "share" | "clues"
-        )
-    });
+        .and_then(|call| call.get_one::<String>("method"))
+        .and_then(|name| Method::parse(name).ok());
+    let transient = called == Some(Method::Libraries);
+    let reads_app = name == "word"
+        || Method::parse(name).is_ok_and(Method::reads_app)
+        || (!transient && called.is_some_and(Method::reads_app));
     let app = if asked || (defaults == Defaults::App && !named && reads_app) {
-        Some(bounded(app_libraries::load).unwrap_or_else(|| {
-            Err(Failure::explained(
-                EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::SettingsReadTimeout),
-                cli("cli-app-settings-timeout", &[]),
-            ))
-        })?)
+        let managed = matches
+            .subcommand_matches("mcp")
+            .is_some_and(|args| args.get_one::<String>("settings-client").is_some());
+        let picker = picker_libraries
+            || matches
+                .subcommand_matches("word")
+                .and_then(|args| args.subcommand_matches("insert"))
+                .is_some_and(|args| args.get_flag("with-app"));
+        Some(
+            bounded(move || {
+                if picker {
+                    app_libraries::picker()
+                } else {
+                    app_libraries::load(managed)
+                }
+            })
+            .unwrap_or_else(|| {
+                Err(Failure::explained(
+                    EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::SettingsReadTimeout),
+                    cli("cli-app-settings-timeout", &[]),
+                ))
+            })?,
+        )
     } else {
         None
     };
@@ -1689,7 +1964,6 @@ fn open_libraries(
         ));
     }
     if matches!(engine, Backend::Remote(_)) {
-        let transient = called.is_some_and(|called| called == "libraries");
         engine.select(
             headless::Selection {
                 files: headless::selection_paths(&files),
@@ -1836,6 +2110,28 @@ fn run_method<R: BufRead>(
                 return Err(EngineError::new(ErrorCode::Internal).into());
             };
             let complete = search.complete;
+            // A failed refresh has its own note below. A library that left entries out gets the
+            // general note, which explains the exit status; a field warning stays in `libraries`.
+            let left_out = search.source_health.findings.iter().any(|finding| match finding {
+                ibis_engine::health::SourceFinding::RefreshFailed { .. } => false,
+                ibis_engine::health::SourceFinding::SourceWarnings { library, .. } => {
+                    libraries.libraries.iter().any(|info| {
+                        &info.id == library
+                            && (info.cut_short
+                                || !info.duplicate_keys.is_empty()
+                                || !info.damaged_keys.is_empty()
+                                || info.warnings.iter().any(|warning| {
+                                    matches!(
+                                        warning.code,
+                                        ibis_engine::WarningCode::Syntax
+                                            | ibis_engine::WarningCode::DuplicateKey
+                                            | ibis_engine::WarningCode::WorkLimit
+                                    )
+                                }))
+                    })
+                }
+                ibis_engine::health::SourceFinding::Unknown => true,
+            });
             let mut notes = human::search_notes(&search.source_health, &libraries.libraries, &names);
             if args.get_flag("explain") {
                 notes.push(format!("Parsed query {}", json!(search.parsed_query)));
@@ -1922,7 +2218,7 @@ fn run_method<R: BufRead>(
                     cli("cli-search-narrow", &[("count", &limit.to_string())])
                 });
             }
-            result.source_findings = false;
+            result.source_findings = left_out;
             return Ok(Execution::Noted(result, notes));
         }
         Method::Show | Method::ZoteroLink => {
@@ -2118,15 +2414,125 @@ fn run_method<R: BufRead>(
         Method::Project => {
             let path = args.get_one::<PathBuf>("bib").cloned().unwrap_or_default();
             let keys: Vec<&String> = args.get_many::<String>("keys").into_iter().flatten().collect();
-            let result = explain(
-                dispatch(engine, method, &json!({"path":path,"keys":keys}), &cancel),
-                |EngineError { code, .. }| match code {
-                    ErrorCode::BadInput => cli("cli-project-too-many-keys", &[]),
-                    code => human::code_sentence(code),
-                },
+            let result = dispatch(
+                engine,
+                method,
+                &json!({
+                    "path":path,"keys":keys, "append":args.get_flag("append"), "undo":args.get_one::<String>("undo"),
+                }),
+                &cancel,
             )?;
             return Ok(Execution::Result(
                 human::with_summary(result, matches.get_flag("json"), holdings(), &names, out),
+                None,
+            ));
+        }
+        Method::Bib => {
+            let absolute =
+                |path: &PathBuf| std::path::absolute(path).map_err(|_| EngineError::new(ErrorCode::BadInput));
+            let (action, args) = args
+                .subcommand()
+                .map(|(action, args)| (if action == "export" { "extract" } else { action }, args))
+                .ok_or(EngineError::new(ErrorCode::Usage))?;
+            let path = absolute(
+                args.get_one::<PathBuf>(if action == "extract" { "from" } else { "bib" })
+                    .ok_or(EngineError::new(ErrorCode::Usage))?,
+            )?;
+            let other = args.try_get_one::<String>("other").ok().flatten();
+            let documents = args
+                .try_get_many::<PathBuf>("document")
+                .ok()
+                .flatten()
+                .into_iter()
+                .flatten()
+                .map(absolute)
+                .collect::<Result<Vec<_>, _>>()?;
+            // Name the option a bib action is missing.
+            let needs = |option: &str| {
+                Failure::new(
+                    ErrorCode::Usage,
+                    cli("cli-bib-needs", &[("action", action), ("option", option)]),
+                )
+            };
+            let mut params = json!({"action": action, "path": path});
+            match action {
+                "fix" => {
+                    params["keys"] = json!(args.get_one::<String>("key-style"));
+                    params["documents"] = json!(documents);
+                    params["journals"] = json!(args.get_flag("journals"));
+                    params["capitals"] = json!(args.get_flag("protect-capitals"));
+                    params["sort"] = json!(args.get_flag("sort"));
+                }
+                "replace" => {
+                    params["find"] = json!(args.get_one::<String>("find").ok_or_else(|| needs("--find"))?);
+                    params["replace"] = json!(args.get_one::<String>("replace").ok_or_else(|| needs("--replace"))?);
+                    params["fields"] = json!(
+                        args.get_many::<String>("field")
+                            .ok_or_else(|| needs("--field"))?
+                            .collect::<Vec<_>>()
+                    );
+                }
+                "merge" => {
+                    params["other"] = json!(absolute(&PathBuf::from(other.ok_or_else(|| needs("OTHER.bib"))?))?);
+                }
+                "extract" => {
+                    let [document] = documents.as_slice() else {
+                        return Err(needs("--document"));
+                    };
+                    params["document"] = json!(document);
+                    params["to"] = json!(absolute(args.get_one::<PathBuf>("to").ok_or_else(|| needs("--to"))?)?);
+                }
+                "undo" => params["token"] = json!(other.ok_or_else(|| needs("TOKEN"))?),
+                _ => {}
+            }
+            let json = matches.get_flag("json");
+            let explain = |error: EngineError| match error.reason {
+                Some(ErrorReason::MissingFile) => Failure::explained(
+                    error,
+                    cli(
+                        "cli-file-unopened",
+                        &[
+                            ("path", &human::field(&path.display().to_string())),
+                            ("reason", &cli("cli-file-missing", &[])),
+                        ],
+                    ),
+                ),
+                // The engine's only other refusal of a replace is its pattern.
+                None if action == "replace"
+                    && error.code == ErrorCode::BadInput
+                    && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) =>
+                {
+                    Failure::explained(error, cli("cli-bib-pattern-invalid", &[]))
+                }
+                _ => error.into(),
+            };
+            let mut result = dispatch(engine, method, &params, &cancel).map_err(explain)?;
+            if let Response::Engine(Reply::Bib(bib)) = &result.data
+                && let ibis_engine::write::bibtools::BibResult::Preview(change) = bib.as_ref()
+                && !change.changes.diff.is_empty()
+            {
+                let confirm = change.changes.confirm.clone();
+                let said_yes = args.try_get_one::<bool>("yes").ok().flatten().copied().unwrap_or(false);
+                let asked = !json && !said_yes && mode.stdin_terminal() && mode.stderr_terminal();
+                let yes = said_yes
+                    || asked && {
+                        // Show the change before asking about it.
+                        println!("{}", human::bib_preview(change, out));
+                        eprint!("{} ", cli("cli-bib-ask", &[("name", &change.changes.file)]));
+                        let mut answer = String::new();
+                        let _ = std::io::Write::flush(&mut std::io::stderr());
+                        input.read_line(&mut answer).is_ok() && matches!(answer.trim(), "y" | "Y" | "yes")
+                    };
+                if yes {
+                    params["apply"] = json!(confirm);
+                    result = dispatch(engine, method, &params, &cancel).map_err(explain)?;
+                } else if asked {
+                    result.text = Some(cli("cli-bib-not-written", &[]));
+                    return Ok(Execution::Result(result, None));
+                }
+            }
+            return Ok(Execution::Result(
+                human::with_summary(result, json, holdings(), &names, out),
                 None,
             ));
         }
@@ -2149,6 +2555,65 @@ fn run_method<R: BufRead>(
                 None,
             ));
         }
+        Method::Verify => {
+            let text = match args.get_one::<String>("text") {
+                Some(text) => text.clone(),
+                None => {
+                    let mut text = String::new();
+                    input
+                        .take((ibis_engine::MAX_VERIFY_BYTES + 1) as u64)
+                        .read_to_string(&mut text)
+                        .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+                    text
+                }
+            };
+            json!({"text":text,"online":args.get_flag("online")})
+        }
+        Method::ImportPreflight => {
+            let path = args
+                .get_one::<PathBuf>("input")
+                .ok_or_else(|| EngineError::new(ErrorCode::Usage))?;
+            let file = std::path::absolute(path).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+            json!({"file":file})
+        }
+        Method::Format => json!({
+            "document": args.get_one::<PathBuf>("document").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
+            "output": args.get_one::<PathBuf>("to").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
+            "style": args.get_one::<String>("style"),
+            "output_locale": args.get_one::<String>("locale"),
+        }),
+        Method::ReferenceSet => {
+            let absolute = |name| {
+                args.get_one::<PathBuf>(name)
+                    .map(std::path::absolute)
+                    .transpose()
+                    .map_err(|_| EngineError::new(ErrorCode::BadInput))
+            };
+            let edit = if let Some(key) = args.get_one::<String>("forget") {
+                ibis_engine::ReferenceSetEdit::Forget { key: key.clone() }
+            } else {
+                let items = if let Some(ids) = args.get_many::<String>("id") {
+                    ids.map(|id| {
+                        serde_json::from_str(id)
+                            .map(ItemSelector::Id)
+                            .map_err(|_| EngineError::new(ErrorCode::BadInput))
+                    })
+                    .collect::<Result<_, _>>()?
+                } else {
+                    args.get_many::<String>("mint")
+                        .into_iter()
+                        .flatten()
+                        .cloned()
+                        .map(ItemSelector::Key)
+                        .collect()
+                };
+                ibis_engine::ReferenceSetEdit::Mint {
+                    items,
+                    bibliography: absolute("bibliography")?,
+                }
+            };
+            json!({"path": absolute("set")?, "edit": edit})
+        }
         Method::Entry => {
             let key = args.get_one::<String>("key").cloned().unwrap_or_default();
             let result = dispatch(engine, method, &json!({"item":{"by":"key","value":key}}), &cancel)
@@ -2158,7 +2623,7 @@ fn run_method<R: BufRead>(
                 None,
             ));
         }
-        Method::Outline => {
+        Method::Outline | Method::IndexPdfs => {
             let (params, key) = match args.get_one::<String>("id") {
                 Some(id) => (
                     json!({"item":{"by":"id","value":explain(parse_json(id.as_bytes()), |_| cli("cli-id-help", &[]))?}}),
@@ -2206,7 +2671,9 @@ fn run_method<R: BufRead>(
                 "output_locale": args.get_one::<String>("locale"),
                 "pdfs": args.get_flag("pdfs"),
                 "folder": args.get_flag("folder"),
+                "sources": args.get_flag("sources"),
                 "destination": destination,
+                "dialect": bib_dialect(args),
             });
             if let Some(document) = document {
                 params["document"] = json!(document);
@@ -2256,6 +2723,78 @@ fn run_method<R: BufRead>(
             }
             return Ok(Execution::Noted(result, notes));
         }
+        Method::ExportBib => {
+            let keys = match args.get_one::<PathBuf>("keys-from") {
+                Some(path) if path == Path::new("-") => keys::read(input)?,
+                Some(path) => keys::file(path)?,
+                None => args
+                    .get_many::<String>("keys")
+                    .into_iter()
+                    .flatten()
+                    .map(|key| KeyItem::from(key.as_str()))
+                    .collect(),
+            };
+            let destination = args
+                .get_one::<PathBuf>("to")
+                .map(std::path::absolute)
+                .transpose()
+                .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable))?;
+            let document = args
+                .get_one::<PathBuf>("document")
+                .map(std::path::absolute)
+                .transpose()
+                .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations))?;
+            let mut params = json!({"destination": destination, "dialect": bib_dialect(args)});
+            if let Some(document) = document {
+                params["document"] = json!(document);
+            } else {
+                params["items"] = json!(
+                    keys.iter()
+                        .map(|item| json!({"by":"key","value":item.key}))
+                        .collect::<Vec<_>>()
+                );
+            }
+            let result = dispatch(engine, method, &params, &cancel).map_err(|error| match error.reason {
+                Some(ErrorReason::DestinationExists | ErrorReason::DestinationUnwritable) => Failure::from(error),
+                _ => failed_citation_key(engine, matches, &keys, error),
+            })?;
+            let Response::Engine(Reply::ExportBib(export)) = &result.data else {
+                return Err(EngineError::new(ErrorCode::Internal).into());
+            };
+            let mut notes = Vec::new();
+            let text = match &destination {
+                Some(path) => {
+                    let shown = human::quoted(&path.display().to_string());
+                    let labels: Vec<&str> = export
+                        .value
+                        .left_out
+                        .iter()
+                        .filter_map(|at| keys.get(*at))
+                        .map(|item| item.key.as_str())
+                        .collect();
+                    if !labels.is_empty() {
+                        notes.push(cli(
+                            "cli-export-bib-left-out",
+                            &[("keys", &human::field(&labels.join(", ")))],
+                        ));
+                    }
+                    if export.value.written {
+                        cli(
+                            "cli-export-bib-written",
+                            &[("count", &export.value.keys.len().to_string()), ("path", &shown)],
+                        )
+                    } else {
+                        cli("cli-export-bib-unchanged", &[("path", &shown)])
+                    }
+                }
+                None => export.value.bibtex.clone(),
+            };
+            let mut result = result;
+            if !matches.get_flag("json") {
+                result.text = Some(text);
+            }
+            return Ok(Execution::Noted(result, notes));
+        }
         Method::Read | Method::FindIn => {
             let attachment = args.get_one::<String>("attachment").cloned().unwrap_or_default();
             let params = if method == Method::Read {
@@ -2286,11 +2825,21 @@ fn run_method<R: BufRead>(
             "page": args.get_one::<String>("page"),
             "style": args.get_one::<String>("style"),
         }),
+        Method::PageImage => json!({
+            "attachment": args.get_one::<String>("attachment"),
+            "pdf_page": args.get_one::<u32>("pdf-page"),
+            "width": args.get_one::<u32>("width"),
+        }),
         Method::Lookup => {
-            json!({"identifier": args.get_one::<String>("identifier"), "style": args.get_one::<String>("style")})
+            json!({"identifier": args.get_one::<String>("identifier").map_or("", String::as_str),
+                "pdf": args.get_one::<PathBuf>("pdf"), "style": args.get_one::<String>("style")})
         }
-        Method::RetractionCheck | Method::DeadLinkCheck => {
-            let target = if let Some(value) = args.get_one::<String>("value") {
+        Method::RetractionCheck
+        | Method::DeadLinkCheck
+        | Method::OpenAccess
+        | Method::CheckIdentifiers
+        | Method::SuggestNames => {
+            let target = if let Some(value) = args.get_one::<String>("item") {
                 json!({"scope":"one", "value":value})
             } else if let Some(document) = args.get_one::<PathBuf>("document") {
                 json!({"scope":"manuscript", "document":document})
@@ -2302,12 +2851,13 @@ fn run_method<R: BufRead>(
         Method::ArchiveLink => json!({"url": args.get_one::<String>("url"), "save": args.get_flag("save")}),
         Method::AddLookup => {
             let destination = args.get_one::<PathBuf>("bib").map_or_else(
-                || json!({"kind":"zotero"}),
+                || json!({"kind":"zotero", "library":args.get_one::<String>("library")}),
                 |path| json!({"kind":"bibtex", "path":path}),
             );
-            json!({"record":stdin_json(input)?, "destination":destination})
+            json!({"record":stdin_json(input)?, "destination":destination,
+                "pdf":args.get_one::<PathBuf>("pdf"), "confirm":args.get_one::<String>("confirm")})
         }
-        Method::UndoLookup => json!({"path":args.get_one::<PathBuf>("bib"), "undo":stdin_json(input)?}),
+        Method::UndoLookup => json!({"undo":stdin_json(input)?}),
         Method::Styles => {
             let words: Vec<&str> = args
                 .get_many::<String>("query")
@@ -2321,7 +2871,7 @@ fn run_method<R: BufRead>(
                 "offset": args.get_one::<usize>("offset").copied().unwrap_or(0),
             })
         }
-        Method::Outputs => json!({}),
+        Method::Outputs | Method::IndexStatus => json!({}),
         Method::Schema => {
             json!({"method":args.get_one::<String>("method").map(|name|method_named(name)).transpose()?})
         }
@@ -2344,7 +2894,7 @@ fn run_method<R: BufRead>(
                     {
                         return key_failure(engine, matches, key, error, libraries_open());
                     }
-                    if error.reason.is_some() || error.citation_error.is_some() {
+                    if error.reason.is_some() || error.citation_error.is_some() || error.refusal.is_some() {
                         Failure::from(error)
                     } else {
                         Failure::explained(
@@ -2377,7 +2927,9 @@ fn run_method<R: BufRead>(
                 cli("cli-search-words-too-long", &[])
             }
             ErrorCode::BadInput if method == Method::Styles => cli("cli-styles-limit", &[]),
-            ErrorCode::NotFound if method == Method::Quote => cli("cli-attachment-not-found", &[]),
+            ErrorCode::NotFound if matches!(method, Method::Quote | Method::PageImage) => {
+                cli("cli-attachment-not-found", &[])
+            }
             code => human::code_sentence(code),
         },
     )?;
@@ -2427,14 +2979,22 @@ fn finish_citation(
 
 /// The output `--style` or `--format` names, or the default.
 fn chosen_output(args: &ArgMatches) -> Result<OutputSpec, Failure> {
-    Ok(
-        match (args.get_one::<String>("style"), args.get_one::<String>("format")) {
-            (Some(style), _) => OutputSpec::Csl { style: style.clone() },
-            (None, format) => ibis_engine::outputs::find(format.map_or(ibis_engine::outputs::DEFAULT, String::as_str))
+    let output = match (args.get_one::<String>("style"), args.get_one::<String>("format")) {
+        (Some(style), _) => OutputSpec::Csl { style: style.clone() },
+        (None, format) => {
+            ibis_engine::outputs::find(format.map_or(ibis_engine::outputs::DEFAULT_STYLE, String::as_str))
                 .map(|output| output.output.clone())
-                .ok_or_else(|| EngineError::new(ErrorCode::Internal))?,
+                .ok_or_else(|| EngineError::new(ErrorCode::Internal))?
+        }
+    };
+    // `--bibtex` or `--biblatex` names the dialect of BibTeX output.
+    Ok(match (&output, bib_dialect(args)) {
+        (OutputSpec::Key { syntax, .. }, Some(dialect)) if syntax == "bibtex" => OutputSpec::Key {
+            syntax: syntax.clone(),
+            command: Some(dialect.into()),
         },
-    )
+        _ => output,
+    })
 }
 /// The form `--form` or `--bibliography` asks for; a bibliography needs a style.
 fn chosen_form(args: &ArgMatches, output: &OutputSpec) -> Result<CitationForm, Failure> {
@@ -2776,6 +3336,32 @@ fn terminal_display(text: &str) -> String {
     output
 }
 
+/// `--bibtex` and `--biblatex`: the dialect a `.bib` is written in, when not the project's.
+fn bib_dialect_args() -> [Arg; 2] {
+    [
+        Arg::new("bibtex")
+            .long("bibtex")
+            .action(ArgAction::SetTrue)
+            .conflicts_with("biblatex")
+            .help("Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses"),
+        Arg::new("biblatex")
+            .long("biblatex")
+            .action(ArgAction::SetTrue)
+            .help("Write biblatex fields and Unicode for Biber, whatever the project uses"),
+    ]
+}
+
+fn bib_dialect(args: &clap::ArgMatches) -> Option<&'static str> {
+    let set = |id| args.try_get_one::<bool>(id).ok().flatten().copied().unwrap_or(false);
+    if set("biblatex") {
+        Some("biblatex")
+    } else if set("bibtex") {
+        Some("bibtex")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -2899,9 +3485,9 @@ mod tests {
     }
 
     #[test]
-    fn every_argument_and_option_explains_itself_in_help() {
+    fn every_visible_argument_and_option_explains_itself_in_help() {
         fn check(command: &Command, path: &str) {
-            for argument in command.get_arguments() {
+            for argument in command.get_arguments().filter(|argument| !argument.is_hide_set()) {
                 assert!(
                     argument.get_help().is_some(),
                     "{path} {} has no help text",

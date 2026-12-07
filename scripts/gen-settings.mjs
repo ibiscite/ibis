@@ -22,7 +22,9 @@ function shape(schema) {
       tag: variant.properties.kind.const, fields: fields(variant).filter(({ key }) => key !== "kind"),
     })) };
   }
-  const ids = schema.enum ?? (typeof schema.const === "string" ? [schema.const] : null);
+  const strings = (part) => typeof part.const === "string" ? [part.const]
+    : part.type === "string" && part.enum;
+  const ids = tags.every(strings) ? tags.flatMap(strings) : null;
   if (ids?.every((id) => typeof id === "string")) return { kind: "enum", ids };
   if (schema.type === "object" && schema.properties) return { kind: "record", fields: fields(schema) };
   if (["string", "boolean", "integer"].includes(schema.type)) return { kind: schema.type };
@@ -111,7 +113,7 @@ function literal(type, value, models, windows, name, depth = 2) {
       const variant = type.variants.find(({ tag }) => tag === value?.kind);
       if (!variant) break;
       const fields = args(variant.fields, "kind");
-      const target = windows ? `new ${name}.${pascal(variant.tag)}` : `.${swift(variant.tag)}`;
+      const target = windows ? `new ${name}${type.external ? "" : "."}${pascal(variant.tag)}` : `.${swift(variant.tag)}`;
       return fields.length || windows ? list(`${target}(`, fields, ")") : target;
     }
     case "boolean": if (typeof value === "boolean") return quoted(value); break;
@@ -122,12 +124,18 @@ function literal(type, value, models, windows, name, depth = 2) {
 }
 
 function swiftAccessors(pages) {
-  const access = (name, path) => `    static let ${swift(name)} = ${path}`;
+  const seen = new Set();
+  const access = (name, path) => {
+    const property = swift(name);
+    if (seen.has(property)) return [];
+    seen.add(property);
+    return [`    static let ${property} = ${path}`];
+  };
   return pages.flatMap((page, pageIndex) => {
     const pagePath = `pages[${pageIndex}]`;
     return [
-      access(`${page.id}-page`, pagePath),
-      ...page.groups.flatMap((group, groupIndex) => group.rows.map((row, rowIndex) =>
+      ...access(`${page.id}-page`, pagePath),
+      ...page.groups.flatMap((group, groupIndex) => group.rows.flatMap((row, rowIndex) =>
         access(row.id, `${pagePath}.groups[${groupIndex}].rows[${rowIndex}]`))),
     ];
   });
@@ -140,7 +148,8 @@ function swiftAccessors(pages) {
 export function nativeSettings(schema, pages, words, windows = false, defined = new Set(), onboarding = null) {
   const { $defs = {}, title, ...root } = schema;
   if (title !== "SettingsPage") throw new Error("settings schema needs a SettingsPage root");
-  const models = Object.fromEntries(Object.entries({ ...$defs, [title]: root }).map(([name, schema]) => [name, shape(schema)]));
+  const models = Object.fromEntries(Object.entries({ ...$defs, [title]: root })
+    .map(([name, schema]) => [name, { ...shape(schema), external: defined.has(name) }]));
   const values = pages.map((page) => literal(models[title], page, models, windows, title));
   if (onboarding && !models.Onboarding) throw new Error("settings schema needs the Onboarding type");
   const welcome = onboarding && literal(models.Onboarding, onboarding, models, windows, "Onboarding", 1);

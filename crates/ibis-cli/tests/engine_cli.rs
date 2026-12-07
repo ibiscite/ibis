@@ -43,11 +43,21 @@ fn file_flags_accumulate_across_positions_and_ignore_duplicates() -> Result<(), 
 
 #[test]
 fn every_method_is_listed_and_json_usage_errors_are_envelopes() {
-    // Records, fields and clues are accessed through `ibis call`.
+    // Records, fields and clues are accessed through `ibis call`; the exports and online checks
+    // are `bib export` and `check --online`.
+    use ibis_engine::Method::*;
     for method in ibis_engine::Method::ALL.into_iter().filter(|method| {
         !matches!(
             method,
-            ibis_engine::Method::Records | ibis_engine::Method::Fields | ibis_engine::Method::Clues
+            Records
+                | Fields
+                | Clues
+                | ExportBib
+                | RetractionCheck
+                | DeadLinkCheck
+                | OpenAccess
+                | CheckIdentifiers
+                | SuggestNames
         )
     }) {
         let help = ibis(&[method.as_str(), "--help"]);

@@ -199,7 +199,7 @@ impl ActiveWriting {
         WritingView {
             id: self.id.clone(),
             name: self.name.clone(),
-            output: Some(self.output),
+            output: Some(self.output.clone()),
             bibliography: self.bibliography.as_deref().map(crate::project_name),
         }
     }
@@ -236,7 +236,7 @@ fn activate(
         Ok(Some(project)) => (
             project.context_key.clone(),
             project.bibliography.clone(),
-            Some(project.output),
+            Some(project.output.clone()),
         ),
         Ok(None) => {
             let choice = crate::format::choose_at(settings, capture.app.as_ref(), capture.site.as_ref());
@@ -289,7 +289,7 @@ fn edit(
         }
         WritingEdit::Output { id, output } => {
             let bibliography = definitions::find(settings, id)?.bibliography.clone();
-            definitions::update(settings, id, output.spec().clone(), bibliography)?;
+            definitions::update(settings, id, output.spec().clone(), bibliography, None)?;
         }
     }
     Ok(session)
@@ -574,7 +574,7 @@ impl Owner {
                 }
                 let id = owner.id.as_ref().ok_or(Error::Stale)?;
                 let output = definitions::find(settings, id)?.format.clone();
-                definitions::update(settings, id, output, path)?;
+                definitions::update(settings, id, output, path, None)?;
                 Ok::<_, Error>(())
             })
             .map(|(settings, ())| settings)
@@ -704,6 +704,7 @@ mod tests {
             &id,
             output().spec().clone(),
             Some(invented("private-folder/refs.bib")),
+            None,
         )
         .unwrap_or_else(|error| panic!("{error}"));
         let shown =
@@ -714,11 +715,11 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_output_is_visible_in_the_manager_and_refused_before_selecting() {
+    fn a_bundled_style_can_be_selected_for_a_project() {
         use ibis_core::contract::citation::OutputSpec;
         let mut settings = Settings::default();
         let target = known("example.editor", 1);
-        let existing = create(&mut settings, &target, "Thesis");
+        create(&mut settings, &target, "Thesis");
         let other = definitions::create(
             &mut settings,
             "Other workflow".into(),
@@ -728,26 +729,24 @@ mod tests {
             None,
         )
         .unwrap_or_else(|error| panic!("{error}"));
-        let before = settings.clone();
-        assert!(
-            edit(
-                &mut settings,
-                &target,
-                None,
-                &WritingEdit::Select {
-                    id: Some(other.name.clone())
-                }
-            )
-            .is_err()
-        );
-        assert_eq!(settings, before);
+        edit(
+            &mut settings,
+            &target,
+            None,
+            &WritingEdit::Select {
+                id: Some(other.name.clone()),
+            },
+        )
+        .unwrap();
         let shown = view_for(&settings, &target, None);
-        assert_eq!(shown.selected.as_deref(), Some(existing.as_str()));
-        assert!(
+        assert_eq!(shown.selected.as_deref(), Some(other.name.as_str()));
+        assert_eq!(
             shown
-                .writings
-                .iter()
-                .any(|project| project.name == other.name && project.output.is_none())
+                .active
+                .and_then(|project| project.output)
+                .as_ref()
+                .map(OutputRef::id),
+            Some("elsevier-harvard")
         );
     }
 

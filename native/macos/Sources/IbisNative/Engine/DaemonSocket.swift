@@ -44,8 +44,15 @@ struct DaemonEndpoint {
         } catch {
             throw DaemonError.noEngine
         }
+        // A wedged endpoint would hold every picker call: after 15 s, past its
+        // own start and hello waits, it is stopped and the picker falls back
+        // to its private engine.
+        let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 15, execute: deadline)
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
+        deadline.cancel()
+        guard process.terminationReason == .exit else { throw DaemonError.noEngine }
         if process.terminationStatus == 6 { throw DaemonError.newerEngine }
         if process.terminationStatus == 7 { throw DaemonError.wrongPeer }
         guard process.terminationStatus == 0 else { throw DaemonError.noEngine }

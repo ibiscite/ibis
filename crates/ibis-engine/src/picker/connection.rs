@@ -1,23 +1,25 @@
 //! One native shell's picker connection: the engine answers each turn of the
 //! shell method table. The transport frames requests and replies, holds the
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
-use super::{Drafts, PickerDraft, PickerPractice, PickerResume, PickerSession};
+use super::editors::{self, Attached, Editors};
+use super::{Drafts, PickerDraft, PickerPractice, PickerResume, PickerSession, assistant, delivery};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
-use crate::recents::{List, SessionReferences};
+use crate::recents::{List, RecentGroup, SessionReferences};
 use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload, PreparedZoteroReload};
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::*;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ItemRef, Language};
-use ibis_core::destination::AppId;
+use ibis_core::contract::system_actions::{SystemAction, SystemActionResult, SystemCitation};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language, LibraryObject};
+use ibis_core::destination::{AppId, CopyReason};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -96,7 +98,17 @@ pub enum Access<'a> {
         turn: &'a Mutex<()>,
         draining: &'a AtomicBool,
         unfenced: Option<&'a (dyn Fn() -> io::Result<bool> + Sync)>,
+        editors: &'a OnceLock<Arc<Editors>>,
     },
+}
+
+impl Access<'_> {
+    fn permits_paste(&self) -> bool {
+        match self {
+            Self::Private { paste } => *paste,
+            Self::Warm { unfenced, .. } => unfenced.is_some(),
+        }
+    }
 }
 
 /// How a turn ended.
@@ -123,24 +135,65 @@ impl Histories {
     }
 }
 
-/// The recent citations of one settings profile.
+/// Recent references, confirmed citations and formats for one settings profile.
 struct History {
     refs: SessionReferences,
-    enabled: Mutex<bool>,
+    citations: Mutex<CitationHistory>,
+    formats: Mutex<Vec<String>>,
+    app_runs: Arc<super::reference_list::AppRuns>,
+}
+
+struct CitationHistory {
+    enabled: bool,
+    recent: Vec<RecentCitation>,
+}
+
+struct RecentCitation {
+    draft: PickerDraft,
+    id: Fingerprint,
+    label: String,
+    citation: SystemCitation,
+    bibliography: Option<SystemCitation>,
 }
 
 impl History {
     fn open(path: &Path) -> Self {
-        let enabled = Self::wanted(path);
+        let loaded = settings::load(path);
+        let enabled = loaded.cites().is_ok_and(|saved| saved.portable.recent_citations());
         let refs = SessionReferences::default();
         *refs.lock() = List::open(path.with_file_name("recents.json"), enabled);
         if !enabled {
             let _ = crate::recents::clear_disabled(path);
         }
-        Self {
+        let history = Self {
             refs,
-            enabled: Mutex::new(enabled),
+            citations: Mutex::new(CitationHistory {
+                enabled,
+                recent: Vec::new(),
+            }),
+            formats: Mutex::default(),
+            app_runs: Arc::default(),
+        };
+        if let Ok(saved) = loaded.cites() {
+            for entry in &saved.device.app_outputs {
+                history.record_format(&entry.output);
+            }
         }
+        history
+    }
+
+    fn record_format(&self, id: &str) {
+        if !crate::outputs::find(id)
+            .as_deref()
+            .is_some_and(super::format_scope::can_remember)
+        {
+            return;
+        }
+        let mut recent = self.formats.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        recent.retain(|choice| choice != id);
+        recent.insert(0, id.to_owned());
+        // Keep one extra in case the suggested format is in the history.
+        recent.truncate(4);
     }
 
     fn wanted(path: &Path) -> bool {
@@ -149,21 +202,82 @@ impl History {
             .is_ok_and(|settings| settings.portable.recent_citations())
     }
 
-    fn enabled(&self, path: &Path) -> bool {
-        let Ok(mut previous) = self.enabled.lock() else {
-            return false;
-        };
+    fn citation_history(&self, path: &Path) -> std::sync::MutexGuard<'_, CitationHistory> {
+        let mut history = self.citations.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let enabled = Self::wanted(path);
-        if *previous != enabled {
+        if history.enabled != enabled {
             let _ = self.refs.set_enabled(enabled);
-            *previous = enabled;
+            history.enabled = enabled;
+            if !enabled {
+                history.recent.clear();
+                self.app_runs.forget();
+            }
         }
-        enabled
+        history
+    }
+
+    fn enabled(&self, path: &Path) -> bool {
+        self.citation_history(path).enabled
+    }
+
+    fn forget(&self) -> io::Result<()> {
+        let mut history = self.citations.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        history.recent.clear();
+        self.app_runs.forget();
+        self.refs.forget()
+    }
+
+    fn last(&self, path: &Path) -> Option<PickerDraft> {
+        self.citation_history(path)
+            .recent
+            .first()
+            .map(|recent| recent.draft.clone())
+    }
+
+    fn citations(&self, path: &Path) -> Vec<PickerRecentCitation> {
+        self.citation_history(path)
+            .recent
+            .iter()
+            .map(|recent| PickerRecentCitation {
+                id: recent.id.clone(),
+                label: recent.label.clone(),
+                text: recent.citation.text.clone(),
+                bibliography: recent.bibliography.as_ref().map(|entry| entry.text.clone()),
+            })
+            .collect()
+    }
+
+    fn opening_groups(&self, path: &Path) -> Vec<RecentGroup> {
+        if self.enabled(path) {
+            self.refs.lock().opening_groups()
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn copying(
+        &self,
+        path: &Path,
+        id: &Fingerprint,
+        bibliography: bool,
+    ) -> Option<(PickerDraft, Option<SystemCitation>)> {
+        self.citation_history(path)
+            .recent
+            .iter()
+            .find(|recent| &recent.id == id)
+            .map(|recent| {
+                let content = if bibliography {
+                    recent.bibliography.clone()
+                } else {
+                    Some(recent.citation.clone())
+                };
+                (recent.draft.clone(), content)
+            })
     }
 
     fn recent(&self, path: &Path, app: Option<&AppId>) -> Vec<ItemRef> {
         if self.enabled(path) {
-            self.refs.lock().ids(app.map(AppId::normalized).as_deref()).to_vec()
+            self.refs.lock().ids(app.map(AppId::normalized).as_deref())
         } else {
             Vec::new()
         }
@@ -171,12 +285,56 @@ impl History {
 
     /// Saved before the delivery turn ends, so an engine that exits next,
     /// drained or closed, keeps what was copied.
-    fn record(&self, path: &Path, app: Option<&AppId>, items: &[ItemRef]) {
-        if self.enabled(path) {
-            let epoch = self.refs.lock().epoch();
-            self.refs.record(&epoch, app.map(AppId::normalized).as_deref(), items);
-            let _ = self.refs.flush();
+    fn record(
+        &self,
+        path: &Path,
+        app: Option<&AppId>,
+        document: Option<&PickerHistoryDocument>,
+        items: &[ItemRef],
+        citation: Option<(PickerDraft, SystemCitation, Option<SystemCitation>)>,
+        reference_list: Option<(super::reference_list::AppReferenceList, Arc<()>)>,
+    ) -> bool {
+        let mut history = self.citation_history(path);
+        if !history.enabled {
+            return false;
         }
+        if let Some((list, epoch)) = reference_list {
+            list.record(&epoch, items);
+        }
+        let epoch = self.refs.lock().epoch();
+        self.refs
+            .record(&epoch, app.map(AppId::normalized).as_deref(), document, items);
+        let _ = self.refs.flush();
+        if let Some((draft, mut citation, mut bibliography)) = citation
+            && !draft.is_empty()
+            && !citation.text.is_empty()
+            && citation.text.len() <= 64 * 1024
+        {
+            let flat = citation.text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let mut label: String = flat.chars().take(72).collect();
+            if label.len() < flat.len() {
+                label.push('…');
+            }
+            for content in std::iter::once(&mut citation).chain(bibliography.iter_mut()) {
+                content.html = content.html.take().filter(|html| html.len() <= 256 * 1024);
+                content.rtf = content.rtf.take().filter(|rtf| rtf.len() <= 256 * 1024);
+            }
+            let id =
+                Fingerprint::of_bytes(&serde_json::to_vec(&(&draft, &citation, &bibliography)).unwrap_or_default());
+            history.recent.retain(|recent| recent.draft != draft);
+            history.recent.insert(
+                0,
+                RecentCitation {
+                    draft,
+                    id,
+                    label,
+                    citation,
+                    bibliography,
+                },
+            );
+            history.recent.truncate(5);
+        }
+        !history.recent.is_empty()
     }
 }
 
@@ -193,10 +351,12 @@ pub struct Connection<'a> {
     checked: Option<(settings::LibrarySetting, Result<usize, Option<ErrorReason>>)>,
     target: Option<AppId>,
     target_identity: Option<String>,
+    history_document: Option<PickerHistoryDocument>,
     site: Option<AppId>,
     session: PickerSession,
+    home: crate::home::Session,
+    spotlight: crate::system_actions::Spotlight,
     practice: Option<PickerPractice>,
-    paste_at_opening: bool,
     /// The language the shell last opened in, for the words of a refusal.
     language: Language,
     drafts: Drafts,
@@ -210,11 +370,15 @@ pub struct Connection<'a> {
     owed: bool,
     /// What the last check found, not yet taken up.
     found: Arc<Mutex<Option<Found>>>,
+    editor: Option<editors::Request>,
+    waiting_for_editors: Option<Attached>,
+    shown_output: Option<Fingerprint>,
 }
 
 impl Drop for Connection<'_> {
     fn drop(&mut self) {
         self.stop_check();
+        self.leave_editor();
     }
 }
 
@@ -232,15 +396,20 @@ impl<'a> Connection<'a> {
             checked: None,
             target: None,
             target_identity: None,
+            history_document: None,
             site: None,
             session: PickerSession::default(),
+            home: crate::home::Session::default(),
+            spotlight: crate::system_actions::Spotlight::default(),
             practice: None,
-            paste_at_opening: false,
             language: Language::default(),
             saved: None,
             check: None,
             owed: false,
             found: Arc::default(),
+            editor: None,
+            waiting_for_editors: None,
+            shown_output: None,
         })
     }
 
@@ -420,6 +589,48 @@ impl<'a> Connection<'a> {
         }
     }
 
+    fn copy_recent(
+        &self,
+        file: Option<String>,
+        id: &Fingerprint,
+        bibliography: bool,
+    ) -> Result<SystemActionResult, EngineError> {
+        let history = self.history();
+        let (draft, citation) = history
+            .copying(&self.settings, id, bibliography)
+            .ok_or(ErrorCode::NotFound)?;
+        let loaded = self.owner().read();
+        let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+        let engine = (self.services.engine)()?;
+        let cancel = Cancellation::default();
+        crate::system_actions::open(&engine, saved, file, &cancel)?;
+        let snapshot = engine.snapshot()?;
+        if draft.items.iter().any(|(item, _)| snapshot.get(item).is_none()) {
+            return Err(ErrorCode::NotFound.into());
+        }
+        let citation = match citation {
+            Some(citation) => citation,
+            None => {
+                // Key formats don't render reference entries during delivery.
+                let style = draft.held.as_deref().filter(|id| {
+                    crate::outputs::find(id)
+                        .is_some_and(|format| matches!(format.output, ibis_core::contract::OutputSpec::Csl { .. }))
+                });
+                let items: std::collections::BTreeSet<_> = draft.items.into_iter().map(|(item, _)| item).collect();
+                crate::system_actions::render(&engine, items.into_iter().collect(), style, true, saved, &cancel)?
+            }
+        };
+        if !history
+            .citation_history(&self.settings)
+            .recent
+            .iter()
+            .any(|recent| &recent.id == id)
+        {
+            return Err(ErrorCode::NotFound.into());
+        }
+        Ok(SystemActionResult::Citation { citation })
+    }
+
     /// Answer one turn. A held delivery calls `grant` with its grant, which
     /// sends it and returns the shell's word that its native write ended.
     pub fn answer(
@@ -449,7 +660,46 @@ impl<'a> Connection<'a> {
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
             }),
+            ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |request| {
+                Ok(delivery::receipt(crate::SYSTEM, request))
+            }),
+            ShellMethod::Bib => {
+                answer::<shell_methods::Bib>(params, |request| self.engine.bib(&request, &Cancellation::default()))
+            }
+            ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
+                let store = crate::write::Proposals::beside(&self.settings);
+                let result = crate::write::project::saved_target(&store, &request.project).and_then(|target| {
+                    crate::write::bib::undo(&store, &target.path, &request.token, &Cancellation::default())
+                });
+                let undone = result.is_ok();
+                let message = match result {
+                    Ok(()) => crate::catalogue::say(
+                        request.language,
+                        "picker-project-undone",
+                        &[("project", &request.project)],
+                    ),
+                    Err(error) => {
+                        let problem: ibis_core::contract::Problem = error.into();
+                        crate::catalogue::message_in(
+                            request.language,
+                            &problem.info.message,
+                            crate::catalogue::Audience::App,
+                        )
+                    }
+                };
+                Ok(ProjectUndoResult { undone, message })
+            }),
             ShellMethod::Open => answer::<shell_methods::Open>(params, |request| self.open(request)),
+            ShellMethod::EditorWait => answer::<shell_methods::EditorWait>(params, |request| {
+                let Access::Warm { draining, .. } = self.access else {
+                    return Err(ErrorCode::Usage.into());
+                };
+                let editors = self.editors().ok_or(ErrorCode::Usage)?;
+                if self.waiting_for_editors.is_none() {
+                    self.waiting_for_editors = Some(editors.attach());
+                }
+                Ok(editors.wait(request.after, draining))
+            }),
             ShellMethod::PracticeOpen => {
                 answer::<shell_methods::PracticeOpen>(params, |request| self.open_practice(request))
             }
@@ -458,8 +708,21 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| self.act(intent)),
             ShellMethod::Format => answer::<shell_methods::Format>(params, |_| self.read_format()),
+            ShellMethod::FormatMenu => answer::<shell_methods::FormatMenu>(params, |request| self.format_menu(request)),
             ShellMethod::FormatPreview => answer::<shell_methods::FormatPreview>(params, |request| {
                 self.session.format_preview(&self.engine, request)
+            }),
+            ShellMethod::WhyFormat => {
+                answer::<shell_methods::WhyFormat>(params, |request| self.session.why_format(&self.engine, request))
+            }
+            ShellMethod::Peek => answer::<shell_methods::Peek>(params, |request| {
+                let item = request.item.clone();
+                let include_history = request.include_pdf == Some(true);
+                let mut reply = self.session.peek(&self.engine, request)?;
+                if include_history && !reply.pending {
+                    reply.history = self.reference_history(&item);
+                }
+                Ok(reply)
             }),
             ShellMethod::ChangeFormat => {
                 answer::<shell_methods::ChangeFormat>(params, |request| self.change_format(request))
@@ -472,23 +735,80 @@ impl<'a> Connection<'a> {
                 })
             }),
             ShellMethod::SettingsRead => answer::<shell_methods::SettingsRead>(params, |request| {
-                settings::native::read_settings(request, &self.owner(), self.opened().as_ref())
+                let mut saved = settings::native::read_settings(request, &self.owner(), self.opened().as_ref())?;
+                saved.recent_picker_citations = self.history().citations(&self.settings);
+                if let Some(editors) = self.editors() {
+                    saved.editor_endpoint = editors.status();
+                }
+                Ok(saved)
             }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
+                let editors = self.editors();
+                use ibis_core::contract::settings::SettingsChangeRequest;
+                if editors.is_none() && matches!(request, SettingsChangeRequest::SetEditorEndpoint { on: true }) {
+                    return Err(ErrorCode::SourceUnavailable.into());
+                }
+                let clear_history = matches!(request, SettingsChangeRequest::ClearHistory {});
+                let endpoint_change = matches!(
+                    request,
+                    SettingsChangeRequest::SetEditorEndpoint { .. }
+                        | SettingsChangeRequest::ResetPage {
+                            page: ibis_core::contract::settings::SettingsPageId::Editors
+                        }
+                );
                 let engine = self.services.engine;
                 let mut checked = None;
-                let saved = {
-                    let opened = self.opened();
+                let opened = self.opened();
+                let edit = || {
                     settings::native::change_settings(request, &self.owner(), opened.as_ref(), |library| {
                         // Validate a replacement off to the side so the current picker ticket stays usable.
                         let engine = engine()?;
-                        super::open_library(&engine, library, false, &Cancellation::default())?;
+                        let saved = self.owner().read();
+                        let profile = saved.settings.device.zotero_profile.as_deref();
+                        let cancel = Cancellation::default();
+                        let mut folder_without_pdfs = false;
+                        if let settings::LibrarySetting::Bibtex(path) = library {
+                            let candidate = path.clone();
+                            let folder = ibis_sources::inspect_io(move || candidate.is_dir())
+                                .ok_or(ErrorCode::SourceUnavailable)?;
+                            if folder {
+                                let proposals = crate::write::Proposals::beside(&self.settings);
+                                let kept = crate::write::Kept::gather(|skip| {
+                                    engine.keep_folder(&proposals, path, skip, &cancel)
+                                })
+                                .map_err(|error| error.category())?;
+                                folder_without_pdfs = kept.kept == 0 && kept.retried.is_empty() && !kept.cut_short;
+                            }
+                        }
+                        if let Err(error) = super::open_library(&engine, library, false, profile, &cancel) {
+                            if folder_without_pdfs && error.reason == Some(ErrorReason::MissingFile) {
+                                return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat));
+                            }
+                            return Err(error);
+                        }
                         let (snapshot, _) = engine.health()?;
                         let references = crate::health::counts(&snapshot).values().sum();
                         checked = Some((library.clone(), Ok(references)));
                         Ok(references)
-                    })?
+                    })
                 };
+                let mut saved = match editors {
+                    Some(editors) if endpoint_change => {
+                        let (mut saved, endpoint) = editors.change(edit)?;
+                        saved.editor_endpoint = endpoint;
+                        saved
+                    }
+                    Some(editors) => {
+                        let mut saved = edit()?;
+                        saved.editor_endpoint = editors.status();
+                        saved
+                    }
+                    None => edit()?,
+                };
+                let history = self.history();
+                if clear_history {
+                    history.forget().map_err(|_| ErrorCode::SourceUnavailable)?;
+                }
                 if checked.is_some() {
                     self.checked = checked;
                 }
@@ -499,16 +819,104 @@ impl<'a> Connection<'a> {
                     self.session
                         .set_choices(&self.engine, settings.portable.picker_choices());
                 }
+                saved.recent_picker_citations = history.citations(&self.settings);
+                self.session.has_last_citation = !saved.recent_picker_citations.is_empty();
                 Ok(saved)
             }),
             ShellMethod::SettingsSearch => {
                 answer::<shell_methods::SettingsSearch>(params, |request| Ok(settings::declaration::search(&request)))
             }
+            ShellMethod::SettingsAi => answer::<shell_methods::SettingsAi>(params, |_| {
+                let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+                self.ai_settings(crate::agent_apps::settings(&home))
+            }),
+            ShellMethod::SettingsAiChange => answer::<shell_methods::SettingsAiChange>(params, |request| {
+                let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+                self.ai_settings(crate::agent_apps::change_settings(&home, &self.settings, request)?)
+            }),
+            ShellMethod::SystemAction => answer::<shell_methods::SystemAction>(params, |request| {
+                if let SystemAction::Recent { id, bibliography } = &request.action {
+                    self.copy_recent(request.file, id, *bibliography)
+                } else {
+                    crate::system_actions::perform(request, &self.settings, self.services.engine, &mut self.spotlight)
+                }
+            }),
+            ShellMethod::SystemReferenceChange => answer::<shell_methods::SystemReferenceChange>(params, |request| {
+                crate::system_actions::change_reference(request, &self.settings, self.services.engine)
+            }),
+            ShellMethod::SpotlightChange => answer::<shell_methods::SpotlightChange>(params, |request| {
+                crate::system_actions::change_spotlight(request, &self.owner(), self.services.engine)
+            }),
             ShellMethod::SettingsFile => {
                 answer::<shell_methods::SettingsFile>(params, |_request| settings::native::settings_file(&self.owner()))
             }
+            ShellMethod::SettingsDetail => answer::<shell_methods::SettingsDetail>(params, |request| {
+                let saved = settings::native::read_settings(
+                    ibis_core::contract::settings::SettingsReadRequest::Read {},
+                    &self.owner(),
+                    self.opened().as_ref(),
+                )?;
+                let recent = self
+                    .history()
+                    .formats
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                settings::detail::read(request, saved, &recent, &self.engine, || {
+                    let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+                    self.ai_settings(crate::agent_apps::settings(&home))
+                })
+            }),
+            ShellMethod::SettingsCatalogue => {
+                answer::<shell_methods::SettingsCatalogue>(params, settings::native::settings_catalogue)
+            }
+            ShellMethod::SettingsLicences => answer::<shell_methods::SettingsLicences>(params, crate::about::licences),
+            ShellMethod::SettingsImport => answer::<shell_methods::SettingsImport>(params, |request| {
+                settings::native::settings_backup(request, &self.owner(), true)
+            }),
+            ShellMethod::SettingsExport => answer::<shell_methods::SettingsExport>(params, |request| {
+                settings::native::settings_backup(request, &self.owner(), false)
+            }),
+            ShellMethod::WelcomeLookup => answer::<shell_methods::WelcomeLookup>(params, |request| {
+                if !self
+                    .owner()
+                    .read()
+                    .cites()
+                    .is_ok_and(|saved| saved.portable.online_actions())
+                {
+                    return Err(crate::online::off());
+                }
+                let identifier = ibis_core::identifier::public_doi(&request.doi).ok_or(ErrorCode::BadInput)?;
+                let answer = crate::online::lookup(
+                    &self.engine,
+                    crate::online::LookupRequest {
+                        identifier,
+                        pdf: None,
+                        style: None,
+                    },
+                    &Cancellation::default(),
+                )?;
+                Ok(ibis_core::contract::settings::WelcomeLookupResult {
+                    citation: answer.data.citation,
+                })
+            }),
             ShellMethod::Diagnostics => {
                 answer::<shell_methods::Diagnostics>(params, |request| self.diagnostics(request))
+            }
+            ShellMethod::HomeModel => {
+                answer::<shell_methods::HomeModel>(params, |request| Ok(crate::home::model(request)))
+            }
+            ShellMethod::HomeStart => answer::<shell_methods::HomeStart>(params, |request| {
+                let opening = matches!(request.work, ibis_core::contract::home::HomeWork::CitedSinceOpening {})
+                    .then(|| self.history().opening_groups(&self.settings));
+                self.home
+                    .start(request, self.services.engine, self.settings.clone(), opening)
+            }),
+            ShellMethod::HomePoll => {
+                answer::<shell_methods::HomePoll>(params, |request| self.home.job(request.id, false))
+            }
+            ShellMethod::HomeCancel => {
+                answer::<shell_methods::HomeCancel>(params, |request| self.home.job(request.id, true))
             }
             ShellMethod::Deliver => return self.deliver(params, grant),
         };
@@ -524,8 +932,64 @@ impl<'a> Connection<'a> {
         (self.services.settings)(self.settings.clone())
     }
 
+    fn editors(&self) -> Option<Arc<Editors>> {
+        match &self.access {
+            Access::Warm { editors, .. } => Some(editors.get_or_init(|| Editors::new(self.owner())).clone()),
+            Access::Private { .. } => None,
+        }
+    }
+
+    fn leave_editor(&mut self) {
+        if let Some(request) = self.editor.take()
+            && let Some(editors) = self.editors()
+        {
+            editors.cancel(request.id);
+        }
+    }
+
+    fn end_editor_delivery(&mut self) {
+        self.leave_editor();
+        let loaded = self.owner().view();
+        let defaults = settings::Settings::default();
+        let scope = super::format_scope::for_destination(loaded.cites().unwrap_or(&defaults), None, None);
+        self.engine.citations().invalidate(SessionId::PICKER);
+        self.session.end_editor(scope);
+    }
+
     fn history(&self) -> Arc<History> {
         self.services.histories.of(&self.settings)
+    }
+
+    fn reference_history(&self, item: &ItemRef) -> Option<Vec<String>> {
+        let history = self.history();
+        if !history.citation_history(&self.settings).enabled {
+            return None;
+        }
+        let groups = history.refs.lock();
+        let titles = groups
+            .groups()
+            .iter()
+            .filter(|group| group.items.contains(item))
+            .take(5)
+            .map(|group| {
+                let app = AppId {
+                    system: crate::SYSTEM,
+                    id: group.app.clone(),
+                };
+                let name = ibis_core::destination::lookup(&app).map_or(app.id.as_str(), |app| app.name);
+                group.document.as_ref().map_or_else(
+                    || name.to_owned(),
+                    |document| {
+                        crate::catalogue::say(
+                            self.language,
+                            "home-cited-group",
+                            &[("document", &document.name), ("app", name)],
+                        )
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        (!titles.is_empty()).then_some(titles)
     }
 
     /// What Settings may say about the library this connection read last.
@@ -555,17 +1019,48 @@ impl<'a> Connection<'a> {
     }
 
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
+        let source = super::open_library_setting(&request, &self.settings)?;
+        let continuing_editor = self
+            .editor
+            .as_ref()
+            .is_some_and(|editor| request.editor == Some(editor.id));
+        let editor = request
+            .editor
+            .map(|id| {
+                self.editors()
+                    .and_then(|editors| editors.claim(id, continuing_editor))
+                    .ok_or(ErrorCode::NotFound)
+            })
+            .transpose()?;
+        if !continuing_editor {
+            self.leave_editor();
+        }
+        self.editor = editor.clone();
         self.session.clear_zotero_highlight();
         self.language = request.language;
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
-        self.paste_at_opening = false;
-        self.site = super::open_site(&request);
-        self.target = super::open_destination(&request);
-        self.target_identity = request.identity.clone();
-        let source = super::open_library_setting(&request, &self.settings)?;
-        let fresh = request.summoned.unwrap_or(!request.resume);
-        let resume = if self.source.is_some() {
+        (self.site, self.target, self.target_identity) = if editor.is_some() {
+            (None, None, None)
+        } else {
+            (
+                super::open_site(&request),
+                super::open_destination(&request),
+                request.identity,
+            )
+        };
+        self.history_document = request.history_document;
+        let fresh = editor.is_none() && request.summoned.unwrap_or(!request.resume);
+        let saved = settings::load(&self.settings);
+        let profile = saved
+            .cites()
+            .ok()
+            .and_then(|saved| saved.device.zotero_profile.as_deref());
+        let mut resume = if editor.is_some() {
+            continuing_editor
+                .then(|| self.session.take_resume(request.resume))
+                .flatten()
+        } else if self.source.is_some() && self.session.keeps_draft() {
             self.session.take_resume(request.resume)
         } else if request.resume && self.history().enabled(&self.settings) {
             self.drafts.load().map(|(draft, age)| PickerResume {
@@ -576,7 +1071,18 @@ impl<'a> Connection<'a> {
         } else {
             None
         };
+        if fresh
+            && saved.cites().is_ok_and(|saved| saved.portable.remember_search())
+            && let Some(query) = self.session.last_search()
+        {
+            let resumed = resume.get_or_insert_with(PickerResume::default);
+            if resumed.query.is_empty() {
+                resumed.query = query.to_owned();
+            }
+        }
         let mut error = None;
+        // A reload that failed while the last read stays usable, and why it failed.
+        let mut degraded = None;
         if request.reload || source != self.source {
             self.stop_check();
             self.owed = false;
@@ -590,7 +1096,7 @@ impl<'a> Connection<'a> {
             let cancel = Cancellation::default();
             let open = |engine: &Engine| {
                 source.as_ref().map_or(Ok(()), |source| {
-                    super::open_library(engine, source, request.reload, &cancel)
+                    super::open_library(engine, source, request.reload, profile, &cancel)
                 })
             };
             // A cancelled check that published first retires this read once.
@@ -601,6 +1107,19 @@ impl<'a> Connection<'a> {
             self.checked = None;
             match opened {
                 Ok(()) => self.source = source.clone(),
+                Err(failure)
+                    if source == self.source
+                        && failure.reason != Some(ErrorReason::MissingFile)
+                        && self.engine.snapshot().is_ok_and(|snapshot| {
+                            snapshot
+                                .objects()
+                                .iter()
+                                .any(|object| matches!(object.object, LibraryObject::Record(_)))
+                        }) =>
+                {
+                    degraded = Some(failure.reason);
+                    self.checked = source.clone().map(|library| (library, Err(failure.reason)));
+                }
                 Err(failure) => {
                     // The next opening reads the library again.
                     self.source = None;
@@ -614,19 +1133,48 @@ impl<'a> Connection<'a> {
             self.take_found(resume.as_ref().is_none_or(|resume| resume.citation.is_empty()));
             self.start_check(source);
         }
-        let recent = self.history().recent(&self.settings, self.target.as_ref());
+        let history = self.history();
+        let recent = history.recent(&self.settings, self.target.as_ref());
+        self.session.has_last_citation = history.last(&self.settings).is_some();
+        let reference_list = request
+            .app_run
+            .as_deref()
+            .filter(|_| editor.is_none())
+            .and_then(|run| history.app_runs.open(run, self.target.as_ref()));
         // Each opening reads what settings choose for the picker.
-        let saved = settings::load(&self.settings);
-        if let Ok(saved) = saved.cites() {
-            self.session.set_choices(&self.engine, saved.portable.picker_choices());
-        }
-        if resume.is_none() {
+        let choices = saved
+            .cites()
+            .map(|saved| saved.portable.picker_choices())
+            .unwrap_or_default();
+        self.session.set_choices(&self.engine, choices);
+        let refusal = if editor.is_none() {
+            delivery::opening_refusal(
+                &self.settings,
+                crate::SYSTEM,
+                self.target.as_ref().map(|app| (app, self.target_identity.as_deref())),
+                saved.cites().is_ok_and(|saved| saved.portable.paste()),
+                self.access.permits_paste(),
+            )
+        } else {
+            None
+        };
+        if editor.is_none() && resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
         }
         if fresh {
             if let Ok((_, prior)) = self.owner().change(|saved| {
+                let show_tips = saved.portable.show_tips();
                 let memory = &mut saved.device.picker_notices;
                 memory.openings = memory.openings.saturating_add(1).min(4);
+                if show_tips {
+                    memory.choose_daily_tip(super::session::today(std::time::SystemTime::now()), |tip| {
+                        cfg!(target_os = "macos")
+                            || !matches!(
+                                tip,
+                                NoticePrompt::DragTip | NoticePrompt::VerifyTip | NoticePrompt::DetailsTip
+                            )
+                    });
+                }
                 let prior = memory.clone();
                 memory.previous_opening_offered = false;
                 Ok::<_, settings::SettingsError>(prior)
@@ -639,13 +1187,25 @@ impl<'a> Connection<'a> {
         let (session, engine) = (&mut self.session, &self.engine);
         let mut result = super::open_result(
             &self.settings,
-            self.target.as_ref(),
-            self.site.as_ref(),
+            editor.as_ref().map_or(
+                super::Destination::App {
+                    app: self.target.as_ref(),
+                    site: self.site.as_ref(),
+                },
+                super::Destination::Editor,
+            ),
             source.as_ref(),
             error,
             request.language,
-            |scope, opening| {
+            |scope, mut opening| {
+                opening.paste_refusal = refusal;
+                opening.history_document.clone_from(&self.history_document);
+                opening.presentation = request.presentation.unwrap_or_default();
+                if let Some(reason) = degraded {
+                    opening.problem = Some(super::refresh_failed(request.language, reason));
+                }
                 let ready = opening.ready();
+                opening.reference_list = reference_list;
                 session.open(
                     engine,
                     opening,
@@ -664,13 +1224,16 @@ impl<'a> Connection<'a> {
         // fresh as its opening; one still loading leaves the file alone.
         self.saved = (!ready).then(|| (PickerDraft::default(), Instant::now()));
         if ready {
-            if request.reload {
-                self.session.set_remark(super::word(
+            if request.reload && degraded.is_none() {
+                self.session.set_remark(crate::catalogue::say(
                     self.language,
                     "library-reloaded",
-                    &[("name", &result.libraries[0].name)],
+                    &[(
+                        "name",
+                        &super::actions::library_display_name(result.libraries[0].kind, &result.libraries[0].name),
+                    )],
                 ));
-            } else if fresh {
+            } else if fresh && degraded.is_none() {
                 self.milestone();
             }
             self.keep();
@@ -699,7 +1262,8 @@ impl<'a> Connection<'a> {
             let format = crate::format::choose(saved, last.as_ref()).id;
             result.state.zotero_highlight_pending = self.session.read_zotero_highlight(&self.engine, format);
         }
-        self.paste_at_opening = result.paste_enabled && ready;
+        self.show_format_choices(&mut result.state);
+        self.show_assistant_output(&mut result.state);
         Ok(result)
     }
 
@@ -738,7 +1302,7 @@ impl<'a> Connection<'a> {
                 return Ok(None);
             }
             delights.library_milestone = threshold;
-            Ok(Some(super::word(self.language, id, &[])))
+            Ok(Some(crate::catalogue::say(self.language, id, &[])))
         }) else {
             return;
         };
@@ -748,6 +1312,7 @@ impl<'a> Connection<'a> {
     }
 
     fn open_practice(&mut self, request: PickerPracticeOpenRequest) -> Result<PickerPracticeResult, EngineError> {
+        self.leave_editor();
         self.session.clear_zotero_highlight();
         self.language = request.language;
         let choices = settings::load(&self.settings)
@@ -761,9 +1326,44 @@ impl<'a> Connection<'a> {
     }
 
     fn act(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        if self.session.app_reference_list().is_some() {
+            self.history().enabled(&self.settings);
+        }
+        if matches!(
+            intent,
+            PickerIntent::Online {
+                command: PickerActionId::EnableOnlineLookup
+            }
+        ) {
+            if !self.session.awaiting_lookup_consent() {
+                return Err(ErrorCode::BadInput.into());
+            }
+            self.owner()
+                .change(|saved| {
+                    saved.portable.online_actions = Some(true);
+                    // The person agreed to lookups, so the lookup services go on too.
+                    saved
+                        .portable
+                        .online_services
+                        .extend(ibis_core::contract::settings::OnlineService::LOOKUP);
+                    Ok::<_, settings::SettingsError>(())
+                })
+                .map_err(|error| error.code())?;
+        }
+        let intent = match intent {
+            PickerIntent::AssistantOutput { id, decision, file } => {
+                return self.decide_assistant_output(id, decision, file);
+            }
+            intent => intent,
+        };
+        let dismissing = matches!(intent, PickerIntent::Dismiss);
+        if dismissing {
+            self.shown_output = None;
+            self.leave_editor();
+        }
         let before = matches!(
             intent,
-            PickerIntent::Type { .. } | PickerIntent::InputUsed { mouse: false, .. }
+            PickerIntent::Type { .. } | PickerIntent::OpenPalette | PickerIntent::InputUsed { mouse: false, .. }
         )
         .then(|| self.session.notice_memory().retired.clone());
         if let PickerIntent::NoticeFeedback {
@@ -795,50 +1395,381 @@ impl<'a> Connection<'a> {
         {
             self.session.refresh(&self.engine);
         }
-        let state = match intent {
+        let format_choice = match &intent {
+            Some(PickerIntent::UseFormat { id }) => id.clone(),
+            _ => None,
+        };
+        let mut state = match intent {
+            Some(PickerIntent::ReopenLast) => {
+                let last = self.history().last(&self.settings).ok_or(ErrorCode::NotFound)?;
+                self.session.reopen_last(&self.engine, last)?
+            }
             Some(intent) => self.session.act(&self.engine, intent)?,
             None => self.session.state(&self.engine),
         };
+        if let Some(id) = format_choice {
+            self.history().record_format(&id);
+        }
+        self.show_format_choices(&mut state);
         if let Some(before) = before {
             let mut learned = self
                 .session
                 .notice_memory()
                 .retired
                 .difference(&before)
-                .copied()
+                .cloned()
                 .peekable();
             if learned.peek().is_some() {
                 let _ = self.owner().change(|saved| {
                     for prompt in learned {
-                        saved.device.picker_notices.retire(prompt);
+                        saved.device.picker_notices.retire_id(prompt);
                     }
                     Ok::<_, settings::SettingsError>(())
                 });
             }
         }
         self.keep();
+        if !dismissing
+            && !matches!(
+                state.screen.notice.as_ref().map(|notice| notice.kind),
+                Some(PickerNoticeKind::Remark)
+            )
+        {
+            self.show_assistant_output(&mut state);
+        }
+        Ok(state)
+    }
+
+    fn show_assistant_output(&mut self, state: &mut PickerState) {
+        self.shown_output = None;
+        if state.screen.notice.as_ref().is_some_and(|notice| {
+            matches!(
+                notice.kind,
+                PickerNoticeKind::Problem | PickerNoticeKind::Removal | PickerNoticeKind::OnlineResult
+            )
+        }) {
+            return;
+        }
+        let Some(proposal) = assistant::next(&self.engine, &self.settings)
+            .filter(|proposal| self.session.can_review_output(proposal.kind))
+        else {
+            return;
+        };
+        let Ok(rows) = self.session.prepare_output_insert(&self.engine, &proposal.items) else {
+            return;
+        };
+        let Some(title) = rows.first().map(|row| row.title.as_str()) else {
+            return;
+        };
+        let Some(app) = crate::agent_apps::label(&proposal.app) else {
+            return;
+        };
+        let text = crate::catalogue::say(
+            self.language,
+            if rows.len() == 1 {
+                "picker-assistant-output"
+            } else {
+                "picker-assistant-output-more"
+            },
+            &[("app", app), ("title", title), ("count", &(rows.len() - 1).to_string())],
+        );
+        let action_label = crate::catalogue::say(
+            self.language,
+            match proposal.kind {
+                PickerOutputKind::Insert => "picker-assistant-insert",
+                PickerOutputKind::Export => "picker-assistant-export",
+            },
+            &[],
+        );
+        for action in &mut state.screen.actions {
+            if matches!(
+                action.id,
+                PickerActionId::RespondToNotice | PickerActionId::DismissNotice
+            ) {
+                action.enabled = true;
+                action.refusal = None;
+                if action.id == PickerActionId::RespondToNotice {
+                    action.label.clone_from(&action_label);
+                }
+            }
+        }
+        self.shown_output = Some(proposal.id.clone());
+        state.screen.notice = Some(PickerNotice {
+            text,
+            kind: PickerNoticeKind::Offer,
+            placement: PickerNoticePlacement::Banner,
+            action: Some(PickerNoticeAction::Respond),
+            action_label: Some(action_label),
+            command: Some(PickerActionId::RespondToNotice),
+            status: None,
+            dismissible: true,
+            prompt: None,
+            opening: 0,
+            assistant_output: Some(PickerAssistantOutput {
+                id: proposal.id,
+                kind: proposal.kind,
+            }),
+        });
+    }
+
+    fn decide_assistant_output(
+        &mut self,
+        id: Fingerprint,
+        decision: PickerOutputDecision,
+        file: Option<String>,
+    ) -> Result<PickerState, EngineError> {
+        if self.shown_output.as_ref() != Some(&id) || decision == PickerOutputDecision::Reject && file.is_some() {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let approved = assistant::decide(&self.settings, &id, decision, |proposal| {
+            if !self.session.can_review_output(proposal.kind) {
+                return Err(ErrorCode::BadInput.into());
+            }
+            match (proposal.kind, file) {
+                (PickerOutputKind::Insert, None) => self
+                    .session
+                    .prepare_output_insert(&self.engine, &proposal.items)
+                    .map(Some),
+                (PickerOutputKind::Export, Some(file)) => {
+                    self.engine.share(
+                        &crate::request::ShareRequest {
+                            items: proposal
+                                .items
+                                .iter()
+                                .cloned()
+                                .map(crate::request::ItemSelector::Id)
+                                .collect(),
+                            document: None,
+                            style: None,
+                            output_locale: None,
+                            pdfs: false,
+                            folder: false,
+                            sources: false,
+                            destination: Some(PathBuf::from(file)),
+                            dialect: None,
+                        },
+                        &Cancellation::default(),
+                    )?;
+                    Ok(None)
+                }
+                _ => Err(ErrorCode::BadInput.into()),
+            }
+        })?;
+        let exported = matches!(approved, Some(None));
+        match approved {
+            Some(Some(rows)) => self.session.stage_output_insert(rows),
+            Some(None) => self.session.set_remark(crate::catalogue::say(
+                self.language,
+                "picker-assistant-export-done",
+                &[],
+            )),
+            None => {}
+        }
+        let mut state = self.session.state(&self.engine);
+        self.show_format_choices(&mut state);
+        self.shown_output = None;
+        if !exported {
+            self.show_assistant_output(&mut state);
+        }
+        self.keep();
         Ok(state)
     }
 
     fn read_format(&mut self) -> Result<PickerState, EngineError> {
+        if self.session.is_editor() {
+            return Ok(self.session.refresh(&self.engine));
+        }
         let owner = self.owner();
         let scope = super::read_format(&owner, self.target.as_ref(), self.site.as_ref())?;
         Ok(self.set_scope(scope))
     }
 
     fn change_format(&mut self, request: PickerChangeFormatRequest) -> Result<PickerState, EngineError> {
+        if self.session.is_editor() {
+            return Err(ErrorCode::Usage.into());
+        }
+        if let PickerChangeFormatRequest::CitationLocale { locale } = request {
+            let owner = self.owner();
+            settings::native::change_settings(
+                ibis_core::contract::settings::SettingsChangeRequest::SetCitationLocale { locale },
+                &owner,
+                self.opened().as_ref(),
+                |_| Err(ErrorCode::BadInput.into()),
+            )?;
+            let loaded = owner.read();
+            let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+            self.session.set_choices(&self.engine, saved.portable.picker_choices());
+            let mut state = self.session.refresh(&self.engine);
+            self.show_format_choices(&mut state);
+            return Ok(state);
+        }
+        let pin = matches!(request, PickerChangeFormatRequest::Pin { .. });
+        let chosen = match &request {
+            PickerChangeFormatRequest::Remember { format, .. }
+            | PickerChangeFormatRequest::MakeUsual { format, .. } => Some(format.clone()),
+            _ => None,
+        };
         let owner = self.owner();
         let scope = super::change_format(request, &owner, self.target.as_ref(), self.site.as_ref())?;
+        if pin {
+            let mut state = self.session.state(&self.engine);
+            self.show_format_choices(&mut state);
+            return Ok(state);
+        }
+        if let Some(chosen) = chosen {
+            self.history().record_format(&chosen);
+        }
         Ok(self.set_scope(scope))
     }
 
+    fn format_menu(&self, request: PickerFormatMenuRequest) -> Result<PickerFormatMenu, EngineError> {
+        let scope = self
+            .session
+            .format_menu_scope(request.revision)
+            .ok_or(ErrorCode::BadInput)?;
+        if request.query.len() > 4096 {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let owner = self.owner();
+        let loaded = owner.read();
+        let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+        Ok(super::format_scope::menu(
+            self.language,
+            &request.query,
+            self.format_choices(&saved.portable.pinned_styles),
+            scope,
+            saved,
+            self.target
+                .as_ref()
+                .is_some_and(|app| app.system != ibis_core::destination::System::Web),
+        ))
+    }
+
     fn set_scope(&mut self, scope: PickerFormatScope) -> PickerState {
+        if self.session.app_reference_list().is_some() {
+            self.history().enabled(&self.settings);
+        }
         if self.session.scope() != Some(&scope) {
             self.engine.citations().invalidate(SessionId::PICKER);
         }
-        let state = self.session.set_scope(&self.engine, scope);
+        let mut state = self.session.set_scope(&self.engine, scope);
+        self.show_format_choices(&mut state);
         self.keep();
         state
+    }
+
+    fn show_format_choices(&self, state: &mut PickerState) {
+        if let Some(scope) = &state.format_scope
+            && scope.from != ibis_core::destination::FormatFrom::Editor
+        {
+            let loaded = self.owner().read();
+            let pinned = loaded
+                .cites()
+                .map_or(&[][..], |saved| saved.portable.pinned_styles.as_slice());
+            state.format_choices = Some(self.format_choices(pinned));
+        }
+    }
+
+    fn format_choices(&self, pinned: &[String]) -> PickerFormatChoices {
+        let history = self.history();
+        let formats = history
+            .formats
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        super::format_scope::menu_choices(
+            self.language,
+            self.target.as_ref(),
+            self.site.as_ref(),
+            &formats,
+            pinned,
+        )
+    }
+
+    fn ai_settings(
+        &self,
+        mut result: ibis_core::contract::settings::SettingsAiResult,
+    ) -> Result<ibis_core::contract::settings::SettingsAiResult, EngineError> {
+        use ibis_core::contract::settings::SettingsAiLibrary;
+        use settings::agent_access::{activity, attachment, attachment_override};
+        let loaded = self.owner().read();
+        let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+        result.log_queries = saved.device.ai_log_queries;
+        result.paused = saved.device.pause_ai;
+        let names = |library: &crate::LibraryInfo| {
+            self.engine
+                .picker_library_name(&library.id)
+                .unwrap_or_else(|| library.id.as_str().to_owned())
+        };
+        let library_grant = |id, name, app: Option<&str>| {
+            let current = attachment(saved, app, &id);
+            SettingsAiLibrary {
+                override_grant: app
+                    .and_then(|app| attachment_override(saved, app, &id))
+                    .map(|rule| rule.grant),
+                id,
+                name,
+                grant: current.grant,
+                granted: current.granted,
+            }
+        };
+        result.libraries = self
+            .engine
+            .libraries()?
+            .libraries
+            .into_iter()
+            .filter(|library| {
+                library
+                    .capabilities
+                    .contains(&ibis_sources::SourceCapability::AttachmentText)
+            })
+            .map(|library| {
+                let name = names(&library);
+                library_grant(library.id, name, None)
+            })
+            .collect();
+        if let Some(settings::LibrarySetting::Bibtex(path)) = &saved.portable.library
+            && let Ok(absolute) = std::path::absolute(path)
+            && let Some(library_file) = ibis_sources::inspect_io(move || ibis_sources::folder::library_file(&absolute))
+        {
+            let id = ibis_sources::library_id(&library_file);
+            if !result.libraries.iter().any(|library| library.id == id) {
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                result.libraries.push(library_grant(id, name, None));
+            }
+        }
+        result.manual_adding = settings::agent_access::adding_enabled(saved, settings::agent_access::MANUAL);
+        for app in &mut result.apps {
+            app.adding_enabled = settings::agent_access::adding_enabled(saved, &app.id);
+            app.activity = activity(&self.settings, &app.id);
+            app.search_enabled = app.connected && (!app.managed || !saved.device.ai_search_denied.contains(&app.id));
+            app.outputs_enabled = app.connected
+                && app.managed
+                && !saved
+                    .device
+                    .ai_grants
+                    .get(&app.id)
+                    .is_some_and(|grants| grants.outputs_denied);
+            if let Some(grants) = saved.device.ai_grants.get(&app.id) {
+                app.search_grant = grants.search.filter(|_| app.search_enabled);
+                app.outputs_grant = grants.outputs.filter(|_| app.outputs_enabled);
+            }
+            app.libraries = result
+                .libraries
+                .iter()
+                .map(|library| {
+                    library_grant(
+                        library.id.clone(),
+                        library.name.clone(),
+                        app.managed.then_some(app.id.as_str()),
+                    )
+                })
+                .collect();
+        }
+        Ok(result)
     }
 
     fn diagnostics(
@@ -873,11 +1804,12 @@ impl<'a> Connection<'a> {
             connection.services.problems.note(method, error);
             Ok(Turned::Reply(Err(connection.refusal(error))))
         };
-        let (_turn, may_paste) = match &self.access {
+        let _turn = match &self.access {
             Access::Warm {
                 turn,
                 draining,
                 unfenced,
+                ..
             } => {
                 let held = turn.lock().map_err(|_| io::Error::other("delivery unavailable"))?;
                 if draining.load(Ordering::Acquire) {
@@ -889,34 +1821,113 @@ impl<'a> Connection<'a> {
                 {
                     return refuse(self, ErrorCode::BadInput.into());
                 }
-                (Some(held), unfenced.is_some())
+                Some(held)
             }
-            Access::Private { paste } => (None, *paste),
+            Access::Private { .. } => None,
         };
+        if self.session.palette_input().is_some() {
+            return refuse(self, ErrorCode::BadInput.into());
+        }
         let Ok(request) = decode::<shell_methods::Deliver>(params) else {
             return refuse(self, ErrorCode::BadInput.into());
         };
+        let editor = self
+            .editor
+            .clone()
+            .and_then(|request| self.editors().map(|editors| (request, editors)));
+        if editor
+            .as_ref()
+            .is_some_and(|(request, editors)| !editors.waiting(request.id))
+        {
+            self.end_editor_delivery();
+            return refuse(self, ErrorCode::Cancelled.into());
+        }
+        let copy_to_clipboard = matches!(request.intent, DeliveryIntent::Copy {});
+        let remember_citation = !request.intent.bibliography()
+            && !self.session.shares_references()
+            && !self.session.has_prepared_reference_list();
+        let mut citation_text = None;
+        let mut editor_finished = false;
         let mut pasting = false;
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
-        let delivered = super::deliver(
+        let reference_list = session
+            .app_reference_list()
+            .filter(|_| remember_citation)
+            .cloned()
+            .and_then(|list| list.epoch().map(|epoch| (list, epoch)));
+        let target_label = session.delivery_target();
+        let delivered = delivery::deliver(
             &self.engine,
             &self.settings,
             request,
-            // A copy-only connection is never granted a paste, whatever it asks.
-            self.paste_at_opening && may_paste && !session.shares_references(),
-            target.map(|app| (app, self.target_identity.as_deref())),
-            |saved| {
-                session
-                    .scope()
-                    .is_some_and(|scope| super::scope_is_current(scope, saved, target, site))
+            delivery::Context {
+                system: crate::SYSTEM,
+                destination: target.map(|app| (app, self.target_identity.as_deref())),
+                target_label: target_label.as_deref(),
+                refusal: session.delivery_refusal().or_else(|| {
+                    if !self.access.permits_paste() {
+                        Some(CopyReason::UnsupportedSystem)
+                    } else {
+                        (!session.paste_ready()).then_some(CopyReason::PasteUnavailable)
+                    }
+                }),
+                shares_references: session.shares_references(),
+                language: self.language,
+                editor: editor.as_ref().map(|(request, _)| PickerEditorDelivery {
+                    copy: copy_to_clipboard || request.copy,
+                }),
+                bibliography: session.bibliography(),
+                project: session.scope().and_then(|scope| scope.project.as_deref()),
+                bound_word_document: session.bound_word_document(),
             },
-            |result: PickerDeliverResult| {
-                pasting = result.paste;
+            |saved| match &editor {
+                Some((request, _)) => session.answers_editor(request),
+                None => {
+                    session.reference_list_is_current(saved)
+                        && session
+                            .scope()
+                            .is_some_and(|scope| super::scope_is_current(scope, saved, target, site))
+                }
+            },
+            |result: PickerDeliverResult| -> io::Result<bool> {
+                if let Some((request, editors)) = &editor {
+                    // The request may have ended between checking the ticket and the grant.
+                    if !editors.waiting(request.id) {
+                        editor_finished = true;
+                        return Ok(false);
+                    }
+                    let accepted = grant(&result)?;
+                    editor_finished = true;
+                    if copy_to_clipboard {
+                        return Ok(accepted);
+                    }
+                    // The optional clipboard effect ends before the editor receives its citation.
+                    return Ok(accepted && editors.answer(request.id, result.text));
+                }
+                pasting = result.plan.action == DeliveryAction::Paste;
                 // The shell keeps the restart fence until its last native effect.
-                grant(&result)
+                let accepted = grant(&result)?;
+                if accepted && remember_citation {
+                    citation_text = Some(SystemCitation {
+                        text: result.text,
+                        html: result.html,
+                        rtf: result.rtf,
+                    });
+                }
+                Ok(accepted)
             },
         );
+        if editor_finished {
+            self.end_editor_delivery();
+        }
         match delivered {
+            Ok((completed, _)) if editor.is_some() => {
+                if completed? {
+                    Ok(Turned::Reply(Ok(Value::Bool(true))))
+                } else {
+                    refuse(self, ErrorCode::Cancelled.into())
+                }
+            }
             Ok((copied, items)) => {
                 // A paste granted but never acknowledged may have happened:
                 // it is not offered again after a restart.
@@ -926,7 +1937,44 @@ impl<'a> Connection<'a> {
                 }
                 if copied? {
                     let (settings, target) = (self.settings.clone(), self.target.clone());
-                    self.history().record(&settings, target.as_ref(), &items);
+                    let citation = citation_text.map(|citation| {
+                        let bibliography = self
+                            .session
+                            .bibliography()
+                            .filter(|entry| {
+                                let text = &entry.content.text;
+                                !text.is_empty() && text.len() <= 64 * 1024 && text != &citation.text
+                            })
+                            .map(|entry| SystemCitation {
+                                text: entry.content.text.clone(),
+                                html: entry.html.clone(),
+                                rtf: entry.rtf.clone(),
+                            });
+                        (self.session.delivery_draft(), citation, bibliography)
+                    });
+                    if remember_citation && !items.iter().any(|item| item.library == crate::online::lookup_library()) {
+                        let context = crate::recents::learning::Context {
+                            app: target.as_ref(),
+                            document: self.history_document.as_ref().map(|doc| doc.identity.as_str()),
+                            shelf: &[],
+                        };
+                        let _ = crate::recents::learning::record(&settings, context, &items);
+                        self.session.has_last_citation = self.history().record(
+                            &settings,
+                            target.as_ref(),
+                            self.history_document.as_ref(),
+                            &items,
+                            citation,
+                            reference_list,
+                        );
+                    }
+                    if let Some(app) = &target {
+                        crate::grants::Grants::beside(&settings).remember(
+                            app,
+                            self.target_identity.as_deref(),
+                            self.session.captured_name(),
+                        );
+                    }
                     let _ = self.owner().change(|saved| {
                         let surprises = saved.portable.small_surprises();
                         let delights = saved.device.delights.get_or_insert_default();
@@ -946,7 +1994,11 @@ impl<'a> Connection<'a> {
             }
             Err(error) => {
                 self.services.problems.note(method, error.problem());
-                Ok(Turned::Reply(Err(self.refusal(ErrorCode::Cancelled.into()))))
+                let error = match error {
+                    crate::citations::SessionError::Engine(error) => error,
+                    _ => ErrorCode::Cancelled.into(),
+                };
+                Ok(Turned::Reply(Err(self.refusal(error))))
             }
         }
     }
@@ -955,6 +2007,9 @@ impl<'a> Connection<'a> {
     /// (decision 0065). Nothing is kept while recent citations are off, and a
     /// file that cannot be written costs only that.
     fn keep(&mut self) {
+        if !self.session.keeps_draft() || self.session.has_prepared_reference_list() {
+            return;
+        }
         let draft = if self.history().enabled(&self.settings) {
             self.session.draft()
         } else {

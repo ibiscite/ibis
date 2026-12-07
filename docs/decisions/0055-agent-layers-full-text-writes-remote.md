@@ -102,8 +102,13 @@ untrusted parsing stays away from library, clipboard and paste permissions.
 `%PDF-` near the start, no placeholder or network files, at most 10,000 pages,
 10 s and 2 GiB of memory per extraction. The parent enforces the memory bound:
 a Job Object on Windows, and on macOS and Linux a check of the child's
-footprint every few milliseconds, since macOS enforces no memory rlimit. Text stays in memory for the call; Ibis keeps no document
-text on disk.
+footprint every few milliseconds, since macOS enforces no memory rlimit.
+Ordinary reads keep text in memory. The local PDF index stores its queue,
+PDF revisions and extracted text in Ibis's private configuration directory.
+It keeps up to 64 revisions and evicts older completed jobs when it needs
+room. On Mac, Vision can recognize a scan through a short-lived helper.
+The index checkpoints recognized pages so the next process can resume.
+Access to cached text follows the same library and attachment grants.
 
 **Privacy and network.** The MCP tools promise today never to expose notes or
 attachments, and [docs/agents.md](../agents.md) says so. Full text therefore
@@ -124,15 +129,13 @@ Zotero’s storage folder, including links inside that point outside, unless
 `attachment_text_outside_library` is enabled on this computer; it is off by
 default, excluded from backups, and shown in Settings › AI Apps › Attachment text.
 
-**Later.** Searching inside every document of a library is a separate decision.
+The index prepares the PDFs for the reference a person or permitted agent
+names. Searching across a whole library's text is a separate decision.
 
 ## 2. Writing to libraries
 
-**What.** Small changes at an agent's request: adding an item, later a note,
-a citation, organising items and collections. Zotero comes first; every library
-kind with a safe way to write follows through the same proposal flow (for a
-`.bib` file, Ibis's own preview, backup and Undo), never a separate path per
-agent.
+**What.** Add new references to Zotero or append them to a BibTeX file through
+one engine policy. Ibis records each addition for review and Undo.
 
 **Why.** An agent that finds a missing reference can only tell the person to add
 it by hand.
@@ -141,23 +144,24 @@ it by hand.
 
 | Route | Status |
 | --- | --- |
-| Zotero's local API on `127.0.0.1:23119` | Read-only in Zotero 7; 0051 waits for Zotero's official local write API. |
+| Zotero's local API on `127.0.0.1:23119` | Zotero 10 authorizes local writes. Ibis uses them for additions and user-initiated Undo. |
 | The Connector endpoints | Built for the browser connector, not a stable contract; 0051 rules them out. |
 | The Web API with an API key | Works today, but is network use under 0008 and reaches the local library only after a sync. |
 | `zotero.sqlite` directly | Never: it can corrupt the library and bypasses Zotero. |
 
-Recommendation: follow 0051. Writes go only through Zotero's official local write
-API once it is stable, to the library the person chose, with a preview, a
-refusal if the target changed, a backup and Undo.
+**Maintainer decision, 2026-12-06.** AI apps may add references and append to
+authorized project bibliographies. The engine rejects duplicate additions and
+uses an authoritative DOI, arXiv, ISBN or PubMed record when it can verify the
+reference. Verified additions go straight in. Unverified metadata requires
+an Ibis confirmation naming the app, reference, reason and destination.
 
-**Agents.** 0051 keeps lookup and write tools out of MCP. This proposal keeps
-that rule for the default server and adds one possible change for the
-maintainer: a separate mode, `ibis mcp --allow-writes`, with separate tools
-annotated as not read-only. Such a tool only proposes: the draft opens in Ibis,
-and the person confirms it there with the same preview as any other write. A
-client's own confirmation is not enough, because many clients let a person
-approve a tool once for all later calls. Without the running app nothing is
-written. CLI writes follow the same rule when 0051 decides them.
+Each app has one Add references switch, on by default. Zotero 10 uses its
+[official local write API](https://www.zotero.org/support/dev/web_api/v3/local_api)
+after a separate, user-initiated authorization. Its items get an Added by AI
+tag and collection. BibTeX entries carry the marker in `keywords`. A private
+journal gives the named receipt and Undo, and Settings and the menu bar count
+additions awaiting Keep or Remove. Review does not gate citation. Spotlight
+remains opt-in per library.
 
 ## 3. Several computers and remote libraries
 
@@ -206,21 +210,9 @@ online wherever it appears, and its MCP results say so in `source_health`, so th
    root once, after cached mount classification; open every component below it
    without following links. A `.bib` library's folder is already canonical.
    Test temp roots use the same policy, including macOS's `/var` system link.
-5. Built for `.bib` files: agent proposals for writes. The engine's `write`
-   module keeps each proposal (add a reference from CSL-JSON, set fields, add or
-   remove tags) as a private file beside the app's settings, at most 100 waiting
-   and 64 KiB each, with its source, target library and a fingerprint of the
-   entry. `ibis mcp --allow-writes` adds `propose_add`, `propose_change`,
-   `propose_tags` and `proposals`; `ibis proposals list|show|reject` reads and
-   rejects them. Apply is an engine method for the app's confirmation screen only,
-   never an MCP tool or a command: it refuses a changed entry, edits only that
-   entry or appends the new one with a generated key, writes atomically and keeps
-   a numbered backup. Zotero libraries take no proposals until Zotero's official
-   local write API exists. Applies hold one lock across Ibis processes and refuse
-   a library path that no longer resolves to itself.
-   The confirmation screen in the app is next. Proposals came before 0051's
-   add-by-identifier slice, at the maintainer's request, because `.bib` files
-   have a safe write path today.
+5. The add-only journal and native confirmation implement the December 6
+   decision. BibTeX updates append atomically and retain numbered backups.
+   Zotero writes use the authorized local API and its version preconditions.
 6. The Web API source, only after the maintainer's yes.
 
 ## Questions for the maintainer
@@ -238,17 +230,11 @@ Web API, item 6 of the order) stay deferred.
    MuPDF? Recommended: yes.
 5. Let `ibis read` work without the opt-in, as other CLI reads do, with
    PRIVACY.md saying so? Recommended: yes.
-6. Amend 0051 so a separate MCP mode may propose writes that the person confirms
-   in Ibis? Recommended: yes, after 0051's add slice ships.
+6. Require a person’s Ibis confirmation for MCP writes? The December 6 decision keeps that confirmation for unverified additions.
 7. Keep writes to Zotero's official local write API only? Recommended: yes.
 8. Defer a Zotero Web API library source until after 0.5? Recommended: yes.
 
-Maintainer safety batch, 2026-11-16: `.bib` applies retain the newest five
-backups per resolved library in Ibis’s data folder, never beside the library.
-The proposals page reads each library once through the library reader’s bounded
-I/O pool and deadline. A shared recovering mutex lock keeps engine owners usable
-after contained panics; caught panic messages are logged. A proposing app’s
-pending changes can be rejected together across libraries from Settings. MCP
-instructions say “Read-only” only with writes disabled. The attachment-text
-switch explicitly covers connected AI apps; a terminal running `ibis` does not
-need it.
+Maintainer safety batch, 2026-11-16: BibTeX writes retain the newest five
+backups per resolved library in Ibis’s data folder. The attachment-text
+switch explicitly covers connected AI apps. A terminal running `ibis` does
+not need it.

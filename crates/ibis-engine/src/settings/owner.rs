@@ -145,7 +145,31 @@ pub(super) const RESET_UNDO_SECONDS: u32 = 8;
 struct Reset {
     token: u64,
     until: std::time::Instant,
-    prior: Resettable,
+    change: UndoableSettings,
+}
+
+enum UndoableSettings {
+    Reset(Box<Resettable>),
+    Import {
+        before: Box<settings::Portable>,
+        after: Box<settings::Portable>,
+    },
+    Edit {
+        before: Box<Settings>,
+        after: Box<Settings>,
+        message: &'static str,
+    },
+}
+
+impl Reset {
+    fn new(change: UndoableSettings) -> Self {
+        static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
+        Self {
+            token: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
+            until: std::time::Instant::now() + Duration::from_secs(u64::from(RESET_UNDO_SECONDS)),
+            change,
+        }
+    }
 }
 
 /// The choices reset in Settings. Library selection and device capabilities
@@ -556,19 +580,39 @@ impl Owner {
     }
 
     pub(super) fn reset_all(&self) -> Result<(Settings, Option<u64>), SettingsError> {
-        static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
         self.in_turn(|path| {
             let (saved, prior) = settings::transaction(path?, |saved| {
                 Ok::<_, SettingsError>(Resettable::default().replace(saved))
             })?;
-            let reset = (prior != Resettable::default()).then(|| Reset {
-                token: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
-                until: std::time::Instant::now() + Duration::from_secs(u64::from(RESET_UNDO_SECONDS)),
-                prior,
-            });
+            let reset = (prior != Resettable::default()).then(|| Reset::new(UndoableSettings::Reset(Box::new(prior))));
             let token = reset.as_ref().map(|reset| reset.token);
             *self.reset.recover_lock() = reset;
             Ok((saved, token))
+        })
+    }
+
+    pub(super) fn change_with_undo(
+        &self,
+        message: &'static str,
+        edit: impl FnOnce(&mut Settings) -> Result<(), SettingsError>,
+    ) -> Result<(Settings, Option<u64>), SettingsError> {
+        self.in_turn(|path| {
+            let (after, before) = settings::transaction(path?, |settings| {
+                let before = settings.clone();
+                edit(settings)?;
+                Ok::<_, SettingsError>(before)
+            })?;
+            if before == after {
+                return Ok((after, None));
+            }
+            let reset = Reset::new(UndoableSettings::Edit {
+                before: Box::new(before),
+                after: Box::new(after.clone()),
+                message,
+            });
+            let token = reset.token;
+            *self.reset.recover_lock() = Some(reset);
+            Ok((after, Some(token)))
         })
     }
 
@@ -580,11 +624,27 @@ impl Owner {
                 .filter(|reset| reset.token == token && std::time::Instant::now() < reset.until)
                 .ok_or(SettingsError::Changed)?;
             let (saved, ()) = settings::transaction_with_backup(path?, true, |saved| {
-                let current = Resettable::default().replace(saved);
-                if current != Resettable::default() {
-                    return Err(SettingsError::Changed);
+                match &reset.change {
+                    UndoableSettings::Reset(prior) => {
+                        let current = Resettable::default().replace(saved);
+                        if current != Resettable::default() {
+                            return Err(SettingsError::Changed);
+                        }
+                        prior.as_ref().clone().replace(saved);
+                    }
+                    UndoableSettings::Import { before, after } => {
+                        if &saved.portable != after.as_ref() {
+                            return Err(SettingsError::Changed);
+                        }
+                        saved.portable = before.as_ref().clone();
+                    }
+                    UndoableSettings::Edit { before, after, .. } => {
+                        if saved != after.as_ref() {
+                            return Err(SettingsError::Changed);
+                        }
+                        *saved = before.as_ref().clone();
+                    }
                 }
-                reset.prior.clone().replace(saved);
                 Ok(())
             })?;
             *pending = None;
@@ -596,13 +656,35 @@ impl Owner {
     /// Returns whether this restore wrote `settings.json.bak`.
     pub fn restore(&self, plan: &super::backup::Plan) -> Result<bool, super::backup::BackupError> {
         self.in_turn(|path| {
-            path.map_err(super::backup::BackupError::from)
-                .and_then(|path| super::backup::restore(path, plan))
+            let backed_up = super::backup::restore(path.map_err(super::backup::BackupError::from)?, plan)?;
+            let before = &plan.current.portable;
+            let after = &plan.restored.portable;
+            if before != after {
+                *self.reset.recover_lock() = Some(Reset::new(UndoableSettings::Import {
+                    before: Box::new(before.clone()),
+                    after: Box::new(after.clone()),
+                }));
+            }
+            Ok(backed_up)
         })
         .map_err(|error| match error {
             super::backup::BackupError::Settings(problem) => super::backup::BackupError::Current(problem),
             other => other,
         })
+    }
+
+    /// A read returns the live receipt for the exact settings a reversible edit wrote.
+    pub(super) fn pending_edit_undo(&self, settings: &Settings) -> Option<(u64, u32, &'static str)> {
+        let pending = self.reset.recover_lock();
+        let pending = pending.as_ref()?;
+        let message = match &pending.change {
+            UndoableSettings::Import { after, .. } if &settings.portable == after.as_ref() => "settings-import-done",
+            UndoableSettings::Edit { after, message, .. } if settings == after.as_ref() => message,
+            _ => return None,
+        };
+        let left = pending.until.checked_duration_since(std::time::Instant::now())?;
+        let seconds = u32::try_from(left.as_secs()).ok()? + u32::from(left.subsec_nanos() > 0);
+        (seconds > 0).then_some((pending.token, seconds, message))
     }
 
     /// Run `work` in its own turn. One that does not start within the limits
@@ -758,6 +840,28 @@ mod tests {
             s.portable.density = Some(density);
             Ok(())
         })
+    }
+
+    #[test]
+    fn an_import_reports_its_backup_and_can_be_undone() {
+        use crate::settings_backup as backup;
+
+        let (directory, owner) = owner();
+        let source = directory.path().join("import.json");
+        let (after, ()) = density(&owner, Density::Compact).unwrap();
+        let exported = backup::export_file(owner.path().to_owned(), ibis_core::VERSION).unwrap();
+        backup::save(&source, &exported, false).unwrap();
+        let (before, ()) = density(&owner, Density::Comfortable).unwrap();
+        let (_, plan) = backup::prepare(owner.path().to_owned(), source).unwrap();
+
+        assert!(owner.restore(&plan).unwrap());
+        let saved = settings::load(owner.path()).settings;
+        assert_eq!(saved, after);
+        let (token, _, message) = owner.pending_edit_undo(&saved).unwrap();
+        assert_eq!(message, "settings-import-done");
+
+        assert_eq!(owner.undo_reset(token).unwrap(), before);
+        assert_eq!(settings::load(owner.path()).settings, before);
     }
 
     /// A change's outcome, or `None` when nothing came of it within the limit.

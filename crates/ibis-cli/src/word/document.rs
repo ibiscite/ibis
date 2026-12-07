@@ -1,0 +1,394 @@
+//! What every desktop Word client does, as `plugins/word/client.mjs` does it
+//! for the pane: read the document's Zotero fields, ask the engine's `fields`
+//! method what to write, and write it into the same document only if nothing
+//! changed meanwhile. The document side is a [`Document`]: Apple Events on the
+//! Mac, COM on Windows, and a stand-in in tests.
+use ibis_core::contract::{DisplayRun, Script};
+use ibis_engine::{Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult};
+use serde::Serialize;
+
+/// The code of a citation field before the engine fills it in.
+pub(super) const PLACEHOLDER: &str = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
+pub(super) const BIBLIOGRAPHY: &str =
+    " ADDIN ZOTERO_BIBL {\"uncited\":[],\"omitted\":[],\"custom\":[]} CSL_BIBLIOGRAPHY ";
+pub(super) const PREF: &str = "ZOTERO_PREF_";
+const PREF_PIECE: usize = 255;
+
+/// One Zotero field as the document holds it. `id` is `b<n>` in the text,
+/// `n<note>.<n>` in a footnote and `e<note>.<n>` in an endnote; `at` orders a
+/// note's fields at its reference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct DocField {
+    pub id: String,
+    #[serde(skip)]
+    pub at: i64,
+    pub note: u32,
+    pub code: String,
+    pub text: String,
+}
+
+/// The front document's name, its preferences as `(name, value)` pieces, and its fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Snapshot {
+    pub name: String,
+    pub prefs: Option<String>,
+    pub fields: Vec<DocField>,
+}
+
+impl Snapshot {
+    /// Orders fields as the document does and joins the preference pieces.
+    pub(crate) fn new(name: String, mut pieces: Vec<(String, String)>, mut fields: Vec<DocField>) -> Self {
+        // Fields in one note share its position and arrive in Word's order.
+        fields.sort_by_key(|field| field.at);
+        pieces.retain(|(name, _)| name.starts_with(PREF));
+        pieces.sort_by_key(|(name, _)| name[PREF.len()..].parse::<u32>().unwrap_or(u32::MAX));
+        let prefs: String = pieces.into_iter().map(|(_, value)| value).collect();
+        Self {
+            name,
+            prefs: (!prefs.is_empty()).then_some(prefs),
+            fields,
+        }
+    }
+
+    /// What a write must find unchanged: the preferences, and each field's
+    /// id, code, text and note, but not where it sits.
+    fn shape(&self) -> Shape<'_> {
+        (
+            &self.prefs,
+            self.fields
+                .iter()
+                .map(|field| (field.id.as_str(), field.code.as_str(), field.text.as_str(), field.note))
+                .collect(),
+        )
+    }
+}
+
+type Shape<'a> = (&'a Option<String>, Vec<(&'a str, &'a str, &'a str, u32)>);
+
+/// One write, as the desktop scripts take it: the text with `\r` between
+/// paragraphs and its formatting as `(start, end, flags)` spans counted in
+/// UTF-16 units, as Word counts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Edit {
+    pub id: String,
+    pub expect: String,
+    pub old_text: String,
+    pub code: String,
+    pub text: String,
+    pub spans: Vec<(usize, usize, String)>,
+    pub hanging: bool,
+    pub code_only: bool,
+}
+
+impl Edit {
+    fn new(edit: &FieldEdit, old_text: &str) -> Self {
+        let mut spans = Vec::new();
+        let mut offset = 0;
+        for (index, runs) in edit.paragraphs.iter().enumerate() {
+            if index > 0 {
+                offset += 1;
+            }
+            for run in runs {
+                let end = offset + run.text.encode_utf16().count();
+                let flags = flags(run);
+                if !flags.is_empty() && end > offset {
+                    spans.push((offset, end, flags));
+                }
+                offset = end;
+            }
+        }
+        Self {
+            id: edit.id.clone(),
+            expect: edit.expect.clone(),
+            old_text: old_text.to_owned(),
+            code: edit.code.clone(),
+            text: if edit.code_only {
+                String::new()
+            } else {
+                edit.paragraphs
+                    .iter()
+                    .map(|runs| runs.iter().map(|run| run.text.as_str()).collect::<String>())
+                    .collect::<Vec<_>>()
+                    .join("\r")
+            },
+            spans,
+            hanging: edit.hanging_indent,
+            code_only: edit.code_only,
+        }
+    }
+}
+
+fn flags(run: &DisplayRun) -> String {
+    [
+        (run.italic, 'i'),
+        (run.bold, 'b'),
+        (run.small_caps, 'c'),
+        (run.underline, 'u'),
+        (run.script == Script::Superscript, 'p'),
+        (run.script == Script::Subscript, 's'),
+    ]
+    .into_iter()
+    .filter_map(|(on, flag)| on.then_some(flag))
+    .collect()
+}
+
+/// Preferences stored in 255-character pieces, as Zotero stores them.
+pub(crate) fn pref_pieces(prefs: &str) -> Vec<(String, String)> {
+    let characters: Vec<char> = prefs.chars().collect();
+    characters
+        .chunks(PREF_PIECE)
+        .enumerate()
+        .map(|(index, piece)| (format!("{PREF}{}", index + 1), piece.iter().collect()))
+        .collect()
+}
+
+/// Why a Word command stopped. The words never quote the document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Problem {
+    /// Word did not do what it was asked, with its error number when it gave one.
+    Word(Option<i64>),
+    /// Word failed to return a read-only response before the deadline.
+    #[cfg(target_os = "macos")]
+    ReadTimedOut,
+    /// No document is open in Word, or Word is not running.
+    NoDocument,
+    /// Another document came to the front while Ibis worked.
+    Switched,
+    /// The document changed between reading and writing.
+    Changed,
+    /// An interrupted mutation may still have reached Word.
+    ChangeUnconfirmed,
+    /// The engine refused, with its reason.
+    Refused(String),
+    /// The engine could not be asked.
+    Engine,
+    /// The selection is not in the main text.
+    #[cfg(windows)]
+    Selection,
+    /// macOS has not let Ibis control Word (Apple Events error -1743).
+    #[cfg(target_os = "macos")]
+    Automation,
+}
+
+impl Problem {
+    pub(crate) fn sentence(&self) -> String {
+        match self {
+            Self::Word(Some(code)) => format!("Word did not do it (error {code})."),
+            Self::Word(None) => "Word did not do it.".to_owned(),
+            #[cfg(target_os = "macos")]
+            Self::ReadTimedOut => "Word did not finish reading the document in time.".to_owned(),
+            Self::NoDocument => "Open a document in Word first.".to_owned(),
+            Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
+            Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
+            Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
+            Self::Refused(reason) if reason == "no-style" => {
+                "This document has no Ibis citations yet, so there is nothing to update.".to_owned()
+            }
+            Self::Refused(reason) if reason == "notes-change" => {
+                "This style would move existing citations between the main text and footnotes. Choose a style with the same citation placement.".to_owned()
+            }
+            Self::Refused(reason) => format!("Ibis could not write this citation: {reason}."),
+            Self::Engine => "Ibis could not be asked.".to_owned(),
+            #[cfg(windows)]
+            Self::Selection => "Put the cursor in the main text, then try again.".to_owned(),
+            #[cfg(target_os = "macos")]
+            Self::Automation => "macOS hasn’t let Ibis control Word. In System Settings → Privacy & Security → \
+                                 Automation, turn on Microsoft Word under Ibis."
+                .to_owned(),
+        }
+    }
+}
+
+/// The front document in Word.
+pub(crate) trait Document {
+    fn read(&mut self) -> Result<Snapshot, Problem>;
+    /// Adds an empty field with `code` at the end of the selection, in a new
+    /// footnote when `footnote`, and returns its id.
+    fn placeholder(&mut self, code: &str, footnote: bool) -> Result<String, Problem>;
+    /// Removes the placeholder `id`, only while it is still empty.
+    fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
+    /// Writes the preference pieces, when given, then each edit into a field
+    /// that still has the code and text it was read with. Returns the ids it
+    /// skipped because they changed.
+    fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem>;
+    /// Moves every citation into a footnote at its place when `notes`, or out
+    /// of its note to the note's reference otherwise, as Zotero does when a
+    /// document changes between note and in-text styles. A note left empty goes.
+    fn convert(&mut self, notes: bool) -> Result<(), Problem>;
+}
+
+/// Whether a citation sits on the other side of the text/notes line from where
+/// the style puts it.
+fn misplaced(snapshot: &Snapshot, notes: bool) -> bool {
+    snapshot
+        .fields
+        .iter()
+        .any(|field| field.code.contains("ZOTERO_ITEM") && (field.note != 0) != notes)
+}
+
+/// What a command asks of the document.
+pub(crate) enum Command {
+    /// A citation at the selection.
+    Insert(Vec<FieldCite>),
+    Bibliography,
+    Refresh,
+}
+
+/// What happened to the document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+pub(crate) enum Outcome {
+    /// Every write landed, apart from fields kept as edited or skipped as changed.
+    Written {
+        written: usize,
+        kept: usize,
+        changed: usize,
+    },
+}
+
+/// Runs `command` on `document`, asking `fields` what to write. `style` is
+/// used only for a document that has no style yet, unless `restyle`.
+pub(crate) fn run(
+    document: &mut dyn Document,
+    command: Command,
+    style: Option<&str>,
+    restyle: bool,
+    fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
+) -> Result<Outcome, Problem> {
+    let snapshot = document.read()?;
+    let style = style.filter(|_| restyle || snapshot.prefs.is_none());
+    let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>| -> Result<FieldsAnswer, Problem> {
+        let request = FieldsRequest {
+            app: FieldsApp::Word,
+            prefs: snapshot.prefs.clone(),
+            style: style.map(str::to_owned),
+            fields: snapshot
+                .fields
+                .iter()
+                .map(|field| Field {
+                    id: field.id.clone(),
+                    code: field.code.clone(),
+                    text: field.text.clone(),
+                    note: field.note,
+                    set: set
+                        .as_ref()
+                        .filter(|(id, _)| *id == field.id)
+                        .map(|(_, set)| set.clone()),
+                })
+                .collect(),
+        };
+        match fields(&request)? {
+            FieldsResult::Refreshed(answer) => Ok(answer),
+            FieldsResult::Refused(refusal) => Err(Problem::Refused(
+                serde_json::to_value(&refusal)
+                    .ok()
+                    .and_then(|value| value["reason"].as_str().map(str::to_owned))
+                    .unwrap_or_else(|| "unknown".to_owned()),
+            )),
+        }
+    };
+    let (code, set) = match command {
+        Command::Refresh => {
+            let answer = ask(&snapshot, None)?;
+            if !misplaced(&snapshot, answer.notes) {
+                return store(document, &snapshot, &answer, None);
+            }
+            document.convert(answer.notes)?;
+            let moved = document.read()?;
+            if moved.name != snapshot.name {
+                return Err(Problem::Switched);
+            }
+            // Note numbers and positions changed, so ask again.
+            let answer = ask(&moved, None)?;
+            return store(document, &moved, &answer, None);
+        }
+        Command::Insert(references) => (PLACEHOLDER, FieldSet::Citation(references)),
+        Command::Bibliography => (BIBLIOGRAPHY, FieldSet::Bibliography),
+    };
+    // Ask for nothing the engine would refuse before touching the document.
+    let notes = matches!(set, FieldSet::Citation(_)) && ask(&snapshot, None)?.notes;
+    let id = document.placeholder(code, notes)?;
+    let written = (|| {
+        let next = document.read()?;
+        let existing: Vec<_> = next.fields.iter().filter(|field| field.id != id).collect();
+        // Inserting a field can renumber fields and notes; the rest must be as they were.
+        if next.name != snapshot.name
+            || next.prefs != snapshot.prefs
+            || existing.len() != snapshot.fields.len()
+            || next.fields.len() != existing.len() + 1
+            || existing
+                .iter()
+                .zip(&snapshot.fields)
+                .any(|(now, before)| now.code != before.code || now.text != before.text)
+        {
+            return Err(Problem::Changed);
+        }
+        let answer = ask(&next, Some((&id, set)))?;
+        store(document, &next, &answer, Some(&id))
+    })();
+    // A timed-out Apple Event may still write the field. Leave it for review.
+    if written
+        .as_ref()
+        .is_err_and(|error| *error != Problem::ChangeUnconfirmed)
+        && document.remove(&id, code).is_err()
+    {
+        return Err(Problem::ChangeUnconfirmed);
+    }
+    written
+}
+
+/// Writes the answer into the document read as `snapshot`, and only if it
+/// still holds exactly that.
+fn store(
+    document: &mut dyn Document,
+    snapshot: &Snapshot,
+    answer: &FieldsAnswer,
+    inserted: Option<&str>,
+) -> Result<Outcome, Problem> {
+    let now = document.read()?;
+    if now.name != snapshot.name {
+        return Err(Problem::Switched);
+    }
+    if now.shape() != snapshot.shape() {
+        return Err(Problem::Changed);
+    }
+    let prefs = (Some(&answer.prefs) != snapshot.prefs.as_ref()).then(|| pref_pieces(&answer.prefs));
+    let edits: Vec<Edit> = answer
+        .edits
+        .iter()
+        .map(|edit| {
+            let old = snapshot
+                .fields
+                .iter()
+                .find(|field| field.id == edit.id)
+                .map_or("", |field| field.text.as_str());
+            Edit::new(edit, old)
+        })
+        .collect();
+    if inserted.is_some_and(|id| !edits.iter().any(|edit| edit.id == id)) {
+        return Err(Problem::Refused("citation-unavailable".into()));
+    }
+    let changed = if prefs.is_some() || !edits.is_empty() {
+        document.write(prefs.as_deref(), &edits).map_err(|error| {
+            if inserted.is_some() {
+                Problem::ChangeUnconfirmed
+            } else {
+                error
+            }
+        })?
+    } else {
+        Vec::new()
+    };
+    if inserted.is_some_and(|id| changed.iter().any(|changed| changed == id)) {
+        return Err(Problem::Changed);
+    }
+    Ok(Outcome::Written {
+        written: edits.len() - changed.len(),
+        kept: answer.kept.len(),
+        changed: changed.len(),
+    })
+}
+
+#[cfg(test)]
+#[path = "document_tests.rs"]
+mod tests;

@@ -7,15 +7,16 @@ use ibis_core::syntax::CAPABILITIES;
 use ibis_core::template::{MAX_TEMPLATE_BYTES, Template};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::sync::LazyLock;
 
-/// What a citation is written in when nothing names an output.
-pub const DEFAULT: &str = "pandoc";
-/// The style for finished text when nothing names one: what an app that wants
-/// formatted citations gets, and what an agent's citation is written in.
-pub const DEFAULT_STYLE: &str = "apa";
+/// What a citation is written in when nothing names an output: one style
+/// for the command line, MCP and the picker, defined in the contract.
+pub use ibis_core::contract::DEFAULT_STYLE;
+/// The key syntax an app Ibis does not list takes.
+pub const UNLISTED_APP_KEYS: &str = "pandoc";
 pub(crate) const READING_LIST: &str = "reading-list";
 
 /// One output, as the `outputs` method lists it.
@@ -58,8 +59,6 @@ pub struct OutputsResult {
     pub outputs: Vec<OutputInfo>,
     /// The id used when nothing names an output.
     pub default: String,
-    /// The id of the style used when finished text is wanted and nothing names a style.
-    pub default_style: String,
 }
 
 /// What each common style writes for the invented article in
@@ -230,38 +229,77 @@ pub fn outputs() -> &'static [OutputInfo] {
     &OUTPUTS
 }
 
+/// Bundled entries and the person's installed CSL styles.
+pub fn offered() -> impl Iterator<Item = Cow<'static, OutputInfo>> {
+    outputs()
+        .iter()
+        .map(Cow::Borrowed)
+        .chain(crate::settings::custom_styles::list().into_iter().map(Cow::Owned))
+}
+
 /// The list as the `outputs` method returns it.
 pub fn list() -> OutputsResult {
     OutputsResult {
-        outputs: outputs().to_vec(),
-        default: DEFAULT.to_owned(),
-        default_style: DEFAULT_STYLE.to_owned(),
+        outputs: offered().map(Cow::into_owned).collect(),
+        default: DEFAULT_STYLE.to_owned(),
     }
 }
 
 /// The output with this id.
-pub fn find(id: &str) -> Option<&'static OutputInfo> {
-    outputs().iter().find(|output| output.id == id)
+pub fn find(id: &str) -> Option<Cow<'static, OutputInfo>> {
+    outputs()
+        .iter()
+        .find(|output| output.id == id)
+        .map(Cow::Borrowed)
+        .or_else(|| crate::settings::custom_styles::info(id).map(Cow::Owned))
+        .or_else(|| {
+            let title = ibis_csl::style_title(id).ok()?;
+            Some(Cow::Owned(OutputInfo {
+                id: id.into(),
+                name: title.into(),
+                description: None,
+                example: None,
+                output: OutputSpec::Csl { style: id.into() },
+                forms: ibis_csl::style_forms(id).ok()?,
+                exports_records: false,
+                entries: ibis_csl::style_writes_entries(id).ok()?,
+                zotero_items: false,
+            }))
+        })
+}
+
+/// Search results are metadata only. Load a style's rules when it is chosen.
+pub(crate) fn search_styles(query: &str) -> impl Iterator<Item = ibis_csl::StyleEntry> {
+    (!query.trim().is_empty())
+        .then(|| ibis_csl::styles(query, 60, 0).ok())
+        .flatten()
+        .into_iter()
+        .flat_map(|page| page.styles)
 }
 
 /// The output a stored id names, or the default when it names none: an id
 /// from another version of Ibis, or typed by hand, fails closed.
-pub fn or_default(id: Option<&str>) -> &'static OutputInfo {
+pub fn or_default(id: Option<&str>) -> Cow<'static, OutputInfo> {
     id.and_then(find)
-        .or_else(|| find(DEFAULT))
-        // The key outputs come first and always hold the default.
-        .unwrap_or(&outputs()[0])
+        .or_else(|| find(DEFAULT_STYLE))
+        // The key outputs come first, so the first is the fallback if the style were ever missing.
+        .unwrap_or_else(|| Cow::Borrowed(&outputs()[0]))
 }
 
-/// The entry that writes `output`, so a front end can say its name. A style
-/// outside the common ones has none; its id is its name.
-pub fn named(output: &OutputSpec) -> Option<&'static OutputInfo> {
+/// The entry that writes `output`, so a front end can say its name.
+pub fn named(output: &OutputSpec) -> Option<Cow<'static, OutputInfo>> {
     let output = resolve(output).ok()?;
+    if let OutputSpec::Csl { style } = &output {
+        return find(style);
+    }
     let caps = ibis_core::syntax::capabilities(&output).ok();
-    outputs().iter().find(|entry| match caps {
-        Some(caps) => entry.id == caps.id,
-        None => entry.output == output,
-    })
+    outputs()
+        .iter()
+        .find(|entry| match caps {
+            Some(caps) => entry.id == caps.id,
+            None => entry.output == output,
+        })
+        .map(Cow::Borrowed)
 }
 
 /// The output a request means: a preset becomes its entry's own output, and
@@ -317,7 +355,7 @@ pub(crate) fn resolve_request(request: &ibis_core::contract::CitationRequest) ->
     };
     let formatted = formatted_style
         .map(|style| {
-            ibis_csl::ResolvedOutput::new(style, request.output_locale.as_deref())
+            crate::settings::custom_styles::resolve(style, request.output_locale.as_deref())
                 .map_err(crate::service::formatting::formatter_error)
         })
         .transpose()?;

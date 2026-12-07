@@ -1,25 +1,62 @@
+import AppKit
+import CIbisNative
 import SwiftUI
+import UniformTypeIdentifiers
+
+// Keep the hierarchy of the system secondary color on pale grouped forms.
+let settingsSupportingInk = Color.secondary.mix(with: .primary, by: 0.26)
 
 /// The sidebar of panes with search, and the chosen pane beside it.
 struct SettingsRoot: View {
+    private enum SidebarRow: Hashable {
+        case pane(SettingsPane)
+        case match(SettingsRowId)
+    }
+
     @ObservedObject var model: SettingsModel
     let shortcuts: OpeningShortcuts
     let loginItem: LoginItem
     let libraries: LibrarySources
+    let aiAdditions: AiAdditions?
     let fixLibrary: (PickerFix) -> Void
     @FocusState private var searchFocus: Bool
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var detailTitle: String?
 
     var body: some View {
-        NavigationSplitView {
+        let sidebarWidth = CGFloat(LayoutTokens.settingsMacSidebar)
+        NavigationSplitView(columnVisibility: $columns) {
             sidebar
-                .modifier(SettingsScale(larger: model.saved?.preferences.textSize == .larger))
-                .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+                .listStyle(.sidebar)
+                .navigationSplitViewColumnWidth(min: sidebarWidth, ideal: sidebarWidth, max: MacLayout.settingsSidebarMax)
         } detail: {
             VStack(spacing: 0) {
-                SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                                 libraries: libraries, fixLibrary: fixLibrary)
+                if let target = model.details.last {
+                    Form {
+                        if let notice = model.notice { Text(notice) }
+                        if let problem = model.problem { Text(problem) }
+                        if target == .projects {
+                            SettingsProjects(model: model)
+                                .disabled(model.busy)
+                        } else {
+                            SettingsDetailContents(
+                            target: target, model: model, fixLibrary: fixLibrary,
+                            copyDiagnostics: {
+                                model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
+                            },
+                            title: { if model.details.last == target { detailTitle = $0 } }
+                        )
+                        .disabled(model.busy || libraries.isReplacing)
+                            .id(target)
+                        }
+                    }
+                    .formStyle(.grouped)
+                    .environment(\.backgroundMaterial, nil)
+                } else {
+                    SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
+                                 libraries: libraries, aiAdditions: aiAdditions, fixLibrary: fixLibrary)
                     .id(model.pane)
-                    .modifier(SettingsScale(larger: model.saved?.preferences.textSize == .larger))
+                }
                 if let undo = model.resetUndo {
                     Divider()
                     HStack {
@@ -28,80 +65,122 @@ struct SettingsRoot: View {
                             .keyboardShortcut("z", modifiers: .command)
                         Spacer()
                     }
-                    .padding(12)
+                    .padding(MacLayout.columnGap)
                     .accessibilityElement(children: .contain)
+                }
+            }
+            .navigationTitle(model.details.last == .projects ? SettingsDeclaration.text("settings-projects")
+                             : detailTitle ?? model.pane.title)
+            .onChange(of: model.details.last) { _, _ in detailTitle = nil }
+            .toolbar {
+                if !model.details.isEmpty || model.pane.parent != nil {
+                    ToolbarItem(placement: .navigation) {
+                        Button {
+                            if !model.details.isEmpty {
+                                model.details.removeLast()
+                            } else if let parent = model.pane.parent {
+                                model.choose(parent)
+                            }
+                        } label: {
+                            let back = model.details.isEmpty ? model.pane.parent?.title : model.pane.title
+                            Label(back ?? model.pane.title, systemImage: "chevron.backward")
+                        }
+                        .keyboardShortcut("[", modifiers: .command)
+                    }
+                }
+            }
+        }
+        .dynamicTypeSize((model.saved?.preferences.textSize ?? .default).dynamicTypeSize)
+        .background {
+            GeometryReader { geometry in
+                Color.clear.onChange(of: geometry.size.width, initial: true) { old, width in
+                    let breakpoint = CGFloat(LayoutTokens.settingsSidebarBreakpoint)
+                    if width < breakpoint { columns = .detailOnly }
+                    else if old < breakpoint { columns = .all }
                 }
             }
         }
         .searchable(text: $model.query, placement: .sidebar, prompt: Text(PickerWords.text(.settingsSearch)))
         .searchFocused($searchFocus)
         .onSubmit(of: .search) { model.revealHighlighted() }
+        .onPreferenceChange(AnchorFrames.self) { model.reviewSidebar = $0 }
         .onChange(of: model.searchFocused) {
             guard model.searchFocused else { return }
+            columns = .all
             searchFocus = true
             model.searchFocused = false
         }
-        .navigationTitle(model.pane.title)
     }
 
-    @ViewBuilder private var sidebar: some View {
-        if model.query.allSatisfy(\.isWhitespace) {
-            List(selection: Binding<SettingsPane?>(get: { model.pane }, set: { if let pane = $0 { model.choose(pane) } })) {
-                ForEach(SettingsPane.allCases.filter { pane in pane.page.groups.contains { $0.rows.contains(where: model.capabilities.supports) } },
-                        id: \.self) { pane in
-                    Label(pane.title, systemImage: pane.symbol).tag(pane)
-                }
+    private var searchingSettings: Bool { !model.query.allSatisfy(\.isWhitespace) }
+
+    private var sidebar: some View {
+        let selection = Binding<SidebarRow?> {
+            searchingSettings ? model.highlighted.map(SidebarRow.match) : .pane(model.pane.root)
+        } set: { value in
+            switch value {
+            case .pane(let pane): if model.pane.root != pane { model.choose(pane) }
+            case .match(let id): model.highlighted = id
+            case nil: break
             }
-        } else {
-            let matches = model.matches
-            List(selection: $model.highlighted) {
-                if matches.isEmpty {
-                    Text(PickerWords.text(.settingsNoResults, model.query)).foregroundStyle(NativeInk.quietText)
+        }
+        return List(selection: selection) {
+            if !searchingSettings {
+                Section {
+                    ForEach(SettingsPane.allCases.filter { $0.parent == nil && $0 != .about }, id: \.self) { pane in
+                        sidebarLabel(pane)
+                    }
                 }
-                ForEach(matches) { match in
+                Section {
+                    sidebarLabel(.about)
+                }
+            } else {
+                if model.searching {
+                    ProgressView().controlSize(.small)
+                } else if let problem = model.searchProblem {
+                    Text(problem).foregroundStyle(.secondary)
+                } else if model.matches.isEmpty {
+                    Text(PickerWords.text(.settingsNoResults, model.query)).foregroundStyle(.secondary)
+                }
+                ForEach(model.matches) { match in
                     Button { model.reveal(match) } label: {
                         Label {
-                            VStack(alignment: .leading, spacing: 1) {
+                            VStack(alignment: .leading, spacing: MacLayout.hairline) {
                                 Text(match.title).lineLimit(2)
-                                Text(match.pane.title).font(.caption).foregroundStyle(NativeInk.quietText)
+                                Text(match.pane.title).macTextStyle(.caption)
                             }
                         } icon: {
-                            Image(systemName: match.pane.symbol)
+                            SettingsSidebarIcon(pane: match.pane.root)
+                                .anchor(.sidebarIcon(match.id.rawValue), if: ReviewState.requested != nil)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
+                        .anchor(.systemSelection, if: ReviewState.requested != nil && model.highlighted == match.id)
                     }
                     .buttonStyle(.plain)
-                    .tag(match.id)
+                    .tag(SidebarRow.match(match.id))
                     .accessibilityLabel(Text(match.title))
                     .accessibilityValue(Text(match.pane.title))
                 }
             }
-            // Return or a double click on a result, once Tab has moved focus into the list.
-            .contextMenu(forSelectionType: SettingsRowId.self, menu: { _ in }) { _ in model.revealHighlighted() }
-            .accessibilityLabel(Text(PickerWords.text(.settingsSearchResults)))
         }
-    }
-}
-
-/// Larger Text scales a column's words, controls and spacing together, laid out in the space
-/// that stays visible after scaling. The Mac's own text size is separate.
-private struct SettingsScale: ViewModifier {
-    let larger: Bool
-
-    func body(content: Content) -> some View {
-        let scale: CGFloat = larger ? 1.25 : 1
-        if scale == 1 {
-            content
-        } else {
-            GeometryReader { viewport in
-                content
-                    .frame(width: viewport.size.width / scale, height: viewport.size.height / scale)
-                    .scaleEffect(scale, anchor: .topLeading)
-            }
-            .clipped()
+        .contextMenu(forSelectionType: SidebarRow.self, menu: { _ in }) { _ in
+            if searchingSettings { model.revealHighlighted() }
         }
+        .accessibilityLabel(Text(PickerWords.text(searchingSettings ? .settingsSearchResults : .settings)))
     }
+
+    private func sidebarLabel(_ pane: SettingsPane) -> some View {
+        Label {
+            Text(pane.title)
+        } icon: {
+            SettingsSidebarIcon(pane: pane)
+                .anchor(.sidebarIcon(pane.rawValue), if: ReviewState.requested != nil)
+        }
+        .anchor(.systemSelection, if: ReviewState.requested != nil && model.pane.root == pane)
+        .tag(SidebarRow.pane(pane))
+    }
+
 }
 
 /// One pane: a grouped form with a section per declared group.
@@ -111,8 +190,23 @@ private struct SettingsPaneView: View {
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
+    let aiAdditions: AiAdditions?
     let fixLibrary: (PickerFix) -> Void
     @State private var flashed: SettingsRowId?
+    @State private var confirmingPageReset = false
+    @State private var showsRowDetails = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var pageChanged: Bool {
+        let changed = model.saved?.changedRows ?? []
+        return pane.page.groups.contains { group in
+            group.rows.contains { row in
+                if row.binding == .native(key: .loginItem) { return loginItem.status.isOn }
+                if row.binding == .native(key: .automaticUpdates) { return model.updates?.automatic == false }
+                return changed.contains(row.id)
+            }
+        }
+    }
     @FocusState private var focused: SettingsRowId?
 
     /// Until the engine answers, only rows macOS itself knows can be shown.
@@ -120,7 +214,7 @@ private struct SettingsPaneView: View {
         group.rows.filter {
             // The settings file opens for repair even when Ibis cannot read it.
             model.capabilities.supports($0)
-                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile)].contains($0.binding))
+                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile), .aiApps].contains($0.binding))
         }
     }
 
@@ -135,60 +229,84 @@ private struct SettingsPaneView: View {
         ScrollViewReader { scroll in
             Form {
                 let saved = model.saved
+                if let notice = model.notice { Text(notice).foregroundStyle(.secondary) }
                 if let problem = model.problem {
                     Section {
                         LabeledContent {
                             if saved == nil { Button(PickerWords.text(.tryAgain)) { model.read() } }
                         } label: {
-                            Text(problem).foregroundStyle(NativeInk.labelText)
+                            Text(problem)
                         }
                     }
                 } else if model.busy && saved == nil {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity)
                 }
-                if let saved, pane.rawValue == "appearance" {
-                    Section {
-                        AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .accessibilityHidden(true)
-                    }
-                }
+                if pane == .ai, let aiAdditions { AiAdditionsSettings(additions: aiAdditions) }
                 ForEach(pane.page.groups, id: \.id) { group in
                     let rows = rows(group)
                     if !rows.isEmpty {
                         Section {
-                            ForEach(rows, id: \.id) { row in
-                                SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                                                libraries: libraries, fixLibrary: fixLibrary)
-                                    .id(row.id)
-                                    .focused($focused, equals: row.id)
-                                    .listRowBackground(row.id == flashed ? Color.accentColor.opacity(0.15) : nil)
+                            if group.id == "row-fields" {
+                                DisclosureGroup(String(localized: "Result details"), isExpanded: $showsRowDetails) {
+                                    settingsRows(rows)
+                                }
+                            } else {
+                                settingsRows(rows)
                             }
                         } header: {
-                            if let title = group.title {
-                                Text(SettingsDeclaration.text(title)).foregroundStyle(NativeInk.labelText)
+                            if let title = group.title, group.id != "row-fields" {
+                                Text(SettingsDeclaration.text(title))
                             }
                         } footer: {
                             if let footer = group.footer {
-                                Text(SettingsDeclaration.text(footer)).foregroundStyle(NativeInk.quietText)
+                                Text(SettingsDeclaration.text(footer)).macTextStyle(.caption).foregroundStyle(settingsSupportingInk)
                             }
                         }
+                    }
+                    if group.id == "appearance", let saved {
+                        Section { AppearancePreview(preferences: saved.preferences) }
+                    }
+                }
+                if pageChanged {
+                    Section {
+                        Button(SettingsDeclaration.text(pane.page.reset)) { confirmingPageReset = true }
+                            .disabled(model.busy || shortcuts.saving)
                     }
                 }
             }
             .formStyle(.grouped)
+            .environment(\.backgroundMaterial, nil)
+            .alert(SettingsDeclaration.text("settings-reset-page-confirm"), isPresented: $confirmingPageReset) {
+                Button(SettingsDeclaration.text("settings-cancel"), role: .cancel) {}
+                Button(SettingsDeclaration.text(pane.page.reset), role: .destructive) {
+                    model.resetPage(pane, login: loginItem)
+                }
+            }
             // Waits for the row to exist, so a jump made while Settings still loads lands too.
             .task(id: revealable) {
                 guard let target = revealable else { return }
+                if pane.page.groups.contains(where: { $0.id == "row-fields" && $0.rows.contains { $0.id == target.row } }) {
+                    showsRowDetails = true
+                }
                 await Task.yield()
-                withAnimation { scroll.scrollTo(target.row, anchor: .center) }
+                withAnimation(reduceMotion ? nil : .default) { scroll.scrollTo(target.row, anchor: .center) }
                 flashed = target.row
                 focused = target.row
                 try? await Task.sleep(for: .seconds(2))
-                withAnimation { flashed = nil }
+                withAnimation(reduceMotion ? nil : .default) { flashed = nil }
                 if !Task.isCancelled, model.revealed == target { model.revealed = nil }
             }
+        }
+    }
+
+    private func settingsRows(_ rows: [SettingsRow]) -> some View {
+        ForEach(rows, id: \.id) { row in
+            SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
+                            libraries: libraries, fixLibrary: fixLibrary)
+                .frame(minHeight: MacLayout.settingsRowHeight)
+                .id(row.id)
+                .focused($focused, equals: row.id)
+                .listRowBackground(row.id == flashed ? Color.accentColor.opacity(MacLayout.flashOpacity) : nil)
         }
     }
 }
@@ -203,12 +321,21 @@ struct SettingsRowView: View {
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
+    @ObservedObject var word = WordPane.shared
     let fixLibrary: (PickerFix) -> Void
-    @Environment(\.openPicker) private var openPicker
+    var welcomeAction: ((SettingsAction) -> Void)?
+    @State private var confirmingReset = false
 
     private var title: String { SettingsDeclaration.text(row.label) }
     private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
-    private var help: String { SettingsDeclaration.text(row.help) }
+    private var help: String {
+        [SettingsDeclaration.text(row.help), row.settingsKey].compactMap { $0 }.joined(separator: "\n")
+    }
+    private var changed: Bool {
+        if row.binding == .native(key: .loginItem) { return loginItem.status.isOn }
+        if row.binding == .native(key: .automaticUpdates) { return model.updates?.automatic == false }
+        return model.saved?.changedRows.contains(row.id) == true
+    }
     private var locked: Bool { model.busy || shortcuts.saving || libraries.isReplacing }
     /// The declaration dims a row until the switch it depends on is on.
     private var dependencyOff: Bool {
@@ -222,6 +349,18 @@ struct SettingsRowView: View {
         content
             .disabled(locked || dependencyOff)
             .help(help)
+            .overlay(alignment: .leading) {
+                if changed {
+                    Circle().fill(Color.accentColor).frame(width: MacLayout.changedDot, height: MacLayout.changedDot)
+                        .offset(x: MacLayout.changedDotOffset)
+                        .accessibilityLabel(SettingsDeclaration.text(model.pane.page.changedMarker))
+                }
+            }
+            .contextMenu {
+                if let key = row.settingsKey {
+                    Button(SettingsDeclaration.text("settings-copy-key")) { copy(key) }
+                }
+            }
             .accessibilityIdentifier("ibis.settings.\(row.id.rawValue)")
     }
 
@@ -258,28 +397,73 @@ struct SettingsRowView: View {
             if case let .pickerKey(command) = row.binding { keyRecorder(command) } else { shortcutRecorder }
         case .library:
             library
+        case .editorEndpoint:
+            if let endpoint = model.saved?.editorEndpoint {
+                Toggle(isOn: Binding(get: { model.saved?.editorEndpoint.on == true }, set: model.setEditorEndpoint)) {
+                    label
+                }
+                .toggleStyle(.switch)
+                EditorEndpointDetail(endpoint: endpoint)
+            }
+        case let .detail(button, target):
+            if row.id == .importSettings || row.id == .exportSettings, let button {
+                LabeledContent {
+                    Button(SettingsDeclaration.text(button)) {
+                        model.pickFile(row.id == .importSettings ? .importSettings : .exportSettings)
+                    }
+                } label: { label }
+            } else if button != nil || row.binding == .native(key: .aiPermission)
+                || row.binding == .native(key: .onlinePermission) || row.binding == .native(key: .editorPermission) {
+                SettingsDisclosure(action: { model.details.append(target) }) { label }
+            } else {
+                SettingsDetailContents(
+                    target: target, model: model, fixLibrary: fixLibrary,
+                    copyDiagnostics: {
+                        model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
+                    }
+                )
+            }
         case let .status(states):
-            if let state = statusState(states) { status(state) }
+            if let state = statusState(states) {
+                status(state).onAppear { if row.binding == .native(key: .wordPane) { word.refresh() } }
+            }
         case let .action(button):
             if case let .action(key) = row.binding {
-                LabeledContent {
-                    Button(SettingsDeclaration.text(button)) { perform(key) }
-                } label: {
-                    Text(title).foregroundStyle(NativeInk.labelText)
-                    // The file's row says which settings Ibis leaves alone, or why it cannot read it.
-                    let line = key == .openSettingsFile ? model.file?.note ?? helpLine : helpLine
-                    if !line.isEmpty { Text(line).foregroundStyle(NativeInk.quietText) }
+                actionRow(key, button: button)
+                .alert(PickerWords.text(.resetConfirm), isPresented: $confirmingReset) {
+                    Button(PickerWords.text(.cancel), role: .cancel) {}
+                    Button(PickerWords.text(.resetConfirmButton), role: .destructive) { model.resetAll() }
+                } message: {
+                    Text(PickerWords.text(.resetConfirmLine))
                 }
             }
-        case .text:
-            // No Mac row declares free text yet; it draws once one does.
-            EmptyView()
+        case let .text(placeholder):
+            SettingsTextRow(saved: model.saved?.unpaywallEmail ?? "",
+                            placeholder: placeholder.map { SettingsDeclaration.text($0) } ?? "",
+                            submit: model.setUnpaywallEmail) { label }
+        }
+    }
+
+    @ViewBuilder private func actionRow(_ key: SettingsAction, button: String) -> some View {
+        if row.target != nil {
+            SettingsDisclosure(action: { perform(key) }, value: nil) {
+                Text(title).macTextStyle(.body)
+                if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(.primary) }
+            }
+        } else {
+            LabeledContent {
+                Button(SettingsDeclaration.text(button)) { perform(key) }
+            } label: {
+                Text(title).macTextStyle(.body)
+                let line = row.id == .settingsFile ? model.file?.note ?? helpLine : helpLine
+                if !line.isEmpty { Text(line).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(.primary) }
+            }
         }
     }
 
     @ViewBuilder private var label: some View {
-        Text(title).foregroundStyle(NativeInk.labelText)
-        if !helpLine.isEmpty { Text(helpLine).foregroundStyle(NativeInk.quietText) }
+        Text(title).macTextStyle(.body)
+        if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(settingsSupportingInk) }
     }
 
     private var isOn: Binding<Bool>? {
@@ -289,7 +473,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .pickerKey:
+        case .native, .action, .pickerKey, .aiApps:
             nil
         }
     }
@@ -301,25 +485,12 @@ struct SettingsRowView: View {
     }
 
     private var shortcutRecorder: some View {
-        let current = shortcuts.active?.label ?? PickerWords.text(.shortcutNotAssigned)
-        let shown = shortcuts.recording ? PickerWords.text(.recordShortcut) : current
-        return LabeledContent {
-            HStack(spacing: 8) {
-                if shortcuts.hasCustomShortcut {
-                    Button(PickerWords.text(.restoreShortcut)) { shortcuts.useDefault() }
-                }
-                Button { shortcuts.beginRecording() } label: {
-                    Text(shown).monospaced(!shortcuts.recording && shortcuts.active != nil).frame(minWidth: 96)
-                }
-                .accessibilityLabel(Text(title))
-                .accessibilityValue(Text(shown))
-            }
-        } label: {
-            Text(title).foregroundStyle(NativeInk.labelText)
-            if let issue = shortcuts.issue {
-                Text(PickerWords.text(issue)).foregroundStyle(NativeInk.quietText)
-            } else if !helpLine.isEmpty {
-                Text(helpLine).foregroundStyle(NativeInk.quietText)
+        let restore: (() -> Void)? = shortcuts.hasCustomShortcut ? { shortcuts.useDefault() } : nil
+        let note: String? = shortcuts.issue.map { PickerWords.text($0) }
+        return recorderRow(restore: restore, note: note) {
+            OpeningShortcutButton(shortcuts: shortcuts)
+            if let welcomeAction {
+                Button(PickerWords.text(.open)) { welcomeAction(.openPicker) }
             }
         }
     }
@@ -327,41 +498,41 @@ struct SettingsRowView: View {
     /// A picker command's key: press the button and type the new key, or reset it.
     private func keyRecorder(_ command: PickerActionId) -> some View {
         let key = model.saved?.keys.first { $0.command == command }
-        let recording = model.recordingKey == command
-        let shown = key?.keys.first.flatMap { PickerActionKey($0)?.glyph } ?? PickerWords.text(.shortcutNotAssigned)
-        return LabeledContent {
-            HStack(spacing: 8) {
-                if key?.custom == true {
-                    Button(PickerWords.text(.restoreShortcut)) { model.setKey(command, nil) }
-                }
-                Button { model.recordKey(for: command) } label: {
-                    Text(recording ? PickerWords.text(.recordShortcut) : shown)
-                        .monospaced(!recording)
-                        .frame(minWidth: 96)
-                }
-                .accessibilityLabel(Text(title))
-                .accessibilityValue(Text(recording ? PickerWords.text(.recordShortcut) : shown))
-            }
-        } label: {
-            Text(title).foregroundStyle(NativeInk.labelText)
-            if model.askedKey == command, let refusal = model.saved?.keyRefusal {
-                Text(refusal).foregroundStyle(NativeInk.quietText)
-            } else if !helpLine.isEmpty {
-                Text(helpLine).foregroundStyle(NativeInk.quietText)
+        let restore: (() -> Void)? = key?.custom == true ? { model.setKey(command, nil) } : nil
+        let note: String? = model.askedKey == command ? model.saved?.keyRefusal : nil
+        return recorderRow(restore: restore, note: note) {
+            ShortcutRecorder(key: key?.keys.first.flatMap { PickerActionKey($0)?.glyph },
+                             recording: model.recordingKey == command, name: title) {
+                model.recordKey(for: command)
             }
         }
     }
 
-    /// The saved library with the engine's status line and its one fix, or a way to replace it.
-    private var library: some View {
-        let fix = libraries.saved?.fix
-        let title = fix?.label ?? PickerWords.text(libraries.saved == nil ? .choose : .settingsReplaceLibrary)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 12) {
-                SettingsLibrarySources(libraries: libraries)
-                Button(title) { fixLibrary(fix?.id ?? .chooseLibrary) }.fixedSize()
+    /// A shortcut row: its title and note, then Restore while the key is custom, and the recorder.
+    private func recorderRow(restore: (() -> Void)?, note: String?,
+                             @ViewBuilder recorder: () -> some View) -> some View {
+        LabeledContent {
+            HStack(spacing: MacLayout.spacing) {
+                if let restore { Button(PickerWords.text(.restoreShortcut), action: restore) }
+                recorder()
             }
-            if libraries.isReplacing { ProgressView().controlSize(.small) }
+        } label: {
+            Text(title).macTextStyle(.body)
+            if let note {
+                Text(note).macTextStyle(.subheadline).foregroundStyle(.primary)
+            } else if !helpLine.isEmpty {
+                Text(helpLine).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(.primary)
+            }
+        }
+    }
+
+    private var library: some View {
+        LabeledContent {
+            if libraries.saved == nil {
+                Button(PickerWords.text(.choose)) { fixLibrary(.chooseLibrary) }
+            } else if let saved = libraries.saved { SpotlightSettings(library: saved) }
+        } label: {
+            SettingsLibrarySources(libraries: libraries)
         }
     }
 
@@ -370,13 +541,31 @@ struct SettingsRowView: View {
         let id: String? = switch row.binding {
         case .native(.pasteAccess):
             model.saved?.preferences.paste != true ? "copying" : model.pasteGranted ? "allowed" : "needed"
+        case .native(.wordPane): word.state
+        case .native(.screenReading): model.screenGranted ? "allowed" : "needed"
         default: nil
         }
         return states.first { $0.id == id }
     }
 
-    private func status(_ state: SettingsStatusState) -> some View {
-        SettingsStatusLine(title: title, state: state, perform: perform)
+    @ViewBuilder private func status(_ state: SettingsStatusState) -> some View {
+        if model.pane == .permissions, row.binding == .native(key: .pasteAccess), state.action?.id != .allowPaste {
+            SettingsDisclosure(action: {
+                model.choose(.citing)
+                model.revealed = SettingsReveal(row: .pasteAccess)
+            }) {
+                Text(title).macTextStyle(.body)
+                Label(SettingsDeclaration.text(state.text),
+                      systemImage: model.pasteGranted ? "checkmark.circle" : "lock.circle")
+                    .macTextStyle(.subheadline)
+                    .foregroundStyle(.primary)
+            }
+        } else {
+            let systemPermission = row.binding == .native(key: .pasteAccess) || row.binding == .native(key: .screenReading)
+            SettingsStatusLine(title: title, state: state,
+                               symbol: systemPermission ? (state.id == "allowed" ? "checkmark.circle" : "lock.circle") : nil,
+                               perform: perform)
+        }
     }
 
     private func perform(_ action: SettingsAction) {
@@ -384,11 +573,33 @@ struct SettingsRowView: View {
         case .allowPaste: model.openPasteAccess()
         case .chooseLibrary: fixLibrary(.chooseLibrary)
         case .openSettingsFile: model.openSettingsFile()
-        case .resetSettings: model.resetAll()
+        case .resetSettings: confirmingReset = true
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
-        case .openPicker: openPicker()
+        case .openPicker, .showShortcutCard, .tryPractice: welcomeAction?(action)
+        case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
+        case .setUpWord: word.setUp()
+        case .removeWord: word.remove()
+        case .reloadLibrary: fixLibrary(.reloadLibrary)
+        case .openPage: if let target = row.target { model.choose(target) }
+        case .openIntegrations: model.choose(row.target ?? .ai)
+        case .openOnline: model.choose(.libraries)
+        case .openShortcuts: model.choose(.shortcuts)
+        case .openCiting: model.choose(.citing)
+        case .showScreenAccess:
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                NSWorkspace.shared.open(url)
+            }
+        case .chooseDefaultFormat, .chooseCitationLocale, .chooseZoteroProfile, .managePinnedStyles,
+             .manageCustomStyles, .manageProjects, .editAppFormats, .openAboutLinks, .viewLicence, .openSourceLicences,
+             .importSettings, .exportSettings, .installCli, .copyDiagnostics, .copyVersion, .pauseAi,
+             .clearHistory, .clearSearchHistory, .resetPickerKeys, .setUnpaywallEmail: break
+        case .setUpLogin: loginItem.setEnabled(true)
         }
     }
+    private func copy(_ text: String) {
+        _ = withUtf8(text) { ibis_native_copy_text($0) }
+    }
+
 }
 
 /// A status in the engine's words, with its one action while one is due.
@@ -400,20 +611,23 @@ private struct SettingsStatusLine: View {
     var progress = false
     var fraction: Double?
     var canAct = true
+    var symbol: String?
     let perform: (SettingsAction) -> Void
 
     var body: some View {
         LabeledContent {
             if progress {
-                ProgressView(value: fraction).progressViewStyle(.linear).frame(width: 120)
+                ProgressView(value: fraction).progressViewStyle(.linear).frame(width: MacLayout.settingsProgressWidth)
                     .accessibilityLabel(Text(SettingsDeclaration.text(state.text, value)))
             }
             if let action = state.action {
                 Button(SettingsDeclaration.text(action.label)) { perform(action.id) }.disabled(!canAct)
             }
         } label: {
-            Text(title).foregroundStyle(NativeInk.labelText)
-            Text(SettingsDeclaration.text(state.text, value)).foregroundStyle(NativeInk.quietText)
+            Text(title).macTextStyle(.body)
+            let text = SettingsDeclaration.text(state.text, value)
+            if let symbol { Label(text, systemImage: symbol).macTextStyle(.subheadline).foregroundStyle(.primary) }
+            else { Text(text).macTextStyle(.subheadline).foregroundStyle(.primary) }
         }
     }
 }
@@ -429,8 +643,8 @@ private struct SettingsUpdatesRow: View {
         switch row.control {
         case .toggle:
             Toggle(isOn: $updates.automatic) {
-                Text(title).foregroundStyle(NativeInk.labelText)
-                if !helpLine.isEmpty { Text(helpLine).foregroundStyle(NativeInk.quietText) }
+                Text(title).macTextStyle(.body)
+                if !helpLine.isEmpty { Text(helpLine).lineLimit(1).foregroundStyle(settingsSupportingInk) }
             }
             .toggleStyle(.switch)
         case let .status(states):
@@ -452,5 +666,34 @@ private struct SettingsUpdatesRow: View {
                            progress: updates.stateID == "downloading", fraction: updates.fraction,
                            canAct: state.action.map { updates.canPerform($0.id) } ?? false,
                            perform: updates.perform)
+    }
+}
+
+/// A pane's symbol in white on a rounded square of its colour, as System
+/// Settings draws its sidebar: one shape and size for every pane.
+struct SettingsSidebarIcon: View {
+    let pane: SettingsPane
+
+    var body: some View {
+        Image(systemName: pane.symbol)
+            .imageScale(.small)
+            .fontWeight(.semibold)
+            .foregroundStyle(.white)
+            .frame(width: MacLayout.sidebarIcon, height: MacLayout.sidebarIcon)
+            .background(tint.gradient, in: RoundedRectangle(cornerRadius: MacLayout.sidebarIconCorner, style: .continuous))
+            .accessibilityHidden(true)
+    }
+
+    private var tint: Color {
+        let color: NSColor = switch pane.root {
+        case .general: .systemGray
+        case .libraries: .systemBrown
+        case .citing: .systemRed
+        case .shortcuts: .systemIndigo
+        case .ai: .systemPurple
+        case .about: .systemBlue
+        default: .systemGray
+        }
+        return Color(nsColor: color)
     }
 }

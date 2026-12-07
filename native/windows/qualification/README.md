@@ -18,10 +18,10 @@ The check creates a temporary profile, saves the fixture through the engine's
 Choose Library request, and prints the Windows build and candidate hashes.
 It opens the actual app, checks the HWND and its owning PID, then checks
 search focus, `invented`, the Best matches heading, both selections and their APA previews. It chooses APA
-in the Format menu when the captured app uses another format. Tab must then
-move from search to Actions, Search from screen, Settings, the highlighted
-result, Format, the citation preview and Copy Citation, then back to search. Shift+Tab walks the
-same order back. The check finds each control by its UI Automation id, so a
+in the Format popover when the captured app uses another format. Tab must then
+move from search to the highlighted result, the citation preview, Format,
+Actions and Copy Citation, then back to search. Shift+Tab from
+search goes to the citation preview, as on the Mac, and walks back from there. The check finds each control by its UI Automation id, so a
 control added to the order fails with its name. It also opens Settings with
 Ctrl+, and checks the opening shortcut, Replace Library, and Show authors.
 It adds two references with Shift+Enter, checks the Page 417 hint, switches the
@@ -62,8 +62,9 @@ when interpreting what the desktop shows and what NVDA reads.
    Use **Choose Library…** to select the staged `sample.bib` and finish Welcome.
    Reopen Ibis in the signed-in test session. The picker
    should come forward with search ready to type. Tab should move from search
-   to Actions, Search from screen, Settings, the highlighted result, Format and
-   Copy Citation, then back to search. Shift+Tab should walk back. Type `vale`.
+   to the highlighted result, the citation, Format, Actions and Copy Citation,
+   then back to search. Shift+Tab from search should
+   go to the citation and walk back from there. Type `vale`.
    Down and Up should change the selected row and preview between
    `(Reed & Vale, 2025)` for *Maps of islands that drift* and `(Vale, 2024)` for
    *Lantern gardens and the rhythm of imaginary cities*. Repeat at the desktop's
@@ -95,7 +96,7 @@ capture. Close the test windows and delete the temporary profile afterward.
 | Given | When | The writer sees |
 | --- | --- | --- |
 | Notepad is in front | Choose **Search from screen** from the tray and snip the title and DOI | Windows opens its snipping overlay. The picker searches the DOI alone and highlights *Lanterns at the Edge of Maps*. |
-| The picker was summoned from Notepad | Tab to **Search from screen** and snip the title wrapped over two lines | The button has that accessible name and tooltip. The picker disappears during the snip and reopens with the joined title and the matching paper highlighted. |
+| The picker was summoned from Notepad | Choose **Search from screen** in Actions and snip the title wrapped over two lines | The command has that name and its key. The picker disappears during the snip and reopens with the joined title and the matching paper highlighted. |
 | A capture has opened the picker | Check the clipboard, then press Return | Before Return, the clipboard has the sentinel text again. The picker offers **Paste into Notepad** and Return inserts `(Vale & Øster, 2024)` in the original Notepad window. |
 | The overlay is open | Press Esc, or leave it without making a selection for 30 seconds | No picker or notice opens for that capture. |
 | The overlay is open | Snip blank space | The picker opens with an empty search. Its InfoBar shows and announces **No text found in the snip.** |

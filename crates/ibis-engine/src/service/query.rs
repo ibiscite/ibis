@@ -8,8 +8,66 @@ use ibis_core::{
     },
 };
 use ibis_os::sync::MutexExt;
-use ibis_sources::zotero_source::{ChildKind, LocalZotero};
+use ibis_sources::zotero_source::ChildKind;
 use std::collections::{BTreeMap, HashSet};
+
+impl Engine {
+    /// Complete the last scope token against the same snapshot the search uses.
+    pub(crate) fn picker_scopes(&self, query: &str) -> Option<Vec<ibis_core::contract::picker::PickerScopeSuggestion>> {
+        use ibis_core::contract::picker::PickerScopeSuggestion;
+        let token = ibis_core::search::query::split(query, |c| c == ';' || c.is_whitespace()).last()?;
+        let head = query.strip_suffix(token)?;
+        let (prefix, partial) = ["in:", "#", "lib:"]
+            .into_iter()
+            .find_map(|prefix| token.strip_prefix(prefix).map(|part| (prefix, part)))?;
+        if partial.ends_with(['"', '”']) && partial.chars().skip(1).any(|c| matches!(c, '"' | '”')) {
+            return None;
+        }
+        let needle = normalize(partial.trim_start_matches(['"', '“']));
+        let state = self.state().ok()?;
+        let mut choices = BTreeMap::new();
+        let mut add = |label: &str, value: &str| {
+            if !label.is_empty() && !value.contains(['"', '“', '”']) && normalize(label).starts_with(&needle) {
+                choices
+                    .entry(label.to_owned())
+                    .or_insert_with(|| format!("{head}{prefix}\"{value}\" "));
+            }
+        };
+        if prefix == "lib:" {
+            let sources = self.shared.sources.recover_lock();
+            for info in state.libraries.values() {
+                let name = library_name(info, sources.file_path(&info.id).as_deref());
+                add(&name, info.id.as_str());
+            }
+        } else {
+            for item in state.index.snapshot().objects() {
+                match (&item.object, prefix) {
+                    (LibraryObject::Collection(collection), "in:") => {
+                        let qualified =
+                            format!("{}/{}", collection.id.library.as_str(), collection_key(&collection.id));
+                        add(&collection.name, &qualified);
+                    }
+                    (LibraryObject::Tag(tag), "#") => add(&tag.name, &tag.name),
+                    (LibraryObject::Record(record), "#") => {
+                        if let Some(keywords) = record.csl.get("keyword").and_then(serde_json::Value::as_str) {
+                            for word in keywords.split([',', ';']) {
+                                add(word.trim(), word.trim());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        (!choices.is_empty()).then(|| {
+            choices
+                .into_iter()
+                .take(5)
+                .map(|(label, query)| PickerScopeSuggestion { label, query })
+                .collect()
+        })
+    }
+}
 
 pub(super) fn collections<'a>(
     snapshot: &'a Snapshot,
@@ -100,7 +158,10 @@ pub(super) fn filter_items<'a>(
                                 .and_then(serde_json::Value::as_str)
                                 .is_some_and(|kind| {
                                     types.iter().any(|wanted| {
-                                        wanted == kind || wanted == "article" && kind.starts_with("article-")
+                                        wanted == kind
+                                            || ibis_core::search::query::type_aliases(kind)
+                                                .split_whitespace()
+                                                .any(|alias| alias == wanted)
                                     })
                                 }) =>
                         {
@@ -139,17 +200,14 @@ pub(super) fn filter_items<'a>(
             _ => None,
         };
         if let Some(kind) = kind
-            && let Ok((zotero, port)) = engine.zotero_reading()
+            && let Some((zotero, _)) = state.zotero_search.as_ref()
         {
-            let mut transport = LocalZotero::on_port(port);
             for info in state
                 .libraries
                 .values()
                 .filter(|info| info.zotero.is_some() && scope.libraries.is_none_or(|ids| ids.contains(&info.id)))
             {
-                let parents = zotero.holding_parents(&mut transport, &info.id, kind, &|| cancel.is_cancelled());
-                cancel.check()?;
-                if let Ok(parents) = parents {
+                if let Some(parents) = zotero.holding_parents(&info.id, kind) {
                     items.extend(snapshot.objects().iter().filter_map(|object| {
                         let id = object.object.id();
                         (id.library == info.id && parents.contains(&id.key)).then_some(id)

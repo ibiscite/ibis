@@ -1,7 +1,7 @@
 //! Method parameters. File locations are headless/native input only and never
 //! appear in method results or diagnostics; the app exposes a narrower surface.
 use crate::Method;
-use ibis_core::contract::{CitationForm, Fingerprint, ItemRef, LibraryId, Locator, OutputSpec, RichText};
+use ibis_core::contract::{CitationForm, Fingerprint, ItemRef, Language, LibraryId, Locator, OutputSpec, RichText};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -74,11 +74,26 @@ pub struct SearchRequest {
     /// Match a Zotero collection by name, key, or library ID and key separated by a slash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collection: Option<String>,
+    /// Optional display text for a native or Word results row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<Language>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<SearchContext>,
     /// Read a locator typed at the end of the query (`smith p 45`) and search
     /// for the rest; the result says what was read so it can be undone.
     #[serde(default)]
     pub interpret_locator: bool,
 }
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SearchContext {
+    #[serde(default)]
+    pub app: Option<ibis_core::destination::AppId>,
+    /// Opaque refs already cited in an open Word document.
+    #[serde(default)]
+    pub cited: Vec<String>,
+}
+
 fn default_limit() -> usize {
     10
 }
@@ -172,13 +187,95 @@ pub struct RecordItem {
     pub suppress_author: bool,
 }
 
-/// Exact keys to look for in one project `.bib`, which stays out of the search
-/// libraries. Reading it never writes to it.
+/// Exact keys to check or append in one project's own `.bib`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectRequest {
     pub path: PathBuf,
+    #[serde(default)]
     pub keys: Vec<String>,
+    /// Append missing entries from the open libraries in one write.
+    #[serde(default)]
+    pub append: bool,
+    /// Undo the latest append only if the file still matches that write.
+    pub undo: Option<ibis_core::contract::Fingerprint>,
+}
+
+/// Check a `.bib` file, or change it. A change is only shown until `apply`
+/// sends back its `confirm`; once made, `undo` restores the earlier bytes
+/// while the file is as the change left it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum BibRequest {
+    /// Duplicates, missing fields, damage, capitals a style would lose,
+    /// bytes that are not UTF-8 and keys off the file's pattern.
+    Check { path: PathBuf },
+    /// Tidy the file in place.
+    Fix {
+        path: PathBuf,
+        /// Rename every key that does not follow this pattern.
+        #[serde(default)]
+        keys: Option<KeyPattern>,
+        /// Manuscripts to report which renamed keys they cite; never changed.
+        #[serde(default)]
+        documents: Vec<PathBuf>,
+        /// Give each journal the spelling the file uses most.
+        #[serde(default)]
+        journals: bool,
+        /// Put capitals a style would lowercase in braces.
+        #[serde(default)]
+        capitals: bool,
+        /// Sort entries by key.
+        #[serde(default)]
+        sort: bool,
+        #[serde(default)]
+        apply: Option<Fingerprint>,
+    },
+    /// Find a regular expression in the named fields' values and replace it;
+    /// `$1` names a group.
+    Replace {
+        path: PathBuf,
+        find: String,
+        replace: String,
+        #[schemars(length(min = 1))]
+        fields: Vec<String>,
+        #[serde(default)]
+        apply: Option<Fingerprint>,
+    },
+    /// Add another file's entries, leaving out works already here.
+    Merge {
+        path: PathBuf,
+        other: PathBuf,
+        #[serde(default)]
+        apply: Option<Fingerprint>,
+    },
+    /// Write a `.bib` of only the entries a manuscript cites, sorted by key.
+    Extract {
+        path: PathBuf,
+        document: PathBuf,
+        to: PathBuf,
+        #[serde(default)]
+        apply: Option<Fingerprint>,
+    },
+    /// Restore the file as it was before the change `token` names.
+    Undo { path: PathBuf, token: Fingerprint },
+}
+
+/// How a key is made from the first author's family name, the year and the
+/// title, for an invented reference by Vale (2024), “Paper lanterns”.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyPattern {
+    /// `vale2024paper`
+    AuthorYearWord,
+    /// `vale2024Paper`
+    AuthorYearTitle,
+    /// `valePaperLanterns2024`
+    AuthorTitleYear,
+    /// `vale2024`
+    AuthorYear,
+    /// `vale:2024`
+    AuthorColonYear,
 }
 
 /// One reference's original BibTeX entry, with what it needs to stand alone.
@@ -196,12 +293,12 @@ pub struct OutlineRequest {
     pub item: ItemSelector,
 }
 
-/// The text of an attachment `outline` listed: at most five pages or 32 KiB,
+/// The text of an attachment `attachments` listed: at most five pages or 32 KiB,
 /// each page marked. `next` in the answer gives the arguments that go on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadRequest {
-    /// An attachment id from `outline`.
+    /// An attachment id from `attachments`.
     pub attachment: String,
     /// The first page, from 1; only when pages are known. Omitted, page 1.
     #[serde(default)]
@@ -219,7 +316,7 @@ pub struct ReadRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FindInRequest {
-    /// An attachment id from `outline`.
+    /// An attachment id from `attachments`.
     pub attachment: String,
     /// Words to find in this order, ignoring case and line breaks.
     pub query: String,
@@ -229,9 +326,9 @@ pub struct FindInRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuoteRequest {
-    /// The attachment id from `outline`. It identifies both the reference and the PDF.
+    /// The attachment id from `attachments`. It identifies both the reference and the PDF.
     pub attachment: String,
-    /// The words to quote, or `quote` from a `find-in` passage.
+    /// The words to quote, or `quote` from a `find` passage.
     #[schemars(length(min = 1, max = 1024))]
     pub quote: String,
     /// The physical PDF page, from 1, to choose a match when it occurs more than once.
@@ -243,6 +340,20 @@ pub struct QuoteRequest {
     pub style: Option<String>,
     /// The citation fingerprint of a reference already selected by the caller.
     pub expected_cite: Option<Fingerprint>,
+}
+
+/// One page of a PDF attachment `attachments` listed, drawn as a PNG.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PageImageRequest {
+    /// An attachment id from `attachments`.
+    pub attachment: String,
+    /// The file's own page number, from 1.
+    #[schemars(range(min = 1))]
+    pub pdf_page: u32,
+    /// The image's width in pixels, brought within 200 to 1600. Omitted, 800.
+    #[serde(default)]
+    pub width: Option<u32>,
 }
 
 /// A pack of references to hand to someone (#1953): a reading list page,
@@ -269,6 +380,12 @@ pub struct ShareRequest {
     /// Zotero's storage.
     #[serde(default)]
     pub pdfs: bool,
+    /// Make a source pack: add Sources.csv with what the last online checks
+    /// found (Crossref updates, link status, Wayback snapshots and their
+    /// dates), and fill a missing access date from the last check that found
+    /// the link working. Reads only what is kept on this computer.
+    #[serde(default)]
+    pub sources: bool,
     /// Write a plain folder rather than one zip file.
     #[serde(default)]
     pub folder: bool,
@@ -277,6 +394,11 @@ pub struct ShareRequest {
     /// is written.
     #[serde(default)]
     pub destination: Option<PathBuf>,
+    /// The dialect of the pack's `.bib`. Omitted, the project's: biblatex
+    /// when the manuscript or a library the references come from uses it,
+    /// else classic BibTeX.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialect: Option<ibis_core::syntax::BibDialect>,
 }
 
 /// A page of the style list: the curated styles first, then the rest by id.

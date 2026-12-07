@@ -7,8 +7,12 @@ use std::fmt::Write as _;
 #[test]
 fn word_pane_serves_the_manifest_icons_and_refusal_marks() {
     let manifest = include_str!("../../../../plugins/word/manifest.xml");
-    for size in [16u32, 32, 64, 80] {
-        let path = format!("/favicon-{size}.png");
+    for host in ["Document", "Presentation", "Workbook"] {
+        assert!(manifest.contains(&format!("<Host Name=\"{host}\"/>")));
+        assert!(manifest.contains(&format!("<Host xsi:type=\"{host}\">")));
+    }
+    for size in [16u32, 32, 48, 64, 80] {
+        let path = format!("/icon-{size}.png");
         assert!(manifest.contains(&format!("https://localhost:37477{path}\"")));
         let (content_type, bytes) = asset(&path).unwrap();
         assert_eq!(content_type, "image/png");
@@ -19,8 +23,31 @@ fn word_pane_serves_the_manifest_icons_and_refusal_marks() {
     for path in ["/ibis-mark.svg", "/ibis-mark-on-dark.svg"] {
         assert_eq!(asset(path).unwrap().0, "image/svg+xml");
     }
+    assert!(manifest.contains("<ExtendedOverrides Url=\"https://localhost:37477/shortcuts.json\"/>"));
+    let shortcuts = serde_json::from_slice::<serde_json::Value>(asset("/shortcuts.json").unwrap().1).unwrap();
+    assert_eq!(shortcuts["shortcuts"][0]["action"], shortcuts["actions"][0]["id"]);
     assert!(asset("/tokens.css").is_none());
     assert!(asset("/favicon.svg").is_none());
+}
+
+#[test]
+fn only_the_manifest_icons_may_be_shown_and_kept_by_another_origin() {
+    let head = |kind: &str| {
+        let mut sent = Vec::new();
+        send(&mut sent, "200 OK", kind, b"").unwrap();
+        String::from_utf8(sent).unwrap()
+    };
+    let icon = head("image/png");
+    assert!(icon.contains("Cross-Origin-Resource-Policy: cross-origin\r\n"));
+    assert!(icon.contains("Cache-Control: max-age=86400\r\n"));
+    for kind in ["text/html; charset=utf-8", "application/json", "image/svg+xml"] {
+        let other = head(kind);
+        assert!(
+            other.contains("Cross-Origin-Resource-Policy: same-origin\r\n"),
+            "{kind}"
+        );
+        assert!(other.contains("Cache-Control: no-store\r\n"), "{kind}");
+    }
 }
 
 #[test]
@@ -36,7 +63,10 @@ fn word_serves_fluent_modules_and_licences_from_the_pane_origin() {
     ];
     for (name, expected_type) in assets {
         let request = format!("GET /vendor/{name} HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n");
-        let (content_type, body) = response(&mut request.as_bytes(), PORT, &engine).ok().flatten().unwrap();
+        let (content_type, body) = response(&mut request.as_bytes(), PORT, &Libraries::local(&engine))
+            .ok()
+            .flatten()
+            .unwrap();
         assert_eq!(content_type, expected_type, "{name}");
         assert!(!body.is_empty(), "{name}");
     }
@@ -65,7 +95,9 @@ fn word_https_checks_requests_before_calling_the_engine() {
     let host = format!("localhost:{port}");
     let origin = format!("https://{host}");
     let good = r#"{"method":"fields","params":{"app":"word","style":"apa","fields":[]}}"#;
-    let outside = r#"{"method":"libraries"}"#;
+    // A method that writes files stays out of the pane's reach.
+    let outside = r#"{"method":"pack","params":{"items":[]}}"#;
+    let lookup = r#"{"method":"lookup","params":{"identifier":"10.5555/invented"}}"#;
     let setup = [
         (
             "POST",
@@ -121,6 +153,16 @@ fn word_https_checks_requests_before_calling_the_engine() {
             "POST",
             &host,
             Some(&origin),
+            "application/json",
+            lookup,
+            lookup.len(),
+            "400 Bad Request",
+            "online-off",
+        ),
+        (
+            "POST",
+            &host,
+            Some(&origin),
             "text/plain",
             good,
             good.len(),
@@ -148,11 +190,12 @@ fn word_https_checks_requests_before_calling_the_engine() {
             "refreshed",
         ),
     ];
+    let libraries = Libraries::local(&engine);
     std::thread::scope(|scope| {
         scope.spawn(|| {
             for _ in &setup {
                 let socket = listener.accept().unwrap().0;
-                connection(socket, port, &engine, &server).unwrap();
+                connection(socket, port, &libraries, &server).unwrap();
             }
         });
         for (method, host, origin, content_type, body, length, status, outcome) in &setup {
@@ -182,4 +225,75 @@ fn word_https_checks_requests_before_calling_the_engine() {
             }
         }
     });
+}
+
+#[test]
+fn setup_renews_a_certificate_that_ends_within_a_month() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join(CERT);
+    for (days, ending) in [(730, false), (40, false), (10, true), (-5, true)] {
+        std::fs::write(&path, certificate::generate_for(days).unwrap().0).unwrap();
+        assert_eq!(certificate::ending(&path), ending, "{days} days");
+    }
+    std::fs::write(&path, "not a certificate").unwrap();
+    assert!(!certificate::ending(&path));
+}
+
+#[test]
+fn the_settings_row_names_what_keeps_the_pane_from_working() {
+    let ready = Status {
+        word: true,
+        certificate: true,
+        trusted: true,
+        add_in: true,
+        serving: true,
+        ..Status::default()
+    };
+    assert_eq!(ready.state(), "ready");
+    assert_eq!(
+        Status {
+            serving: false,
+            ..ready
+        }
+        .state(),
+        "stopped"
+    );
+    assert_eq!(
+        Status {
+            port_busy: true,
+            ..ready
+        }
+        .state(),
+        "port-busy"
+    );
+    assert_eq!(Status { renew: true, ..ready }.state(), "expired");
+    assert_eq!(
+        Status {
+            outdated: true,
+            ..ready
+        }
+        .state(),
+        "outdated"
+    );
+    assert_eq!(
+        Status {
+            trusted: false,
+            ..ready
+        }
+        .state(),
+        "needed"
+    );
+    assert_eq!(Status::default().state(), "no-word");
+}
+
+#[test]
+fn status_tells_an_ibis_pane_server_from_another_program_on_its_port() {
+    let root = tempfile::tempdir().unwrap();
+    let directory = root.path().join("word");
+    assert!(!ibis_serves(&directory));
+    let serving = serve_lock(&directory).unwrap();
+    serving.try_lock().unwrap();
+    assert!(ibis_serves(&directory));
+    drop(serving);
+    assert!(!ibis_serves(&directory));
 }

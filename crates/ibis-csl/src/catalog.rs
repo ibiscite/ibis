@@ -139,6 +139,7 @@ static HEADER: LazyLock<Result<Header, FormatError>> = LazyLock::new(|| {
     let (header, _, _) = sections()?;
     serde_json::from_slice(&unpack(header)?).map_err(|_| FormatError::Runtime)
 });
+static SEARCH_ROWS: LazyLock<Result<Vec<StyleRow>, FormatError>> = LazyLock::new(rows);
 /// One warm style: a preview typed repeatedly never unpacks it twice.
 static LAST: Mutex<Option<Arc<Resolved>>> = Mutex::new(None);
 
@@ -344,6 +345,26 @@ pub fn curated() -> Result<&'static [Curated], FormatError> {
     Ok(&header()?.curated)
 }
 
+/// The title for a bundled style id without loading its CSL rules.
+pub fn style_title(id: &str) -> Result<&'static str, FormatError> {
+    let rows = SEARCH_ROWS.as_ref().map_err(|error| *error)?;
+    rows.binary_search_by(|row| row.id.as_str().cmp(id))
+        .map(|index| rows[index].title.as_str())
+        .map_err(|_| FormatError::UnsupportedStyle)
+}
+
+pub fn locales() -> Result<Vec<LocaleEntry>, FormatError> {
+    Ok(header()?
+        .locales
+        .iter()
+        .map(|locale| LocaleEntry {
+            tag: locale.0.clone(),
+            native: locale.1.clone(),
+            english: locale.2.clone(),
+        })
+        .collect())
+}
+
 /// Styles matching every word, most useful first, then by id. An empty query
 /// gives the curated styles, then the rest.
 pub fn styles(query: &str, limit: usize, offset: usize) -> Result<StylePage, FormatError> {
@@ -355,8 +376,11 @@ pub fn styles(query: &str, limit: usize, offset: usize) -> Result<StylePage, For
         .enumerate()
         .map(|(rank, style)| (style.id(), (rank, style.title())))
         .collect();
-    let mut found: Vec<(usize, StyleRow)> = rows()?
-        .into_iter()
+    let phrase = words.join(" ");
+    let mut found: Vec<_> = SEARCH_ROWS
+        .as_ref()
+        .map_err(|error| *error)?
+        .iter()
         .filter_map(|row| {
             let id = row.id.to_lowercase();
             let title = curated
@@ -368,7 +392,6 @@ pub fn styles(query: &str, limit: usize, offset: usize) -> Result<StylePage, For
                 .iter()
                 .all(|word| id.contains(word) || title.contains(word) || original.contains(word))
                 .then(|| {
-                    let phrase = words.join(" ");
                     let rank = match curated.get(row.id.as_str()) {
                         Some((rank, _)) => *rank,
                         None if !words.is_empty() && (id == phrase || title == phrase) => usize::MAX - 3,
@@ -392,28 +415,20 @@ pub fn styles(query: &str, limit: usize, offset: usize) -> Result<StylePage, For
             let curated_title = curated.get(row.id.as_str()).map(|(_, title)| (*title).to_owned());
             StyleEntry {
                 curated: curated_title.is_some(),
-                title: curated_title.unwrap_or(row.title),
-                id: row.id,
-                updated: row.updated,
-                parent: row.parent,
-                default_locale: row.locale,
-                format: row.format,
-                fields: row.fields,
+                title: curated_title.unwrap_or_else(|| row.title.clone()),
+                id: row.id.clone(),
+                updated: row.updated.clone(),
+                parent: row.parent.clone(),
+                default_locale: row.locale.clone(),
+                format: row.format.clone(),
+                fields: row.fields.clone(),
             }
         })
         .collect();
     Ok(StylePage {
         styles,
         total,
-        locales: header
-            .locales
-            .iter()
-            .map(|locale| LocaleEntry {
-                tag: locale.0.clone(),
-                native: locale.1.clone(),
-                english: locale.2.clone(),
-            })
-            .collect(),
+        locales: locales()?,
         styles_release: header.releases.styles.clone(),
         locales_release: header.releases.locales.clone(),
     })

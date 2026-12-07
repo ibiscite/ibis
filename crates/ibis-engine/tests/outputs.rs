@@ -109,7 +109,7 @@ fn every_output_has_one_id_and_one_name() {
     let listed = outputs::list();
     assert!(outputs::find(&listed.default).is_some());
     assert!(matches!(
-        outputs::find(&listed.default_style).unwrap().output,
+        outputs::find(&listed.default).unwrap().output,
         OutputSpec::Csl { .. }
     ));
 }
@@ -183,9 +183,9 @@ fn an_unknown_id_is_refused_and_a_stored_one_fails_closed() {
             "{name:?}"
         );
         // A settings file naming an id this Ibis does not have uses the default.
-        assert_eq!(outputs::or_default(Some(name)).id, outputs::DEFAULT);
+        assert_eq!(outputs::or_default(Some(name)).id, outputs::DEFAULT_STYLE);
     }
-    assert_eq!(outputs::or_default(None).id, outputs::DEFAULT);
+    assert_eq!(outputs::or_default(None).id, outputs::DEFAULT_STYLE);
     assert_eq!(outputs::or_default(Some("typst")).id, "typst");
     assert_eq!(outputs::or_default(Some("ieee")).id, "ieee");
 }
@@ -281,6 +281,8 @@ fn pasted_identifiers_jump_to_held_records_or_offer_public_links() {
         engine
             .search(
                 &SearchRequest {
+                    display: None,
+                    context: None,
                     query: query.into(),
                     limit: 5,
                     libraries: None,

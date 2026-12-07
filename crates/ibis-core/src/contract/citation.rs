@@ -157,6 +157,10 @@ pub struct CitationItem {
     pub expected_annotation_cite: Option<Fingerprint>,
 }
 
+/// The CSL style a citation is written in when nothing names an output, for the
+/// command line, MCP and the picker alike: formatted text reads in any app.
+pub const DEFAULT_STYLE: &str = "apa";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum OutputSpec {

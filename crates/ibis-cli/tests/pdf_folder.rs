@@ -124,9 +124,9 @@ fn a_kept_folder_cites_what_its_pdfs_said_and_nothing_else() {
     );
 
     // Passages are searchable whatever is known.
-    let outline = folder.json(&["outline", "tide"]);
+    let outline = folder.json(&["attachments", "tide"]);
     let attachment = outline["data"]["attachments"][0]["id"].as_str().unwrap().to_owned();
-    let found = folder.json(&["find-in", &attachment, "copper buoy"]);
+    let found = folder.json(&["find", &attachment, "copper buoy"]);
     assert_eq!(found["data"]["passages"][0]["pdf_page"], 1, "{found}");
 
     // The folder keeps Ibis's promises, and says when a new PDF waits.

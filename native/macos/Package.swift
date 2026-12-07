@@ -13,9 +13,16 @@ let package = Package(
     platforms: [.macOS(.v26)],
     targets: [
         .systemLibrary(name: "CIbisNative"),
+        .target(name: "IbisPickerAction"),
+        .executableTarget(name: "IbisControls", dependencies: ["IbisPickerAction"]),
+        .executableTarget(name: "IbisOCR", linkerSettings: [
+            .linkedFramework("CoreGraphics"),
+            .linkedFramework("ImageIO"),
+            .linkedFramework("Vision"),
+        ]),
         .executableTarget(
             name: "IbisNative",
-            dependencies: ["CIbisNative"],
+            dependencies: ["CIbisNative", "IbisPickerAction"],
             linkerSettings: [
                 .unsafeFlags([rustLibrary]),
                 .linkedFramework("AppKit"),
@@ -25,7 +32,7 @@ let package = Package(
                 .linkedFramework("Security"),
             ]
         ),
-        .testTarget(name: "IbisNativeTests", dependencies: ["IbisNative"]),
+        .testTarget(name: "IbisNativeTests", dependencies: ["IbisNative", "IbisPickerAction"]),
     ],
     swiftLanguageModes: [.v5]
 )

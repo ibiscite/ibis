@@ -27,6 +27,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private DispatcherQueueTimer? undoTimer;
     private readonly MenuFlyout libraryChoices = new();
     private SettingsResult? saved;
+    private Action<SettingsEditorEndpoint?, bool>? showEditorEndpoint;
     private SettingsCard? libraryCard;
     private Button? libraryAction;
     private MenuFlyoutItem? chooseZotero;
@@ -61,11 +62,16 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal bool LibraryMenuOpen => libraryChoices.IsOpen;
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
+    internal bool HasLibrary => saved?.Libraries.Length > 0;
+    internal string? LibraryPath => saved?.Libraries.FirstOrDefault()?.File;
+    internal Action? OnSaved { get; set; }
+    internal Action<SettingsPageId>? Navigate { get; set; }
+    internal Action<SettingsDetailTarget>? ShowDetail { get; set; }
 
     internal RenderedRow? Add(SettingsRow row, Panel parent)
     {
         string label = Text(row.Label);
-        string help = Text(row.Help);
+        string help = row.SettingsKey is { } setting ? $"{Text(row.Help)}\n{setting}" : Text(row.Help);
         string helpLine = Text(row.HelpLine);
         var card = new SettingsCard { Header = label, Description = helpLine };
         AutomationProperties.SetHelpText(card, help);
@@ -75,6 +81,19 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         Control? focus = null;
         InfoBar? warning = null;
         var key = (row.Binding as SettingsBinding.Preference)?.Key;
+        if (row.SettingsKey is { } fileKey)
+        {
+            var menu = new MenuFlyout();
+            var copy = new MenuFlyoutItem { Text = Text("settings-copy-key") };
+            copy.Click += (_, _) =>
+            {
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                data.SetText(fileKey);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            };
+            menu.Items.Add(copy);
+            card.ContextFlyout = menu;
+        }
         row.Control.Match(
             onToggle: _ =>
             {
@@ -84,7 +103,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         card.Content = focus = LoginItemSwitch(card, label, helpLine);
                     return;
                 }
-                var toggle = new ToggleSwitch { IsEnabled = false };
+                var toggle = new ToggleSwitch { IsEnabled = false, OnContent = "", OffContent = "", MinWidth = 0 };
                 AutomationProperties.SetName(toggle, label);
                 toggle.Toggled += (_, _) => ChangePreference(preference, new PreferenceValueBoolean(toggle.IsOn));
                 preferences.Add(new PreferenceRow(row.EnabledWhen, toggle, state => toggle.IsOn = Flag(state, preference)));
@@ -128,10 +147,21 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 focus = OpeningControls(card, label, helpLine);
             },
             onLibrary: _ => card.Content = focus = LibraryButton(card),
-            onStatus: _ => { },
+            onDetail: detail =>
+            {
+                if (detail.Button is { } buttonLabel && ShowDetail is { } show)
+                    card.Content = focus = Button(Text(buttonLabel), () => show(detail.Target));
+            },
+            onStatus: status =>
+            {
+                if (row.Binding is SettingsBinding.Native { Key: SettingsNative.WordPane })
+                    focus = WordPaneControls(card, label, helpLine, status.States);
+            },
             onText: _ => { },
             onAction: action =>
             {
+                if (row.Target is { } target && Navigate is { } navigate)
+                    card.Content = focus = Button(Text(action.Button), () => navigate(target));
                 if (row.Binding is SettingsBinding.Action { Key: SettingsAction.OpenPicker } && openPicker is not null)
                     card.Content = focus = Button(Text(action.Button), openPicker);
                 if (row.Binding is SettingsBinding.Action { Key: var actionKey }
@@ -143,13 +173,14 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         if (actionKey == SettingsAction.OpenSettingsFile)
                             openFile?.Invoke(this);
                         else
-                            submit(this, new SettingsChangeRequestResetAll());
+                            ConfirmReset();
                     });
                     button.IsEnabled = false;
                     fileActions.Add(button);
                     card.Content = focus = button;
                 }
-            });
+            },
+            onEditorEndpoint: _ => card.Content = EditorControls(card, label, helpLine, out focus));
         if (card.Content is null)
             return null;
 
@@ -159,12 +190,107 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         return new RenderedRow(card, focus);
     }
 
+    /// <summary>The Word pane's state in the engine's words, with its one action while one is due.</summary>
+    private Button WordPaneControls(SettingsCard card, string label, string helpLine, SettingsStatusState[] states)
+    {
+        // The state line is long, so it sits under the description, where it wraps; beside the
+        // button it squeezed the title, or left the card blank in a narrow window.
+        var help = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var state = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var action = new Button();
+        AutomationProperties.SetName(action, label);
+        SettingsAction? actionKey = null;
+        action.Click += async (_, _) =>
+        {
+            if (actionKey == SettingsAction.SetUpWord)
+                await WordPane.SetUpAsync();
+            else if (actionKey == SettingsAction.RemoveWord)
+                await WordPane.RemoveAsync();
+        };
+        void Show()
+        {
+            var shown = states.FirstOrDefault(candidate => candidate.Id == WordPane.State) ?? states[0];
+            state.Text = Text(shown.Text);
+            help.Text = WordPane.Problem ?? helpLine;
+            actionKey = shown.Action?.Id;
+            action.Content = shown.Action is { } due ? Text(due.Label) : null;
+            action.Visibility = shown.Action is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+        void Changed() => window.DispatcherQueue.TryEnqueue(Show);
+        WordPane.Changed += Changed;
+        window.Closed += (_, _) => WordPane.Changed -= Changed;
+        Show();
+        _ = WordPane.RefreshAsync();
+        card.Description = new StackPanel { Spacing = 4, Children = { help, state } };
+        card.Content = action;
+        return action;
+    }
+
+    /// <summary>Reset asks first, as on the Mac; Cancel is the default, and Undo stays for a few seconds after.</summary>
+    private async void ConfirmReset()
+    {
+        if (window.Content is not FrameworkElement { XamlRoot: { } root } content || closed)
+            return;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            RequestedTheme = content.ActualTheme,
+            Title = Text("resetConfirm"),
+            Content = new TextBlock { Text = Text("resetConfirmLine"), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = Text("resetConfirmButton"),
+            CloseButtonText = Text("cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary && !closed)
+            submit(this, new SettingsChangeRequestResetAll());
+    }
     private static Button Button(string label, Action run)
     {
         var button = new Button { Content = label };
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) => run();
         return button;
+    }
+
+    private StackPanel EditorControls(SettingsCard card, string label, string helpLine, out Control focus)
+    {
+        var toggle = new ToggleSwitch { IsEnabled = false, OnContent = "", OffContent = "", MinWidth = 0 };
+        AutomationProperties.SetName(toggle, label);
+        toggle.Toggled += (_, _) =>
+        {
+            if (applying || !editable || closed)
+                return;
+            pendingPreferences++;
+            toggle.IsEnabled = false;
+            ShowProblem(null);
+            submit(this, new SettingsChangeRequestSetEditorEndpoint(toggle.IsOn));
+        };
+        var copy = Button(Text("citations-editor-copy"), () =>
+        {
+            if (saved?.EditorEndpoint.Address is not { } address)
+                return;
+            try
+            {
+                var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                data.SetText(address);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+            {
+                ShowProblem(Text("settingsSaveFailed"));
+            }
+        });
+        showEditorEndpoint = (endpoint, enabled) =>
+        {
+            toggle.IsOn = endpoint?.On == true;
+            toggle.IsEnabled = enabled;
+            copy.Visibility = endpoint?.Address is null ? Visibility.Collapsed : Visibility.Visible;
+            card.Description = endpoint?.Address is { } address
+                ? $"{Text("citations-editor-address")}\n{address}\n{Text("citations-editor-address-description")}"
+                : endpoint?.Note ?? helpLine;
+        };
+        focus = toggle;
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { copy, toggle } };
     }
 
     private Button KeyControls(PickerActionId command, SettingsCard card, string label, string helpLine)
@@ -462,6 +588,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         foreach (var button in fileActions)
             button.IsEnabled = connected;
         OfferRequestedChoice();
+        OnSaved?.Invoke();
     }
 
     private void UpdateLibrary()
@@ -489,11 +616,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     internal void Complete(SettingsChangeRequest request, string? problem)
     {
-        if (request is SettingsChangeRequestSet)
+        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetAppDelivery)
         {
             pendingPreferences = Math.Max(0, pendingPreferences - 1);
             if (!closed)
+            {
                 UpdatePreferences();
+            }
             ShowProblem(problem);
         }
         else if (request is SettingsChangeRequestSetKey)
@@ -565,6 +694,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         applying = true;
         try
         {
+            if (pendingPreferences == 0)
+                showEditorEndpoint?.Invoke(saved?.EditorEndpoint, editable);
             foreach (var row in preferences)
             {
                 if (saved is { } state && pendingPreferences == 0)
@@ -582,7 +713,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private ToggleSwitch LoginItemSwitch(SettingsCard card, string label, string helpLine)
     {
-        var toggle = new ToggleSwitch { IsEnabled = false };
+        var toggle = new ToggleSwitch { IsEnabled = false, OnContent = "", OffContent = "", MinWidth = 0 };
         AutomationProperties.SetName(toggle, label);
         bool updating = false;
 
@@ -626,10 +757,23 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         SettingsPreference.Paste => state.Paste,
         SettingsPreference.OnlineActions => state.OnlineActions,
         SettingsPreference.GiveBackClipboard => state.GiveBackClipboard,
+        SettingsPreference.WordFields => state.WordFields,
         SettingsPreference.RowAuthors => state.RowAuthors,
         SettingsPreference.RowYear => state.RowYear,
         SettingsPreference.RowVenue => state.RowVenue,
+        SettingsPreference.PreviewPanel => state.PreviewPanel,
         SettingsPreference.SmallSurprises => state.SmallSurprises,
+        SettingsPreference.MonochromeMenuBar => state.MonochromeMenuBar,
+        SettingsPreference.RecentCitations => state.RecentCitations,
+        SettingsPreference.LearnSearch => state.LearnSearch,
+        SettingsPreference.SearchLibrary => state.SearchLibrary,
+        SettingsPreference.DoubleClickSends => state.DoubleClickSends,
+        SettingsPreference.CommandsInSearch => state.CommandsInSearch,
+        SettingsPreference.ShowItemType => state.ShowItemType,
+        SettingsPreference.RememberSearch => state.RememberSearch,
+        SettingsPreference.RowCitekey => state.RowCitekey,
+        SettingsPreference.RowDoi => state.RowDoi,
+        SettingsPreference.RowTags => state.RowTags,
         _ => false,
     };
 
@@ -638,6 +782,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         SettingsPreference.Appearance => AppearanceConverter.Wire(state.Appearance),
         SettingsPreference.Density => DensityConverter.Wire(state.Density),
         SettingsPreference.TextSize => TextSizeConverter.Wire(state.TextSize),
+        SettingsPreference.Accent => AccentConverter.Wire(state.Accent),
+        SettingsPreference.InterfaceLanguage => InterfaceLanguageConverter.Wire(state.InterfaceLanguage),
+        SettingsPreference.BibliographyFormat => BibliographyFormatConverter.Wire(state.BibliographyFormat),
+        SettingsPreference.SearchIcon => SearchIconConverter.Wire(state.SearchIcon),
+        SettingsPreference.PickerSize => PickerSizeConverter.Wire(state.PickerSize),
         _ => "",
     };
 }

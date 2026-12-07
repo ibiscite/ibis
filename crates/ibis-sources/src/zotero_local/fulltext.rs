@@ -93,18 +93,65 @@ pub enum ChildKind {
     Note,
 }
 
-pub(crate) fn holding_parents(
+/// A bounded inventory read with the library, before a search can use it.
+#[derive(Default, PartialEq, Eq)]
+pub(crate) struct SearchChildren {
+    pub pdfs: BTreeSet<String>,
+    pub notes: BTreeSet<String>,
+    pub note_text: Vec<(String, String)>,
+    pub attachments: Vec<(String, String, u64)>,
+}
+
+pub(crate) fn search_children(
+    transport: &mut impl Transport,
+    library: Library,
+    cancelled: &dyn Fn() -> bool,
+) -> SearchChildren {
+    let mut found = SearchChildren::default();
+    let _ = visit_children(transport, library, ChildKind::Pdf, cancelled, |parent, data| {
+        if pdf(data) {
+            found.pdfs.insert(parent.to_owned());
+        }
+        if matches!(
+            data.get("linkMode").and_then(Value::as_str),
+            Some("imported_file" | "imported_url" | "linked_file")
+        ) && let Some(key) = data.get("key").and_then(Value::as_str).filter(|key| valid_key(key))
+        {
+            let version = data.get("version").and_then(Value::as_u64).unwrap_or_default();
+            found.attachments.push((parent.to_owned(), key.to_owned(), version));
+        }
+    });
+    let _ = visit_children(transport, library, ChildKind::Note, cancelled, |parent, data| {
+        found.notes.insert(parent.to_owned());
+        if let Some(note) = data
+            .get("note")
+            .and_then(Value::as_str)
+            .filter(|note| note.len() <= 64 * 1024)
+        {
+            found.note_text.push((parent.to_owned(), note.to_owned()));
+        }
+    });
+    found
+}
+
+fn pdf(data: &Value) -> bool {
+    data.get("contentType")
+        .and_then(Value::as_str)
+        .is_some_and(|media| media.eq_ignore_ascii_case("application/pdf"))
+}
+
+fn visit_children(
     transport: &mut impl Transport,
     library: Library,
     kind: ChildKind,
     cancelled: &dyn Fn() -> bool,
-) -> Result<BTreeSet<String>, super::live::LiveError> {
+    mut visit: impl FnMut(&str, &Value),
+) -> Result<(), super::live::LiveError> {
     use super::live::LiveError;
     let item_type = match kind {
         ChildKind::Pdf => "attachment",
         ChildKind::Note => "note",
     };
-    let mut parents = BTreeSet::new();
     let mut start = 0;
     let mut bytes = 0usize;
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -149,22 +196,17 @@ pub(crate) fn holding_parents(
                 && data
                     .get("deleted")
                     .is_none_or(|deleted| deleted != 1 && deleted != true)
-                && (kind == ChildKind::Note
-                    || data
-                        .get("contentType")
-                        .and_then(Value::as_str)
-                        .is_some_and(|media| media.eq_ignore_ascii_case("application/pdf")))
                 && let Some(parent) = data
                     .get("parentItem")
                     .and_then(Value::as_str)
                     .filter(|key| valid_key(key))
             {
-                parents.insert(parent.to_owned());
+                visit(parent, data);
             }
         }
         start += rows.len();
         if start == total {
-            return Ok(parents);
+            return Ok(());
         }
     }
 }
@@ -226,6 +268,27 @@ pub fn attachments(
             })
         })
         .collect())
+}
+
+/// The path reported by the running profile for a particular attachment.
+/// The response is data, never a redirect to follow.
+pub(crate) fn attachment_file(
+    transport: &mut impl Transport,
+    library: Library,
+    key: &str,
+) -> Option<std::path::PathBuf> {
+    let response = transport
+        .get(&format!("{}/items/{key}/file/view/url", prefix(library)))
+        .ok()?;
+    if response.status != 200 || response.header("Zotero-API-Version") != Some("3") || response.body.len() > 8192 {
+        return None;
+    }
+    let location = std::str::from_utf8(&response.body).ok()?.trim();
+    let url = url::Url::parse(location).ok()?;
+    if url.scheme() != "file" || url.has_host() || url.query().is_some() || url.fragment().is_some() {
+        return None;
+    }
+    url.to_file_path().ok()
 }
 
 /// What Zotero indexed for the attachment `key`, or `None` when it holds no

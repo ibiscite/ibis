@@ -85,12 +85,12 @@ fn outside_attachments_need_the_device_permission_for_outline_read_and_find_in()
         "@book{atlas2026, title={Invented atlas}, file={../papers/atlas.pdf}}",
     )
     .unwrap();
-    let (status, stdout, stderr) = library.run(&["outline", "atlas2026", "--json"]);
+    let (status, stdout, stderr) = library.run(&["attachments", "atlas2026", "--json"]);
     assert_ne!(status, 0);
     assert!(stdout.contains("attachment-outside-library"), "{stdout}{stderr}");
     assert!(!stdout.contains("atlas.pdf"));
     library.allow_outside(true);
-    let outline = library.json(&["outline", "atlas2026"]);
+    let outline = library.json(&["attachments", "atlas2026"]);
     let attachment = &outline["data"]["attachments"][0];
     assert_eq!(attachment["text"], "available");
     let id = attachment["id"].as_str().unwrap();
@@ -99,16 +99,16 @@ fn outside_attachments_need_the_device_permission_for_outline_read_and_find_in()
         "Invented preface."
     );
     assert_eq!(
-        library.json(&["find-in", id, "lantern"])["data"]["passages"][0]["pdf_page"],
+        library.json(&["find", id, "lantern"])["data"]["passages"][0]["pdf_page"],
         3
     );
     library.allow_outside(false);
     for args in [
         vec!["read", id],
-        vec!["find-in", id, "lantern"],
+        vec!["find", id, "lantern"],
         vec![
             "call",
-            "outline",
+            "attachments",
             "--params",
             r#"{"item":{"by":"key","value":"atlas2026"}}"#,
         ],
@@ -116,7 +116,7 @@ fn outside_attachments_need_the_device_permission_for_outline_read_and_find_in()
         let (status, stdout, stderr) = library.run(&args);
         assert_ne!(status, 0);
         assert!(stderr.contains("outside the library’s folder"), "{stdout}{stderr}");
-        assert!(stderr.contains("Settings › AI Apps"), "{stderr}");
+        assert!(stderr.contains("attachment_text_outside_library"), "{stderr}");
         assert!(!stderr.contains("atlas.pdf"), "{stderr}");
     }
 }
@@ -135,7 +135,7 @@ fn a_symlink_inside_the_library_cannot_authorize_an_outside_attachment() {
         "@book{atlas2026, title={Invented atlas}, file={escape.pdf}}",
     )
     .unwrap();
-    let (status, stdout, stderr) = library.run(&["outline", "atlas2026"]);
+    let (status, stdout, stderr) = library.run(&["attachments", "atlas2026"]);
     assert_ne!(status, 0);
     assert!(stderr.contains("outside the library’s folder"), "{stdout}{stderr}");
     assert!(!stderr.contains("escape.pdf"));
@@ -144,7 +144,7 @@ fn a_symlink_inside_the_library_cannot_authorize_an_outside_attachment() {
 #[test]
 fn ibis_read_gives_a_bib_pdf_attachments_pages_with_their_printed_labels() {
     let library = Library::new();
-    let outline = library.json(&["outline", "atlas2026"]);
+    let outline = library.json(&["attachments", "atlas2026"]);
     let attachments = outline["data"]["attachments"].as_array().unwrap();
     assert_eq!(
         attachments
@@ -175,13 +175,17 @@ fn ibis_read_gives_a_bib_pdf_attachments_pages_with_their_printed_labels() {
     assert_eq!(pages[1]["cite_page"], "1");
     assert_eq!(read["data"]["next"]["first_page"], 3);
 
-    let (status, stdout, _) = library.run(&["find-in", &id, "brass LANTERN"]);
+    let (status, stdout, _) = library.run(&["find", &id, "brass LANTERN"]);
     assert_eq!(status, 0);
     assert_eq!(
         stdout,
-        "[file page 3, printed page 2]\tInvented page that holds a brass lantern.\n"
+        "[file page 3, printed page 2]\tInvented page that holds a brass lantern.\t@atlas2026\n"
     );
-    let (status, stdout, _) = library.run(&["outline", "atlas2026"]);
+    let passages = library.json(&["find", &id, "brass lantern"]);
+    assert_eq!(passages["data"]["citekey"], "atlas2026");
+    assert_eq!(passages["data"]["passages"][0]["pdf_page_index"], 2);
+    assert_eq!(passages["data"]["passages"][0]["cite_page"], "2");
+    let (status, stdout, _) = library.run(&["attachments", "atlas2026"]);
     assert_eq!(status, 0);
     let lines: Vec<&str> = stdout.lines().collect();
     assert!(
@@ -198,7 +202,7 @@ fn ibis_read_gives_a_bib_pdf_attachments_pages_with_their_printed_labels() {
     let notes = attachments[1]["id"].as_str().unwrap();
     let (status, _, stderr) = library.run(&["read", notes]);
     assert_ne!(status, 0);
-    assert!(stderr.contains("ibis outline"), "{stderr}");
+    assert!(stderr.contains("ibis attachments"), "{stderr}");
 }
 
 #[cfg(unix)]
@@ -208,7 +212,7 @@ fn a_linked_pdf_is_never_followed() {
     let papers = library.root.join("papers");
     std::fs::rename(papers.join("atlas.pdf"), library.root.join("elsewhere.pdf")).unwrap();
     std::os::unix::fs::symlink(library.root.join("elsewhere.pdf"), papers.join("atlas.pdf")).unwrap();
-    let outline = library.json(&["outline", "atlas2026"]);
+    let outline = library.json(&["attachments", "atlas2026"]);
     assert_eq!(outline["data"]["attachments"][0]["text"], "not-local");
 }
 
@@ -220,7 +224,7 @@ fn contradicting_pdf_labels_give_no_cite_pages_in_outline_read_or_find_in() {
         Some(&[(0, Some("r"), "", 5), (1, Some("D"), "", 79)]),
     );
     std::fs::write(library.root.join("papers/atlas.pdf"), pdf).unwrap();
-    let outline = library.json(&["outline", "atlas2026"]);
+    let outline = library.json(&["attachments", "atlas2026"]);
     let attachment = &outline["data"]["attachments"][0];
     assert_eq!(attachment["cite_pages_known"], false);
     let id = attachment["id"].as_str().unwrap();
@@ -228,7 +232,7 @@ fn contradicting_pdf_labels_give_no_cite_pages_in_outline_read_or_find_in() {
     for page in read["data"]["pages"].as_array().unwrap() {
         assert_eq!(page["cite_page"], Value::Null);
     }
-    let found = library.json(&["find-in", id, "lantern"]);
+    let found = library.json(&["find", id, "lantern"]);
     assert_eq!(found["data"]["passages"][0]["cite_page"], Value::Null);
 }
 
@@ -243,7 +247,7 @@ fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
     let labels = &[(0, None, "Cover", 1), (1, Some("D"), "", 417)];
     std::fs::write(&path, ibis_sources::pdf::read::invented_pdf(&pages, Some(labels))).unwrap();
     let outline = || {
-        library.json(&["outline", "atlas2026"])["data"]["attachments"][0]["id"]
+        library.json(&["attachments", "atlas2026"])["data"]["attachments"][0]["id"]
             .as_str()
             .unwrap()
             .to_owned()
@@ -257,7 +261,7 @@ fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
     assert_ne!(status, 0);
     assert!(stderr.contains("weren’t found together on a PDF page"), "{stderr}");
 
-    let found = library.json(&["find-in", &id, "A BRASS LANTERN"]);
+    let found = library.json(&["find", &id, "A BRASS LANTERN"]);
     let matched = &found["data"]["passages"][0];
     assert_eq!(matched["quote"], "A brass lantern");
     assert_eq!(matched["pdf_page"], 2);
@@ -308,17 +312,23 @@ fn image_only_pdfs_say_they_have_no_text_to_search() {
         ibis_sources::pdf::read::invented_scan(),
     )
     .unwrap();
-    let outline = library.json(&["outline", "atlas2026"]);
+    let outline = library.json(&["attachments", "atlas2026"]);
     let scan = &outline["data"]["attachments"][0];
+    if cfg!(windows) {
+        // Cargo builds the Windows page helper beside the test executable, so a
+        // scan waits for on-device recognition instead.
+        assert_eq!(scan["text"], "indexing", "{scan}");
+        return;
+    }
     assert_eq!(scan["text"], "no-text");
     let id = scan["id"].as_str().unwrap();
     let notice = "This PDF has no text to search; it may be a scan that needs OCR.";
-    let (status, stdout, _) = library.run(&["outline", "atlas2026"]);
+    let (status, stdout, _) = library.run(&["attachments", "atlas2026"]);
     assert_eq!(status, 0);
     assert!(stdout.contains(notice), "{stdout}");
     for args in [
         vec!["read", id],
-        vec!["find-in", id, "lantern"],
+        vec!["find", id, "lantern"],
         vec!["quote", id, "lantern"],
     ] {
         let (status, stdout, stderr) = library.run(&args);
@@ -331,29 +341,31 @@ fn image_only_pdfs_say_they_have_no_text_to_search() {
 #[test]
 fn share_previews_then_writes_a_pack_and_never_replaces_it() {
     let library = Library::new();
-    let (status, preview, stderr) = library.run(&["share", "atlas2026", "--pdfs"]);
+    let (status, preview, stderr) = library.run(&["pack", "atlas2026", "--pdfs"]);
     assert_eq!(status, 0, "{preview}{stderr}");
     assert!(preview.contains("Reading list.md\t"), "{preview}");
     assert!(preview.contains("Reading list.txt\t"), "{preview}");
     assert!(preview.contains("PDFs/Lee 2026 - An Invented Atlas.pdf\t"), "{preview}");
     assert!(
-        preview.contains("6 files") && preview.contains("Add --to PATH"),
+        preview.contains("8 files") && preview.contains("Add --to PATH"),
         "{preview}"
     );
     let pack = library.root.join("pack.zip");
-    let written = library.json(&["share", "atlas2026", "--pdfs", "--to", pack.to_str().unwrap()]);
+    let written = library.json(&["pack", "atlas2026", "--pdfs", "--to", pack.to_str().unwrap()]);
     assert_eq!(written["data"]["written"], true, "{written}");
     let files = written["data"]["files"].as_array().unwrap();
-    assert_eq!(files.len(), 6, "{written}");
+    assert_eq!(files.len(), 8, "{written}");
     assert!(files.iter().any(|file| file["path"] == "Reading list.md"), "{written}");
     assert!(files.iter().any(|file| file["path"] == "Reading list.txt"), "{written}");
     assert!(files.iter().any(|file| file["path"] == "References.ris"), "{written}");
+    assert!(files.iter().any(|file| file["path"] == "References.json"), "{written}");
+    assert!(files.iter().any(|file| file["path"] == "References.csv"), "{written}");
     assert!(
         !written.to_string().contains(library.root.to_str().unwrap()),
         "{written}"
     );
     let size = std::fs::metadata(&pack).unwrap().len();
-    let (status, stdout, stderr) = library.run(&["share", "atlas2026", "--to", pack.to_str().unwrap()]);
+    let (status, stdout, stderr) = library.run(&["pack", "atlas2026", "--to", pack.to_str().unwrap()]);
     assert_eq!(status, 3, "{stdout}{stderr}");
     assert!(stderr.contains("already there"), "{stderr}");
     assert_eq!(std::fs::metadata(&pack).unwrap().len(), size);
@@ -370,12 +382,12 @@ fn share_names_references_omitted_only_from_ris() {
     ));
     std::fs::write(&bib, entries).unwrap();
 
-    let mut args = vec!["share", "atlas2026", "tides2026", "guide2026"];
+    let mut args = vec!["pack", "atlas2026", "tides2026", "guide2026"];
     let (status, stdout, stderr) = library.run(&args);
     assert_eq!(status, 1, "{stdout}{stderr}");
     assert!(stdout.contains("References.ris\t"), "{stdout}");
     assert!(
-        stderr.contains("RIS") && stderr.contains("tides2026") && stderr.contains("guide2026"),
+        stderr.contains("RIS") && !stderr.contains("tides2026") && stderr.contains("guide2026"),
         "{stderr}"
     );
 
@@ -383,6 +395,39 @@ fn share_names_references_omitted_only_from_ris() {
     let (status, stdout, stderr) = library.run(&args);
     assert_eq!(status, 1, "{stdout}{stderr}");
     let answer: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(answer["data"]["not_in_ris"], serde_json::json!([1, 2]));
+    assert_eq!(answer["data"]["not_in_ris"], serde_json::json!([2]));
     assert!(answer["data"].get("not_in_bibtex").is_none(), "{answer}");
+}
+
+#[test]
+fn page_images_need_the_platform_helper_and_a_current_attachment() {
+    let library = Library::new();
+    let outline = library.json(&["attachments", "atlas2026"]);
+    let id = outline["data"]["attachments"][0]["id"].as_str().unwrap();
+    let (status, stdout, stderr) = library.run(&["page-image", id, "1", "--json"]);
+    if cfg!(windows) {
+        // Cargo builds the Windows page helper beside the test executable.
+        assert_eq!(status, 0, "{stdout}{stderr}");
+        let answer: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(answer["data"]["width"], 800);
+        assert!(
+            answer["data"]["png_base64"]
+                .as_str()
+                .unwrap()
+                .starts_with("iVBORw0KGgo"),
+            "{answer}"
+        );
+    } else {
+        // The Mac helper is built apart, so none is beside the test executable.
+        assert_ne!(status, 0);
+        assert!(stdout.contains("page-images-unavailable"), "{stdout}{stderr}");
+        let (status, _, stderr) = library.run(&["page-image", id, "1"]);
+        assert_ne!(status, 0);
+        assert!(stderr.contains("Page images are unavailable here"), "{stderr}");
+    }
+    // Another text check than the outline gave is not this attachment.
+    let stale = format!("{}{}", &id[..id.len() - 1], if id.ends_with('0') { '1' } else { '0' });
+    let (status, stdout, _) = library.run(&["page-image", &stale, "1", "--json"]);
+    assert_ne!(status, 0);
+    assert!(stdout.contains("not-found"), "{stdout}");
 }

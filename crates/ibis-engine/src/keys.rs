@@ -10,6 +10,7 @@
 //! uses, so every shell can register the effective keys as they arrive.
 
 use ibis_core::contract::picker::PickerActionId;
+use ibis_core::contract::settings::SettingsRowId;
 use ibis_core::destination::System;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -192,9 +193,16 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Copy => &["Control+Shift+c"],
         Page if mac => &["Command+l"],
         Page => &["Control+l"],
+        CitationDetails if mac => &["Command+i"],
+        AddReference if mac => &["Command+n"],
         Peek if mac => &["Command+y"],
-        Peek if linux => &["Alt+p", "F9"],
-        Peek => &["Alt+p"],
+        Peek if linux => &["Alt+p", "Control+i", "F9"],
+        Peek => &["Alt+p", "Control+i"],
+        QuickLookPdf if mac => &["Alt+Command+y"],
+        DeliverBibliography if mac => &["Command+Return"],
+        ReopenLast if mac => &["Command+e"],
+        ReopenLast => &["Control+e"],
+        RowMenu => &["Shift+F10"],
         Format if mac => &["Shift+Command+f"],
         Format => &["Control+Shift+f"],
         Undo if mac => &["Command+z"],
@@ -226,9 +234,15 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Settings => &["Control+,"],
         Actions if mac => &["Command+k"],
         Actions => &["Control+k"],
-        RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library | Practice
-        | OpenReference | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck
-        | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => &[],
+        KeyboardHelp if mac => &["Command+/"],
+        KeyboardHelp => &["Control+/"],
+        WhyFormat | RespondToNotice | DismissNotice | AllowPaste | AllowFileAccess | LocateLibrary | KeepOrder
+        | StartOver | Library | Practice | OpenReference | OpenAtPage | RevealInZotero | LookupOnline
+        | EnableOnlineLookup | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink | AddLookupBibtex
+        | AddLookupZotero | UndoLookup | CopyOnlineResult | WordBibliography | WordRefresh | WordRestyle
+        | OpenIbisWindow | ShareReferences | LargerPicker | QuickLookPdf | DeliverBibliography | CitationDetails
+        | SortRelevance | SortYear | SortDateAdded | AddReference | CitedSinceOpening | KeepOpen | ResetPosition
+        | VerifyCitations | ReferenceList => &[],
     }
 }
 
@@ -249,18 +263,34 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         FocusFooter => "picker-native-focus-footer",
         Toggle => "key-add-to-citation",
         Page => "picker-native-edit-page",
+        CitationDetails => "picker-citation-details",
+        AddReference => "picker-add-reference",
+        CitedSinceOpening => "picker-cited-since-opening",
+        KeepOpen => "picker-keep-open",
+        ResetPosition => "picker-native-reset-position",
+        SortRelevance => "picker-sort-relevance",
+        SortYear => "picker-sort-year",
+        SortDateAdded => "picker-sort-date-added",
         Peek => "palette-peek",
+        QuickLookPdf => "picker-row-quick-look-pdf",
         Format => PickerFix::ChooseFormat.label_id(),
+        WhyFormat => "picker-why-format",
         KeepOrder => "picker-keep-my-order",
         Undo => "picker-undo",
         Redo => "picker-native-redo",
         StartOver => "picker-native-start-over",
+        ReopenLast => "picker-reopen-last",
+        RowMenu => "picker-row-menu",
         ClearSearch => PickerFix::ClearSearch.label_id(),
         SearchFromScreen => "picker-native-search-from-screen",
         RespondToNotice => "settings-key-notice-action",
         DismissNotice => "picker-native-notice-dismiss",
         AllowPaste => PickerFix::AllowPaste.label_id(),
+        AllowFileAccess => PickerFix::AllowFileAccess.label_id(),
         Library => "picker-library-region",
+        OpenIbisWindow => "home-open",
+        ShareReferences => "home-share-references",
+        VerifyCitations => "verify-command",
         OpenSource => "picker-native-open-source",
         OpenReference => "palette-open-reference",
         OpenAtPage => "palette-open-at-page",
@@ -273,10 +303,15 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         ResetTextSize => "picker-native-text-reset",
         Settings => "app-tray-settings",
         Actions => "palette-actions-title",
+        KeyboardHelp => "picker-keyboard-help",
+        LargerPicker => "picker-larger-picker",
         Copy => "picker-native-copy-citation",
+        DeliverBibliography => "picker-deliver-entry",
         Deliver => "settings-key-deliver",
+        ReferenceList => "picker-native-paste-reference-list",
         Practice => "setup-samples",
         LookupOnline => "picker-online-lookup",
+        EnableOnlineLookup => "picker-online-enable-lookup",
         RetractionCheck => "picker-online-retraction",
         DeadLinkCheck => "picker-online-dead-link",
         ArchiveLink => "picker-online-archive",
@@ -285,13 +320,15 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         AddLookupZotero => "picker-online-zotero",
         UndoLookup => "picker-online-undo",
         CopyOnlineResult => "picker-online-copy",
+        WordBibliography => "picker-word-bibliography",
+        WordRefresh => "picker-word-refresh",
+        WordRestyle => "picker-word-restyle",
     }
 }
 
-/// Keys that move the picker or deliver; people change the rest.
+/// Whether Settings offers a shortcut editor for the command.
 pub const fn rebindable(command: PickerActionId) -> bool {
-    use PickerActionId::*;
-    !matches!(command, FocusFooter | Toggle | Deliver | SearchFromScreen | Redo)
+    SettingsRowId::key(command).is_some()
 }
 
 /// Why the engine refuses a custom key.
@@ -404,25 +441,30 @@ pub fn check(
     Ok(binding.to_string())
 }
 
-/// Every picker command, in the Actions menu's order.
-pub const COMMANDS: [PickerActionId; 26] = {
+/// Picker commands with default or configurable shortcuts.
+pub const COMMANDS: [PickerActionId; 32] = {
     use PickerActionId::*;
     [
         FocusFooter,
         Toggle,
         Page,
+        CitationDetails,
+        AddReference,
         Peek,
         Format,
         KeepOrder,
         Undo,
         Redo,
         StartOver,
+        ReopenLast,
+        RowMenu,
         ClearSearch,
         SearchFromScreen,
         RespondToNotice,
         DismissNotice,
         Library,
         OpenSource,
+        OpenIbisWindow,
         LocateLibrary,
         ChooseLibrary,
         Reload,
@@ -431,12 +473,40 @@ pub const COMMANDS: [PickerActionId; 26] = {
         ResetTextSize,
         Settings,
         Actions,
+        KeyboardHelp,
         Copy,
         Deliver,
         Practice,
     ]
 };
 
+/// Fixed navigation handled by the toolkit and the picker, alongside the
+/// command bindings above. The context determines which keys do useful work.
+pub(crate) fn navigation_keys(palette: bool, mac: bool) -> &'static [(&'static str, &'static [&'static str])] {
+    if palette {
+        &[
+            ("picker-key-move", &["Up", "Down"]),
+            ("picker-key-run-action", &["Return"]),
+            ("picker-key-close", &["Escape"]),
+        ]
+    } else if mac {
+        &[
+            ("picker-key-move", &["Up", "Down"]),
+            ("picker-key-next-control", &["Tab"]),
+            ("picker-key-close", &["Escape"]),
+            ("picker-key-remove-last", &["Backspace"]),
+            ("picker-key-move-token", &["Left", "Right"]),
+            ("picker-key-deliver-by-number", &["Command+1–9"]),
+        ]
+    } else {
+        &[
+            ("picker-key-move", &["Up", "Down"]),
+            ("picker-key-next-control", &["Tab", "Shift+Tab"]),
+            ("picker-key-close", &["Escape"]),
+            ("picker-key-deliver-by-number", &["Alt+1–9"]),
+        ]
+    }
+}
 /// Each picker command's effective keys on one system, written for shells.
 pub fn picker_keys(
     system: System,

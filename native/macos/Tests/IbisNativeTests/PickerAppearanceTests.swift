@@ -1,4 +1,6 @@
 import AppKit
+import Carbon
+import CIbisNative
 import CoreGraphics
 import SwiftUI
 import XCTest
@@ -11,57 +13,26 @@ private struct TitleFrame: PreferenceKey {
 }
 
 final class PickerAppearanceTests: XCTestCase {
-    func testPickerTextRolesHaveAPointFloor() {
-        let grid = PickerGrid(s: 0.5)
-        for style in PickerGrid.TextStyle.allCases {
-            XCTAssertEqual(grid.fieldFont(style).pointSize, 12, "\(style)")
+    @MainActor
+    func testNativeTextSizeKeepsTheDefaultHierarchy() async {
+        let sizes: [(TextSize, TextSize)] = [(.smaller, .default), (.default, .larger)]
+        for (small, large) in sizes {
+            XCTAssertLessThan(PickerScale(small).searchFont.pointSize, PickerScale(large).searchFont.pointSize)
+            XCTAssertLessThan(PickerScale(small).bodyPoints, PickerScale(large).bodyPoints)
+            XCTAssertLessThan(PickerScale(small).iconWidth, PickerScale(large).iconWidth)
+            XCTAssertLessThan(PickerScale(small).popoverWidth, PickerScale(large).popoverWidth)
         }
-    }
-
-    func testSettingsQuietInkHasReadableContrastAndHierarchy() throws {
-        func luminance(_ srgb: NSColor, over background: NSColor) -> CGFloat {
-            let alpha = srgb.alphaComponent
-            func composite(_ ink: CGFloat, _ surface: CGFloat) -> CGFloat {
-                ink * alpha + surface * (1 - alpha)
-            }
-            func linear(_ channel: CGFloat) -> CGFloat {
-                channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * linear(composite(srgb.redComponent, background.redComponent))
-                + 0.7152 * linear(composite(srgb.greenComponent, background.greenComponent))
-                + 0.0722 * linear(composite(srgb.blueComponent, background.blueComponent))
-        }
-
-        let appearances: [NSAppearance.Name] = [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]
-        for name in appearances {
-            let appearance = try XCTUnwrap(NSAppearance(named: name))
-            appearance.performAsCurrentDrawingAppearance {
-                do {
-                    let background = try XCTUnwrap(NSColor.controlBackgroundColor.usingColorSpace(.sRGB))
-                    let surface = luminance(background, over: background)
-                    func contrast(_ ink: NSColor) throws -> CGFloat {
-                        let color = try XCTUnwrap(ink.usingColorSpace(.sRGB))
-                        let foreground = luminance(color, over: background)
-                        return (max(foreground, surface) + 0.05) / (min(foreground, surface) + 0.05)
-                    }
-
-                    let label = try contrast(NativeInk.label)
-                    let quiet = try contrast(NativeInk.quiet)
-                    XCTAssertLessThanOrEqual(quiet, 0.7 * label, name.rawValue)
-                    XCTAssertGreaterThanOrEqual(quiet, 4.5, name.rawValue)
-                } catch {
-                    XCTFail("Could not resolve the colours in \(name): \(error)")
-                }
-            }
-        }
+        XCTAssertEqual(MacTextStyle.font(.headline, at: .large), .headline)
+        XCTAssertEqual(MacTextStyle.font(.subheadline, at: .large), .subheadline)
+        XCTAssertNotEqual(MacTextStyle.font(.headline, at: .xLarge), MacTextStyle.font(.subheadline, at: .xLarge))
     }
 
     @MainActor
-    func testTitleFrameStaysSteadyWhenRowActionsAppear() async throws {
+    func testRowActionsKeepTheTitleFrameWhenShown() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let row = PickerRow(authorCount: 0, authors: [], bylines: [], citationKey: nil,
-                            cite: "fixture", dateText: nil, firstAuthor: nil, fullByline: "",
+                            cite: "fixture", command: nil, dateText: nil, firstAuthor: nil, flag: nil, fullByline: "",
                             id: ItemRef(key: "fixture", library: "fixture"), itemType: nil,
                             journal: nil, kind: .other, kindLabel: "Reference", matchReasons: [],
                             title: "Shorelines in motion: sediment, memory and the invented coast during summer",
@@ -69,17 +40,18 @@ final class PickerAppearanceTests: XCTestCase {
 
         /// The title's frame from the first report. `earlyHeight` first lays the host out at another
         /// height, as can happen before a window gives its host the final size.
-        func titleFrame(scale: CGFloat, hovered: Bool, selected: Bool,
+        func titleFrame(textSize: TextSize, selected: Bool,
                         earlyHeight: CGFloat? = nil) async throws -> CGRect {
-            let grid = PickerGrid(s: scale)
             let result = ResultRow(row: row, highlighted: selected, emphasized: selected, added: false,
-                                   note: nil, number: nil, density: .compact, grid: grid,
+                                   note: nil, number: nil, density: .compact,
                                    marksColumns: true, actions: RowActions(toggle: {}, peek: {}))
             var frame: CGRect?
-            let width = grid.width - grid.title - 20 * grid.s
-            let height = 40 * scale
+            let scale = PickerScale(textSize)
+            let width = CGFloat(LayoutTokens.pickerMacWidth) - scale.titleInset
+            let height: CGFloat = 50
             // Measure from the row's own origin in the same pass, wherever the host places the row.
-            let content = result.titleLine(hovered: hovered)
+            let content = result
+                .environment(\.pickerScale, scale)
                 .frame(width: width, height: height)
                 .backgroundPreferenceValue(AnchorFrames.self) { frames in
                     GeometryReader { geometry in
@@ -106,92 +78,193 @@ final class PickerAppearanceTests: XCTestCase {
             return try XCTUnwrap(frame)
         }
 
-        for scale in [1, 1.5] as [CGFloat] {
-            let resting = try await titleFrame(scale: scale, hovered: false, selected: false)
+        for size: TextSize in [.default, .larger] {
+            let resting = try await titleFrame(textSize: size, selected: false)
             XCTAssertGreaterThan(resting.width, 0)
             // Every layout pass measures the same title, even one made before the host's final size.
-            let early = try await titleFrame(scale: scale, hovered: false, selected: false, earlyHeight: 18 * scale)
-            let selected = try await titleFrame(scale: scale, hovered: false, selected: true)
-            let hovered = try await titleFrame(scale: scale, hovered: true, selected: true)
+            let early = try await titleFrame(textSize: size, selected: false, earlyHeight: 18)
+            let selected = try await titleFrame(textSize: size, selected: true)
             XCTAssertEqual(early, resting)
             XCTAssertEqual(selected, resting)
-            XCTAssertEqual(hovered, resting)
         }
     }
 
     @MainActor
-    func testNoMatchesKeepsTheResultsBandAndFooter() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        defer { store.dismiss() }
-
-        store.present(app: "com.example.invented-writer")
-        try await eventually { store.settled && store.libraryReady }
-        store.type("lantern")
-        try await eventually { store.settled && store.showsList }
-        let grid = PickerGrid(s: store.scale)
-        let size = CGSize(width: grid.width, height: store.height(grid))
-        let height = store.resultsLayout(in: size, grid: grid).viewport.height
-
-        store.type("zzqxv")
-        try await eventually { store.settled && store.screen?.empty?.kind == .noMatches }
-        XCTAssertTrue(store.showsFooter)
-        XCTAssertFalse(store.canRun(.deliver))
-        XCTAssertEqual(store.height(grid), size.height, "No match keeps the picker's height")
-        XCTAssertGreaterThanOrEqual(store.emptyViewport(in: size, grid: grid), height)
-    }
-
-    func testALongNoticeWrapsInsteadOfCuttingItsFix() {
-        let grid = PickerGrid(s: 1)
-        let short = PickerNoticeLine.height(text: "Copied.", actions: ["Turn On Pasting…"], dismiss: true, grid: grid,
-                                            width: grid.width)
-        XCTAssertEqual(short, grid.status)
-        let long = String(repeating: "Zotero is open but not sharing its library with other apps ", count: 2)
-        let wrapped = PickerNoticeLine.height(text: long, actions: ["Open Zotero Settings"], dismiss: true, grid: grid,
-                                              width: grid.width)
-        XCTAssertGreaterThan(wrapped, grid.status)
-        XCTAssertLessThan(wrapped, 2 * grid.status)
-        // A narrower panel or larger words need another line, up to three.
-        let larger = PickerGrid(s: 1.5)
-        let narrow = PickerNoticeLine.height(text: long, actions: ["Open Zotero Settings"], dismiss: true, grid: larger,
-                                             width: 720)
-        XCTAssertGreaterThan(narrow - larger.status, wrapped - grid.status)
-    }
-
-    @MainActor
-    func testThePickerKeepsOneHeightWhateverItShows() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        defer { store.dismiss() }
-        let grid = PickerGrid(s: 1)
-
-        store.present(app: "com.example.invented-writer")
-        try await eventually { store.settled && store.libraryReady }
-        let opened = store.height(grid)
-        for query in ["lantern", "invented", "zzqxv", ""] {
-            store.type(query)
-            try await eventually { store.settled && store.query == query }
-            XCTAssertEqual(store.height(grid), opened, "Height after typing '\(query)'")
-        }
-    }
-
-    @MainActor
-    func testTypingWhileOpeningWithoutALibraryStartsTheChooser() async throws {
+    func testPickerFitsItsResultsAndKeepsTheSearchAtTheTop() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client())
-        var chooserCalls = 0
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in chooserCalls += 1 }, useLibrary: { _ in }, defaults: TestDefaults())
-        defer { withExtendedLifetime(panel) { store.dismiss() } }
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss(forDelivery: true) }
 
-        store.present(app: "com.example.invented-writer")
-        store.searchInput("L")
-        try await eventually { store.settled && chooserCalls == 1 }
-        XCTAssertTrue(store.searchNeedsLibrary)
-        XCTAssertTrue(store.query.isEmpty)
+        func fitted() -> Bool {
+            abs(panel.frame.height - max(MacLayout.initialHeight, ceil(store.contentHeight))) < 1
+        }
+
+        func resultsLaidOut(_ count: Int) -> Bool {
+            store.rows.count == count && Set(store.measurements.rows.keys) == Set(store.rows.map(\.id))
+                && abs(store.measurements.list.height - store.resultsHeight) < 0.5
+        }
+
+        try await eventually { store.settled && store.libraryReady && fitted() && store.anchors[.query] != nil }
+        let fresh = panel.frame
+        let query = try XCTUnwrap(store.anchors[.query])
+        store.type("lantern")
+        try await eventually(details: "Fit the single result",
+                             observed: "\(store.rows.count) results, measured \(store.contentHeight), frame \(panel.frame)") {
+            store.settled && resultsLaidOut(1) && fitted()
+        }
+        let one = panel.frame
+        let oneResultHeight = store.resultsHeight
+        store.type("invented")
+        try await eventually(details: "Fit both results in a taller list",
+                             observed: "\(store.rows.count) results, list height \(store.resultsHeight) vs \(oneResultHeight), frame \(panel.frame)") {
+            store.settled && resultsLaidOut(2) && fitted() && store.resultsHeight > oneResultHeight
+        }
+        XCTAssertEqual(panel.frame.maxY, one.maxY, accuracy: 1)
+        let two = panel.frame
+        XCTAssertLessThan(two.height, store.heightLimit)
+
+        store.type("zzqxv")
+        try await eventually {
+            store.settled && store.screen?.empty?.kind == .noMatches && store.anchors[.emptyBody] != nil
+                && fitted() && panel.frame.height < two.height
+        }
+        XCTAssertTrue(store.showsFooter)
+        XCTAssertFalse(store.canRun(.deliver))
+        XCTAssertEqual(panel.frame.maxY, fresh.maxY, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(store.anchors[.query]).minY, query.minY, accuracy: 0.5)
+
+        store.startOver()
+        try await eventually(details: "Start Over fits the fresh content below the same search",
+                             observed: "query \(store.query), measured \(store.contentHeight), frame \(panel.frame)") {
+            store.settled && store.query.isEmpty && fitted()
+        }
+        XCTAssertEqual(panel.frame.maxY, fresh.maxY, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(store.anchors[.query]).minY, query.minY, accuracy: 0.5)
+    }
+
+    @MainActor
+    func testPickerFramesStayInPlaceWhenSelectingAddingAndOpeningPopovers() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        store.pinnedDestination = ("TextEdit", IbisPasted)
+        panel.summon()
+        defer { panel.dismiss(forDelivery: true) }
+        try await eventually { store.settled && store.libraryReady }
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count == 2 && store.anchors[.delivery] != nil }
+        let ids = store.rows.map(\.id)
+        let keys: [PickerStore.Anchor] = [.query, .glyph, .results, .citation, .citationQuote,
+                                         .footerChrome, .format, .actions, .delivery]
+            + ids.flatMap { [.referenceRow($0), .referenceTitle($0), .referenceActions($0)] }
+        let required = keys + [.citationText]
+        var sampled: [PickerStore.Anchor: CGRect] = [:]
+        var steadySince = ContinuousClock.now
+        try await eventually(details: "All picker rails fit the settled panel",
+                             observed: "missing \(required.filter { store.anchors[$0] == nil }), fitted \(panel.frame.height), measured \(store.contentHeight), notice \(String(describing: store.engineNotice?.kind))") {
+            let anchors = store.anchors.filter { required.contains($0.key) }
+            if anchors != sampled {
+                sampled = anchors
+                steadySince = .now
+            }
+            return store.settled && anchors.count == required.count
+                && abs(panel.frame.height - ceil(store.contentHeight)) <= 0.5
+                && steadySince.duration(to: .now) > .milliseconds(150)
+        }
+        let before = try keys.map { try XCTUnwrap(store.anchors[$0]) }
+        let textStart = try XCTUnwrap(store.anchors[.citationText]).minX
+        let top = panel.frame.maxY
+        let height = panel.frame.height
+
+        func check(_ interaction: String) throws {
+            XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5, interaction)
+            XCTAssertEqual(panel.frame.height, height, accuracy: 0.5, interaction)
+            for (key, expected) in zip(keys, before) {
+                let actual = try XCTUnwrap(store.anchors[key], "\(interaction): \(key)")
+                XCTAssertEqual(actual.minX, expected.minX, accuracy: 0.5, "\(interaction): \(key)")
+                XCTAssertEqual(actual.minY, expected.minY, accuracy: 0.5, "\(interaction): \(key)")
+                XCTAssertEqual(actual.width, expected.width, accuracy: 0.5, "\(interaction): \(key)")
+                XCTAssertEqual(actual.height, expected.height, accuracy: 0.5, "\(interaction): \(key)")
+            }
+            let text = try XCTUnwrap(store.anchors[.citationText])
+            let quote = try XCTUnwrap(store.anchors[.citationQuote])
+            XCTAssertEqual(text.minX, textStart, accuracy: 0.5, interaction)
+            XCTAssertEqual(text.midY, quote.midY, accuracy: 0.5, interaction)
+        }
+
+        let other = try XCTUnwrap(ids.first { $0 != store.highlight })
+        store.highlight(other)
+        try await eventually { store.settled && store.highlight == other }
+        try check("Selecting a different row")
+        store.toggle(other)
+        try await eventually { store.settled && store.isAdded(other) && store.anchors[.citationText] != nil }
+        try check("Adding a reference")
+
+        try await panel.focus(.citation)
+        try send(" ", key: UInt16(kVK_Space), to: panel)
+        // The citation's references open inside the picker, as Format does.
+        try await eventually {
+            store.citationDetailsOpen && store.anchors[.emptyBody] != nil
+        }
+        // The references take the results' place, so only the top edge holds.
+        XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5, "Opening the citation's references")
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await eventually(details: "Escape closes the citation shelf and restores search",
+                             observed: "\(panel.keyboardSnapshot), shelf \(store.citationDetailsOpen), format \(store.anchors[.format] != nil), height \(panel.frame.height) vs \(height)") {
+            !store.citationDetailsOpen && panel.searchField?.hasFocus == true && store.anchors[.format] != nil
+                && abs(panel.frame.height - height) <= 0.5
+        }
+        try check("Closing the citation shelf")
+
+        store.edit(other)
+        try await eventually(details: "Opening a locator in the citation shelf",
+                             observed: "shelf \(store.citationDetailsOpen), editing \(String(describing: store.editing)), field window \(store.locatorField?.window?.className ?? "none")") {
+            store.locatorField?.window?.isVisible == true
+        }
+        // The locator opens under its reference in the citation's references.
+        XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5, "Opening locator details")
+        while store.escape() {
+            try await eventually { store.editing == nil }
+            if !store.citationDetailsOpen { break }
+        }
+        try await eventually {
+            store.editing == nil && !store.citationDetailsOpen && panel.searchField?.hasFocus == true
+                && store.anchors[.format] != nil && abs(panel.frame.height - height) <= 0.5
+        }
+        try check("Closing locator details")
+
+        store.openFormatMenu()
+        try await eventually { store.formatMode?.preview?.citation != nil && panel.searchField?.hasFocus == true }
+        XCTAssertFalse(store.citationDetailsOpen, "Format replaces the citation's references.")
+        XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5)
+        let queryInFormat = try XCTUnwrap(store.anchors[.query])
+        let oldQuery = try XCTUnwrap(before.first)
+        XCTAssertEqual(queryInFormat.origin.x, oldQuery.origin.x, accuracy: 0.5)
+        XCTAssertEqual(queryInFormat.origin.y, oldQuery.origin.y, accuracy: 0.5)
+        XCTAssertEqual(queryInFormat.width, oldQuery.width, accuracy: 0.5)
+        XCTAssertTrue(store.escape())
+        try await eventually {
+            !store.formatMenuOpen && panel.searchField?.hasFocus == true && store.anchors[.delivery] != nil
+                && abs(panel.frame.height - height) <= 0.5
+        }
+        XCTAssertEqual(store.query, "invented")
+        try check("Closing Format")
+        let format = try XCTUnwrap(store.anchors[.format])
+        let footer = try [PickerStore.Anchor.format, .actions, .delivery].map { try XCTUnwrap(store.anchors[$0]) }
+        for button in footer {
+            XCTAssertEqual(button.midY, format.midY, accuracy: 0.5)
+            XCTAssertEqual(button.height, format.height, accuracy: 0.5)
+        }
+        print("Stable picker frames \(zip(keys, before).map { "\($0.0)=\($0.1)" }.joined(separator: ", "))")
     }
 }

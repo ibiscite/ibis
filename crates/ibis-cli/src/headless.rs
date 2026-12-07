@@ -18,13 +18,36 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub(super) fn engine() -> Result<Engine, EngineError> {
+    engine_with_pdf(pdf_reader())
+}
+
+fn pdf_reader() -> Option<ibis_sources::pdf::PdfReader> {
+    let program = std::env::current_exe().ok()?;
+    let reader = ibis_sources::pdf::PdfReader::new(program.clone());
+    let Some(root) = ibis_engine::identity::config_dir() else {
+        return Some(reader);
+    };
+    // The page helper: Vision and PDFKit on the Mac, Windows' PDF and OCR on Windows.
+    let helper =
+        daemon::Endpoint::installation(&program).join(if cfg!(windows) { "IbisOCR.exe" } else { "IbisMacOCR" });
+    let ocr = (cfg!(any(target_os = "macos", windows)) && helper.is_file()).then_some(helper);
+    let reader = reader.with_index(root.join("pdf-text-index"), ocr);
+    Some(match ibis_sources::identity::cache_dir() {
+        Some(cache) => reader.with_page_images(cache.join("pdf-page-images")),
+        None => reader,
+    })
+}
+
+fn engine_with_pdf(pdf: Option<ibis_sources::pdf::PdfReader>) -> Result<Engine, EngineError> {
     let mut engine = Engine::new()?;
     if let Ok((_, path)) = settings_backup::settings_file(false) {
         engine = engine.with_online_settings(path);
     }
+    if let Some(pdf) = pdf {
+        engine = engine.with_pdf_index(pdf);
+    }
     Ok(match std::env::current_exe() {
         Ok(program) => engine
-            .with_pdf_reader(program.clone())
             .with_document_reader(program.clone())
             .with_built_in_sources(program),
         Err(_) => engine,
@@ -86,10 +109,13 @@ pub(super) enum Intent {
         nightly: bool,
         plan: Box<backup::Plan>,
     },
-    StartMcp {
-        allow_writes: bool,
-        library_problem: Option<EngineError>,
-    },
+    StartMcp(McpOptions),
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct McpOptions {
+    pub client: Option<String>,
+    pub library_problem: Option<EngineError>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -190,6 +216,7 @@ fn cite_keys(
 }
 
 pub(super) struct Host {
+    pdf: Option<ibis_sources::pdf::PdfReader>,
     rpc: Engine,
     formatting: Formatting,
     files: Arc<FileLoads>,
@@ -198,6 +225,7 @@ pub(super) struct Host {
     adapter_open: Mutex<()>,
     pub(crate) picker_histories: ibis_engine::picker::connection::Histories,
     pub(crate) picker_checks: ibis_engine::picker::connection::Checks,
+    pub(crate) editors: std::sync::OnceLock<Arc<ibis_engine::picker::editors::Editors>>,
     /// The latest refusals this engine gave shells, for their diagnostics report.
     pub(crate) problems: ibis_engine::diagnostics::Problems,
 }
@@ -211,11 +239,13 @@ impl Host {
     pub fn new() -> Result<Self, EngineError> {
         let formatting = Formatting::default();
         let files = Arc::new(FileLoads::default());
-        let rpc = engine()?
+        let pdf = pdf_reader();
+        let rpc = engine_with_pdf(pdf.clone())?
             .with_formatting(formatting.clone())
             .with_file_loads(files.clone())
             .with_external_sources(sources::configuration().unwrap_or_default());
         let host = Self {
+            pdf,
             rpc,
             formatting,
             files,
@@ -224,6 +254,7 @@ impl Host {
             adapter_open: Mutex::default(),
             picker_histories: ibis_engine::picker::connection::Histories::default(),
             picker_checks: ibis_engine::picker::connection::Checks::default(),
+            editors: std::sync::OnceLock::new(),
             problems: ibis_engine::diagnostics::Problems::default(),
         };
         for nightly in [false, true] {
@@ -241,7 +272,7 @@ impl Host {
     }
 
     pub fn cli_engine(&self) -> Result<Engine, EngineError> {
-        Ok(engine()?
+        Ok(engine_with_pdf(self.pdf.clone())?
             .with_formatting(self.formatting.clone())
             .with_file_loads(self.files.clone()))
     }
@@ -272,7 +303,7 @@ impl Host {
             let clear = move |loaded: &ibis_engine::settings::Loaded| {
                 if loaded
                     .cites()
-                    .is_ok_and(|settings| !settings.portable.recent_citations())
+                    .is_ok_and(|settings| !settings.portable.recent_citations() || !settings.portable.learn_search())
                 {
                     let _ = ibis_engine::recents::clear_disabled(&path);
                 }
@@ -321,20 +352,20 @@ impl Host {
                 *engine = selected;
                 Ok(Value::Null)
             }
-            Intent::Method { method, params } => encode(MethodReply::new(engine.reply(method, &params, cancel)?)),
-            Intent::OpenFile { path } => encode(engine.open_file_id(&path, cancel)?),
-            Intent::OpenSource { name, library } => {
+            Intent::OpenSource { .. } => {
                 let _open = locked(&self.adapter_open);
-                encode(engine.open_source(&name, library.as_deref(), cancel)?)
+                answer_here(engine, &intent, cancel)
             }
+            Intent::Method { .. }
+            | Intent::OpenFile { .. }
+            | Intent::CiteKeys { .. }
+            | Intent::CiteWriting { .. }
+            | Intent::KeyAdvice { .. } => answer_here(engine, &intent, cancel),
             Intent::KeepFolder { nightly, folder, skip } => {
                 let (_, settings) =
                     settings_backup::profile_file(nightly).map_err(|failure| EngineError::new(failure.code()))?;
                 encode(keep_folder(engine, &settings, &folder, &skip, cancel))
             }
-            Intent::CiteKeys { request, writing } => encode(cite_keys(engine, &request, writing.as_ref(), cancel)?),
-            Intent::CiteWriting { request, writing } => encode(engine.cite_writing(&writing, &request, cancel)?),
-            Intent::KeyAdvice { key, reason } => encode(key_advice(engine, &key, reason)),
             Intent::Edit { nightly, edit } => encode(
                 edit.save(self.settings(nightly)?.as_ref())
                     .map_err(writings::SaveProblem::from),
@@ -344,7 +375,7 @@ impl Host {
                     .restore(&plan)
                     .map_err(settings_backup::RestoreProblem::from),
             ),
-            Intent::StartMcp { .. } => Err(EngineError::new(ErrorCode::Usage)),
+            Intent::StartMcp(_) => Err(EngineError::new(ErrorCode::Usage)),
         }
     }
 }
@@ -365,14 +396,37 @@ fn encode(value: impl Serialize) -> Result<Value, EngineError> {
     serde_json::to_value(value).map_err(|_| EngineError::new(ErrorCode::Internal))
 }
 
+/// Answer what any engine can, without the daemon's shared settings.
+fn answer_here(engine: &Engine, intent: &Intent, cancel: &Cancellation) -> Result<Value, EngineError> {
+    match intent {
+        Intent::Method { method, params } => encode(MethodReply::new(engine.reply(*method, params, cancel)?)),
+        Intent::OpenFile { path } => encode(engine.open_file_id(path, cancel)?),
+        Intent::OpenSource { name, library } => encode(engine.open_source(name, library.as_deref(), cancel)?),
+        Intent::CiteKeys { request, writing } => encode(cite_keys(engine, request, writing.as_ref(), cancel)?),
+        Intent::CiteWriting { request, writing } => encode(engine.cite_writing(writing, request, cancel)?),
+        Intent::KeyAdvice { key, reason } => encode(key_advice(engine, key, *reason)),
+        Intent::Select { .. } => Ok(Value::Null),
+        Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } | Intent::StartMcp(_) => {
+            Err(offline())
+        }
+    }
+}
+
 pub(super) enum Backend<'a> {
     Local(&'a Engine),
-    Remote(Mutex<Remote>),
+    Remote(Box<Mutex<Remote>>),
 }
 
 pub(super) struct Remote {
     pub connection: Option<daemon::Connection>,
     pub setup: Vec<Intent>,
+    /// This process's own engine, which answers a request that can be asked
+    /// again once the shared engine cannot.
+    pub here: Option<Box<Engine>>,
+    /// The shared engine stopped during a request, so its outcome is unknown.
+    pub lost: bool,
+    /// This process's engine answers from now on.
+    own: bool,
 }
 
 fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -396,16 +450,61 @@ impl Remote {
     }
 
     fn call<T: DeserializeOwned>(&mut self, intent: &Intent, repeat: bool) -> Result<T, EngineError> {
-        match request(self.connect()?, intent) {
+        if self.own {
+            return self.here_instead(intent);
+        }
+        if let Err(error) = self.connect() {
+            // Nothing was sent, so any request can be answered here.
+            return if self.fall_back() {
+                self.here_instead(intent)
+            } else {
+                Err(error)
+            };
+        }
+        let first = request(self.connect()?, intent);
+        match first {
             Ok(result) => result,
             Err(_) => {
                 self.connection = None;
+                self.lost = true;
                 if !repeat {
                     return Err(offline());
                 }
-                request(self.connect()?, intent).map_err(|_| offline())?
+                if let Ok(Ok(result)) = self.connect().map(|connection| request(connection, intent)) {
+                    self.lost = false;
+                    return result;
+                }
+                if !self.fall_back() {
+                    return Err(offline());
+                }
+                self.lost = false;
+                self.here_instead(intent)
             }
         }
+    }
+
+    /// Set this process's engine up as the shared one was, and answer every
+    /// later request with it. False when there is no engine of its own.
+    fn fall_back(&mut self) -> bool {
+        let Some(engine) = &self.here else {
+            return false;
+        };
+        let cancel = Cancellation::default();
+        let ready = self
+            .setup
+            .iter()
+            .all(|setup| matches!(setup, Intent::Select { .. }) || answer_here(engine, setup, &cancel).is_ok());
+        if ready {
+            self.setup.clear();
+            self.own = true;
+        }
+        ready
+    }
+
+    fn here_instead<T: DeserializeOwned>(&mut self, intent: &Intent) -> Result<T, EngineError> {
+        let engine = self.here.as_ref().ok_or_else(offline)?;
+        let value = answer_here(engine, intent, &Cancellation::default())?;
+        serde_json::from_value(value).map_err(|_| EngineError::new(ErrorCode::Internal))
     }
 
     fn setup<T: DeserializeOwned>(&mut self, intent: Intent, repeat: bool) -> Result<T, EngineError> {
@@ -425,12 +524,21 @@ fn request<T: DeserializeOwned>(
 impl<'a> Backend<'a> {
     pub fn new(engine: &'a Engine, daemon: bool) -> Self {
         if daemon && let Ok(connection) = daemon::Endpoint::client() {
-            return Self::Remote(Mutex::new(Remote {
+            return Self::Remote(Box::new(Mutex::new(Remote {
                 connection: Some(connection),
                 setup: Vec::new(),
-            }));
+                here: Some(Box::new(engine.clone())),
+                lost: false,
+                own: false,
+            })));
         }
         Self::Local(engine)
+    }
+
+    /// The shared engine stopped while it answered a request that changes
+    /// something, so whether the change was made is unknown.
+    pub fn lost(&self) -> bool {
+        matches!(self, Self::Remote(remote) if locked(remote).lost)
     }
 
     pub fn select(&self, selection: Selection, transient: bool, read_text: bool) -> Result<(), EngineError> {
@@ -463,18 +571,8 @@ impl<'a> Backend<'a> {
                         .setup(Intent::Method { method, params }, true)
                         .map(MethodReply::into_result);
                 }
-                let repeat = matches!(
-                    method,
-                    Method::Search
-                        | Method::Show
-                        | Method::ZoteroLink
-                        | Method::Cite
-                        | Method::Records
-                        | Method::Clues
-                        | Method::Styles
-                        | Method::Outputs
-                        | Method::Schema
-                );
+                // Only reads, and an export that writes the same bytes again, may be asked twice.
+                let repeat = method.repeatable();
                 locked(remote)
                     .call(&Intent::Method { method, params }, repeat)
                     .map(MethodReply::into_result)
@@ -666,15 +764,53 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         }
         Method::Libraries if params["action"] == "open-file" => &["path"],
         Method::Project => &["path"],
+        Method::Bib => {
+            if let Some(documents) = params.get_mut("documents").and_then(Value::as_array_mut) {
+                for document in documents {
+                    if let Some(path) = document.as_str() {
+                        *document = encode(absolute(Path::new(path))?)?;
+                    }
+                }
+            }
+            &["path", "other", "document", "to"]
+        }
         Method::Check => &["document", "set"],
-        Method::Share => &["destination", "document"],
-        Method::RetractionCheck | Method::DeadLinkCheck if params["target"]["scope"] == "manuscript" => {
+        Method::ImportPreflight => &["file"],
+        Method::Format => &["document", "output"],
+        Method::ReferenceSet => {
+            absolute_fields(&mut params["edit"], &["bibliography"])?;
+            &["path"]
+        }
+        Method::Share | Method::ExportBib => &["destination", "document"],
+        Method::RetractionCheck | Method::DeadLinkCheck | Method::OpenAccess
+            if params["target"]["scope"] == "manuscript" =>
+        {
             return absolute_fields(&mut params["target"], &["document"]);
         }
-        Method::AddLookup if params["destination"]["kind"] == "bibtex" => {
-            return absolute_fields(&mut params["destination"], &["path"]);
+        Method::RetractionCheck
+        | Method::DeadLinkCheck
+        | Method::OpenAccess
+        | Method::CheckIdentifiers
+        | Method::SuggestNames
+            if params["target"]["scope"] == "bib" =>
+        {
+            return absolute_fields(&mut params["target"], &["path"]);
         }
-        Method::UndoLookup => &["path"],
+        Method::AddLookup => {
+            if params["destination"]["kind"] == "bibtex" {
+                absolute_fields(&mut params["destination"], &["path"])?;
+            }
+            &["pdf"]
+        }
+        Method::Lookup => {
+            // A CITATION.cff path is read by the engine, which has its own working folder.
+            let identifier = params["identifier"].as_str().unwrap_or_default();
+            if identifier.to_lowercase().ends_with(".cff") && !identifier.contains("://") {
+                &["pdf", "identifier"]
+            } else {
+                &["pdf"]
+            }
+        }
         _ => return Ok(()),
     };
     absolute_fields(params, fields)
@@ -694,4 +830,39 @@ pub(super) fn for_reading(engine: Engine) -> Engine {
         .and_then(Result::ok)
         .is_some_and(|settings| settings.device.attachment_text_outside_library);
     engine.with_attachment_text_outside_library(allowed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lost_shared_engine_is_replaced_by_this_process_set_up_the_same_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("invented.bib");
+        std::fs::write(
+            &path,
+            "@book{lantern, title={Invented Lantern}, author={Vale, Ada}, year={2026}}\n",
+        )
+        .unwrap();
+        let mut remote = Remote {
+            connection: None,
+            setup: vec![Intent::OpenFile { path }],
+            here: Some(Box::new(Engine::new().unwrap().without_file_watches())),
+            lost: true,
+            own: false,
+        };
+        // As after a request the shared engine never answered.
+        assert!(remote.fall_back());
+        let search = Intent::Method {
+            method: Method::Search,
+            params: serde_json::json!({"query": "lantern"}),
+        };
+        let reply: MethodReply = remote.call(&search, true).unwrap();
+        let Reply::Search(found) = reply.result.data else {
+            panic!("not a search");
+        };
+        assert_eq!(found.hits.len(), 1);
+        assert!(remote.connection.is_none());
+    }
 }

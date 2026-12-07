@@ -132,7 +132,7 @@ def seed_draft(installed, configuration):
         ("picker/act", {"intent": "details", "item": row["id"], "details": {"locator": locator}}),
     )
     assert draft["citation"][0]["details"]["locator"] == locator, draft
-    assert draft["preview"]["text"] == "(Okafor & Lin, 2019, p. 7)", draft
+    assert draft["screen"]["preview"]["text"] == "(Okafor & Lin, 2019, p. 7)", draft
     return draft
 
 
@@ -148,8 +148,8 @@ def verify_draft(installed, configuration, before):
     assert len(restored["citation"]) == 1 and restored["citation"][0]["added"], restored
     assert restored["citation"][0]["row"]["id"] == before["citation"][0]["row"]["id"], restored
     assert restored["citation"][0]["details"] == before["citation"][0]["details"], restored
-    assert restored["preview"]["text"] == before["preview"]["text"], restored
-    print(f"resumed draft from bundled engine: {restored['preview']['text']}", flush=True)
+    assert restored["screen"]["preview"]["text"] == before["screen"]["preview"]["text"], restored
+    print(f"resumed draft from bundled engine: {restored['screen']['preview']['text']}", flush=True)
 
 
 def await_result(app, case, events, ready):

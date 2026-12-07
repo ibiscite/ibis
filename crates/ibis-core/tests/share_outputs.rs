@@ -312,6 +312,8 @@ fn bibtex_dates_keep_the_valid_prefix_without_writing_an_empty_date() {
             json!({"type":"book","title":"Invented atlas","issued":{"date-parts":parts}}),
             Some("good"),
         );
+        let mut case = case;
+        case.request.output = syntax::BibDialect::Biblatex.output();
         let text = syntax::cite(&case.library, &case.request).unwrap().text;
         let date = text
             .lines()

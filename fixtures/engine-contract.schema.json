@@ -276,13 +276,31 @@
           "type": "string"
         },
         "system": {
-          "$ref": "#/$defs/System"
+          "$ref": "#/$defs/AppSystem"
         }
       },
       "additionalProperties": false,
       "required": [
         "system",
         "id"
+      ]
+    },
+    "AppSystem": {
+      "description": "Where an app ID belongs: the operating system it runs on, or the web for\na website inside a browser, whose ID is only its site name (see [`site`]).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "description": "A website, such as `overleaf.com`: never a path, query or full address.\nIt only chooses a format; pasting is always decided for the browser.",
+          "type": "string",
+          "const": "web"
+        }
       ]
     },
     "Attachment": {
@@ -892,6 +910,11 @@
           "description": "A changed citation replaces only the old citation, selected.",
           "type": "string",
           "const": "citation-not-selected"
+        },
+        {
+          "description": "A durable claim could already have sent paste for this Return.",
+          "type": "string",
+          "const": "prior-paste"
         }
       ]
     },
@@ -1125,6 +1148,16 @@
         "recovery": {
           "$ref": "#/$defs/Recovery"
         },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteProblem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "strict_cause": {
           "anyOf": [
             {
@@ -1191,8 +1224,15 @@
             "online-service",
             "online-not-found",
             "online-input",
+            "online-pdf",
             "online-zotero",
-            "online-bib"
+            "online-bib",
+            "ai-adding-disabled",
+            "addition-duplicate",
+            "addition-changed",
+            "zotero-add-authorization",
+            "pdf-indexing",
+            "import-format"
           ]
         },
         {
@@ -1281,6 +1321,26 @@
           "const": "settings-read-timeout"
         },
         {
+          "description": "The online service a request needs is switched off.",
+          "type": "string",
+          "const": "online-service-off"
+        },
+        {
+          "description": "Unpaywall is switched on but has no email address to send.",
+          "type": "string",
+          "const": "unpaywall-email-missing"
+        },
+        {
+          "description": "The online service could not be reached: no connection, or no answer in time.",
+          "type": "string",
+          "const": "online-offline"
+        },
+        {
+          "description": "The online service is limiting requests for now.",
+          "type": "string",
+          "const": "online-limited"
+        },
+        {
           "description": "No library was named, and the Ibis app here has none chosen.",
           "type": "string",
           "const": "no-library-chosen"
@@ -1366,7 +1426,7 @@
           "const": "attachment-outside-library"
         },
         {
-          "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `outline` says which.",
+          "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `attachments` says which.",
           "type": "string",
           "const": "no-such-pages"
         },
@@ -1384,6 +1444,11 @@
           "description": "The words occur on more than one PDF page.",
           "type": "string",
           "const": "quote-multiple-pages"
+        },
+        {
+          "description": "This computer has no helper that draws PDF pages: only the Mac app has one.",
+          "type": "string",
+          "const": "page-images-unavailable"
         },
         {
           "description": "Something is already where a pack of references was to be written;\nIbis never replaces it.",
@@ -1517,6 +1582,11 @@
     "FormatFrom": {
       "description": "Which level chose a citation's format (decision 0042); the engine decides.",
       "oneOf": [
+        {
+          "description": "The format an editor asked for when opening the picker.",
+          "type": "string",
+          "const": "editor"
+        },
         {
           "description": "The project chosen for this app (its id stays `writing`).",
           "type": "string",
@@ -2705,24 +2775,6 @@
       "type": "boolean",
       "const": true
     },
-    "System": {
-      "description": "Where an app ID belongs: the operating system it runs on, or the web for\na website inside a browser, whose ID is only its site name (see [`site`]).",
-      "oneOf": [
-        {
-          "type": "string",
-          "enum": [
-            "macos",
-            "windows",
-            "linux"
-          ]
-        },
-        {
-          "description": "A website, such as `overleaf.com`: never a path, query or full address.\nIt only chooses a format; pasting is always decided for the browser.",
-          "type": "string",
-          "const": "web"
-        }
-      ]
-    },
     "Tag": {
       "type": "object",
       "properties": {
@@ -2768,6 +2820,67 @@
       "additionalProperties": false,
       "required": [
         "text"
+      ]
+    },
+    "WriteProblem": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unknown-proposal",
+            "proposal-unreadable",
+            "store-unreadable",
+            "not-saved",
+            "too-many",
+            "too-large",
+            "decided",
+            "invalid",
+            "no-target",
+            "unknown-library",
+            "unknown-reference",
+            "library-kind",
+            "already-in-library",
+            "not-open",
+            "changed",
+            "folder-changed",
+            "key-taken",
+            "no-free-key",
+            "damaged",
+            "repeated",
+            "unreadable",
+            "backup-failed",
+            "not-written",
+            "cancelled",
+            "adding-disabled",
+            "zotero-authorization",
+            "zotero-write"
+          ]
+        },
+        {
+          "description": "An identifier alone, which could not be looked up because Online actions are off.",
+          "type": "string",
+          "const": "lookup-off"
+        },
+        {
+          "description": "An identifier alone, which no catalogue record matched.",
+          "type": "string",
+          "const": "lookup-not-found"
+        },
+        {
+          "description": "An identifier alone, which the catalogue could not be asked about now.",
+          "type": "string",
+          "const": "lookup-unavailable"
+        },
+        {
+          "description": "The Zotero group lets this account read but not add.",
+          "type": "string",
+          "const": "zotero-read-only"
+        },
+        {
+          "description": "Two `.bib` files define one `@string` differently, so they cannot be merged.",
+          "type": "string",
+          "const": "string-conflict"
+        }
       ]
     },
     "WritingName": {

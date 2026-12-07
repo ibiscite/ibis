@@ -2,7 +2,7 @@
 name: ibis-cite
 description: Find references in the user's own library (Zotero, BibTeX, BibLaTeX, CSL-JSON, RIS or CSV) and write citations or bibliography entries from real records with Ibis. Use when the user asks to cite, reference or look up a paper or book, add a citation key, or format a reference in a style such as APA, Chicago, IEEE or MLA.
 license: MIT
-compatibility: Needs a connected Ibis MCP server and the ibis command (https://github.com/ibiscite/ibis) on PATH with support for --app-libraries. Works offline and never changes a library itself.
+compatibility: Needs a connected Ibis MCP server and the ibis command (https://github.com/ibiscite/ibis) on PATH with support for --app-libraries. Search and citation work offline. Adding a reference can use the online catalogue.
 metadata:
   author: ibiscite
   homepage: https://github.com/ibiscite/ibis/blob/main/docs/cli.md
@@ -37,27 +37,19 @@ write is a record the user actually has.
 - `library_notes` says results may be missing or out of date. Tell the user.
 - When a result lists `notices`, `losses` or `warnings`, tell the user what needs
   checking. A `losses` entry for a locator means the page is not in the citation.
-- Ibis does not change libraries for you. If the server lists `propose_add`,
-  `propose_change` and `propose_tags`, you can propose a change; otherwise ask the
-  user to make it in their reference manager.
+## Adding a reference
 
-## Proposing a change
-
-The proposal tools are listed only when the user started the server with
-`--allow-writes`. A proposal changes nothing: the user reads it in Ibis and
-applies or rejects it there.
-
-- Propose only what the user asked for, or offer to: a missing reference they want
-  to cite, a field they told you is wrong, tags to organise references they named.
-  Search first, so you never propose a reference the library already holds.
-- `propose_add` takes CSL-JSON `fields` from a source the user gave you, never from
-  memory. Ibis makes the citation key. Send no `note`, `file` or `id`.
-- `propose_change` and `propose_tags` take a `ref` from `search`.
-- Each answer gives a proposal id. Tell the user it is waiting for them in Ibis.
-  Never say a reference was added or changed; `proposals` shows whether they
-  applied it.
-- Do not cite a proposed reference until the user has applied it and `search`
-  finds it.
+- Search first. Call `add_reference` for a new reference only when the user
+  wants it added. Pass a DOI, arXiv ID, ISBN or PubMed ID when available.
+  Use `additions` to find a target library ID if there are several.
+- Supply CSL-JSON `fields` when you have bibliographic metadata. Send no
+  notes, file paths or record IDs.
+- A verified reference can be added immediately. If the result is
+  `pending`, say it is waiting for the user's confirmation in Ibis.
+  Use `search` to get the new reference's `ref` before citing it.
+- Use `project_append` with a `ref` and the name of a saved project that
+  allows additions to its bibliography. Ask the user to make any changes
+  to existing items in their reference manager.
 
 ## The tools
 
@@ -85,13 +77,13 @@ Use these four tools from the `ibis` MCP server, in this order:
 
 ## Finding the page to cite
 
-When the user allows it for a library, the server also lists `outline`, `read` and
-`find_in`. If they are not listed, the user has not allowed it: cite without a page,
+When the user allows it for a library, the server also lists `attachments`, `read` and
+`find`. If they are not listed, the user has not allowed it: cite without a page,
 or ask the user for the page.
 
-1. `search` for the reference, then `outline` with its `ref`. Each attachment has an
+1. `search` for the reference, then `attachments` with its `ref`. Each attachment has an
    `id` and says whether its text can be read.
-2. `find_in` with the attachment `id` and a few words of what you need. Each passage
+2. `find` with the attachment `id` and a few words of what you need. Each passage
    comes with its page.
 3. `read` the pages around the passage to check what it says. At most five pages come
    at once; `next` says how to go on.

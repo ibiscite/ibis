@@ -13,6 +13,7 @@ fn render(
     picks: &[Pick<'_>],
     requested_items: usize,
     project_fields: FieldProjection,
+    dialect: super::BibDialect,
 ) -> Result<String, CitationError> {
     if picks.is_empty() {
         return Ok(String::new());
@@ -21,7 +22,9 @@ fn render(
         "natbib" => natbib(picks, requested_items),
         "context" => context(caps, picks),
         "csl-json" => return csl_json(picks, project_fields),
-        "bibtex" | "doi-links" => return share(caps.syntax, picks, project_fields),
+        "citation-cff" => return cff(picks, project_fields),
+        "csv" => return csv(picks, project_fields),
+        "bibtex" | "doi-links" | "ris" => return share(caps.syntax, picks, project_fields, dialect),
         "org-cite" => org(picks),
         "myst" => format!(
             "{{cite:{}}}`{}`",
@@ -44,6 +47,7 @@ pub(super) fn display(
     picks: &[Pick<'_>],
     requested: usize,
     project_fields: FieldProjection,
+    dialect: super::BibDialect,
 ) -> Result<DisplayTree, CitationError> {
     if picks.is_empty() {
         return Ok(DisplayTree::default());
@@ -59,7 +63,7 @@ pub(super) fn display(
             _ => DisplayTree {
                 nodes: vec![node(
                     (picks.len() == 1).then(|| picks[0].index),
-                    render(caps, picks, requested, project_fields)?,
+                    render(caps, picks, requested, project_fields, dialect)?,
                 )],
             },
         }
@@ -643,6 +647,40 @@ fn csl_json(picks: &[Pick<'_>], project_fields: FieldProjection) -> Result<Strin
     String::from_utf8(output.0).map_err(|_| CitationError::InvalidRichText)
 }
 
+/// One CITATION.cff: the first reference is the work, each record once.
+fn cff(picks: &[Pick<'_>], project_fields: FieldProjection) -> Result<String, CitationError> {
+    let mut seen = HashSet::new();
+    let references: Vec<_> = picks
+        .iter()
+        .filter(|pick| seen.insert(&pick.record.id))
+        .map(|pick| project_fields(pick.record.csl.to_map()))
+        .collect();
+    let text = crate::cff::document(&references).map_err(|_| CitationError::UnsupportedOutput)?;
+    let mut output = Bounded(Vec::new());
+    output
+        .write_all(text.as_bytes())
+        .map_err(|_| CitationError::OutputTooLarge)?;
+    Ok(text)
+}
+
+/// Ibis's CSV template: the header, then each record once.
+fn csv(picks: &[Pick<'_>], project_fields: FieldProjection) -> Result<String, CitationError> {
+    let mut output = Bounded(Vec::new());
+    let mut write = |text: &str| {
+        output
+            .write_all(text.as_bytes())
+            .map_err(|_| CitationError::OutputTooLarge)
+    };
+    write(&crate::csv::header())?;
+    let mut seen = HashSet::new();
+    for pick in picks.iter().filter(|pick| seen.insert(&pick.record.id)) {
+        let row =
+            crate::csv::record(&project_fields(pick.record.csl.to_map())).ok_or(CitationError::UnsupportedOutput)?;
+        write(&row)?;
+    }
+    String::from_utf8(output.0).map_err(|_| CitationError::InvalidRichText)
+}
+
 /// All record exports stream into this limit, including escaping expansion.
 struct Bounded(Vec<u8>);
 impl Write for Bounded {
@@ -658,10 +696,21 @@ impl Write for Bounded {
     }
 }
 
-fn share(syntax: &str, picks: &[Pick<'_>], project_fields: FieldProjection) -> Result<String, CitationError> {
+fn share(
+    syntax: &str,
+    picks: &[Pick<'_>],
+    project_fields: FieldProjection,
+    dialect: super::BibDialect,
+) -> Result<String, CitationError> {
     let mut output = Bounded(Vec::new());
     let mut seen = HashSet::new();
     for pick in picks.iter().filter(|pick| seen.insert(&pick.record.id)) {
+        if let Some(ris) = &pick.ris {
+            output
+                .write_all(ris.as_bytes())
+                .map_err(|_| CitationError::OutputTooLarge)?;
+            continue;
+        }
         if !output.0.is_empty() {
             output
                 .write_all(if syntax == "bibtex" { b"\n\n" } else { b"\n" })
@@ -669,7 +718,8 @@ fn share(syntax: &str, picks: &[Pick<'_>], project_fields: FieldProjection) -> R
         }
         if syntax == "bibtex" {
             let fields = project_fields(pick.record.csl.to_map());
-            super::bibtex::write(&mut output, pick.key, &fields).map_err(|_| CitationError::OutputTooLarge)?;
+            super::bibtex::write_entry(&mut output, pick.key, &fields, dialect == super::BibDialect::Bibtex)
+                .map_err(|_| CitationError::OutputTooLarge)?;
         } else {
             let link = pick.doi_link.as_ref().ok_or(CitationError::MissingDoi)?;
             output

@@ -1,0 +1,331 @@
+//! Window jobs run off the ordered shell stream. Only that stream can poll
+//! or cancel its job, and disconnecting signals cancellation.
+
+mod document;
+mod references;
+
+use crate::catalogue::{self, Audience};
+use crate::{Cancellation, Engine, settings};
+use ibis_core::contract::home::*;
+use ibis_core::contract::{EngineError, ErrorCode, Language, Problem};
+use ibis_os::sync::MutexExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, mpsc};
+
+pub fn model(request: HomeReadRequest) -> HomeModel {
+    let words = Words(request.language);
+    use HomeSection::*;
+    HomeModel {
+        sections: [
+            (ThisDocument, "home-document"),
+            (Cited, "home-cited"),
+            (AddedByAi, "home-added-by-ai"),
+            (Share, "home-share"),
+        ]
+        .map(|(section, id)| HomeSectionRow {
+            section,
+            title: words.get(id),
+        })
+        .into(),
+        document_extensions: document::EXTENSIONS.iter().map(|ext| (*ext).into()).collect(),
+        words: HomeWords {
+            choose_document: words.get("home-choose-document"),
+            drop_document: words.get("home-drop-document"),
+            check_document: words.get("home-check-document"),
+            finish_document: words.get("home-finish-document"),
+            export_references: words.get("home-export-references"),
+            export_bibtex: words.get("home-export-bibtex"),
+            export_ris: words.get("home-export-ris"),
+            export_csl_json: words.get("home-export-csl-json"),
+            export_csv: words.get("home-export-csv"),
+            export_cff: words.get("home-export-cff"),
+            reading_list: words.get("app-share-page-title"),
+            export_html: words.get("home-export-html"),
+            export_markdown: words.get("home-export-markdown"),
+            export_text: words.get("home-export-text"),
+            citation_style: words.get("home-citation-style"),
+            default_style: words.get("settings-format-default"),
+            search_styles: words.get("palette-search-formats"),
+            pack_format: words.get("home-pack-format"),
+            pack_folder: words.get("home-pack-folder"),
+            share_pack: words.get("home-share-pack"),
+            open_document: words.get("home-open-document"),
+            reveal_file: words.get("home-reveal-file"),
+            archive_snapshot: words.get("home-archive-snapshot"),
+            recopy: words.get("home-recopy"),
+            open_reference: words.get("home-open-reference"),
+            refresh: words.get("home-refresh"),
+            current_draft: words.get("home-current-draft"),
+            chosen_references: words.get("home-chosen-references"),
+            choose_references: words.get("home-choose-references"),
+            include_pdfs: words.get("home-include-pdfs"),
+            preview_pack: words.get("home-preview-pack"),
+            save_pack: words.get("home-save-pack"),
+            start_references: words.get("home-start-references"),
+            paste_to_add: words.get("home-paste-to-add"),
+            reference_input: words.get("home-reference-input"),
+            add_reference: words.get("home-add-reference"),
+            references_filename: words.get("home-references-filename"),
+            finished_suffix: words.get("home-finished-suffix"),
+            cancel: words.get("home-cancel"),
+            documents: words.get("home-documents"),
+            library: words.get("picker-library-region"),
+            needs_attention: words.get("home-needs-attention"),
+            citations: words.get("home-citations"),
+            bibliography: words.get("settings-project-bibliography"),
+            copy_bibliography: words.get("session-copy"),
+            share: words.get("home-share-action"),
+            no_citations: words.get("home-document-no-citations"),
+            review_changes: words.get("home-review-changes"),
+            tidy_file: words.get("home-tidy-file"),
+            show_diff: words.get("home-show-diff"),
+            change_added: words.get("home-change-added"),
+            change_removed: words.get("home-change-removed"),
+            change_changed: words.get("home-change-changed"),
+            change_moved: words.get("home-change-moved"),
+            applied: words.get("home-applied"),
+            undo: words.get("picker-undo"),
+        },
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Session {
+    last: Option<Job>,
+    next: u64,
+}
+
+struct Job {
+    id: u64,
+    words: Words,
+    cancel: Cancellation,
+    progress: Arc<Mutex<&'static str>>,
+    result: mpsc::Receiver<Result<HomeResult, String>>,
+    finished: Option<HomeJobState>,
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+impl Job {
+    fn state(&mut self) -> HomeJobState {
+        if let Some(finished) = &self.finished {
+            return finished.clone();
+        }
+        let result = match self.result.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Disconnected) => Err(self.words.error(ErrorCode::Internal.into())),
+            Err(mpsc::TryRecvError::Empty) => {
+                let cancelling = self.cancel.is_cancelled();
+                return HomeJobState {
+                    id: self.id,
+                    status: self.words.get(if cancelling {
+                        "home-cancelling"
+                    } else {
+                        *self.progress.recover_lock()
+                    }),
+                    running: true,
+                    cancellable: !cancelling,
+                    result: None,
+                };
+            }
+        };
+        let (status, result) = match result {
+            Ok(result) => (self.words.get("home-done"), Some(result)),
+            Err(message) => (message, None),
+        };
+        let state = HomeJobState {
+            id: self.id,
+            status,
+            running: false,
+            cancellable: false,
+            result,
+        };
+        self.finished = Some(state.clone());
+        state
+    }
+}
+
+impl Session {
+    pub(crate) fn start(
+        &mut self,
+        request: HomeStartRequest,
+        engine: impl FnOnce() -> Result<Engine, EngineError>,
+        settings: PathBuf,
+        opening: Option<Vec<crate::recents::RecentGroup>>,
+    ) -> Result<HomeJobState, EngineError> {
+        if self.last.as_mut().is_some_and(|job| job.state().running) {
+            return Err(ErrorCode::BadInput.into());
+        }
+        self.next = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
+        let cancel = Cancellation::default();
+        let progress = Arc::new(Mutex::new("home-opening"));
+        let (send, result) = mpsc::sync_channel(1);
+        let words = Words(request.language);
+        let work = Work {
+            engine: engine()?.with_online_settings(settings.clone()),
+            settings,
+            opening,
+            words,
+            cancel: cancel.clone(),
+            progress: Arc::clone(&progress),
+        };
+        std::thread::Builder::new()
+            .name("ibis-home-job".into())
+            .spawn(move || {
+                let result = work.run(request).and_then(|result| {
+                    crate::wire::serialized_size(&result, crate::protocol::MAX_RESULT_BYTES - 8192)
+                        .map_err(|_| words.error(ErrorCode::ResourceLimit.into()))?;
+                    Ok(result)
+                });
+                let _ = send.send(result);
+            })
+            .map_err(|_| EngineError::new(ErrorCode::ResourceLimit))?;
+        self.last = Some(Job {
+            id: self.next,
+            words,
+            cancel,
+            progress,
+            result,
+            finished: None,
+        });
+        self.job(self.next, false)
+    }
+
+    pub(crate) fn job(&mut self, id: u64, cancel: bool) -> Result<HomeJobState, EngineError> {
+        let job = self
+            .last
+            .as_mut()
+            .filter(|job| job.id == id)
+            .ok_or(ErrorCode::NotFound)?;
+        if cancel {
+            job.cancel.cancel();
+        }
+        Ok(job.state())
+    }
+}
+
+struct Work {
+    engine: Engine,
+    settings: PathBuf,
+    opening: Option<Vec<crate::recents::RecentGroup>>,
+    words: Words,
+    cancel: Cancellation,
+    progress: Arc<Mutex<&'static str>>,
+}
+
+impl Work {
+    fn phase(&self, id: &'static str) -> Result<(), String> {
+        self.cancel.check().map_err(|error| self.words.error(error))?;
+        *self.progress.recover_lock() = id;
+        Ok(())
+    }
+
+    fn run(&self, request: HomeStartRequest) -> Result<HomeResult, String> {
+        use HomeWork::*;
+        let loaded = settings::load(&self.settings);
+        if matches!(request.work, Cited {} | CitedSinceOpening {})
+            && !loaded.cites().is_ok_and(|saved| saved.portable.recent_citations())
+        {
+            return Ok(self.history_off());
+        }
+        let defaults = settings::Settings::default();
+        let saved = loaded.cites().unwrap_or(&defaults);
+        let source = request
+            .library_file
+            .map(|path| {
+                if !Path::new(&path).is_absolute() {
+                    return Err(self.words.error(ErrorCode::BadInput.into()));
+                }
+                Ok(settings::LibrarySetting::Bibtex(path.into()))
+            })
+            .transpose()?
+            .or_else(|| saved.portable.library.clone());
+        let work = request.work;
+        if !matches!(
+            work,
+            ChooseDocument { .. } | StartReferences { .. } | ArchiveLink { .. }
+        ) && let Some(source) = &source
+        {
+            self.phase("home-loading-library")?;
+            crate::picker::open_library(
+                &self.engine,
+                source,
+                false,
+                saved.device.zotero_profile.as_deref(),
+                &self.cancel,
+            )
+            .map_err(|error| self.words.error(error))?;
+        }
+        match work {
+            ChooseDocument { path } => Ok(HomeResult::Document {
+                document: self.document(path)?,
+            }),
+            CheckDocument { path } => self.check(path, true),
+            CheckDocumentLocal { path } => self.check(path, false),
+            ExportDocument {
+                path,
+                format,
+                destination,
+            } => self.export_document(path, format, destination, saved),
+            FinishDocument {
+                path,
+                destination,
+                style,
+            } => self.finish(path, destination, style, saved),
+            Cited {} | CitedSinceOpening {} => self.cited(),
+            CopyCitation { items, app } => self.copy(items, app, saved),
+            ReviewBibliography { items, style } => self.bibliography(items, style, saved),
+            OpenReference { item } => self.open_reference(&item),
+            ExportReferences {
+                items,
+                format,
+                destination,
+            } => self.export_references(items, format, destination, saved),
+            Share {
+                source,
+                pdfs,
+                destination,
+                style,
+                folder,
+            } => self.share(source, pdfs, destination, style, folder, saved),
+            ArchiveLink { url } => self.archive(url),
+            StartReferences { destination } => self.start_references(destination),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Words(pub(crate) Language);
+
+impl Words {
+    fn get(self, id: &str) -> String {
+        self.with(id, &[])
+    }
+
+    fn with(self, id: &str, args: &[(&str, &str)]) -> String {
+        catalogue::text_in(self.0, id, None, args).unwrap_or_else(|| id.to_owned())
+    }
+
+    fn counted(self, id: &str, counts: &[(&str, usize)]) -> String {
+        catalogue::counted_in(self.0, id, &[], counts).unwrap_or_else(|| id.to_owned())
+    }
+
+    fn problem(self, problem: Problem) -> String {
+        catalogue::message_in(self.0, &problem.info.message, Audience::App)
+    }
+
+    fn error(self, error: EngineError) -> String {
+        if error.code == ErrorCode::Cancelled {
+            self.get("home-cancelled")
+        } else {
+            self.problem(error.into())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

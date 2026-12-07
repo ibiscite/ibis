@@ -40,6 +40,18 @@ fn protected_capitalization_survives_into_csl() {
 }
 
 #[test]
+fn a_braced_first_letter_protects_its_whole_word() {
+    // Protecting only "Ü" would make "ber" a new word: title case gave "ÜBer".
+    let r = load(r#"@article{u, title={On the {\"U}ber-{Theory} of {B}ayesian Lanterns}}"#);
+    assert_eq!(
+        text(&r, "u", "title"),
+        Some(
+            "On the <span class=\"nocase\">Über</span>-<span class=\"nocase\">Theory</span> of <span class=\"nocase\">Bayesian</span> Lanterns"
+        )
+    );
+}
+
+#[test]
 fn non_english_titles_keep_their_capitalization() {
     let r = load("@article{g, title={Schlaf und Gedächtnis}, langid={ngerman}}");
     assert_eq!(text(&r, "g", "title"), Some("Schlaf und Gedächtnis"));

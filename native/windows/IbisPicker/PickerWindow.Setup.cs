@@ -128,7 +128,8 @@ public sealed partial class PickerWindow
         }
 
         Control? returnFocus = AppWindow.IsVisible ? origin : null;
-        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, SearchSettings, OpenSettingsFile);
+        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, SearchSettings, OpenSettingsFile,
+            CopyDiagnostics, saved => ConfirmSettings(saved));
         settingsWindow = window;
         ApplyAppearance(window);
         window.Activated += (_, args) =>
@@ -283,6 +284,13 @@ public sealed partial class PickerWindow
             return;
         savedSettings = state;
         SetAppearance(state.Preferences.Appearance);
+        ApplyLook(state.Preferences.TextSize, state.Preferences.Density, state.Preferences.PickerSize);
+        if (previewPanel != state.Preferences.PreviewPanel)
+        {
+            previewPanel = state.Preferences.PreviewPanel;
+            peekOverride = null;
+            UpdatePeek();
+        }
         UseOpeningShortcut(state.Shortcut ?? OpeningShortcut.Default);
         if (settingsReadProblem is not null)
         {
@@ -299,6 +307,8 @@ public sealed partial class PickerWindow
         if (notificationArea is { } area)
             area.FindLibraryLabel = engine is not null && MissingLibrary is { } missing
                 ? SettingsDeclaration.Text("findLibrary").Replace("{IBIS_VALUE}", missing.Name) : null;
+        if (notificationArea is { } tray)
+            tray.CanOpenLibrary = engine is not null && savedSettings?.Libraries.FirstOrDefault() is { Missing: false };
         settingsWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         welcomeWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         if (savedSettings is { } state)
@@ -315,7 +325,8 @@ public sealed partial class PickerWindow
 
     private void SubmitSettingsChange(SettingsRows origin, SettingsChangeRequest request)
     {
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetKey or SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset)
+        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
+            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset)
             && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
         Enqueue(async client =>
@@ -461,7 +472,8 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetKey or SettingsChangeRequestSetShortcut or
+        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetKey or
+            SettingsChangeRequestSetShortcut or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset || closing.IsCancellationRequested)
             return null;
 

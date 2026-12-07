@@ -23,7 +23,7 @@ pub use ibis_core::destination::{FormatChoice, FormatFrom, FormatKind, WritingNa
 
 /// The kind of `app`, what is suggested for it when nothing is chosen, and
 /// whether Ibis knows its kind. An app Ibis does not list takes keys (the
-/// engine's default output). A listed app of unknown kind (Notepad, a
+/// key syntax Ibis falls back to). A listed app of unknown kind (Notepad, a
 /// terminal, an AI app) counts as documents, and so does no app at all: with
 /// nothing captured (Linux, or a picker opened from Ibis) the text is copied
 /// for any app.
@@ -35,14 +35,18 @@ fn kind(app: Option<&AppId>) -> (FormatKind, &'static str, bool) {
         Some(Some(OutputClass::Key(id))) => (FormatKind::Keys, id, true),
         Some(Some(OutputClass::Formatted)) => (FormatKind::Documents, outputs::DEFAULT_STYLE, true),
         Some(None) => (FormatKind::Documents, outputs::DEFAULT_STYLE, false),
-        // A website Ibis does not list is a page in a browser.
-        None if app.system == System::Web => (FormatKind::Documents, outputs::DEFAULT_STYLE, false),
-        None => (FormatKind::Keys, outputs::DEFAULT, false),
+        // A website Ibis does not list is a page in a browser. Linux names
+        // apps by program and the table lists none yet, so an unlisted one
+        // keeps the format Linux used before it could name apps.
+        None if matches!(app.system, System::Web | System::Linux) => {
+            (FormatKind::Documents, outputs::DEFAULT_STYLE, false)
+        }
+        None => (FormatKind::Keys, outputs::UNLISTED_APP_KEYS, false),
     }
 }
 
 /// A listed output of the right kind, by id; anything else reads as no choice.
-fn listed(id: Option<&str>, kind: FormatKind) -> Option<&'static outputs::OutputInfo> {
+fn listed(id: Option<&str>, kind: FormatKind) -> Option<std::borrow::Cow<'static, outputs::OutputInfo>> {
     outputs::find(id?).filter(|entry| kind_of(&entry.output) == kind)
 }
 
@@ -64,7 +68,7 @@ pub fn choose(settings: &Settings, app: Option<&AppId>) -> FormatChoice {
     }
     // This app's format was chosen in it, so it holds whatever its kind.
     if let Some(entry) = app.and_then(|app| settings.app_output(app)).and_then(outputs::find) {
-        return choice(entry, FormatFrom::App, kind);
+        return choice(&entry, FormatFrom::App, kind);
     }
     usual(settings, app)
 }
@@ -101,7 +105,7 @@ pub fn choose_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>)
     let mut chosen = if let Some(chosen) = writing_choice(settings, app, owner) {
         chosen
     } else if let Some(entry) = settings.app_output(at).and_then(outputs::find) {
-        choice(entry, FormatFrom::App, kind(owner).0)
+        choice(&entry, FormatFrom::App, kind(owner).0)
     } else if lookup(at).is_some() {
         usual(settings, Some(at))
     } else {
@@ -157,10 +161,10 @@ fn usual_of(settings: &Settings, kind: FormatKind, suggestion: &str) -> FormatCh
         FormatKind::Keys => settings.portable.key_output.as_deref(),
     };
     if let Some(entry) = listed(yours, kind) {
-        return choice(entry, FormatFrom::Yours, kind);
+        return choice(&entry, FormatFrom::Yours, kind);
     }
     let entry = outputs::find(suggestion).unwrap_or_else(|| outputs::or_default(None));
-    choice(entry, FormatFrom::Suggestion, kind)
+    choice(&entry, FormatFrom::Suggestion, kind)
 }
 
 /// The answer when a writing is chosen, also one that holds only for this
@@ -216,7 +220,7 @@ pub fn offers_projects_at(settings: &Settings, app: Option<&AppId>, site: Option
             .is_some_and(|saved| usual_at(settings, app, site).id.as_deref() != Some(saved.id.as_str()))
 }
 
-fn kind_of(output: &OutputSpec) -> FormatKind {
+pub(crate) fn kind_of(output: &OutputSpec) -> FormatKind {
     if matches!(output, OutputSpec::Key { .. }) {
         FormatKind::Keys
     } else {

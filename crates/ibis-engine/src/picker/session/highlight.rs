@@ -127,7 +127,7 @@ impl HighlightCard {
             result.copy_content(1)?;
             Some(result.text)
         });
-        let short = word(language, "locator-short-page", &[]);
+        let short = crate::catalogue::say(language, "locator-short-page", &[]);
         Some(Self {
             shown: PickerHighlight {
                 item,
@@ -135,7 +135,7 @@ impl HighlightCard {
                 page: Some(format!("{short} {}", locator.value)),
                 excerpt: highlight.excerpt,
                 citation,
-                action_label: word(language, "picker-native-cite-highlight", &[]),
+                action_label: crate::catalogue::say(language, "picker-native-cite-highlight", &[]),
             },
             row,
             locator,
@@ -193,7 +193,7 @@ fn picker_highlight_admitted_at_read_time_stays_actionable_for_the_opening() {
     assert!(cited.citation[0].added);
     assert_eq!(cited.citation[0].details.locator.as_ref().unwrap().value, "42");
     assert_eq!(
-        cited.preview.unwrap().text,
+        cited.screen.preview.unwrap().text,
         shown.zotero_highlight.unwrap().citation.unwrap()
     );
 }

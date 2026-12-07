@@ -37,10 +37,13 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+pub mod cff;
 pub mod citable;
 pub mod citation;
 pub mod contract;
+pub mod csv;
 pub mod destination;
+pub mod diff;
 pub mod epoch;
 pub mod identifier;
 pub mod locator;

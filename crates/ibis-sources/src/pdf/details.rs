@@ -1,17 +1,18 @@
 //! What a PDF says about itself (decision 0061): its Info dictionary, its XMP
-//! packet and the DOI on its first page, read in the extractor's child and
+//! packet and the identifiers on its first pages, read in the extractor's child and
 //! checked here before anything uses them.
 //!
 //! The child reports what the file states, field by field, and decides
 //! nothing. This side bounds every value and drops only what is known to be
 //! noise: a title that names a file or a template, an author that is a
 //! program or an account name. The file's DOI is one its metadata names; a
-//! DOI that is merely printed on the first page is only a candidate, since it
+//! DOI that is merely printed on a page is only a candidate, since it
 //! may be a cited work's. Nothing is filled in from elsewhere: a detail the
 //! file does not state stays unknown.
 
 use super::{MAX_PAGES, Refusal};
 use ibis_core::contract::Fingerprint;
+use ibis_core::identifier::{arxiv_ids_in, parse_query};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
@@ -111,10 +112,13 @@ pub struct PdfDetails {
     pub issued: Option<String>,
     /// The DOI the file's metadata names, canonical (lowercase, no resolver).
     pub doi: Option<String>,
-    /// The only distinct DOI printed on the first page, when the metadata
+    /// The only distinct DOI printed on the first pages, when the metadata
     /// names none. Unverified: it may be a cited work's, so it is never the
     /// file's DOI until a person confirms it.
     pub page_doi: Option<String>,
+    /// An arXiv identifier stated in the document metadata or uniquely marked
+    /// on its first pages.
+    pub arxiv: Option<String>,
 }
 
 /// The child's answer once it is within every bound, reduced to what the
@@ -174,6 +178,7 @@ pub fn checked_details(said: Said) -> Result<PdfDetails, Refusal> {
         issued: first(|b| &b.date).as_deref().and_then(date),
         doi: named_doi(&said),
         page_doi: page_doi(&said),
+        arxiv: arxiv(&said),
     })
 }
 
@@ -311,16 +316,20 @@ fn named_doi(said: &Said) -> Option<String> {
         .find_map(|value| identifier(value))
 }
 
-/// The only distinct DOI printed on the first page, when the metadata names
+/// The only distinct DOI printed on the first pages, when the metadata names
 /// none. Several give none.
 fn page_doi(said: &Said) -> Option<String> {
     if named_doi(said).is_some() {
         return None;
     }
-    let mut found = ibis_core::identifier::dois_in(said.text.first()?);
-    // A page with more DOIs than one scan reports may hold another.
-    if found.len() == ibis_core::identifier::MAX_DOIS_FOUND {
-        return None;
+    let mut found = Vec::new();
+    for page in &said.text {
+        let ids = ibis_core::identifier::dois_in(page);
+        // A page with more DOIs than one scan reports may hold another.
+        if ids.len() == ibis_core::identifier::MAX_DOIS_FOUND {
+            return None;
+        }
+        found.extend(ids);
     }
     found.sort();
     found.dedup();
@@ -332,6 +341,22 @@ fn identifier(value: &str) -> Option<String> {
         identifier if identifier.kind == "doi" => Some(identifier.value),
         _ => None,
     }
+}
+
+fn arxiv(said: &Said) -> Option<String> {
+    if let Some(id) = said
+        .xmp
+        .identifiers
+        .iter()
+        .chain(&said.info.identifiers)
+        .filter_map(|value| parse_query(value))
+        .find(|id| id.kind == "arxiv")
+    {
+        return Some(id.value);
+    }
+    let mut ids = said.text.iter().flat_map(|page| arxiv_ids_in(page));
+    let first = ids.next()?;
+    ids.all(|id| id == first).then_some(first)
 }
 
 #[cfg(test)]

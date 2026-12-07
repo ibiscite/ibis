@@ -16,12 +16,11 @@ from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[3]
 # The picker's keyboard order by AutomationId (the XAML x:Name). Tab walks it
-# from search round to search again; Shift+Tab walks it back.
-TAB_ORDER = (("Search", "the search field"), ("ActionsButton", "the Actions button"),
-             ("ScreenSearchButton", "the Search from screen button"),
-             ("OpenSettingsButton", "the Settings button"),
-             ("Results", "the highlighted result"), ("FormatChooser", "the Format button"),
+# from search round to search again; Shift+Tab from search goes to the
+# citation preview and walks back from there.
+TAB_ORDER = (("Search", "the search field"), ("Results", "the highlighted result"),
              ("CitationPreviewButton", "the citation preview button"),
+             ("FormatChooser", "the Format button"), ("ActionsButton", "the Actions button"),
              ("CopyCitation", "the Copy Citation button"))
 TAB, SHIFT, CTRL, ENTER, ESCAPE, BACKSPACE = 0x09, 0x10, 0x11, 0x0D, 0x1B, 0x08
 TITLES = ("A Gazetteer of Invented Harbours", "Lanterns at the Edge of Maps")
@@ -278,7 +277,9 @@ def exercise_picker(driver, process, automation, reopen):
 
         around = [control for control, _ in TAB_ORDER] + [TAB_ORDER[0][0]]
         walk(around, [(TAB, False), (TAB, True)], "Tab")
-        walk(around[::-1], [(SHIFT, False), (TAB, False), (TAB, True), (SHIFT, True)], "Shift+Tab")
+        # Shift+Tab from search goes to the citation in the footer, as on the Mac, then walks back.
+        footer = around.index("CitationPreviewButton")
+        walk([around[0]] + around[footer::-1], [(SHIFT, False), (TAB, False), (TAB, True), (SHIFT, True)], "Shift+Tab")
         expect_selection(TITLES[0], first)
 
         send_checked(lambda: press(CTRL, 0xBC), "invented")
@@ -286,7 +287,7 @@ def exercise_picker(driver, process, automation, reopen):
                                       if driver.owner(candidate) == process.pid and
                                       driver.title(candidate) == "Ibis Settings"), None),
                         "the Settings window")
-        for page in ("Shortcuts", "Libraries", "Appearance"):
+        for page in ("Shortcuts", "Libraries", "Picker"):
             wait(lambda: snapshot(settings, settings_page=page).get("settings"), f"the {page} control in Settings")
         if not foreground(settings):
             bring_forward(settings)
@@ -312,7 +313,7 @@ def exercise_picker(driver, process, automation, reopen):
         wait(lambda: focused(snapshot(), "vale 417") and last.get("readsAs") == "Page 417" and
              last.get("preview") == both, "the second reference and its Page 417 shorthand")
         send_checked(lambda: press(SHIFT, ENTER), "vale 417")
-        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 References" and
+        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 chosen" and
              last.get("preview") == both, "the two confirmed references")
         print("UIA verified two added references and the Page 417 hint", flush=True)
 
@@ -325,13 +326,13 @@ def exercise_picker(driver, process, automation, reopen):
         print("UIA switched the second reference to Year only", flush=True)
 
         send_checked(lambda: press_then_type((BACKSPACE,), "harbour"), "")
-        wait(lambda: focused(snapshot(), "harbour") and not last.get("references") and
+        wait(lambda: focused(snapshot(), "harbour") and last.get("references") == "1 chosen" and
              last.get("preview") == first and last.get("undo"),
              "the whole word 'harbour' after Backspace removed the last reference with Undo offered")
         send_checked(lambda: press(ESCAPE), "harbour")
         wait(lambda: focused(snapshot(), "") and last.get("undo"), "search to clear with Undo still offered")
         send_checked(lambda: press_then_type((CTRL, 0x5A), "muller"), "")
-        wait(lambda: focused(snapshot(), "muller") and last.get("references") == "2 References" and
+        wait(lambda: focused(snapshot(), "muller") and last.get("references") == "2 chosen" and
              last.get("preview") == year_only, "the whole word 'muller' after Ctrl+Z restored the reference, form and locator")
         send_checked(lambda: press(ESCAPE), "muller")
         wait(lambda: focused(snapshot(), ""), "search to clear after Undo")
@@ -350,7 +351,7 @@ def exercise_picker(driver, process, automation, reopen):
         wait(lambda: window in driver.windows(), "the second launch to reopen the owned picker")
         if not foreground():
             bring_forward(window)
-        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 References", "the resumed citation")
+        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 chosen", "the resumed citation")
         if last.get("resumed"):
             print("UIA verified the resumed-session line", flush=True)
         send_checked(lambda: press(CTRL, 0x4B), "")

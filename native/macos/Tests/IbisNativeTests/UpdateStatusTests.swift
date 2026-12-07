@@ -165,30 +165,34 @@ final class UpdateStatusTests: XCTestCase {
     }
 
     @MainActor
-    func testWithAutomaticUpdatesOffOnlyTheButtonInstallsAndItRetriesSoon() {
+    func testWithAutomaticUpdatesOffOnlyTheButtonInstallsAndItRetriesSoon() async throws {
         var citing = false, installs = 0
         let staged = StagedUpdate(canRestart: { !citing }, isIdle: { true }, defaults: TestDefaults(), interval: 3600)
         staged.quiet = false
         staged.stage { installs += 1 }
-        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
+        try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(installs, 0, "an idle Mac does not install when Keep Ibis up to date is off")
         citing = true
         XCTAssertFalse(staged.request())
         citing = false
-        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 1.5))
+        let deadline = ContinuousClock.now + .milliseconds(1500)
+        while installs == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         XCTAssertEqual(installs, 1, "a requested restart applies within a second of the citation ending")
     }
 
     @MainActor
     func testUpdatesRowsShowOnlyInBuildsWithAnUpdater() {
         let rows = SettingsDeclaration.pages.flatMap(\.groups).flatMap(\.rows).filter { $0.capability.rawValue == "updates" }
-        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(Set(rows.map(\.id)), [.updates, .automaticUpdates])
+        let check = SettingsHit(page: .general, row: .updates)
+        XCTAssertEqual(SettingsMatch(check, capabilities: SettingsCapabilities(updates: true))?.row.id, .updates)
         XCTAssertFalse(rows.contains(where: SettingsCapabilities().supports))
         XCTAssertTrue(rows.allSatisfy(SettingsCapabilities(updates: true).supports))
-        let label = SettingsDeclaration.text(SettingsDeclaration.automaticUpdates.label)
-        XCTAssertTrue(SettingsMatch.search(label).isEmpty)
-        XCTAssertEqual(SettingsMatch.search(label, in: SettingsCapabilities(updates: true)).first?.row.id,
-                       SettingsDeclaration.automaticUpdates.id)
+        let hit = SettingsHit(page: .general, row: SettingsDeclaration.automaticUpdates.id)
+        XCTAssertNil(SettingsMatch(hit, capabilities: SettingsCapabilities()))
+        XCTAssertEqual(SettingsMatch(hit, capabilities: SettingsCapabilities(updates: true))?.row.id, hit.row)
     }
 
     @MainActor
@@ -202,9 +206,11 @@ final class UpdateStatusTests: XCTestCase {
         }, updateEntry: { status.menuEntry }, perform: { performed.append($0) })
         presenter.update()
         let titles = presenter.menu.items.map(\.title)
-        let settings = try XCTUnwrap(titles.firstIndex(of: PickerWords.text(.settings)))
+        let settings = try XCTUnwrap(titles.firstIndex(of: PickerWords.text(.settings) + "…"))
         XCTAssertEqual(titles[settings + 1], "Restart to Update")
-        XCTAssertEqual(titles[settings + 2], PickerWords.text(.about))
+        XCTAssertFalse(titles.contains(PickerWords.text(.about)))
+        XCTAssertTrue(presenter.menu.items[settings + 2].isSeparatorItem)
+        XCTAssertEqual(titles.last, PickerWords.text(.quit))
         let item = presenter.menu.items[settings + 1]
         XCTAssertTrue(item.isEnabled)
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))

@@ -52,6 +52,18 @@ impl Out {
         self.paint(text, 2)
     }
 
+    pub fn red(self, text: &str) -> String {
+        self.paint(text, 31)
+    }
+
+    pub fn green(self, text: &str) -> String {
+        self.paint(text, 32)
+    }
+
+    pub fn cyan(self, text: &str) -> String {
+        self.paint(text, 36)
+    }
+
     fn paint(self, text: &str, code: u8) -> String {
         if self.color && !text.is_empty() {
             format!("\x1b[{code}m{text}\x1b[0m")

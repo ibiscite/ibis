@@ -1,6 +1,8 @@
 //! `format` end to end through the engine and the real `ibis __document`
 //! child (decision 0060). Every document and reference is invented here.
 #![cfg(test)]
+#[path = "../../ibis-engine/tests/support/zotero.rs"]
+mod zotero;
 use ibis_engine::test_support::TestHome;
 use ibis_engine::{Cancellation, Engine, FormatRefusal, FormatRequest, FormatResult};
 use ibis_sources::document::Refusal;
@@ -177,6 +179,86 @@ fn an_opendocument_draft_gets_its_reference_list_at_the_end() {
     };
     assert!(!issues.is_empty());
     assert!(!folder.path("ieee.odt").exists());
+}
+
+#[test]
+fn the_cli_formats_its_zotero_scan_markers_in_word_and_open_document() {
+    let home = TestHome::new().unwrap();
+    let root = home.path().canonicalize().unwrap();
+    let server = zotero::Server::new();
+    let engine = Engine::with_zotero_port(server.port)
+        .unwrap()
+        .with_document_reader(env!("CARGO_BIN_EXE_ibis").into());
+    let run = |args: &[&str]| {
+        let mut output = Vec::new();
+        let mut errors = Vec::new();
+        let code = ibis::run_with(
+            engine.clone(),
+            std::iter::once("ibis")
+                .chain(args.iter().copied())
+                .map(Into::into)
+                .collect(),
+            Cursor::new(Vec::new()),
+            &mut output,
+            &mut errors,
+            ibis::OutputMode::Plain,
+        );
+        (
+            code,
+            String::from_utf8(output).unwrap(),
+            String::from_utf8(errors).unwrap(),
+        )
+    };
+    let (code, marker, errors) = run(&[
+        "cite",
+        "Synthetic2026",
+        "--locator",
+        "p. 12",
+        "--format",
+        "scannable-cite",
+        "--zotero",
+    ]);
+    assert_eq!(code, 0, "{errors}");
+    assert!(
+        marker.contains("p. 12 |") && marker.contains("zu:0:SYNTH234"),
+        "{marker}"
+    );
+    for (ext, bytes) in [
+        (
+            "docx",
+            docx(&format!(
+                "<w:p><w:r><w:t>Synthetic fieldwork {}.</w:t></w:r></w:p>",
+                marker.trim()
+            )),
+        ),
+        (
+            "odt",
+            odt(&format!("<text:p>Synthetic fieldwork {}.</text:p>", marker.trim())),
+        ),
+    ] {
+        let input = root.join(format!("scan.{ext}"));
+        let output = root.join(format!("finished.{ext}"));
+        std::fs::write(&input, &bytes).unwrap();
+        let (code, json, errors) = run(&[
+            "format",
+            input.to_str().unwrap(),
+            "--to",
+            output.to_str().unwrap(),
+            "--zotero",
+            "--json",
+        ]);
+        assert_eq!(code, 0, "{json} {errors}");
+        let answer: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(answer["data"]["outcome"], "written", "{answer}");
+        assert_eq!(answer["data"]["references"], 1, "{answer}");
+        let parts = text_of(&output);
+        assert!(
+            parts[0].contains("2026, p. 12") && !parts[0].contains("zu:0:"),
+            "{parts:?}"
+        );
+        assert!(parts[1].to_lowercase().contains("invented atlas"), "{parts:?}");
+        assert_eq!(std::fs::read(input).unwrap(), bytes);
+    }
 }
 
 #[test]

@@ -38,7 +38,7 @@ pub fn prepare(path: PathBuf, source: PathBuf) -> Result<(Backup, Plan), BackupE
     let mut loaded = within(move || settings::load(&path)).ok_or_else(settings_timeout)?;
     if let Some(problem) = loaded
         .problem
-        .take_if(|problem| settings_code(problem) == ErrorCode::NewerFormat)
+        .take_if(|problem| problem.code() == ErrorCode::NewerFormat)
     {
         return Err(BackupError::Current(problem));
     }
@@ -69,7 +69,7 @@ pub fn problem(error: &BackupError) -> BackupProblem {
         BackupError::NotABackup => BackupProblem::NotABackup,
         BackupError::SettingsFile => BackupProblem::SettingsFile,
         BackupError::NewerFormat(_) => BackupProblem::Newer,
-        BackupError::Settings(error) if settings_code(error) == ErrorCode::NewerFormat => BackupProblem::Newer,
+        BackupError::Settings(error) if error.code() == ErrorCode::NewerFormat => BackupProblem::Newer,
         BackupError::Invalid(_) | BackupError::Settings(_) => BackupProblem::Invalid,
         BackupError::Changed => BackupProblem::Changed,
     }
@@ -80,7 +80,7 @@ pub fn code(error: &BackupError) -> ErrorCode {
         BackupError::MissingSettings => ErrorCode::NotFound,
         BackupError::Unreadable(error) if error.kind() == io::ErrorKind::NotFound => ErrorCode::NotFound,
         BackupError::NotSaved(error) if error.kind() == io::ErrorKind::AlreadyExists => ErrorCode::Usage,
-        BackupError::Current(error) => settings_code(error),
+        BackupError::Current(error) => error.code(),
         BackupError::Invalid("the backup would be larger than 1 MiB") => ErrorCode::ResourceLimit,
         _ => match problem(error) {
             BackupProblem::Newer => ErrorCode::NewerFormat,
@@ -91,73 +91,82 @@ pub fn code(error: &BackupError) -> ErrorCode {
 }
 
 pub fn message(error: &BackupError) -> String {
+    use crate::catalogue::say;
     let sentence = match error {
-        BackupError::Current(SettingsError::Busy) | BackupError::Settings(SettingsError::Busy) =>
-            format!("{}.", settings_message(&SettingsError::Busy)),
-        BackupError::MissingSettings => "there are no settings on this computer yet; open Ibis and choose some first.".into(),
-        BackupError::Current(error) => format!("{}; {}.", settings_message(error),
-            if settings_code(error) == ErrorCode::NewerFormat { "update Ibis before trying again" } else { "Open Ibis to repair them" }),
-        BackupError::NotSaved(error) if error.kind() == io::ErrorKind::AlreadyExists =>
-            "that file exists already; choose another name, or add --force to replace it.".into(),
-        BackupError::NotSaved(_) => "the backup could not be written there.".into(),
-        BackupError::NotDownloaded => "the backup is not downloaded to this computer yet; open it in Finder or File Explorer so it downloads, then try again.".into(),
-        BackupError::Unreadable(error) if error.kind() == io::ErrorKind::NotFound => "there is no backup file at that path.".into(),
-        BackupError::Unreadable(_) => "the backup file could not be read.".into(),
-        BackupError::NotABackup => "that file is not an Ibis settings backup.".into(),
-        BackupError::SettingsFile => "that is an Ibis settings file, not a backup; make a backup with: ibis settings export FILE".into(),
-        BackupError::Invalid(reason) => format!("the backup is not valid: {reason}."),
-        BackupError::Changed => "the settings changed while restoring; nothing was restored. Try again.".into(),
-        _ if problem(error) == BackupProblem::Newer => "the backup was made by a newer version of Ibis; update Ibis to restore it.".into(),
-        BackupError::Settings(SettingsError::InvalidZoteroLibraryEntry { position }) =>
-            format!("the backup is not valid: its Zotero library entry {position} is wrong."),
-        _ => "the settings in the backup are not valid.".into(),
+        BackupError::Current(SettingsError::Busy) | BackupError::Settings(SettingsError::Busy) => {
+            format!("{}.", settings_message(&SettingsError::Busy))
+        }
+        BackupError::MissingSettings => say(None, "settings-backup-no-settings", &[]),
+        BackupError::Current(error) => {
+            let id = if error.code() == ErrorCode::NewerFormat {
+                "settings-backup-current-newer"
+            } else {
+                "settings-backup-current-repair"
+            };
+            say(None, id, &[("reason", &settings_message(error))])
+        }
+        BackupError::NotSaved(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            say(None, "settings-backup-exists", &[])
+        }
+        BackupError::NotSaved(_) => say(None, "settings-backup-not-saved", &[]),
+        BackupError::NotDownloaded => say(None, "settings-backup-not-downloaded", &[]),
+        BackupError::Unreadable(error) if error.kind() == io::ErrorKind::NotFound => {
+            say(None, "settings-backup-no-file", &[])
+        }
+        BackupError::Unreadable(_) => say(None, "settings-backup-unreadable", &[]),
+        BackupError::NotABackup => say(None, "settings-backup-not-a-backup", &[]),
+        BackupError::SettingsFile => say(None, "settings-backup-settings-file", &[]),
+        BackupError::Invalid(reason) => say(None, "settings-backup-invalid", &[("reason", reason)]),
+        BackupError::Changed => say(None, "settings-backup-changed", &[]),
+        _ if problem(error) == BackupProblem::Newer => say(None, "settings-backup-newer", &[]),
+        BackupError::Settings(SettingsError::InvalidZoteroLibraryEntry { position }) => say(
+            None,
+            "settings-backup-zotero-entry",
+            &[("position", &position.to_string())],
+        ),
+        _ => say(None, "settings-backup-settings-invalid", &[]),
     };
-    format!("{sentence} Nothing was changed.")
-}
-
-pub fn settings_code(problem: &SettingsError) -> ErrorCode {
-    match problem {
-        SettingsError::NewerVersion(_) => ErrorCode::NewerFormat,
-        SettingsError::Backup(inner) => settings_code(inner),
-        SettingsError::Invalid(_) | SettingsError::InvalidZoteroLibraryEntry { .. } => ErrorCode::BadInput,
-        SettingsError::Unreadable(_) | SettingsError::Changed | SettingsError::Busy => ErrorCode::SourceUnavailable,
-    }
+    format!(
+        "{sentence} {}",
+        crate::catalogue::say(None, "settings-backup-unchanged", &[])
+    )
 }
 
 /// Settings errors can contain user-entered values or OS details. Only these
 /// fixed descriptions reach diagnostics or messages about failed saves.
-pub fn settings_problem(problem: &settings::SettingsError) -> &'static str {
-    match problem {
-        settings::SettingsError::Changed => "settings.json changed while saving; try again",
-        settings::SettingsError::Busy => "settings are being saved by another Ibis",
-        settings::SettingsError::Unreadable(_) => "settings.json could not be read",
-        settings::SettingsError::Invalid(_) => "settings.json is not valid",
-        settings::SettingsError::InvalidZoteroLibraryEntry { .. } => {
-            "settings.json has an invalid Zotero library entry"
-        }
-        settings::SettingsError::NewerVersion(_) => "settings.json was written by a newer version of Ibis",
-        settings::SettingsError::Backup(error) => match error.as_ref() {
-            settings::SettingsError::NewerVersion(_) => "settings.json.bak was written by a newer version of Ibis",
-            settings::SettingsError::Invalid(_) | settings::SettingsError::InvalidZoteroLibraryEntry { .. } => {
-                "settings.json.bak is not valid"
+pub fn settings_problem(problem: &SettingsError) -> String {
+    use crate::catalogue::say;
+    let id = match problem {
+        SettingsError::Changed => "settings-error-changed",
+        SettingsError::Busy => "settings-error-busy",
+        SettingsError::Unreadable(_) => "settings-error-unreadable",
+        SettingsError::Invalid(_) => "settings-error-invalid",
+        SettingsError::InvalidZoteroLibraryEntry { .. } => "settings-error-zotero-entry",
+        SettingsError::NewerVersion(_) => "settings-error-newer",
+        SettingsError::Backup(error) => match error.as_ref() {
+            SettingsError::NewerVersion(_) => "settings-error-backup-newer",
+            SettingsError::Invalid(_) | SettingsError::InvalidZoteroLibraryEntry { .. } => {
+                "settings-error-backup-invalid"
             }
-            _ => "settings.json.bak could not be read",
+            _ => "settings-error-backup-unreadable",
         },
-    }
+    };
+    say(None, id, &[])
 }
 
 /// Interface and failed-save text may include a typed position, never raw
 /// serde or operating-system details. Diagnostics keep the fixed description.
-pub fn settings_message(problem: &settings::SettingsError) -> String {
+pub fn settings_message(problem: &SettingsError) -> String {
+    use crate::catalogue::say;
     match problem {
-        settings::SettingsError::Busy => problem.to_string(),
-        settings::SettingsError::InvalidZoteroLibraryEntry { .. } => {
-            problem.to_string().replacen("the settings file", "settings.json", 1)
-        }
-        settings::SettingsError::Backup(error) => {
-            settings_message(error).replacen("settings.json", "settings.json.bak", 1)
-        }
-        _ => settings_problem(problem).to_string(),
+        SettingsError::Busy => say(None, "settings-error-busy-retry", &[]),
+        SettingsError::InvalidZoteroLibraryEntry { position } => say(
+            None,
+            "settings-error-zotero-entry-at",
+            &[("position", &position.to_string())],
+        ),
+        SettingsError::Backup(error) => settings_message(error).replacen("settings.json", "settings.json.bak", 1),
+        _ => settings_problem(problem),
     }
 }
 

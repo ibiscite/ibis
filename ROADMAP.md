@@ -50,11 +50,10 @@ and interface work follows or runs alongside
 - **Reveal as needed.** Search and cite first; documents, pages and sharing
   appear when useful. Plain words and shared interface parts throughout.
 - **Offline by default.** Online lookup follows
-  [0008](docs/decisions/0008-offline-by-default.md). Libraries change only
-  through proposals the person confirms in Ibis
-  ([0055](docs/decisions/0055-agent-layers-full-text-writes-remote.md)). Ibis
-  writes only two files itself: a project's own `.bib`, when that project turns
-  on appending, and the `.bib` it keeps for a folder of PDFs.
+  [0008](docs/decisions/0008-offline-by-default.md). AI app writes are additions
+  only. Ibis adds verified new references automatically and asks before adding
+  unverified metadata ([0055](docs/decisions/0055-agent-layers-full-text-writes-remote.md)).
+  Project appends require permission on the project.
 - **Claim demonstrated support.** Use invented data for checks; qualify native
   behavior on the systems and apps the compatibility guide names. A support
   claim is a target row with recorded evidence.
@@ -182,7 +181,7 @@ co-authors on different managers working from one reference set.
 | Check and export | `ibis check` on Markdown, Quarto, LaTeX, Typst, DOCX and ODT; export what a document cites to BibTeX, Hayagriva or CSL-JSON; missing keys minted into the project's reference set, never the library | Zotero's own keys | pinned Better BibTeX keys |
 | Cite in Word and LibreOffice | citations in Zotero's own field format, which Ibis inserts, edits and refreshes | documents Zotero made open and refresh in Ibis, and Ibis's in Zotero | the same |
 | Finish a document | `ibis format` makes a static DOCX or ODT copy and never edits the original; rerunning on the original restyles it | the same | Scan markers that the Scan plugin turns into Zotero citations |
-| Keep the project's `.bib` complete | append a cited entry to the project's own `.bib`: append-only, with Undo, off by default per project | the same | the same |
+| Keep the project's `.bib` complete | append a cited entry to the project's own `.bib`, with Undo and on by default when the bibliography is set | the same | the same |
 | Is this in my library | a pasted identifier, reference or dropped PDF resolves to candidates; a held DOI cites at once; online lookup only after asking | Zotero's records | the same |
 | Share | a pack with a readable list, a `.bib` and the PDFs, from the app and the command line | imports cleanly into Zotero | the same |
 
@@ -270,8 +269,8 @@ from any library or a folder of PDFs, in every app and every agent.
   only paints in its own window, and the engine is the only source of text,
   page labels and anchors.
 - **Agents:** MCP as a projection of the table, with argument renames recorded
-  once; a "May propose changes" switch in Settings › AI Apps beside the
-  `--allow-writes` flag, with its review sheet; a library on another computer
+  once; add-only access with an app switch and optional review in Settings ›
+  AI Apps; a library on another computer
   through `ssh HOST ibis mcp`; then the MCP Registry listing.
 - **Every client:** Claude, Cursor and Codex qualified, and one real outside
   client on the stable tier; VS Code Citation Picker for Zotero qualified

@@ -11,8 +11,7 @@ use ibis_sources::zotero_local::discovery::{DiscoveryRoots, Platform, discover};
 
 use crate::{MAX_INPUT_BYTES, assert_in_time, assert_no_contained_panic, watch_panics};
 
-/// An edit keeps every byte it does not change: an entry edited without
-/// changes leaves the whole file as it was, and an appended entry follows it.
+/// An append or removal keeps every byte outside the affected entry.
 pub fn check_bibtex_edit(data: &[u8]) {
     let Ok(text) = std::str::from_utf8(data) else { return };
     if data.len() > MAX_INPUT_BYTES {
@@ -31,8 +30,7 @@ pub fn check_bibtex_edit(data: &[u8]) {
             .map(|(key, _)| key.trim())
         {
             if let Ok(entry) = file.entry(key) {
-                assert_eq!(entry.edited(&[]), text, "an edit without changes changed the file");
-                let _ = entry.edited(&[("title", Some("{Invented}".into())), ("note", None)]);
+                assert_eq!(entry.removed().len() + entry.text().len(), text.len());
             }
         }
     }

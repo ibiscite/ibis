@@ -7,11 +7,12 @@
 #![cfg(test)]
 
 mod matrix;
+mod zotero_port;
 
 use ibis::mcp;
 use ibis_engine::test_support::TestHome;
 use ibis_engine::{Cancellation, Engine};
-use matrix::zotero::{Zotero, hold_closed, zotero_item};
+use matrix::zotero::{Zotero, zotero_item};
 use matrix::{Known, Matrix, Outcome};
 use serde_json::{Value, json};
 use std::io::Cursor;
@@ -314,7 +315,7 @@ fn file_libraries(matrix: &mut Matrix) {
         &shown(code, &out, &err),
         equal(out.trim_end(), "[@Lund:2018aa]"),
     );
-    let (code, out, err) = cli(&engine, &["outline", "Lund:2018aa"]);
+    let (code, out, err) = cli(&engine, &["attachments", "Lund:2018aa"]);
     matrix.push(
         setup,
         "cli",
@@ -888,7 +889,7 @@ fn zotero_closed(matrix: &mut Matrix) {
     let seven = "Zotero 7 closed + Better BibTeX store";
     let pending = "Zotero closed + Better BibTeX store not yet migrated";
     // Zotero not running, and no real Zotero can answer while these run.
-    let Some(_closed) = hold_closed() else {
+    let Some(_closed) = zotero_port::hold_closed() else {
         for setup in [closed, seven, pending] {
             matrix.push(
                 setup,

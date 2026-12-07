@@ -7,37 +7,35 @@ repository, https://github.com/ibiscite/ibis.
 
 ## One step per app
 
-With `ibis` installed, one line or click connects each app. Each starts the
-read-only server `ibis mcp --app-libraries`.
+With `ibis` installed, one line or click connects each app to the local
+`ibis mcp --app-libraries` server.
 
 | App | One step |
 | --- | --- |
 | Every app found | `ibis agents setup` shows what it will write where, then asks |
 | Claude Desktop (macOS) | Double-click [ibis-mcp-macOS.mcpb](https://github.com/ibiscite/ibis/releases/latest/download/ibis-mcp-macOS.mcpb); it carries its own `ibis` |
 | Claude Code | `claude plugin install ibis --marketplace ibiscite/ibis` |
-| Codex and ChatGPT desktop | `codex mcp add ibis -- ibis mcp --app-libraries` |
-| Cursor | [Add to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=ibis&config=eyJ0eXBlIjoic3RkaW8iLCJjb21tYW5kIjoiaWJpcyIsImFyZ3MiOlsibWNwIiwiLS1hcHAtbGlicmFyaWVzIl19) |
-| VS Code | [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522ibis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522ibis%2522%252C%2522args%2522%253A%255B%2522mcp%2522%252C%2522--app-libraries%2522%255D%257D) |
+| Codex and ChatGPT desktop | `codex mcp add ibis -- ibis mcp --app-libraries --settings-client codex` |
+| Cursor | [Add to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=ibis&config=eyJ0eXBlIjoic3RkaW8iLCJjb21tYW5kIjoiaWJpcyIsImFyZ3MiOlsibWNwIiwiLS1hcHAtbGlicmFyaWVzIiwiLS1zZXR0aW5ncy1jbGllbnQiLCJjdXJzb3IiXX0=) |
+| VS Code | [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522ibis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522ibis%2522%252C%2522args%2522%253A%255B%2522mcp%2522%252C%2522--app-libraries%2522%252C%2522--settings-client%2522%252C%2522vscode%2522%255D%257D) |
 
 The rest of this guide is for an assistant setting Ibis up for a person.
 
-Use **Settings › AI Apps** or `ibis agents setup|status|remove`. They share
-app settings, replacement previews, private backups and change checks. Settings’
-**Command line** group installs `ibis`. Press an app’s button to confirm a
-change, then restart it or start a new session. Apps configured in their own
-window show steps. Older versions can use the per-app commands in step 4.
-Check the command and chosen libraries first, then verify one result below.
+Open **Settings › AI Apps** to see the apps Ibis finds and the
+connections configured on this computer. Use the app’s button to connect or
+remove Ibis, then restart that app or start a new session. Select **Refresh**
+after changing an app’s settings elsewhere. **Copy Manual Setup** gives you
+the local server entry to merge into an unlisted MCP app’s settings.
+`ibis agents setup|status|remove` manages the same connections from a terminal.
 
 ## 1. Know what you are connecting
 
-Give your assistant read-only search, reference details, citations and styles
-from the libraries you choose in Ibis. Ibis's MCP tools never change your
-libraries, expose notes or annotations, or open network connections. Only if
-you add `--allow-writes` yourself can they propose changes, which you apply or
-reject in Ibis. They read
-an attachment's text only from a library where you allow AI apps to read
-attachment text in **Settings › AI Apps › Attachment text**; this is off by
-default. This lets AI apps read text with page numbers, never the files.
+Your assistant can search the libraries you choose, format citations and add
+references. Ibis checks identifiers with the catalogue when Online actions
+are enabled. Verified new references go straight into the chosen library.
+Other additions wait for your confirmation in Ibis. You can turn off adding
+for an app in **Settings › AI Apps**. Attachment text remains a separate
+per-library permission and starts off.
 `ibis read` in a terminal does not need this choice. Your assistant may send the returned
 reference details, citations and text to its provider; that provider's privacy
 policy applies.
@@ -96,7 +94,7 @@ For apps using `mcpServers`, merge this shared JSON:
 Run:
 
 ```sh
-claude mcp add --scope user --transport stdio ibis -- ibis mcp --app-libraries
+claude mcp add --scope user --transport stdio ibis -- ibis mcp --app-libraries --settings-client claude-code
 ```
 
 Alternatively, install the Ibis plugin, which adds the same server and a
@@ -111,7 +109,7 @@ claude plugin install ibis --marketplace ibiscite/ibis
 On macOS, the person can double-click `ibis-mcp-macOS.mcpb` from the
 [latest release](https://github.com/ibiscite/ibis/releases/latest), or open
 Settings › Extensions › Advanced settings › Install Extension. The bundle
-carries its own `ibis`. Otherwise merge the shared JSON into
+carries its own `ibis`. Otherwise add `"--settings-client","claude-desktop"` to the shared JSON arguments and merge it into
 `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS,
 `%APPDATA%\Claude\claude_desktop_config.json` on Windows or
 `~/.config/Claude/claude_desktop_config.json` on Linux. Claude Desktop does not see the terminal's PATH, so
@@ -128,7 +126,7 @@ The ChatGPT desktop app, the Codex CLI and the Codex IDE extension share
 `~/.codex/config.toml`. Run:
 
 ```sh
-codex mcp add ibis -- ibis mcp --app-libraries
+codex mcp add ibis -- ibis mcp --app-libraries --settings-client codex
 ```
 
 Without the `codex` command, run `ibis agents setup --client codex`, or merge
@@ -137,16 +135,16 @@ this table into that file:
 ```toml
 [mcp_servers.ibis]
 command = "ibis"
-args = ["mcp", "--app-libraries"]
+args = ["mcp", "--app-libraries", "--settings-client", "codex"]
 ```
 
 ChatGPT on the web cannot run local tools.
 
 ### Cursor
 
-Merge the shared JSON, with `"type":"stdio"` in the entry, into
+Add `"--settings-client","cursor"` to the shared JSON arguments and `"type":"stdio"` to the entry. Merge it into
 `~/.cursor/mcp.json`, or use
-[Add to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=ibis&config=eyJ0eXBlIjoic3RkaW8iLCJjb21tYW5kIjoiaWJpcyIsImFyZ3MiOlsibWNwIiwiLS1hcHAtbGlicmFyaWVzIl19)
+[Add to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=ibis&config=eyJ0eXBlIjoic3RkaW8iLCJjb21tYW5kIjoiaWJpcyIsImFyZ3MiOlsibWNwIiwiLS1hcHAtbGlicmFyaWVzIiwiLS1zZXR0aW5ncy1jbGllbnQiLCJjdXJzb3IiXX0=)
 and confirm in Cursor.
 
 ### VS Code
@@ -155,17 +153,17 @@ Merge this entry into Copilot's `~/.copilot/mcp-config.json` (or
 `$COPILOT_HOME/mcp-config.json`), which VS Code's agent reads:
 
 ```json
-{"mcpServers":{"ibis":{"type":"stdio","command":"ibis","args":["mcp","--app-libraries"],"tools":["*"]}}}
+{"mcpServers":{"ibis":{"type":"stdio","command":"ibis","args":["mcp","--app-libraries","--settings-client","vscode"],"tools":["*"]}}}
 ```
 
-Or use [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522ibis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522ibis%2522%252C%2522args%2522%253A%255B%2522mcp%2522%252C%2522--app-libraries%2522%255D%257D) and confirm in VS Code; the link adds it to VS Code's own MCP settings instead.
+Or use [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522ibis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522ibis%2522%252C%2522args%2522%253A%255B%2522mcp%2522%252C%2522--app-libraries%2522%252C%2522--settings-client%2522%252C%2522vscode%2522%255D%257D) and confirm in VS Code; the link adds it to VS Code's own MCP settings instead.
 
 ### Gemini CLI
 
 Run:
 
 ```sh
-gemini mcp add --scope user --transport stdio ibis ibis mcp -- --app-libraries
+gemini mcp add --scope user --transport stdio ibis ibis mcp -- --app-libraries --settings-client gemini
 ```
 
 ### Zed
@@ -173,29 +171,53 @@ gemini mcp add --scope user --transport stdio ibis ibis mcp -- --app-libraries
 Merge this entry into `context_servers` in Zed's user settings:
 
 ```json
-{"context_servers":{"ibis":{"command":"ibis","args":["mcp","--app-libraries"]}}}
+{"context_servers":{"ibis":{"command":"ibis","args":["mcp","--app-libraries","--settings-client","zed"]}}}
 ```
 
 ### LM Studio
 
-Merge the shared JSON into LM Studio's `mcp.json`, with the full path of `ibis`
-as the command, as for Claude Desktop.
+Merge the shared JSON into LM Studio’s `mcp.json`. Use the full path of `ibis` as the command and add `"--settings-client","lm-studio"` to the arguments.
+
+### Cline for VS Code
+
+Connect Cline in Settings › AI Apps, or merge the shared JSON
+into the extension's MCP settings with `"--settings-client","cline"` in the arguments. This works with Cline's Ollama provider.
+[Cline MCP configuration](https://docs.cline.bot/mcp/mcp-overview).
 
 After configuring any client, check whether it exposes Ibis's tools in the
 current session. If it needs a restart or a new session, tell the person exactly
 what to reopen; verify with the CLI first as below. For an unlisted app, use its
 own documented local stdio MCP setup with the same command and arguments.
 
-### Letting your assistant propose changes
+### Adding references
 
-Setup always connects the read-only server. To let an assistant propose adding
-references, changing fields or tags, add `--allow-writes` to the arguments
-yourself, for example `"args":["mcp","--app-libraries","--allow-writes"]`, or
-`claude mcp add --scope user --transport stdio ibis -- ibis mcp --app-libraries --allow-writes`.
-Review the preview and press **Apply** or **Reject** in
-**Settings › AI Apps › Proposed changes**. Nothing changes until you press
-Apply; `ibis proposals list` also shows them. Only `.bib` libraries take
-proposals for now. Assistants setting up Ibis never add this flag on their own.
+Use `add_reference` for a missing reference you want to keep. Give it a DOI,
+arXiv ID, ISBN or PubMed ID when available. Ibis checks for duplicates and
+takes bibliographic fields from the catalogue when it can verify the match.
+The request is pending if Ibis asks you to confirm it. Existing references
+are outside the assistant’s write access.
+
+The menu bar shows the number of additions awaiting review. Open **Settings ›
+AI Apps › Added by AI** to Keep or Remove individual references, or Keep All.
+You can cite them before reviewing them. Connections without an app ID use the shared switch for manually configured apps. For Zotero 10, authorize Zotero
+additions from the same settings pane. Zotero asks for access on setup.
+
+Use `project_append` with a checked reference and the exact saved project
+name. The project must allow additions to its BibTeX file. The app’s Add
+references switch covers both library and project additions.
+
+### Check citations and find passages
+
+Pass prose or a reference list to `verify`. It checks Pandoc keys, DOIs,
+author–year citations and numbered references against open libraries. Treat
+rows with problems as findings to review. With `online: true` and Online
+actions enabled, Ibis can resolve explicit DOIs that the library lacks. On Mac, copy the prose and choose **Check Citations** to see the rows in the picker, fix supported mismatches, add verified matches and copy the corrected text.
+
+With file-text access, `index_pdfs` queues the PDFs attached to a reference.
+Poll `index_status` for progress and request a fresh `attachments` before reading a
+newly indexed attachment. `find` returns the citation key, a zero-based
+physical page index and a printed page label when Ibis can verify it. Use
+only the printed label as a citation locator.
 
 ## 5. Verify one result
 

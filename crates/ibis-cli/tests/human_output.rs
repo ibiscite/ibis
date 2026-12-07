@@ -66,6 +66,23 @@ fn field_warnings_stay_in_libraries_and_name_the_entry_and_field() -> Result<(),
 }
 
 #[test]
+fn a_search_of_a_library_that_left_entries_out_says_why_it_exits_one() -> Result<(), Box<dyn std::error::Error>> {
+    let path = library_file(
+        "skipped-entry.bib",
+        "@book{vale2024,title={Invented Lantern},year={2024}}\n@book{twin,title={Lantern},year={2020}}\n\
+         @book{twin,title={Lantern again},year={2021}}\n",
+    )?;
+    let (code, text, errors) = run_file(&path, &["search", "lantern"])?;
+    assert_eq!(code, 1, "{errors}");
+    assert!(text.contains("vale2024"), "{text}");
+    assert!(
+        errors.contains("a library has warnings or could not refresh"),
+        "{errors}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_failed_refresh_prints_one_note_naming_the_library_and_retained_results() -> Result<(), Box<dyn std::error::Error>>
 {
     let path = library_file("invented-retained.bib", "@book{vale2024,title={Invented Lantern}}")?;

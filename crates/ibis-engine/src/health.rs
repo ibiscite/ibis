@@ -66,6 +66,7 @@ impl SourceHealth {
                         detail: None,
                         strict_cause: None,
                         citation_error: None,
+                        refusal: None,
                     }
                     .recovery_info(),
                     last_successful_read_ms: library.updated_at_ms,

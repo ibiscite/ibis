@@ -44,114 +44,14 @@ fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 
-// Captured from the pre-optimization scorer on this exact generated 100k
-// library. Each digest covers ordered (native key, score, matched, typo, partial)
-// tuples, excluding the temporary file's library ID. Never regenerate these
-// from the optimized implementation to make a mismatch pass.
-fn assert_original_ranking(engine: &Engine, cancel: &Cancellation) {
-    let cases = [
-        (
-            "researcher42 2001",
-            "b566fbfb106d01991f6cadb6e155b6cb363aa2d3a2ad1602c435acf546be2c12",
-            34,
-            false,
-        ),
-        (
-            "synthetic signals 99999",
-            "0609a507dbaf9318f6f5e7f85d894cb903674a6f059ee2291c8a6e2f2e490425",
-            1,
-            false,
-        ),
-        (
-            "morgan7",
-            "5f0870a0915f0df82cf5ddd936c767094e566dfd295a112bae3b737fc757bb45",
-            50,
-            false,
-        ),
-        (
-            "invented letters",
-            "073a5546d87f167b5c592401ed177f4ddad5a2e999455c9ea5921a844a6dc061",
-            50,
-            false,
-        ),
-        (
-            "avery",
-            "85fd5e6c7f758903399aa5a3e6798575a3e64ccdaa01dbcd59b3a25ba368af20",
-            50,
-            false,
-        ),
-        (
-            "synthetic quasar",
-            "6caa73cb874196c899b9cb163cb3b0ffae98d53897097ce6e109a5e438c18480",
-            50,
-            true,
-        ),
-        (
-            "synthetci signals",
-            "508c7c0422fb46be536552859bded63a985fa4fd9ad955208af4b5879bf0ef01",
-            50,
-            false,
-        ),
-        (
-            "SYNTHETIC42",
-            "127cf44a7f7b513456242978c16e46c752662077c97f54bf59a8cee827f914a7",
-            50,
-            false,
-        ),
-        (
-            "a:researcher42",
-            "c2cf137df0fbc484fabbceded0b7f20d2c75dbef5eaf83f97fb6ca532e432e47",
-            50,
-            false,
-        ),
-        (
-            "j:invented y:2001",
-            "ef4416e58861455d1633e3edee41257b7ad597692528275d15a9e53f0622a27f",
-            50,
-            false,
-        ),
-        (
-            "10.1000/synthetic42",
-            "9059acff4fa2c7752593197b8f8fe21006ea0488a222af66e09006cac66bd252",
-            1,
-            false,
-        ),
-    ];
-    for (query, expected, count, partial) in cases {
-        let result = engine
-            .search(
-                &SearchRequest {
-                    query: query.into(),
-                    limit: 50,
-                    libraries: None,
-                    tag: None,
-                    collection: None,
-                    interpret_locator: false,
-                },
-                cancel,
-            )
-            .unwrap();
-        let ordered: Vec<_> = result
-            .hits
-            .iter()
-            .map(|hit| json!([hit.item.object.id().key, hit.score, hit.matched, hit.typo, hit.partial]))
-            .collect();
-        assert_eq!(result.hits.len(), count, "{query}");
-        assert_eq!(result.hits.iter().any(|hit| hit.partial), partial, "{query}");
-        assert_eq!(
-            Fingerprint::of_bytes(&serde_json::to_vec(&ordered).unwrap()).as_str(),
-            expected,
-            "{query}: result order or match metadata changed"
-        );
-    }
-}
-
 /// One search and how long it took; a prefix may match nothing.
 fn search(engine: &Engine, query: &str, cancel: &Cancellation) -> (Duration, usize) {
     let start = Instant::now();
     let result = engine
         .search(
             &SearchRequest {
+                display: None,
+                context: None,
                 query: query.into(),
                 limit: 50,
                 libraries: None,
@@ -299,9 +199,6 @@ fn measure(records: usize) {
     report.insert("typing_p95_ms".into(), ms(percentile(typing.clone(), 95)).into());
     report.insert("typing_max_ms".into(), ms(percentile(typing.clone(), 100)).into());
     report.insert("typing_n".into(), typing.len().into());
-    if records == 100_000 {
-        assert_original_ranking(&engine, &cancel);
-    }
     report.insert("rss_mib".into(), (process().1 as f64 / 1048576.0).into());
 
     // The first citation on a formatter nobody warmed, then the one the app

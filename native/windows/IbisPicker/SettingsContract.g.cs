@@ -3,26 +3,38 @@
 
 namespace IbisPicker;
 
-internal sealed record Onboarding(string Back, string Done, string Next, string Progress, OnboardingStep[] Steps, string Title);
-internal sealed record OnboardingStep(OnboardingStepId Id, string Line, SettingsRow[] Rows, string Title);
-internal enum OnboardingStepId { Library, Paste, Shortcut, Try }
-internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker }
+internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Entry, string Example, string ExampleContinue, string ExampleLine, string ExternalFailed, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
+internal enum DemoEvent { Cite, Add, Locator, Format, Peek, Bibliography, Commands }
+internal enum DemoRole { Person, Tool, Assistant }
+internal sealed record DemoStep(string Hint, DemoEvent Id, string? Keys, string Title);
+internal sealed record DemoTab(string? Action, string? App, string Cue, string? Format, DemoTabId Id, string? Manuscript, WritingPlace? Place, string? Text, string Title);
+internal enum DemoTabId { Latex, Markdown, Word, Check, Share, Ai }
+internal sealed record DemoTurn(DemoRole Role, string Text, string? Tool);
+internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFeature[] Features, string FeaturesExample, string FeaturesLine, string FeaturesTitle, string File, OnboardingFeature[] Intro, string IntroNote, string Job, SettingsRow Library, string Login, string LoginLine, string Office, string OfficeButton, string OfficeLine, string Open, OnboardingAction[] Optional, string OptionalTitle, string Practice, string Sample, SettingsRow Shortcut, string Title, OnboardingWriting[] Writing, string WritingFooter, string WritingLine, string WritingTitle, string Zotero);
+internal sealed record OnboardingAction(SettingsAction Action, string Button, SettingsRow Row);
+internal sealed record OnboardingFeature(OnboardingFeatureId Id, string Line, string Title);
+internal enum OnboardingFeatureId { Shortcut, Library, Offline, AiApps, Peek, Share, Check, Bibliography }
+internal sealed record OnboardingWriting(string? Example, WritingPlace Id, string? Line, bool Office, string Title);
+internal enum SettingsAction { ShowShortcutCard, ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, SetUpLogin, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker, SetUpWord, RemoveWord, TryPractice, SetEditorEndpoint, SetUnpaywallEmail }
 internal abstract record SettingsBinding {
-    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
+    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPreference(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPreference(this);
     }
     internal sealed record Native(SettingsNative Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onNative(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onNative(this);
     }
     internal sealed record Action(SettingsAction Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onAction(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onAction(this);
+    }
+    internal sealed record AiApps : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onAiApps(this);
     }
     internal sealed record PickerKey(PickerActionId Command) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, Updates, SettingsFile }
+internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutCard, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -31,40 +43,467 @@ internal abstract record SettingsCondition {
     }
 }
 internal abstract record SettingsControl {
-    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction);
+    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint);
     internal sealed record Toggle(bool Default) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onToggle(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onToggle(this);
     }
     internal sealed record Choice(string Default, SettingsOption[] Options, SettingsChoiceStyle Style) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onChoice(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onChoice(this);
     }
     internal sealed record Shortcut(bool Recordable, string? Unavailable) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onShortcut(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onShortcut(this);
     }
     internal sealed record Library : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onLibrary(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onLibrary(this);
+    }
+    internal sealed record Detail(string? Button, SettingsDetailTarget Target) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onDetail(this);
     }
     internal sealed record Status(SettingsStatusState[] States) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onStatus(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onStatus(this);
     }
     internal sealed record Text(string? Placeholder) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onText(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onText(this);
     }
     internal sealed record Action(string Button) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onAction(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onAction(this);
+    }
+    internal sealed record EditorEndpoint : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onEditorEndpoint(this);
     }
 }
 internal sealed record SettingsGroup(string? Footer, string Id, SettingsRow[] Rows, string? Title);
-internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem, Updates, AutomaticUpdates }
+internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, WordPane }
 internal sealed record SettingsOption(string Id, string Label);
-internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords);
+internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
-internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Symbol, string Title);
+internal sealed record SettingsPage(string ChangedMarker, SettingsGroup[] Groups, SettingsPageId Id, SettingsPageId? Parent, string Reset, string Symbol, string Title);
 
 internal static partial class SettingsDeclaration {
     internal static readonly SettingsPage[] Pages = [
         new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "startup",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.OpeningShortcut),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-shortcut-edge",
+                            "settings-shortcut-edge-line",
+                            SettingsRowId.GeneralShortcut,
+                            "picker-native-open",
+                            ["settings-shortcut-words", "shortcuts-use-default"],
+                            "shortcut.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.LoginItem),
+                            SettingsCapability.LoginItem,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "general-login-description",
+                            "general-login-description",
+                            SettingsRowId.LoginItem,
+                            "general-login-label",
+                            ["settings-startup-words"],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.InterfaceLanguage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Choice(
+                                "system",
+                                [
+                                    new SettingsOption("system", "look-system"),
+                                    new SettingsOption("en-US", "settings-language-english")
+                                ],
+                                SettingsChoiceStyle.Menu
+                            ),
+                            null,
+                            "settings-interface-language-line",
+                            "settings-interface-language-line",
+                            SettingsRowId.InterfaceLanguage,
+                            "settings-interface-language",
+                            [],
+                            "interface_language",
+                            null
+                        )
+                    ],
+                    "settings-startup"
+                )
+            ],
+            SettingsPageId.General,
+            null,
+            "settings-reset-page",
+            "Setting",
+            "settings-general"
+        ),
+        new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "appearance",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.Appearance),
+                            SettingsCapability.PickerAppearance,
+                            new SettingsControl.Choice(
+                                "system",
+                                [
+                                    new SettingsOption("system", "look-system"),
+                                    new SettingsOption("light", "look-light"),
+                                    new SettingsOption("dark", "look-dark")
+                                ],
+                                SettingsChoiceStyle.Segmented
+                            ),
+                            null,
+                            "look-appearance-description",
+                            "look-appearance-description",
+                            SettingsRowId.Appearance,
+                            "look-appearance",
+                            ["settings-appearance-words"],
+                            "appearance",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.Accent),
+                            SettingsCapability.Always,
+                            new SettingsControl.Choice(
+                                "system",
+                                [
+                                    new SettingsOption("system", "look-system"),
+                                    new SettingsOption("ibis", "settings-accent-ibis")
+                                ],
+                                SettingsChoiceStyle.Menu
+                            ),
+                            null,
+                            "settings-accent-line",
+                            "settings-accent-line",
+                            SettingsRowId.Accent,
+                            "settings-accent",
+                            [],
+                            "accent",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.TextSize),
+                            SettingsCapability.PickerAppearance,
+                            new SettingsControl.Choice(
+                                "default",
+                                [
+                                    new SettingsOption("smaller", "look-text-smaller"),
+                                    new SettingsOption("default", "look-default-text"),
+                                    new SettingsOption("larger", "look-larger-text")
+                                ],
+                                SettingsChoiceStyle.Segmented
+                            ),
+                            null,
+                            "look-text-size-description",
+                            "look-text-size-line",
+                            SettingsRowId.TextSize,
+                            "look-text-size",
+                            ["shortcuts-action-text-size", "settings-text-size-words"],
+                            "text_size",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.Density),
+                            SettingsCapability.Always,
+                            new SettingsControl.Choice(
+                                "comfortable",
+                                [
+                                    new SettingsOption("comfortable", "general-density-comfortable"),
+                                    new SettingsOption("compact", "general-density-compact")
+                                ],
+                                SettingsChoiceStyle.Menu
+                            ),
+                            null,
+                            "general-rows-description",
+                            "general-rows-description",
+                            SettingsRowId.Density,
+                            "picker-native-density",
+                            ["settings-density-words"],
+                            "density",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.PickerSize),
+                            SettingsCapability.Always,
+                            new SettingsControl.Choice(
+                                "standard",
+                                [
+                                    new SettingsOption("compact", "settings-picker-compact"),
+                                    new SettingsOption("standard", "settings-picker-standard"),
+                                    new SettingsOption("large", "settings-picker-large")
+                                ],
+                                SettingsChoiceStyle.Menu
+                            ),
+                            null,
+                            "settings-picker-size-line",
+                            "settings-picker-size-line",
+                            SettingsRowId.PickerSize,
+                            "settings-picker-size",
+                            ["settings-picker-size-words"],
+                            "picker_size",
+                            null
+                        )
+                    ],
+                    "settings-picker-appearance"
+                ),
+                new SettingsGroup(
+                    null,
+                    "row-fields",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowAuthors),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-authors-line",
+                            "settings-row-authors-line",
+                            SettingsRowId.RowAuthors,
+                            "settings-row-authors",
+                            ["settings-row-details-words"],
+                            "row_authors",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowYear),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-year-line",
+                            "settings-row-year-line",
+                            SettingsRowId.RowYear,
+                            "settings-row-year",
+                            ["settings-row-details-words"],
+                            "row_year",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowVenue),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-venue-line",
+                            "settings-row-venue-line",
+                            SettingsRowId.RowVenue,
+                            "settings-row-venue",
+                            ["settings-row-details-words"],
+                            "row_venue",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.ShowItemType),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-item-type-line",
+                            "settings-item-type-line",
+                            SettingsRowId.ShowItemType,
+                            "settings-item-type",
+                            ["settings-item-type-words"],
+                            "show_item_type",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowCitekey),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-row-citekey-line",
+                            "settings-row-citekey-line",
+                            SettingsRowId.RowCitekey,
+                            "settings-row-citekey",
+                            [],
+                            "row_citekey",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowDoi),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-row-doi-line",
+                            "settings-row-doi-line",
+                            SettingsRowId.RowDoi,
+                            "settings-row-doi",
+                            [],
+                            "row_doi",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowTags),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-row-tags-line",
+                            "settings-row-tags-line",
+                            SettingsRowId.RowTags,
+                            "settings-row-tags",
+                            [],
+                            "row_tags",
+                            null
+                        )
+                    ],
+                    "settings-picker-row-fields"
+                ),
+                new SettingsGroup(
+                    null,
+                    "behaviour",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.DoubleClickSends),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-double-click-line",
+                            "settings-double-click-line",
+                            SettingsRowId.DoubleClickSends,
+                            "settings-double-click",
+                            ["settings-double-click-words"],
+                            "double_click_sends",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.CommandsInSearch),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-commands-in-search-line",
+                            "settings-commands-in-search-line",
+                            SettingsRowId.CommandsInSearch,
+                            "settings-commands-in-search",
+                            ["settings-commands-in-search-words"],
+                            "commands_in_search",
+                            null
+                        )
+                    ],
+                    "settings-picker-behaviour"
+                ),
+                new SettingsGroup(
+                    null,
+                    "more",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.PreviewPanel),
+                            SettingsCapability.PreviewPanel,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-preview-panel-line",
+                            "settings-preview-panel-line",
+                            SettingsRowId.PreviewPanel,
+                            "settings-preview-panel",
+                            ["settings-preview-panel-words"],
+                            "preview_panel",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.SearchIcon),
+                            SettingsCapability.Always,
+                            new SettingsControl.Choice(
+                                "bird",
+                                [
+                                    new SettingsOption("bird", "settings-search-icon-bird"),
+                                    new SettingsOption("magnifier", "settings-search-icon-magnifier"),
+                                    new SettingsOption("none", "settings-search-icon-none")
+                                ],
+                                SettingsChoiceStyle.Menu
+                            ),
+                            null,
+                            "settings-search-icon-line",
+                            "settings-search-icon-line",
+                            SettingsRowId.SearchIcon,
+                            "settings-search-icon",
+                            ["settings-search-icon-words"],
+                            "search_icon",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RememberSearch),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "settings-remember-search-line",
+                            "settings-remember-search-line",
+                            SettingsRowId.RememberSearch,
+                            "settings-remember-search",
+                            ["settings-remember-search-words"],
+                            "remember_search",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.SmallSurprises),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "general-small-surprises-description",
+                            "general-small-surprises-description",
+                            SettingsRowId.SmallSurprises,
+                            "general-small-surprises-label",
+                            ["settings-surprises-words"],
+                            "small_surprises",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.ShowTips),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "general-show-tips-description",
+                            "general-show-tips-description",
+                            SettingsRowId.ShowTips,
+                            "general-show-tips-label",
+                            ["settings-tips-words"],
+                            "show_tips",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.ShowCopyReceipt),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "general-show-copy-receipt-description",
+                            "general-show-copy-receipt-description",
+                            SettingsRowId.ShowCopyReceipt,
+                            "general-show-copy-receipt-label",
+                            ["settings-copied-text-words"],
+                            "show_copy_receipt",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.ShowCopiedText),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "general-show-copied-text-description",
+                            "general-show-copied-text-description",
+                            SettingsRowId.ShowCopiedText,
+                            "general-show-copied-text-label",
+                            ["settings-copied-text-words"],
+                            "show_copied_text",
+                            null
+                        )
+                    ],
+                    "settings-more"
+                )
+            ],
+            SettingsPageId.Picker,
+            null,
+            "settings-reset-page",
+            "Find",
+            "picker-native-settings-picker"
+        ),
+        new SettingsPage(
+            "settings-changed",
             [
                 new SettingsGroup(
                     null,
@@ -79,35 +518,138 @@ internal static partial class SettingsDeclaration {
                             "general-paste-description",
                             SettingsRowId.Paste,
                             "general-paste-label",
-                            ["settings-paste-words"]
+                            ["settings-paste-words"],
+                            "paste",
+                            null
                         )
                     ],
                     "general-paste-title"
                 ),
                 new SettingsGroup(
                     null,
-                    "startup",
+                    "formats",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.LoginItem),
-                            SettingsCapability.LoginItem,
-                            new SettingsControl.Toggle(false),
+                            new SettingsBinding.Action(SettingsAction.ChooseDefaultFormat),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-choose", new SettingsDetailTargetDefaultFormat()),
                             null,
-                            "general-login-description",
-                            "general-login-description",
-                            SettingsRowId.LoginItem,
-                            "general-login-label",
-                            ["settings-startup-words"]
+                            "settings-default-format-line",
+                            "settings-default-format-line",
+                            SettingsRowId.DefaultFormat,
+                            "settings-default-format",
+                            [],
+                            "output",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.EditAppFormats),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-connection-open", new SettingsDetailTargetRemembered()),
+                            null,
+                            "settings-remembered-line",
+                            "settings-remembered-line",
+                            SettingsRowId.AppFormats,
+                            "settings-remembered",
+                            [
+                                "settings-paste-words",
+                                "settings-app-formats-line",
+                                "settings-app-delivery-line"
+                            ],
+                            "app_outputs",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ManageProjects),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-choose", new SettingsDetailTargetProjects()),
+                            null,
+                            "settings-projects-line",
+                            "settings-projects-line",
+                            SettingsRowId.Projects,
+                            "settings-projects",
+                            [],
+                            null,
+                            null
                         )
                     ],
-                    "settings-startup"
+                    "settings-citing-formats"
+                ),
+                new SettingsGroup(
+                    null,
+                    "more",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.BibliographyFormat),
+                            SettingsCapability.Always,
+                            new SettingsControl.Choice(
+                                "rich-text",
+                                [
+                                    new SettingsOption("rich-text", "settings-bibliography-rich-text"),
+                                    new SettingsOption("plain-text", "settings-bibliography-plain-text")
+                                ],
+                                SettingsChoiceStyle.Menu
+                            ),
+                            null,
+                            "settings-bibliography-format-line",
+                            "settings-bibliography-format-line",
+                            SettingsRowId.BibliographyFormat,
+                            "settings-bibliography-format",
+                            [],
+                            "bibliography_format",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ManagePinnedStyles),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-choose", new SettingsDetailTargetPinnedStyles()),
+                            null,
+                            "settings-pinned-styles-line",
+                            "settings-pinned-styles-line",
+                            SettingsRowId.PinnedStyles,
+                            "settings-pinned-styles",
+                            [],
+                            "pinned_styles",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ManageCustomStyles),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-choose", new SettingsDetailTargetCustomStyles()),
+                            null,
+                            "settings-custom-styles-line",
+                            "settings-custom-styles-line",
+                            SettingsRowId.CustomStyles,
+                            "settings-custom-styles",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ChooseCitationLocale),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-choose", new SettingsDetailTargetCitationLocale()),
+                            null,
+                            "settings-citation-locale-line",
+                            "settings-citation-locale-line",
+                            SettingsRowId.CitationLocale,
+                            "settings-citation-locale",
+                            [],
+                            "citation_locale",
+                            null
+                        )
+                    ],
+                    "settings-more"
                 )
             ],
-            SettingsPageId.General,
-            "Setting",
-            "settings-general"
+            SettingsPageId.Citing,
+            null,
+            "settings-reset-page",
+            "Comment",
+            "settings-citing"
         ),
         new SettingsPage(
+            "settings-changed",
             [
                 new SettingsGroup(
                     null,
@@ -126,17 +668,186 @@ internal static partial class SettingsDeclaration {
                                 "picker-find-source-unnamed",
                                 "picker-native-settings-replace-library",
                                 "palette-words-choose-source"
-                            ]
+                            ],
+                            "library",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-connection-open", new SettingsDetailTargetLibrary()),
+                            null,
+                            "picker-native-settings-library-description",
+                            "picker-native-settings-library-description",
+                            SettingsRowId.LibraryDetails,
+                            "settings-library-details",
+                            [],
+                            "library",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(
+                                "import-preflight-choose",
+                                new SettingsDetailTargetImportPreflight(null)
+                            ),
+                            null,
+                            "import-preflight-help",
+                            "import-preflight-help",
+                            SettingsRowId.ImportPreflight,
+                            "import-preflight-title",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.SearchLibrary),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-library-include-line",
+                            "settings-library-include-line",
+                            SettingsRowId.SearchLibrary,
+                            "settings-library-include",
+                            [],
+                            "search_library",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ReloadLibrary),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("picker-reload-library"),
+                            null,
+                            "settings-library-reload-line",
+                            "settings-library-reload-line",
+                            SettingsRowId.ReloadLibrary,
+                            "settings-library-reload",
+                            [],
+                            "library",
+                            null
                         )
                     ],
-                    null
+                    "settings-library-source"
+                ),
+                new SettingsGroup(
+                    null,
+                    "more",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ChooseZoteroProfile),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-choose", new SettingsDetailTargetZoteroProfile()),
+                            null,
+                            "settings-zotero-profile-line",
+                            "settings-zotero-profile-line",
+                            SettingsRowId.ZoteroProfile,
+                            "settings-zotero-profile",
+                            [],
+                            "zotero_profile",
+                            null
+                        )
+                    ],
+                    "settings-more"
                 )
             ],
             SettingsPageId.Libraries,
+            null,
+            "settings-reset-page",
             "Library",
-            "picker-native-settings-libraries"
+            "settings-libraries"
         ),
         new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "writing",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.WordPane,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "settings-word-line",
+                            "settings-word-line",
+                            SettingsRowId.ConnectionWord,
+                            "settings-word-title",
+                            [],
+                            null,
+                            SettingsPageId.Word
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "settings-libreoffice-line",
+                            "settings-libreoffice-line",
+                            SettingsRowId.ConnectionLibreOffice,
+                            "settings-libreoffice",
+                            [],
+                            null,
+                            SettingsPageId.LibreOffice
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "citations-editor-line",
+                            "citations-editor-line",
+                            SettingsRowId.ConnectionEditors,
+                            "settings-editor-title",
+                            [],
+                            null,
+                            SettingsPageId.Editors
+                        )
+                    ],
+                    "settings-connection-writing"
+                ),
+                new SettingsGroup(
+                    null,
+                    "services",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "settings-permission-ai-line",
+                            "settings-permission-ai-line",
+                            SettingsRowId.ConnectionAi,
+                            "settings-ai-apps",
+                            [],
+                            null,
+                            SettingsPageId.Ai
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "settings-online-actions-help",
+                            "settings-online-actions-help",
+                            SettingsRowId.ConnectionOnline,
+                            "settings-online",
+                            [],
+                            null,
+                            SettingsPageId.Online
+                        )
+                    ],
+                    "settings-connection-services"
+                )
+            ],
+            SettingsPageId.Connections,
+            null,
+            "settings-reset-page",
+            "World",
+            "settings-connections"
+        ),
+        new SettingsPage(
+            "settings-changed",
             [
                 new SettingsGroup(
                     null,
@@ -151,14 +862,16 @@ internal static partial class SettingsDeclaration {
                             "settings-shortcut-edge-line",
                             SettingsRowId.Shortcut,
                             "picker-native-open",
-                            ["settings-shortcut-words", "shortcuts-use-default"]
+                            ["settings-shortcut-words", "shortcuts-use-default"],
+                            "shortcut.windows",
+                            null
                         )
                     ],
-                    null
+                    "settings-keys-opening"
                 ),
                 new SettingsGroup(
                     null,
-                    "picker-keys",
+                    "citing",
                     [
                         new SettingsRow(
                             new SettingsBinding.PickerKey(PickerActionId.Page),
@@ -169,18 +882,9 @@ internal static partial class SettingsDeclaration {
                             "settings-key-line",
                             SettingsRowId.KeyPage,
                             "picker-native-edit-page",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Peek),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyPeek,
-                            "palette-peek",
-                            ["settings-key-words"]
+                            ["settings-key-words"],
+                            "keys.page.windows",
+                            null
                         ),
                         new SettingsRow(
                             new SettingsBinding.PickerKey(PickerActionId.Format),
@@ -191,7 +895,9 @@ internal static partial class SettingsDeclaration {
                             "settings-key-line",
                             SettingsRowId.KeyFormat,
                             "picker-change-format",
-                            ["settings-key-words"]
+                            ["settings-key-words"],
+                            "keys.format.windows",
+                            null
                         ),
                         new SettingsRow(
                             new SettingsBinding.PickerKey(PickerActionId.KeepOrder),
@@ -202,172 +908,9 @@ internal static partial class SettingsDeclaration {
                             "settings-key-line",
                             SettingsRowId.KeyKeepOrder,
                             "picker-keep-my-order",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Undo),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyUndo,
-                            "picker-undo",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.StartOver),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyStartOver,
-                            "picker-native-start-over",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ClearSearch),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyClearSearch,
-                            "picker-clear-search",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.RespondToNotice),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyRespondToNotice,
-                            "settings-key-notice-action",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.DismissNotice),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyDismissNotice,
-                            "picker-native-notice-dismiss",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Library),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyLibrary,
-                            "picker-library-region",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.OpenSource),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyOpenSource,
-                            "picker-native-open-source",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.LocateLibrary),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyLocateLibrary,
-                            "picker-native-locate-file",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ChooseLibrary),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyChooseLibrary,
-                            "picker-choose-library-menu",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Reload),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyReload,
-                            "picker-reload-library",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.LargerText),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyLargerText,
-                            "picker-native-text-larger",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.SmallerText),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeySmallerText,
-                            "picker-native-text-smaller",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ResetTextSize),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyResetTextSize,
-                            "picker-native-text-reset",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Settings),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeySettings,
-                            "app-tray-settings",
-                            ["settings-key-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Actions),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyActions,
-                            "palette-actions-title",
-                            ["settings-key-words"]
+                            ["settings-key-words"],
+                            "keys.keep-order.windows",
+                            null
                         ),
                         new SettingsRow(
                             new SettingsBinding.PickerKey(PickerActionId.Copy),
@@ -378,7 +921,245 @@ internal static partial class SettingsDeclaration {
                             "settings-key-line",
                             SettingsRowId.KeyCopy,
                             "picker-native-copy-citation",
-                            ["settings-key-words"]
+                            ["settings-key-words"],
+                            "keys.copy.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Undo),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyUndo,
+                            "picker-undo",
+                            ["settings-key-words"],
+                            "keys.undo.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.StartOver),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyStartOver,
+                            "picker-native-start-over",
+                            ["settings-key-words"],
+                            "keys.start-over.windows",
+                            null
+                        )
+                    ],
+                    "settings-keys-citing"
+                ),
+                new SettingsGroup(
+                    null,
+                    "navigation",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.ClearSearch),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyClearSearch,
+                            "picker-clear-search",
+                            ["settings-key-words"],
+                            "keys.clear-search.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.RespondToNotice),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyRespondToNotice,
+                            "settings-key-notice-action",
+                            ["settings-key-words"],
+                            "keys.respond-to-notice.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.DismissNotice),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyDismissNotice,
+                            "picker-native-notice-dismiss",
+                            ["settings-key-words"],
+                            "keys.dismiss-notice.windows",
+                            null
+                        )
+                    ],
+                    "settings-keys-navigation"
+                ),
+                new SettingsGroup(
+                    null,
+                    "library",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Library),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyLibrary,
+                            "picker-library-region",
+                            ["settings-key-words"],
+                            "keys.library.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.OpenSource),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyOpenSource,
+                            "picker-native-open-source",
+                            ["settings-key-words"],
+                            "keys.open-source.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.LocateLibrary),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyLocateLibrary,
+                            "picker-native-locate-file",
+                            ["settings-key-words"],
+                            "keys.locate-library.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.ChooseLibrary),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyChooseLibrary,
+                            "picker-choose-library-menu",
+                            ["settings-key-words"],
+                            "keys.choose-library.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Reload),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyReload,
+                            "picker-reload-library",
+                            ["settings-key-words"],
+                            "keys.reload.windows",
+                            null
+                        )
+                    ],
+                    "settings-keys-library"
+                ),
+                new SettingsGroup(
+                    null,
+                    "view",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Peek),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyPeek,
+                            "palette-peek",
+                            ["settings-key-words"],
+                            "keys.peek.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.LargerText),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyLargerText,
+                            "picker-native-text-larger",
+                            ["settings-key-words"],
+                            "keys.larger-text.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.SmallerText),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeySmallerText,
+                            "picker-native-text-smaller",
+                            ["settings-key-words"],
+                            "keys.smaller-text.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.ResetTextSize),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyResetTextSize,
+                            "picker-native-text-reset",
+                            ["settings-key-words"],
+                            "keys.reset-text-size.windows",
+                            null
+                        )
+                    ],
+                    "settings-keys-view"
+                ),
+                new SettingsGroup(
+                    null,
+                    "help",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Actions),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyActions,
+                            "palette-actions-title",
+                            ["settings-key-words"],
+                            "keys.actions.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Settings),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeySettings,
+                            "app-tray-settings",
+                            ["settings-key-words"],
+                            "keys.settings.windows",
+                            null
                         ),
                         new SettingsRow(
                             new SettingsBinding.PickerKey(PickerActionId.Practice),
@@ -389,17 +1170,550 @@ internal static partial class SettingsDeclaration {
                             "settings-key-line",
                             SettingsRowId.KeyPractice,
                             "setup-samples",
-                            ["settings-key-words"]
+                            ["settings-key-words"],
+                            "keys.practice.windows",
+                            null
                         )
                     ],
-                    "settings-picker-keys"
+                    "settings-keys-help"
+                ),
+                new SettingsGroup(
+                    null,
+                    "more",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ResetPickerKeys),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetResetPickerKeys()),
+                            null,
+                            "settings-reset-picker-keys-line",
+                            "settings-reset-picker-keys-line",
+                            SettingsRowId.ResetPickerKeys,
+                            "settings-reset-picker-keys",
+                            [],
+                            null,
+                            null
+                        )
+                    ],
+                    "settings-more"
                 )
             ],
             SettingsPageId.Shortcuts,
+            null,
+            "settings-reset-page",
             "Keyboard",
             "settings-shortcuts"
         ),
         new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "permissions",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.AiPermission),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetAssistantGrants()),
+                            null,
+                            "settings-permission-ai-line",
+                            "settings-permission-ai-line",
+                            SettingsRowId.AiPermission,
+                            "ai-apps-group",
+                            ["settings-permission-words"],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.OnlinePermission),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetOnlineGrant()),
+                            null,
+                            "settings-permission-online-line",
+                            "settings-permission-online-line",
+                            SettingsRowId.OnlinePermission,
+                            "settings-online-actions",
+                            ["settings-permission-words"],
+                            "online_actions",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.EditorPermission),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetEditorGrant()),
+                            null,
+                            "settings-permission-editor-line",
+                            "settings-permission-editor-line",
+                            SettingsRowId.EditorPermission,
+                            "settings-editor-title",
+                            ["settings-permission-words"],
+                            "editor_endpoint",
+                            SettingsPageId.Editors
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RecentCitations),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-recent-citations-line",
+                            "settings-recent-citations-line",
+                            SettingsRowId.RecentCitations,
+                            "settings-recent-citations",
+                            [],
+                            "recent_citations",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ClearHistory),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetClearHistory()),
+                            null,
+                            "settings-clear-history-line",
+                            "settings-clear-history-line",
+                            SettingsRowId.ClearHistory,
+                            "settings-clear-history",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.LearnSearch),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-learn-search-line",
+                            "settings-learn-search-line",
+                            SettingsRowId.LearnSearch,
+                            "settings-learn-search",
+                            [],
+                            "learn_search",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ClearSearchHistory),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetClearSearchHistory()),
+                            null,
+                            "settings-clear-search-history-line",
+                            "settings-clear-search-history-line",
+                            SettingsRowId.ClearSearchHistory,
+                            "settings-clear-search-history",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.PauseAi),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetPauseAi()),
+                            null,
+                            "settings-pause-ai-line",
+                            "settings-pause-ai-line",
+                            SettingsRowId.PauseAi,
+                            "settings-pause-ai",
+                            [],
+                            "pause_ai",
+                            null
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.Permissions,
+            null,
+            "settings-reset-page",
+            "Permissions",
+            "settings-permissions"
+        ),
+        new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "file",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenSettingsFile),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-file-open"),
+                            null,
+                            "settings-file-line",
+                            "settings-file-line",
+                            SettingsRowId.SettingsFile,
+                            "settings-file",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.InstallCli),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-install-cli-button", new SettingsDetailTargetInstallCli()),
+                            null,
+                            "settings-install-cli-line",
+                            "settings-install-cli-line",
+                            SettingsRowId.InstallCli,
+                            "settings-install-cli",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ImportSettings),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-import-button", new SettingsDetailTargetImport()),
+                            null,
+                            "settings-import-line",
+                            "settings-import-line",
+                            SettingsRowId.ImportSettings,
+                            "settings-import",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ExportSettings),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-export-button", new SettingsDetailTargetExport()),
+                            null,
+                            "settings-export-line",
+                            "settings-export-line",
+                            SettingsRowId.ExportSettings,
+                            "settings-export",
+                            [],
+                            null,
+                            null
+                        )
+                    ],
+                    "settings-settings-files"
+                ),
+                new SettingsGroup(
+                    null,
+                    "troubleshooting",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.CopyDiagnostics),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetDiagnostics()),
+                            null,
+                            "settings-diagnostics-line",
+                            "settings-diagnostics-line",
+                            SettingsRowId.CopyDiagnostics,
+                            "settings-diagnostics",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ResetSettings),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-reset-all-button"),
+                            null,
+                            "settings-reset-all-line",
+                            "settings-reset-all-line",
+                            SettingsRowId.ResetSettings,
+                            "settings-reset-all",
+                            [],
+                            null,
+                            null
+                        )
+                    ],
+                    "settings-troubleshooting"
+                ),
+                new SettingsGroup(
+                    null,
+                    "more",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "citations-editor-line",
+                            "citations-editor-line",
+                            SettingsRowId.EditorPermission,
+                            "settings-editor-title",
+                            [],
+                            null,
+                            SettingsPageId.Editors
+                        )
+                    ],
+                    "settings-more"
+                )
+            ],
+            SettingsPageId.Advanced,
+            null,
+            "settings-reset-page",
+            "Repair",
+            "settings-advanced-title"
+        ),
+        new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "application",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.CopyVersion),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetAboutVersion()),
+                            null,
+                            "about-mission",
+                            "about-mission",
+                            SettingsRowId.AboutVersion,
+                            "settings-about-app-name",
+                            [],
+                            null,
+                            null
+                        )
+                    ],
+                    null
+                ),
+                new SettingsGroup(
+                    null,
+                    "licences",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ViewLicence),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-view-licence", new SettingsDetailTargetProjectLicence()),
+                            null,
+                            "settings-about-licence-line",
+                            "settings-about-licence-line",
+                            SettingsRowId.AboutLicence,
+                            "settings-about-licence",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenSourceLicences),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-view-licences", new SettingsDetailTargetLicences()),
+                            null,
+                            "settings-about-open-source-line",
+                            "settings-about-open-source-line",
+                            SettingsRowId.OpenSourceLicences,
+                            "settings-about-open-source",
+                            [],
+                            null,
+                            null
+                        )
+                    ],
+                    "about-licences"
+                ),
+                new SettingsGroup(
+                    null,
+                    "links",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenAboutLinks),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-about-links-button", new SettingsDetailTargetAboutLinks()),
+                            null,
+                            "settings-about-links-line",
+                            "settings-about-links-line",
+                            SettingsRowId.AboutLinks,
+                            "settings-about-links",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.CopyDiagnostics),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetDiagnostics()),
+                            null,
+                            "settings-diagnostics-line",
+                            "settings-diagnostics-line",
+                            SettingsRowId.AboutDiagnostics,
+                            "settings-diagnostics",
+                            [],
+                            null,
+                            null
+                        )
+                    ],
+                    "settings-about-links"
+                )
+            ],
+            SettingsPageId.About,
+            null,
+            "settings-reset-page",
+            "Help",
+            "settings-about-title"
+        ),
+        new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "word",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.WordPane),
+                            SettingsCapability.WordPane,
+                            new SettingsControl.Status(
+                                [
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.RemoveWord, "settings-word-remove"),
+                                        "ready",
+                                        "settings-word-ready"
+                                    ),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-set-up"),
+                                        "needed",
+                                        "settings-word-needed"
+                                    ),
+                                    new SettingsStatusState(null, "working", "settings-word-working"),
+                                    new SettingsStatusState(null, "removing", "settings-word-removing"),
+                                    new SettingsStatusState(null, "no-word", "settings-word-missing"),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-restart"),
+                                        "stopped",
+                                        "settings-word-stopped"
+                                    ),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-try-again"),
+                                        "port-busy",
+                                        "settings-word-port-busy"
+                                    ),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-renew"),
+                                        "expired",
+                                        "settings-word-expired"
+                                    ),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-update"),
+                                        "outdated",
+                                        "settings-word-outdated"
+                                    )
+                                ]
+                            ),
+                            null,
+                            "settings-word-help",
+                            "settings-word-line",
+                            SettingsRowId.WordPane,
+                            "settings-word",
+                            ["settings-word-words"],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.WordFields),
+                            SettingsCapability.WordPane,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-word-fields-line",
+                            "settings-word-fields-line",
+                            SettingsRowId.WordFields,
+                            "settings-word-fields",
+                            ["settings-word-fields-words"],
+                            "word_fields",
+                            null
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.Word,
+            SettingsPageId.Connections,
+            "settings-reset-page",
+            "World",
+            "settings-word-title"
+        ),
+        new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "libreoffice",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenCiting),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "settings-libreoffice-line",
+                            "settings-libreoffice-line",
+                            SettingsRowId.ConnectionLibreOffice,
+                            "settings-libreoffice",
+                            [],
+                            null,
+                            null
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.LibreOffice,
+            SettingsPageId.Connections,
+            "settings-reset-page",
+            "World",
+            "settings-libreoffice"
+        ),
+        new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "editor",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.SetEditorEndpoint),
+                            SettingsCapability.Always,
+                            new SettingsControl.EditorEndpoint(),
+                            null,
+                            "citations-editor-description",
+                            "citations-editor-line",
+                            SettingsRowId.EditorEndpoint,
+                            "citations-editor",
+                            ["citations-editor-words"],
+                            "editor_endpoint",
+                            null
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.Editors,
+            SettingsPageId.Connections,
+            "settings-reset-page",
+            "World",
+            "settings-editor-title"
+        ),
+        new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "ai-apps",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.AiApps(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetAssistants()),
+                            null,
+                            "ai-apps-description",
+                            "ai-apps-description",
+                            SettingsRowId.AiApps,
+                            "ai-apps-group",
+                            ["ai-apps-words"],
+                            null,
+                            null
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.Ai,
+            SettingsPageId.Connections,
+            "settings-reset-page",
+            "World",
+            "settings-ai-apps"
+        ),
+        new SettingsPage(
+            "settings-changed",
             [
                 new SettingsGroup(
                     null,
@@ -414,244 +1728,695 @@ internal static partial class SettingsDeclaration {
                             "settings-online-actions-help",
                             SettingsRowId.OnlineActions,
                             "settings-online-actions",
-                            ["settings-online-actions-words"]
+                            ["settings-online-actions-words"],
+                            "online_actions",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenOnline),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetOnlineServices()),
+                            new SettingsCondition.On(SettingsPreference.OnlineActions),
+                            "settings-online-services-line",
+                            "settings-online-services-line",
+                            SettingsRowId.OnlineServices,
+                            "settings-online-services",
+                            ["settings-online-services-words"],
+                            "online_services",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.SetUnpaywallEmail),
+                            SettingsCapability.Always,
+                            new SettingsControl.Text("settings-unpaywall-email-placeholder"),
+                            new SettingsCondition.On(SettingsPreference.OnlineActions),
+                            "settings-unpaywall-email-line",
+                            "settings-unpaywall-email-line",
+                            SettingsRowId.UnpaywallEmail,
+                            "settings-unpaywall-email",
+                            ["settings-online-services-words"],
+                            "unpaywall_email",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "settings-doi-line",
+                            "settings-doi-line",
+                            SettingsRowId.ConnectionDoi,
+                            "settings-doi",
+                            [],
+                            null,
+                            SettingsPageId.Doi
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "settings-retractions-line",
+                            "settings-retractions-line",
+                            SettingsRowId.ConnectionRetractions,
+                            "settings-retractions",
+                            [],
+                            null,
+                            SettingsPageId.Retractions
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "settings-links-line",
+                            "settings-links-line",
+                            SettingsRowId.ConnectionLinks,
+                            "settings-links",
+                            [],
+                            null,
+                            SettingsPageId.Links
                         )
                     ],
                     null
                 )
             ],
-            SettingsPageId.Permissions,
-            "Permissions",
-            "settings-permissions"
+            SettingsPageId.Online,
+            SettingsPageId.Connections,
+            "settings-reset-page",
+            "World",
+            "settings-online"
         ),
         new SettingsPage(
+            "settings-changed",
             [
                 new SettingsGroup(
                     null,
-                    "picker",
+                    "service",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.Density),
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
                             SettingsCapability.Always,
-                            new SettingsControl.Choice(
-                                "comfortable",
-                                [
-                                    new SettingsOption("comfortable", "general-density-comfortable"),
-                                    new SettingsOption("compact", "general-density-compact")
-                                ],
-                                SettingsChoiceStyle.Menu
-                            ),
+                            new SettingsControl.Action("settings-connection-open"),
                             null,
-                            "general-rows-description",
-                            "general-rows-description",
-                            SettingsRowId.Density,
-                            "picker-native-density",
-                            ["settings-density-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.RowAuthors),
-                            SettingsCapability.Always,
-                            new SettingsControl.Toggle(true),
+                            "settings-doi-line",
+                            "settings-doi-line",
+                            SettingsRowId.ConnectionDoi,
+                            "settings-online",
+                            [],
                             null,
-                            "settings-row-authors-line",
-                            "settings-row-authors-line",
-                            SettingsRowId.RowAuthors,
-                            "settings-row-authors",
-                            ["settings-row-details-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.RowYear),
-                            SettingsCapability.Always,
-                            new SettingsControl.Toggle(true),
-                            null,
-                            "settings-row-year-line",
-                            "settings-row-year-line",
-                            SettingsRowId.RowYear,
-                            "settings-row-year",
-                            ["settings-row-details-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.RowVenue),
-                            SettingsCapability.Always,
-                            new SettingsControl.Toggle(true),
-                            null,
-                            "settings-row-venue-line",
-                            "settings-row-venue-line",
-                            SettingsRowId.RowVenue,
-                            "settings-row-venue",
-                            ["settings-row-details-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.SmallSurprises),
-                            SettingsCapability.Always,
-                            new SettingsControl.Toggle(true),
-                            null,
-                            "general-small-surprises-description",
-                            "general-small-surprises-description",
-                            SettingsRowId.SmallSurprises,
-                            "general-small-surprises-label",
-                            ["settings-surprises-words"]
-                        )
-                    ],
-                    "picker-native-settings-picker"
-                )
-            ],
-            SettingsPageId.Appearance,
-            "Font",
-            "settings-look"
-        ),
-        new SettingsPage(
-            [
-                new SettingsGroup(
-                    null,
-                    "file",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenSettingsFile),
-                            SettingsCapability.SettingsFile,
-                            new SettingsControl.Action("settings-file-open"),
-                            null,
-                            "settings-file-line",
-                            "settings-file-line",
-                            SettingsRowId.SettingsFile,
-                            "settings-file",
-                            ["settings-file-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.ResetSettings),
-                            SettingsCapability.SettingsFile,
-                            new SettingsControl.Action("settings-reset-all-button"),
-                            null,
-                            "settings-reset-all-line",
-                            "settings-reset-all-line",
-                            SettingsRowId.ResetSettings,
-                            "settings-reset-all",
-                            ["settings-reset-all-words"]
+                            SettingsPageId.Online
                         )
                     ],
                     null
                 )
             ],
-            SettingsPageId.Advanced,
-            "Repair",
-            "settings-advanced-title"
+            SettingsPageId.Doi,
+            SettingsPageId.Online,
+            "settings-reset-page",
+            "World",
+            "settings-doi"
+        ),
+        new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "service",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "settings-retractions-line",
+                            "settings-retractions-line",
+                            SettingsRowId.ConnectionRetractions,
+                            "settings-online",
+                            [],
+                            null,
+                            SettingsPageId.Online
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.Retractions,
+            SettingsPageId.Online,
+            "settings-reset-page",
+            "World",
+            "settings-retractions"
+        ),
+        new SettingsPage(
+            "settings-changed",
+            [
+                new SettingsGroup(
+                    null,
+                    "service",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-connection-open"),
+                            null,
+                            "settings-links-line",
+                            "settings-links-line",
+                            SettingsRowId.ConnectionLinks,
+                            "settings-online",
+                            [],
+                            null,
+                            SettingsPageId.Online
+                        )
+                    ],
+                    null
+                )
+            ],
+            SettingsPageId.Links,
+            SettingsPageId.Online,
+            "settings-reset-page",
+            "World",
+            "settings-links"
         ),
     ];
 
     internal static readonly Onboarding Onboarding = new Onboarding(
-        "onboarding-back",
-        "onboarding-done",
-        "onboarding-next",
-        "onboarding-progress",
+        "settings-welcome-change",
+        "settings-welcome-create",
+        new Demo(
+            "demo-choose-library-copy",
+            "demo-cite",
+            [
+                new DemoTurn(DemoRole.Person, "demo-ai-ask", null),
+                new DemoTurn(DemoRole.Tool, "demo-ai-search", "search"),
+                new DemoTurn(DemoRole.Tool, "demo-ai-cite", "cite"),
+                new DemoTurn(DemoRole.Assistant, "demo-ai-answer", null),
+                new DemoTurn(DemoRole.Person, "demo-ai-check", null),
+                new DemoTurn(DemoRole.Tool, "demo-ai-verify", "verify"),
+                new DemoTurn(DemoRole.Assistant, "demo-ai-verified", null)
+            ],
+            "demo-end",
+            "demo-end-presentation",
+            "demo-entry",
+            "demo-example",
+            "demo-example-continue",
+            "demo-example-line",
+            "demo-external-failed",
+            "demo-latex-unavailable",
+            "setup-sample-title",
+            "demo-library-copy",
+            "demo-library-import-failed",
+            "demo-line",
+            "demo-markdown-unavailable",
+            "demo-next-scene",
+            "demo-present",
+            "demo-presenter-notes",
+            "demo-previous-scene",
+            "demo-replay-scene",
+            "demo-reset",
+            "demo-reset-line",
+            [
+                new DemoStep("demo-step-cite-hint", DemoEvent.Cite, null, "demo-step-cite"),
+                new DemoStep("demo-step-add-hint", DemoEvent.Add, "Shift+Return", "demo-step-add"),
+                new DemoStep(
+                    "demo-step-locator-hint",
+                    DemoEvent.Locator,
+                    "Control+l",
+                    "demo-step-locator"
+                ),
+                new DemoStep(
+                    "demo-step-format-hint",
+                    DemoEvent.Format,
+                    "Control+Shift+f",
+                    "demo-step-format"
+                ),
+                new DemoStep("demo-step-peek-hint", DemoEvent.Peek, "Alt+p", "demo-step-peek"),
+                new DemoStep(
+                    "demo-step-bibliography-hint",
+                    DemoEvent.Bibliography,
+                    null,
+                    "demo-step-bibliography"
+                ),
+                new DemoStep(
+                    "demo-step-commands-hint",
+                    DemoEvent.Commands,
+                    "Control+k",
+                    "demo-step-commands"
+                )
+            ],
+            [
+                new DemoTab(
+                    "demo-compile-latex",
+                    "texstudio.exe",
+                    "demo-cue-latex",
+                    "cite",
+                    DemoTabId.Latex,
+                    null,
+                    WritingPlace.Latex,
+                    "demo-text-latex",
+                    "demo-tab-latex"
+                ),
+                new DemoTab(
+                    "demo-render-markdown",
+                    "typora.exe",
+                    "demo-cue-markdown",
+                    "pandoc",
+                    DemoTabId.Markdown,
+                    null,
+                    WritingPlace.Markdown,
+                    "demo-text-markdown",
+                    "demo-tab-markdown"
+                ),
+                new DemoTab(
+                    "demo-open-word",
+                    "notepad.exe",
+                    "demo-cue-word",
+                    "apa",
+                    DemoTabId.Word,
+                    null,
+                    WritingPlace.Word,
+                    "demo-text-word",
+                    "demo-tab-word"
+                ),
+                new DemoTab(
+                    "demo-check-action",
+                    null,
+                    "demo-cue-check",
+                    null,
+                    DemoTabId.Check,
+                    "Demo Draft.md",
+                    null,
+                    null,
+                    "demo-tab-check"
+                ),
+                new DemoTab(
+                    "demo-share-action",
+                    null,
+                    "demo-cue-share",
+                    null,
+                    DemoTabId.Share,
+                    "Demo Reading List.md",
+                    null,
+                    null,
+                    "demo-tab-share"
+                ),
+                new DemoTab(
+                    null,
+                    null,
+                    "demo-cue-ai",
+                    null,
+                    DemoTabId.Ai,
+                    null,
+                    null,
+                    null,
+                    "demo-tab-ai"
+                )
+            ],
+            "demo-title",
+            "demo-tour-done",
+            "demo-tour-progress",
+            "demo-tour-title",
+            "demo-word-unavailable"
+        ),
+        "settings-welcome-done",
         [
-            new OnboardingStep(
-                OnboardingStepId.Library,
-                "setup-sources-line",
-                [
-                    new SettingsRow(
-                        new SettingsBinding.Action(SettingsAction.ChooseLibrary),
-                        SettingsCapability.Always,
-                        new SettingsControl.Library(),
-                        null,
-                        "picker-native-settings-library-description",
-                        "picker-native-settings-library-description",
-                        SettingsRowId.Library,
-                        "picker-library-region",
-                        [
-                            "picker-find-source-unnamed",
-                            "picker-native-settings-replace-library",
-                            "palette-words-choose-source"
-                        ]
-                    )
-                ],
-                "setup-sources-title"
+            new OnboardingFeature(
+                OnboardingFeatureId.Peek,
+                "settings-welcome-feature-peek-line",
+                "settings-welcome-feature-peek"
             ),
-            new OnboardingStep(
-                OnboardingStepId.Paste,
-                "onboarding-paste-line",
-                [
-                    new SettingsRow(
-                        new SettingsBinding.Preference(SettingsPreference.Paste),
-                        SettingsCapability.NativePaste,
-                        new SettingsControl.Toggle(true),
-                        null,
-                        "general-paste-description",
-                        "general-paste-description",
-                        SettingsRowId.Paste,
-                        "general-paste-label",
-                        ["settings-paste-words"]
-                    )
-                ],
-                "onboarding-paste-title"
+            new OnboardingFeature(
+                OnboardingFeatureId.Share,
+                "settings-welcome-feature-share-line",
+                "settings-welcome-feature-share"
             ),
-            new OnboardingStep(
-                OnboardingStepId.Shortcut,
-                "onboarding-shortcut-line",
-                [
-                    new SettingsRow(
-                        new SettingsBinding.Native(SettingsNative.OpeningShortcut),
-                        SettingsCapability.Always,
-                        new SettingsControl.Shortcut(true, null),
-                        null,
-                        "settings-shortcut-edge",
-                        "settings-shortcut-edge-line",
-                        SettingsRowId.Shortcut,
-                        "picker-native-open",
-                        ["settings-shortcut-words", "shortcuts-use-default"]
-                    )
-                ],
-                "onboarding-shortcut-title"
+            new OnboardingFeature(
+                OnboardingFeatureId.Check,
+                "settings-welcome-feature-check-line",
+                "settings-welcome-feature-check"
             ),
-            new OnboardingStep(
-                OnboardingStepId.Try,
-                "onboarding-try-line",
-                [
-                    new SettingsRow(
-                        new SettingsBinding.Action(SettingsAction.OpenPicker),
-                        SettingsCapability.Always,
-                        new SettingsControl.Action("picker-native-open"),
-                        null,
-                        "onboarding-try-help",
-                        "onboarding-try-help",
-                        SettingsRowId.OpenPicker,
-                        "onboarding-try-label",
-                        []
-                    )
-                ],
-                "onboarding-try-title"
+            new OnboardingFeature(
+                OnboardingFeatureId.Bibliography,
+                "settings-welcome-feature-bibliography-line",
+                "settings-welcome-feature-bibliography"
             )
         ],
-        "onboarding-title"
+        "settings-welcome-features-example",
+        "settings-welcome-features-line",
+        "settings-welcome-features-title",
+        "settings-welcome-file",
+        [
+            new OnboardingFeature(
+                OnboardingFeatureId.Shortcut,
+                "settings-welcome-intro-shortcut-line",
+                "settings-welcome-intro-shortcut"
+            ),
+            new OnboardingFeature(
+                OnboardingFeatureId.Library,
+                "settings-welcome-intro-library-line",
+                "settings-welcome-intro-library"
+            ),
+            new OnboardingFeature(
+                OnboardingFeatureId.Offline,
+                "settings-welcome-intro-offline-line",
+                "settings-welcome-intro-offline"
+            ),
+            new OnboardingFeature(
+                OnboardingFeatureId.AiApps,
+                "settings-welcome-intro-ai-line",
+                "settings-welcome-intro-ai"
+            )
+        ],
+        "settings-welcome-intro-note",
+        "about-mission",
+        new SettingsRow(
+            new SettingsBinding.Action(SettingsAction.ChooseLibrary),
+            SettingsCapability.Always,
+            new SettingsControl.Library(),
+            null,
+            "picker-native-settings-library-description",
+            "picker-native-settings-library-description",
+            SettingsRowId.Library,
+            "picker-library-region",
+            [
+                "picker-find-source-unnamed",
+                "picker-native-settings-replace-library",
+                "palette-words-choose-source"
+            ],
+            null,
+            null
+        ),
+        "settings-welcome-login",
+        "settings-welcome-login-line",
+        "settings-welcome-office",
+        "settings-welcome-office-button",
+        "settings-welcome-office-line",
+        "picker-native-open",
+        [
+            new OnboardingAction(
+                SettingsAction.AllowPaste,
+                "general-paste-open",
+                new SettingsRow(
+                    new SettingsBinding.Preference(SettingsPreference.Paste),
+                    SettingsCapability.NativePaste,
+                    new SettingsControl.Toggle(true),
+                    null,
+                    "general-paste-description",
+                    "general-paste-description",
+                    SettingsRowId.Paste,
+                    "general-paste-label",
+                    ["settings-paste-words"],
+                    "paste",
+                    null
+                )
+            ),
+            new OnboardingAction(
+                SettingsAction.SetUpLogin,
+                "picker-native-login-offer-turn-on",
+                new SettingsRow(
+                    new SettingsBinding.Native(SettingsNative.LoginItem),
+                    SettingsCapability.LoginItem,
+                    new SettingsControl.Toggle(false),
+                    null,
+                    "general-login-description",
+                    "general-login-description",
+                    SettingsRowId.LoginItem,
+                    "general-login-label",
+                    ["settings-startup-words"],
+                    null,
+                    null
+                )
+            ),
+            new OnboardingAction(
+                SettingsAction.SetUpWord,
+                "settings-word-set-up",
+                new SettingsRow(
+                    new SettingsBinding.Native(SettingsNative.WordPane),
+                    SettingsCapability.WordPane,
+                    new SettingsControl.Status(
+                        [
+                            new SettingsStatusState(
+                                new SettingsStatusAction(SettingsAction.RemoveWord, "settings-word-remove"),
+                                "ready",
+                                "settings-word-ready"
+                            ),
+                            new SettingsStatusState(
+                                new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-set-up"),
+                                "needed",
+                                "settings-word-needed"
+                            ),
+                            new SettingsStatusState(null, "working", "settings-word-working"),
+                            new SettingsStatusState(null, "removing", "settings-word-removing"),
+                            new SettingsStatusState(null, "no-word", "settings-word-missing"),
+                            new SettingsStatusState(
+                                new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-restart"),
+                                "stopped",
+                                "settings-word-stopped"
+                            ),
+                            new SettingsStatusState(
+                                new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-try-again"),
+                                "port-busy",
+                                "settings-word-port-busy"
+                            ),
+                            new SettingsStatusState(
+                                new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-renew"),
+                                "expired",
+                                "settings-word-expired"
+                            ),
+                            new SettingsStatusState(
+                                new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-update"),
+                                "outdated",
+                                "settings-word-outdated"
+                            )
+                        ]
+                    ),
+                    null,
+                    "settings-word-help",
+                    "settings-word-line",
+                    SettingsRowId.WordPane,
+                    "settings-word",
+                    ["settings-word-words"],
+                    null,
+                    null
+                )
+            ),
+            new OnboardingAction(
+                SettingsAction.OpenIntegrations,
+                "settings-permission-connections",
+                new SettingsRow(
+                    new SettingsBinding.AiApps(),
+                    SettingsCapability.Always,
+                    new SettingsControl.Detail(null, new SettingsDetailTargetAssistants()),
+                    null,
+                    "ai-apps-description",
+                    "ai-apps-description",
+                    SettingsRowId.AiApps,
+                    "ai-apps-group",
+                    ["ai-apps-words"],
+                    null,
+                    null
+                )
+            ),
+            new OnboardingAction(
+                SettingsAction.TryPractice,
+                "onboarding-practice-button",
+                new SettingsRow(
+                    new SettingsBinding.Action(SettingsAction.TryPractice),
+                    SettingsCapability.Always,
+                    new SettingsControl.Action("onboarding-practice-button"),
+                    null,
+                    "onboarding-practice-help",
+                    "onboarding-practice-help",
+                    SettingsRowId.TryPractice,
+                    "onboarding-practice-label",
+                    [],
+                    null,
+                    null
+                )
+            )
+        ],
+        "settings-welcome-optional",
+        "settings-welcome-practice",
+        "setup-samples",
+        new SettingsRow(
+            new SettingsBinding.Native(SettingsNative.OpeningShortcut),
+            SettingsCapability.Always,
+            new SettingsControl.Shortcut(true, null),
+            null,
+            "settings-shortcut-edge",
+            "settings-shortcut-edge-line",
+            SettingsRowId.Shortcut,
+            "picker-native-open",
+            ["settings-shortcut-words", "shortcuts-use-default"],
+            null,
+            null
+        ),
+        "onboarding-title",
+        [
+            new OnboardingWriting(
+                "\\cite{key}",
+                WritingPlace.Latex,
+                null,
+                false,
+                "settings-welcome-writing-latex"
+            ),
+            new OnboardingWriting(
+                "[@key]",
+                WritingPlace.Markdown,
+                null,
+                false,
+                "settings-welcome-writing-markdown"
+            ),
+            new OnboardingWriting(
+                null,
+                WritingPlace.Word,
+                "settings-welcome-writing-word-line",
+                true,
+                "settings-welcome-writing-word"
+            ),
+            new OnboardingWriting(
+                "(García, 2021)",
+                WritingPlace.GoogleDocs,
+                null,
+                false,
+                "settings-welcome-writing-google-docs"
+            ),
+            new OnboardingWriting(
+                null,
+                WritingPlace.Anywhere,
+                "settings-welcome-writing-anywhere-line",
+                false,
+                "settings-welcome-writing-anywhere"
+            )
+        ],
+        "settings-welcome-writing-footer",
+        "settings-welcome-writing-line",
+        "settings-welcome-writing-title",
+        "picker-use-zotero"
     );
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
         ["en-US"] = new() {
+            ["about-licences"] = "Licences",
+            ["about-mission"] = "One shortcut to cite from your library in any app.",
+            ["ai-apps-description"] = "Connect Ibis to the AI apps on this computer.",
+            ["ai-apps-group"] = "Apps on this computer",
+            ["ai-apps-words"] = "agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
             ["app-tray-settings"] = "Settings…",
+            ["citations-editor"] = "Cite from your editor",
+            ["citations-editor-address"] = "Address for your editor",
+            ["citations-editor-address-description"] = "Paste this into the editor’s Cite as You Write URL setting. Anyone with it can open the picker on this computer; switching off and on makes a new one.",
+            ["citations-editor-copied"] = "Copied",
+            ["citations-editor-copy"] = "Copy Address",
+            ["citations-editor-description"] = "Lets an editor on this computer open the picker and receive the citation you choose, through Better BibTeX’s Cite as You Write. Web pages can’t use it, and nothing leaves this computer.",
+            ["citations-editor-line"] = "Lets a configured editor open Ibis and receive the citation you choose.",
+            ["citations-editor-words"] = "cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor",
+            ["demo-ai-answer"] = "The Transformer comes from “Attention Is All You Need” (Vaswani et al., 2017). The citation comes from your library, so it matches your records.",
+            ["demo-ai-ask"] = "Which paper introduced the Transformer? Cite it in APA for my notes.",
+            ["demo-ai-check"] = "Is the Turing citation in my draft right?",
+            ["demo-ai-cite"] = "style APA → (Vaswani et al., 2017)",
+            ["demo-ai-search"] = "query “transformer attention” → 1 reference: Attention Is All You Need (2017)",
+            ["demo-ai-verified"] = "Yes: (Turing, 1950) matches “Computing Machinery and Intelligence” in your library.",
+            ["demo-ai-verify"] = "text “(Turing, 1950)” → matches Computing Machinery and Intelligence, Mind 59",
+            ["demo-check-action"] = "Check Citations",
+            ["demo-choose-library-copy"] = "Import a Library Copy…",
+            ["demo-cite"] = "Cite…",
+            ["demo-compile-latex"] = "Compile PDF",
+            ["demo-cue-ai"] = "Walk through how an AI app can find, cite, and verify a reference through Ibis.",
+            ["demo-cue-check"] = "Check a draft with one working citation and one missing reference. Show how Ibis finds the problem before the draft goes out.",
+            ["demo-cue-latex"] = "Cite two references together. Add a page number to show how Ibis writes LaTeX citation commands.",
+            ["demo-cue-markdown"] = "Insert a Markdown citation, then choose another format to show the same reference in a different style.",
+            ["demo-cue-share"] = "Prepare a pack a collaborator can open in their own tools. Show the reading list and the library files that go with it.",
+            ["demo-cue-word"] = "Open the essay in Word, put the cursor after the last word, then use the Ibis shortcut to insert an editable citation.",
+            ["demo-end"] = "End Demo",
+            ["demo-end-presentation"] = "End Presentation",
+            ["demo-entry"] = "Take a Tour",
+            ["demo-example"] = "Example",
+            ["demo-example-continue"] = "Run Next Step",
+            ["demo-example-line"] = "An invented conversation: an AI app asks Ibis for references through its MCP tools.",
+            ["demo-external-failed"] = "Ibis couldn’t open the demo output. Check the selected tool and try again.",
+            ["demo-latex-unavailable"] = "Install latexmk and pdfLaTeX to compile the demo chapter.",
+            ["demo-library-copy"] = "Demo Library Copy",
+            ["demo-library-import-failed"] = "Ibis couldn’t make a demo copy of that library. Choose a BibTeX or CSL-JSON export with references in it.",
+            ["demo-line"] = "Try Ibis on sample references. Nothing here changes your own library or settings.",
+            ["demo-markdown-unavailable"] = "Install Pandoc to preview the demo Markdown.",
+            ["demo-next-scene"] = "Next Scene",
+            ["demo-open-word"] = "Open in Word…",
+            ["demo-present"] = "Present",
+            ["demo-presenter-notes"] = "Presenter Notes",
+            ["demo-previous-scene"] = "Previous Scene",
+            ["demo-render-markdown"] = "Preview Markdown",
+            ["demo-replay-scene"] = "Replay Scene",
+            ["demo-reset"] = "Start Over",
+            ["demo-reset-line"] = "Clears the document and the tour.",
+            ["demo-share-action"] = "Preview Reading Pack",
+            ["demo-step-add"] = "Cite two at once",
+            ["demo-step-add-hint"] = "Add one with this key, then choose another and press Return.",
+            ["demo-step-bibliography"] = "Paste a bibliography entry",
+            ["demo-step-bibliography-hint"] = "Press this key instead of Return.",
+            ["demo-step-cite"] = "Cite a reference",
+            ["demo-step-cite-hint"] = "Open Ibis in the document, type turing, then press Return.",
+            ["demo-step-commands"] = "Open Commands",
+            ["demo-step-commands-hint"] = "Every action in one list you can search.",
+            ["demo-step-format"] = "Change the format",
+            ["demo-step-format-hint"] = "Choose another; Ibis remembers it for this tab.",
+            ["demo-step-locator"] = "Cite a page",
+            ["demo-step-locator-hint"] = "Type a page after a comma, as in turing, 433.",
+            ["demo-step-peek"] = "Peek at a reference",
+            ["demo-step-peek-hint"] = "See the whole reference before you cite it.",
+            ["demo-tab-ai"] = "AI App",
+            ["demo-tab-check"] = "Check Draft",
+            ["demo-tab-latex"] = "chapter.tex",
+            ["demo-tab-markdown"] = "notes.md",
+            ["demo-tab-share"] = "Reading Pack",
+            ["demo-tab-word"] = "Essay",
+            ["demo-text-latex"] = "\\section{Where computing began}\nWhether a machine can think was first put as a game of questions and answers~",
+            ["demo-text-markdown"] = "# Notes on information\nInformation can be counted in bits, an idea every network since has built on",
+            ["demo-text-word"] = "Decisions under risk do not follow expected value alone: people weigh a loss more heavily than a gain of the same size",
+            ["demo-title"] = "Ibis Demo",
+            ["demo-tour-done"] = "You’ve tried the essentials. Keep exploring, or start over.",
+            ["demo-tour-progress"] = "{IBIS_VALUE} of {IBIS_COUNT} done",
+            ["demo-tour-title"] = "Tour",
+            ["demo-word-unavailable"] = "Install Microsoft Word to open the editable demo document.",
             ["general-density-comfortable"] = "Comfortable",
             ["general-density-compact"] = "Compact",
             ["general-login-description"] = "Keeps the shortcut ready after a restart.",
             ["general-login-label"] = "Start Ibis when you sign in",
             ["general-paste-description"] = "Otherwise Ibis copies and you press Ctrl+V.",
             ["general-paste-label"] = "Paste into the app you came from",
+            ["general-paste-open"] = "Open System Settings",
             ["general-paste-title"] = "Pasting",
             ["general-rows-description"] = "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
+            ["general-show-copied-text-description"] = "The copy receipt shows the citation it copied.",
+            ["general-show-copied-text-label"] = "Show copied text",
+            ["general-show-copy-receipt-description"] = "A short receipt confirms each citation Ibis copies.",
+            ["general-show-copy-receipt-label"] = "Show copy confirmation",
+            ["general-show-tips-description"] = "One “Did you know?” tip a day in the picker.",
+            ["general-show-tips-label"] = "Show tips",
             ["general-small-surprises-description"] = "Show a short note when you reach a milestone.",
             ["general-small-surprises-label"] = "Small surprises",
+            ["import-preflight-choose"] = "Choose Import File",
+            ["import-preflight-help"] = "See which entries Ibis can import from a BibTeX, RIS or EndNote XML file.",
+            ["import-preflight-title"] = "Check Import File",
+            ["look-appearance"] = "Appearance",
+            ["look-appearance-description"] = "Follow the system, or choose Light or Dark for Ibis.",
+            ["look-dark"] = "Dark",
+            ["look-default-text"] = "Default",
+            ["look-larger-text"] = "Larger",
+            ["look-light"] = "Light",
+            ["look-system"] = "System",
+            ["look-text-size"] = "Text size",
+            ["look-text-size-description"] = "The size of the words in Ibis and in Settings, apart from the system’s own text size.",
+            ["look-text-size-line"] = "The size of words in the picker and in Settings.",
+            ["look-text-smaller"] = "Smaller",
             ["onboarding-back"] = "Back",
-            ["onboarding-done"] = "Done",
             ["onboarding-next"] = "Continue",
-            ["onboarding-paste-line"] = "Return pastes the citation into the app you came from. Alt+Return copies it instead.",
-            ["onboarding-paste-title"] = "Ibis pastes for you",
+            ["onboarding-practice-button"] = "Try It",
+            ["onboarding-practice-help"] = "Try a search and citation inside Ibis.",
+            ["onboarding-practice-label"] = "Practice with sample references",
             ["onboarding-progress"] = "Step {IBIS_VALUE} of {IBIS_COUNT}",
-            ["onboarding-shortcut-line"] = "Press the shortcut wherever you write. Choose another if an app already uses it.",
-            ["onboarding-shortcut-title"] = "Open Ibis from any app",
             ["onboarding-title"] = "Welcome to Ibis",
-            ["onboarding-try-help"] = "Opens the picker so you can try a search.",
-            ["onboarding-try-label"] = "Search your library",
-            ["onboarding-try-line"] = "Type a few words of a title or an author, then press Enter.",
             ["onboarding-try-shortcut"] = "Press {IBIS_VALUE} in any app.",
-            ["onboarding-try-title"] = "Try it",
-            ["palette-actions-title"] = "Actions",
+            ["palette-actions-title"] = "Commands",
             ["palette-peek"] = "Peek at Reference",
             ["palette-words-choose-source"] = "library file bib zotero open switch change",
             ["picker-change-format"] = "Change Format…",
@@ -664,10 +2429,10 @@ internal static partial class SettingsDeclaration {
             ["picker-native-density"] = "Row density",
             ["picker-native-edit-page"] = "Edit Page or Locator",
             ["picker-native-locate-file"] = "Find File…",
+            ["picker-native-login-offer-turn-on"] = "Turn On",
             ["picker-native-notice-dismiss"] = "Dismiss Notice",
             ["picker-native-open"] = "Open Ibis",
             ["picker-native-open-source"] = "Open Source",
-            ["picker-native-settings-libraries"] = "Libraries",
             ["picker-native-settings-library-description"] = "Choose the library Ibis searches.",
             ["picker-native-settings-picker"] = "Picker",
             ["picker-native-settings-replace-library"] = "Replace Library…",
@@ -676,37 +2441,212 @@ internal static partial class SettingsDeclaration {
             ["picker-native-text-reset"] = "Default Text Size",
             ["picker-native-text-smaller"] = "Smaller Text",
             ["picker-reload-library"] = "Reload Library",
+            ["picker-search-placeholder"] = "Search references…",
             ["picker-undo"] = "Undo",
+            ["picker-use-zotero"] = "Use Zotero",
+            ["settings-about-app-name"] = "Ibis",
+            ["settings-about-creator"] = "Created by Diyanko Bhowmik",
+            ["settings-about-licence"] = "Ibis licence",
+            ["settings-about-licence-line"] = "Read the GNU Affero General Public License, version 3 or later.",
+            ["settings-about-links"] = "Links",
+            ["settings-about-links-button"] = "View Links",
+            ["settings-about-links-line"] = "Find project information and report a problem.",
+            ["settings-about-open-source"] = "Open Source Licences",
+            ["settings-about-open-source-line"] = "Browse the packages included in this build and their licences.",
+            ["settings-about-title"] = "About",
+            ["settings-accent"] = "Accent",
+            ["settings-accent-ibis"] = "Ibis",
+            ["settings-accent-line"] = "Choose the picker’s accent colour.",
             ["settings-advanced-title"] = "Advanced",
+            ["settings-ai-apps"] = "AI Apps",
+            ["settings-app-delivery-line"] = "Choose what Enter does in each app.",
+            ["settings-app-formats-empty"] = "No app or site formats remembered yet.",
+            ["settings-app-formats-line"] = "Manage formats you remembered for individual apps and sites.",
+            ["settings-app-remembered-format"] = "{IBIS_VALUE}, remembered for this app or site.",
+            ["settings-appearance-words"] = "dark mode light theme system",
+            ["settings-bibliography-format"] = "Bibliography format",
+            ["settings-bibliography-format-line"] = "Choose how Ibis copies bibliography entries from the picker.",
+            ["settings-bibliography-plain-text"] = "Plain Text",
+            ["settings-bibliography-rich-text"] = "Rich Text",
+            ["settings-cancel"] = "Cancel",
+            ["settings-changed"] = "Changed from default",
+            ["settings-choose"] = "Choose…",
+            ["settings-citation-locale"] = "Citation language",
+            ["settings-citation-locale-line"] = "Use this language for terms, dates and punctuation in formatted citations.",
+            ["settings-citation-style-default"] = "Use the style’s language",
+            ["settings-citing"] = "Citing",
+            ["settings-citing-formats"] = "Formats",
+            ["settings-clear-history"] = "Clear citation history",
+            ["settings-clear-history-line"] = "Remove the recent references Ibis has saved.",
+            ["settings-clear-search-history"] = "Clear search history",
+            ["settings-clear-search-history-line"] = "Remove what Ibis has learned from your citations.",
+            ["settings-commands-in-search"] = "Open commands with >",
+            ["settings-commands-in-search-line"] = "Start a search with > to find picker commands.",
+            ["settings-commands-in-search-words"] = "greater-than command palette actions",
+            ["settings-connection-open"] = "Open Details",
+            ["settings-connection-services"] = "Assistants and online services",
+            ["settings-connection-writing"] = "Writing apps",
+            ["settings-connections"] = "Connections",
+            ["settings-copied-text-words"] = "receipt copied clipboard confirmation",
+            ["settings-copy-key"] = "Copy Setting Key",
+            ["settings-crash-copy"] = "Copy Crash Report",
+            ["settings-crash-dismiss"] = "Not Now",
+            ["settings-crash-line"] = "Ibis stopped working on {IBIS_VALUE}. You can copy a report to paste into an issue. Nothing is sent anywhere.",
+            ["settings-crash-title"] = "Ibis quit unexpectedly",
+            ["settings-custom-style-load"] = "Load Style…",
+            ["settings-custom-styles"] = "Custom CSL styles",
+            ["settings-custom-styles-line"] = "Load an independent .csl file to use it in the picker and pin it as a favourite.",
+            ["settings-default-format"] = "Default citation and bibliography format",
+            ["settings-default-format-line"] = "Set the usual style for citations and bibliographies in documents.",
             ["settings-density-words"] = "rows spacing compact comfortable list size",
+            ["settings-detail-refresh"] = "Refresh",
+            ["settings-diagnostics"] = "Diagnostics",
+            ["settings-diagnostics-line"] = "Copy an offline report for a problem you want to share.",
+            ["settings-doi"] = "DOI and PubMed lookup",
+            ["settings-doi-enable"] = "Allow online lookups in Settings to cite by DOI.",
+            ["settings-doi-field"] = "DOI",
+            ["settings-doi-line"] = "Looks up a DOI or PubMed identifier when you ask.",
+            ["settings-doi-lookup"] = "Look Up",
+            ["settings-double-click"] = "Send on double-click",
+            ["settings-double-click-line"] = "Double-click a selected reference to perform the same action as Return.",
+            ["settings-double-click-words"] = "mouse click paste copy citation",
+            ["settings-editor-title"] = "Editors",
+            ["settings-export"] = "Export settings",
+            ["settings-export-button"] = "Export…",
+            ["settings-export-line"] = "Save a backup of your portable settings.",
             ["settings-file"] = "Settings file",
             ["settings-file-line"] = "Every setting lives in one text file you can edit.",
             ["settings-file-open"] = "Open Settings File",
-            ["settings-file-words"] = "settings file json text edit editor config configuration advanced",
+            ["settings-format-default"] = "Suggested format",
             ["settings-general"] = "General",
+            ["settings-import"] = "Import settings",
+            ["settings-import-button"] = "Import…",
+            ["settings-import-confirm"] = "Import Settings?",
+            ["settings-import-confirm-line"] = "This applies the choices in the selected backup to Ibis.",
+            ["settings-import-line"] = "Apply portable choices from an Ibis settings backup.",
+            ["settings-install-cli"] = "Install Command Line Tool",
+            ["settings-install-cli-button"] = "Install…",
+            ["settings-install-cli-failed"] = "Ibis could not create the link. Choose a writable folder without an existing ibis command.",
+            ["settings-install-cli-line"] = "Choose a folder on your PATH for the ibis command.",
+            ["settings-interface-language"] = "Interface language",
+            ["settings-interface-language-line"] = "Choose the language of Ibis’s menus and messages.",
+            ["settings-item-type"] = "Show item type",
+            ["settings-item-type-line"] = "Show an icon for each reference’s type beside its title.",
+            ["settings-item-type-words"] = "icon book article kind type row fields",
             ["settings-key-help"] = "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             ["settings-key-line"] = "Works while the picker is open.",
             ["settings-key-notice-action"] = "Notice Action",
             ["settings-key-words"] = "shortcut key keyboard hotkey accelerator binding",
-            ["settings-look"] = "Appearance",
+            ["settings-keys-citing"] = "Citing",
+            ["settings-keys-help"] = "Help and commands",
+            ["settings-keys-library"] = "Library",
+            ["settings-keys-navigation"] = "Navigation",
+            ["settings-keys-opening"] = "Opening Ibis",
+            ["settings-keys-view"] = "View",
+            ["settings-language-english"] = "English",
+            ["settings-learn-search"] = "Learn from what I cite",
+            ["settings-learn-search-line"] = "Use citations on this computer to order equally relevant search results.",
+            ["settings-libraries"] = "Libraries",
+            ["settings-library-details"] = "Library details",
+            ["settings-library-include"] = "Include in picker search",
+            ["settings-library-include-line"] = "Search this saved library when opening Ibis.",
+            ["settings-library-path"] = "Path",
+            ["settings-library-reload"] = "Reload Library",
+            ["settings-library-reload-line"] = "Read the latest references from your library.",
+            ["settings-library-source"] = "Source",
+            ["settings-libreoffice"] = "LibreOffice",
+            ["settings-libreoffice-line"] = "Use the picker to copy or paste citations into LibreOffice.",
+            ["settings-licence-no-text"] = "No licence text was supplied with this package.",
+            ["settings-licences-empty"] = "No matching licences.",
+            ["settings-licences-search"] = "Search Licences",
+            ["settings-links"] = "Link checks and Wayback Machine",
+            ["settings-links-line"] = "Checks a link or asks the Wayback Machine for an archived copy when you ask.",
+            ["settings-more"] = "More options",
+            ["settings-online"] = "Online",
             ["settings-online-actions"] = "Online actions",
-            ["settings-online-actions-help"] = "Send only the DOI, PMID, or link needed when you ask.",
-            ["settings-online-actions-words"] = "privacy internet network PubMed Crossref Wayback retraction lookup check links archive",
+            ["settings-online-actions-help"] = "Send an identifier, link, or search phrase when you ask.",
+            ["settings-online-actions-words"] = "privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
+            ["settings-online-services"] = "Online services",
+            ["settings-online-services-line"] = "Nothing is sent to a service until you switch it on.",
+            ["settings-online-services-words"] = "privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access",
             ["settings-open-failed"] = "Ibis could not open the settings file.",
+            ["settings-page-reset-done"] = "Page reset.",
             ["settings-paste-words"] = "paste copy clipboard Enter",
-            ["settings-permissions"] = "Permissions",
-            ["settings-picker-keys"] = "In the picker",
+            ["settings-pause-ai"] = "Pause All AI Access",
+            ["settings-pause-ai-line"] = "Stop assistant requests across Ibis until you resume access.",
+            ["settings-permission-ai-line"] = "Lets connected AI apps make requests to Ibis on this computer.",
+            ["settings-permission-connections"] = "Manage Connections",
+            ["settings-permission-editor-line"] = "Lets local editors request a citation through Ibis.",
+            ["settings-permission-editor-unavailable"] = "Enabled · listener unavailable",
+            ["settings-permission-online-line"] = "Allows selected lookups to send an identifier or your search phrase.",
+            ["settings-permission-screen-open"] = "Open Screen Recording Settings",
+            ["settings-permission-words"] = "permission accessibility privacy security allow access",
+            ["settings-permissions"] = "Privacy and Permissions",
+            ["settings-picker-appearance"] = "Appearance",
+            ["settings-picker-behaviour"] = "Behaviour",
+            ["settings-picker-compact"] = "Compact",
+            ["settings-picker-large"] = "Large",
+            ["settings-picker-row-fields"] = "Result details",
+            ["settings-picker-size"] = "Picker size",
+            ["settings-picker-size-line"] = "Choose how much space the picker takes on screen.",
+            ["settings-picker-size-words"] = "window width height compact large",
+            ["settings-picker-standard"] = "Standard",
+            ["settings-pinned-styles"] = "Pinned formats",
+            ["settings-pinned-styles-line"] = "Keep favourite formats near the top of the picker’s Format menu.",
+            ["settings-practice-done"] = "Practice completed",
+            ["settings-preview-panel"] = "Open Peek alongside the picker",
+            ["settings-preview-panel-line"] = "Shows the highlighted reference’s citation and bibliography entry as you search.",
+            ["settings-preview-panel-words"] = "preview panel citation bibliography peek quick look",
+            ["settings-project-add"] = "Create Project",
+            ["settings-project-append"] = "Allow additions to this project’s bibliography",
+            ["settings-project-append-bibliography"] = "Add cited references to the bibliography",
+            ["settings-project-bibliography"] = "Bibliography",
+            ["settings-project-choose-bibliography"] = "Choose BibTeX File…",
+            ["settings-project-clear-bibliography"] = "Clear Bibliography",
+            ["settings-project-format"] = "Citation Format",
+            ["settings-project-name"] = "Project Name",
+            ["settings-project-remove"] = "Remove Project",
+            ["settings-project-save"] = "Save Project",
+            ["settings-projects"] = "Projects",
+            ["settings-projects-line"] = "Choose a citation format and an optional bibliography for each project.",
+            ["settings-recent-citations"] = "Citation history",
+            ["settings-recent-citations-line"] = "Remember recently cited references on this computer.",
+            ["settings-remember-search"] = "Remember last search",
+            ["settings-remember-search-line"] = "Reuse the last search while Ibis is running.",
+            ["settings-remember-search-words"] = "reopen previous query history",
+            ["settings-remembered"] = "Remembered apps and sites",
+            ["settings-remembered-line"] = "Review or forget the choices you saved for individual apps and sites.",
             ["settings-reset-all"] = "Reset all settings",
             ["settings-reset-all-button"] = "Reset All Settings",
             ["settings-reset-all-line"] = "Puts every setting back as Ibis came, apart from your library.",
-            ["settings-reset-all-words"] = "reset defaults restore clear start over",
+            ["settings-reset-page"] = "Reset This Page",
+            ["settings-reset-page-confirm"] = "Reset this page to its defaults?",
+            ["settings-reset-page-line"] = "Restore the defaults for the settings on this page.",
+            ["settings-reset-picker-keys"] = "Reset all picker keys",
+            ["settings-reset-picker-keys-line"] = "Restore the default keys for all picker commands on this computer.",
+            ["settings-resume-ai"] = "Resume AI Access",
+            ["settings-retractions"] = "Crossref",
+            ["settings-retractions-line"] = "Checks Crossref for retractions when you ask.",
             ["settings-row-authors"] = "Show authors",
             ["settings-row-authors-line"] = "Each result names who wrote it under its title.",
+            ["settings-row-citekey"] = "Show citation key",
+            ["settings-row-citekey-line"] = "Show each reference’s citation key in the results.",
             ["settings-row-details-words"] = "row details byline authors year date journal venue website site show hide",
+            ["settings-row-doi"] = "Show DOI",
+            ["settings-row-doi-line"] = "Show the DOI when a reference has one.",
+            ["settings-row-tags"] = "Show tags",
+            ["settings-row-tags-line"] = "Show the tags stored with each reference.",
             ["settings-row-venue"] = "Show journal or site",
             ["settings-row-venue-line"] = "Each result names where it appeared, such as its journal or website.",
             ["settings-row-year"] = "Show year",
             ["settings-row-year-line"] = "Each result shows its date at the end of its row.",
+            ["settings-search-icon"] = "Search icon",
+            ["settings-search-icon-bird"] = "Ibis bird",
+            ["settings-search-icon-line"] = "Choose the symbol beside the picker search field.",
+            ["settings-search-icon-magnifier"] = "Magnifier",
+            ["settings-search-icon-none"] = "None",
+            ["settings-search-icon-words"] = "bird magnifier logo none header",
+            ["settings-settings-files"] = "Settings files",
             ["settings-shortcut-edge"] = "Ctrl+Shift+Y also opens Collections in Microsoft Edge; Ibis takes it while running. Change it here if you use Collections.",
             ["settings-shortcut-edge-line"] = "Ctrl+Shift+Y also opens Edge Collections; change it here if you use them.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
@@ -714,14 +2654,125 @@ internal static partial class SettingsDeclaration {
             ["settings-startup"] = "Startup",
             ["settings-startup-words"] = "startup launch restart login",
             ["settings-surprises-words"] = "delight easter egg fun",
+            ["settings-text-size-words"] = "text size font bigger smaller larger zoom",
+            ["settings-tips-words"] = "did you know hint help learn",
+            ["settings-tool-installed"] = "Command-line tool installed.",
+            ["settings-tool-path-installed"] = "Command-line tool installed. Open a new terminal to use it.",
+            ["settings-troubleshooting"] = "Troubleshooting",
+            ["settings-unpaywall-email"] = "Email for Unpaywall",
+            ["settings-unpaywall-email-line"] = "Unpaywall needs an email address, sent only to Unpaywall with each check.",
+            ["settings-unpaywall-email-placeholder"] = "you@example.org",
+            ["settings-view-licence"] = "View Licence",
+            ["settings-view-licences"] = "View Open Source Licences",
+            ["settings-welcome-change"] = "Change…",
+            ["settings-welcome-create"] = "Start Fresh…",
+            ["settings-welcome-create-line"] = "Make a new, empty file and add papers by DOI or title",
+            ["settings-welcome-done"] = "Done",
+            ["settings-welcome-feature-bibliography"] = "Copy your bibliography",
+            ["settings-welcome-feature-bibliography-line"] = "Paste a formatted list into Word, Google Docs or an email.",
+            ["settings-welcome-feature-check"] = "Check citations",
+            ["settings-welcome-feature-check-line"] = "Spot citations that don’t match, and review each fix.",
+            ["settings-welcome-feature-peek"] = "Peek at any paper",
+            ["settings-welcome-feature-peek-line"] = "See a whole reference and open its PDF.",
+            ["settings-welcome-feature-share"] = "Share a reading list",
+            ["settings-welcome-feature-share-line"] = "Send references and their PDFs as one pack.",
+            ["settings-welcome-features-example"] = "Where you write, Ibis cites as {IBIS_VALUE}. Settings changes it anytime.",
+            ["settings-welcome-features-line"] = "A few things to try once you’re set up.",
+            ["settings-welcome-features-title"] = "What else Ibis can do",
+            ["settings-welcome-file"] = "Open a Library File…",
+            ["settings-welcome-file-line"] = "A .bib, RIS or EndNote file from your reference manager",
+            ["settings-welcome-filename"] = "references.bib",
+            ["settings-welcome-get-started"] = "Get Started",
+            ["settings-welcome-intro-ai"] = "AI apps too",
+            ["settings-welcome-intro-ai-line"] = "Claude and ChatGPT can cite from it.",
+            ["settings-welcome-intro-library"] = "Your own library",
+            ["settings-welcome-intro-library-line"] = "Zotero or a .bib file.",
+            ["settings-welcome-intro-note"] = "Ibis isn’t a reference manager. It cites from the one you already use.",
+            ["settings-welcome-intro-offline"] = "Works offline",
+            ["settings-welcome-intro-offline-line"] = "No account needed.",
+            ["settings-welcome-intro-shortcut"] = "One shortcut",
+            ["settings-welcome-intro-shortcut-line"] = "Cite in any app.",
+            ["settings-welcome-library-footer"] = "You can change this later in Settings.",
+            ["settings-welcome-library-line"] = "Pick where your references live.",
+            ["settings-welcome-login"] = "Open at Login",
+            ["settings-welcome-login-line"] = "Ibis waits in the menu bar for your shortcut, so it opens at once.",
+            ["settings-welcome-office"] = "Office Add-in",
+            ["settings-welcome-office-button"] = "Add to Office",
+            ["settings-welcome-office-footer"] = "Your Mac asks for your password once. Then reopen Word, PowerPoint or Excel and choose Ibis on the Home tab.",
+            ["settings-welcome-office-line"] = "Cite from Word, PowerPoint and Excel. Ibis needs to be running.",
+            ["settings-welcome-office-step"] = "Cite in Office",
+            ["settings-welcome-optional"] = "Optional Setup",
+            ["settings-welcome-practice"] = "Try a Citation",
+            ["settings-welcome-practice-prompt"] = "Search for “shannon”",
+            ["settings-welcome-ready-footer"] = "Help › Welcome to Ibis opens this again.",
+            ["settings-welcome-ready-line"] = "Press {IBIS_VALUE} in any app to cite from your library.",
+            ["settings-welcome-ready-title"] = "You’re ready",
+            ["settings-welcome-recommended"] = "Recommended",
+            ["settings-welcome-sample-line"] = "Explore Ibis with famous papers from Shannon to Darwin",
+            ["settings-welcome-setup"] = "Choose your library",
+            ["settings-welcome-shortcut-card-done"] = "Shortcut card shown",
+            ["settings-welcome-shortcut-change"] = "Change it here now, or in Settings at any time.",
+            ["settings-welcome-shortcut-line"] = "Press it in any app to find a reference and paste its citation.",
+            ["settings-welcome-shortcut-title"] = "Cite with one shortcut",
+            ["settings-welcome-start"] = "Your shortcut",
+            ["settings-welcome-tip-commands"] = "Commands",
+            ["settings-welcome-tip-commands-keys"] = "⌘K",
+            ["settings-welcome-tip-commands-line"] = "Find any action by name.",
+            ["settings-welcome-tip-format"] = "Format",
+            ["settings-welcome-tip-format-keys"] = "⇧⌘F",
+            ["settings-welcome-tip-format-line"] = "Change the citation style.",
+            ["settings-welcome-tip-peek"] = "Peek",
+            ["settings-welcome-tip-peek-keys"] = "⌘Y",
+            ["settings-welcome-tip-peek-line"] = "Open the highlighted reference.",
+            ["settings-welcome-try-now"] = "Try It Now",
+            ["settings-welcome-writing-anywhere"] = "Anywhere else",
+            ["settings-welcome-writing-anywhere-line"] = "Ibis matches each app",
+            ["settings-welcome-writing-footer"] = "Everything else stays one switch away in Settings, so nothing is locked in.",
+            ["settings-welcome-writing-google-docs"] = "Google Docs",
+            ["settings-welcome-writing-latex"] = "LaTeX",
+            ["settings-welcome-writing-line"] = "Choose all that apply. The first sets your default.",
+            ["settings-welcome-writing-markdown"] = "Markdown or Pandoc",
+            ["settings-welcome-writing-title"] = "Where do you write?",
+            ["settings-welcome-writing-word"] = "Word",
+            ["settings-welcome-writing-word-line"] = "With the Ibis add-in",
+            ["settings-welcome-zotero-found"] = "Found on this Mac",
+            ["settings-word"] = "Ibis pane in Word",
+            ["settings-word-expired"] = "The pane’s certificate is ending · Renew it and confirm the security prompt",
+            ["settings-word-fields"] = "Editable citations in Word",
+            ["settings-word-fields-line"] = "Enter puts in citations that update, as Zotero’s do; off pastes plain text.",
+            ["settings-word-fields-words"] = "word microsoft office fields live update editable plain text zotero docx",
+            ["settings-word-help"] = "Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.",
+            ["settings-word-line"] = "Optional: a panel beside your document that lists its citations.",
+            ["settings-word-missing"] = "Word isn’t on this computer",
+            ["settings-word-needed"] = "Not set up",
+            ["settings-word-outdated"] = "Word has an older Ibis pane",
+            ["settings-word-port-busy"] = "Another program is using port 37477, which the Ibis pane needs · Quit it, then try again",
+            ["settings-word-ready"] = "Ready · In Word, click Ibis on the Home tab",
+            ["settings-word-remove"] = "Remove",
+            ["settings-word-removing"] = "Removing · Confirm the security prompt, which may be behind this window",
+            ["settings-word-renew"] = "Renew…",
+            ["settings-word-restart"] = "Restart",
+            ["settings-word-set-up"] = "Set Up Word…",
+            ["settings-word-stopped"] = "Stopped · The Ibis pane in Word can’t reach Ibis",
+            ["settings-word-title"] = "Microsoft Word",
+            ["settings-word-try-again"] = "Try Again",
+            ["settings-word-update"] = "Update",
+            ["settings-word-words"] = "word microsoft office add-in addin pane plugin bibliography fields zotero docx",
+            ["settings-word-working"] = "Setting up · Confirm the security prompt, which may be behind this window",
+            ["settings-zotero-profile"] = "Zotero profile",
+            ["settings-zotero-profile-default"] = "Ask when needed",
+            ["settings-zotero-profile-line"] = "Choose the library Ibis reads when Zotero is closed.",
+            ["setup-open-without-shortcut"] = "Open Ibis from the menu bar or tray.",
+            ["setup-sample-title"] = "Sample references",
             ["setup-samples"] = "Try Sample References",
-            ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
-            ["setup-sources-title"] = "Where do your references live?",
+            ["shortcuts-action-text-size"] = "Make text larger or smaller",
             ["shortcuts-use-default"] = "Use Default",
             ["open"] = "Open Ibis",
             ["choose"] = "Choose Library…",
             ["settings"] = "Settings…",
             ["quit"] = "Quit Ibis",
+            ["about"] = "About Ibis",
+            ["closeWindow"] = "Close Window",
             ["settingsSearch"] = "Search Settings",
             ["settingsNoResults"] = "No settings match ‘{IBIS_VALUE}’",
             ["chooseLibraryFile"] = "Choose a Library File…",
@@ -751,9 +2802,6 @@ internal static partial class SettingsDeclaration {
             ["shortcutInUse"] = "Another app or the system may be using that shortcut. Try another.",
             ["shortcutNotSaved"] = "Ibis could not confirm that the shortcut was saved.",
             ["paste"] = "Paste into {IBIS_VALUE}",
-            ["copiedCtrlV"] = "Copied. Press Ctrl+V to paste.",
-            ["copiedWithReasonCtrlV"] = "Copied. {IBIS_VALUE} Press Ctrl+V to paste.",
-            ["copiedElevatedApp"] = "Copied. {IBIS_VALUE} runs as administrator; press Ctrl+V there.",
             ["sampleReferences"] = "Sample references",
             ["practiceConfirm"] = "Practice Citation",
             ["practiceResult"] = "Your practice citation",
@@ -763,16 +2811,6 @@ internal static partial class SettingsDeclaration {
             ["copyVersion"] = "Copy Version",
             ["versionCopied"] = "Version copied.",
             ["versionCopyFailed"] = "The version could not be copied. Try again.",
-            ["copiedClipboardChanged"] = "Copied. The clipboard changed since. Copy the citation again.",
-            ["pasteOff"] = "Pasting is off in Settings.",
-            ["pasteNoTarget"] = "There’s no app to paste into.",
-            ["pasteCopyOnly"] = "Automatic paste is unavailable in this app.",
-            ["pasteTargetChanged"] = "The target app or window changed.",
-            ["pasteSecureField"] = "This field hides what you type.",
-            ["pasteUnavailable"] = "Ibis couldn’t confirm where the text would go.",
-            ["pasteCtrlHeld"] = "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
-            ["pasteVHeld"] = "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
-            ["pasteCtrlAndVHeld"] = "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
             ["searchFromScreen"] = "Search from Screen",
             ["snipNoText"] = "No text found in that area.",
             ["snipUnavailable"] = "Windows could not open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.",
@@ -781,12 +2819,13 @@ internal static partial class SettingsDeclaration {
             ["copiedScreenshot"] = "From your copied screenshot.",
             ["best"] = "Best matches",
             ["closest"] = "Closest matches",
+            ["chosenReferences"] = "Chosen references",
             ["citedHere"] = "Cited here recently",
             ["recentlyAdded"] = "Recently added",
             ["pasted"] = "Pasted list",
             ["cited"] = "In citation",
             ["removedToken"] = "Removed {IBIS_VALUE}",
-            ["referenceCount"] = "{IBIS_VALUE} References",
+            ["referenceCount"] = "{IBIS_VALUE} chosen",
             ["token"] = "Citation: {IBIS_VALUE}",
             ["editPage"] = "Edit Page or Locator",
             ["moveEarlier"] = "Move Earlier",
@@ -803,6 +2842,38 @@ internal static partial class SettingsDeclaration {
             ["formatForget"] = "Forget format for {IBIS_VALUE}",
             ["formatLibraryUsual"] = "Use {IBIS_VALUE} again",
             ["formatRememberFor"] = "Remember for {IBIS_VALUE}",
+            ["resetConfirm"] = "Reset all settings?",
+            ["resetConfirmLine"] = "Your preferences will return to their defaults. You can undo the reset for eight seconds.",
+            ["resetConfirmButton"] = "Reset",
+            ["cancel"] = "Cancel",
+            ["copyDiagnostics"] = "Copy Diagnostics",
+            ["diagnosticsCopied"] = "Diagnostics copied. They hold no titles, keys or file paths.",
+            ["app"] = "Ibis",
+            ["aboutMission"] = "One shortcut to cite from your library in any app.",
+            ["aboutLinks"] = "Links",
+            ["aboutWebsite"] = "Website",
+            ["aboutSource"] = "Source Code",
+            ["aboutProblem"] = "Report a Problem",
+            ["aboutFree"] = "Free software under the AGPL 3.0",
+            ["aboutVersion"] = "Version {IBIS_VALUE}",
+            ["whatsNew"] = "What’s New",
+            ["add"] = "Add to Citation",
+            ["copyInstead"] = "Copy instead",
+            ["largerPicker"] = "Larger Picker",
+            ["search"] = "Search references",
+            ["searchFormats"] = "Search formats",
+            ["noFormats"] = "No matching formats",
+            ["copyCitation"] = "Copy Citation",
+            ["copyKey"] = "Copy Citation Key",
+            ["openIbisWindow"] = "Open Ibis Window",
+            ["windowDocument"] = "This Document",
+            ["windowDocumentEmpty"] = "Drop a document here to check its citations and export what it cites.",
+            ["windowCited"] = "Cited",
+            ["windowCitedEmpty"] = "Citations you make show here, by document and app.",
+            ["windowInbox"] = "Inbox",
+            ["windowInboxEmpty"] = "Review added references in Ibis Settings on Mac.",
+            ["windowShare"] = "Share",
+            ["windowShareEmpty"] = "Build a pack of references, a .bib file and PDFs to share.",
         },
     };
 }

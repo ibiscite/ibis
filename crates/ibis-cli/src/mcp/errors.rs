@@ -32,11 +32,11 @@ pub(super) enum ToolProblem {
     Locator,
     OmitAuthor,
     EmptyOutput,
-    NumberRange,
     NumberMinimum,
-    StyleQuery,
     NoLibrary,
     AttachmentText,
+    Paused,
+    SearchDisabled,
     Writes,
     Busy,
     ManuscriptKind,
@@ -46,15 +46,18 @@ pub(super) enum ToolProblem {
     QuotationLost,
     Affix,
     Set,
+    BibPath,
 }
 impl ToolProblem {
     pub(super) fn problem(self, args: &[(&str, &str)]) -> (ErrorCode, Problem) {
         let (code, recovery) = match self {
             Self::Busy => (ErrorCode::SourceUnavailable, R::Retry),
             Self::NoLibrary => (ErrorCode::SourceUnavailable, R::ChooseLibrary),
-            Self::AttachmentText | Self::Writes => (ErrorCode::SourceUnavailable, R::ReviewSettings),
+            Self::AttachmentText | Self::Writes | Self::Paused | Self::SearchDisabled => {
+                (ErrorCode::SourceUnavailable, R::ReviewSettings)
+            }
             Self::StaleReference => (ErrorCode::NotFound, R::SearchReferences),
-            Self::Query | Self::StyleQuery => (ErrorCode::BadInput, R::EditInput),
+            Self::Query => (ErrorCode::BadInput, R::EditInput),
             Self::CitationFormat
             | Self::Format
             | Self::Style
@@ -83,12 +86,12 @@ impl ToolProblem {
             | Self::Text
             | Self::Affix
             | Self::OmitAuthor
-            | Self::NumberRange
             | Self::NumberMinimum
             | Self::ManuscriptKind
             | Self::ManuscriptPath
             | Self::Quotation
-            | Self::Set => (ErrorCode::BadInput, R::EditInput),
+            | Self::Set
+            | Self::BibPath => (ErrorCode::BadInput, R::EditInput),
         };
         let name = serde_json::to_value(self)
             .ok()

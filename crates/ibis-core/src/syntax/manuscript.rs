@@ -243,6 +243,7 @@ fn markdown(kind: TextKind, text: &str, work: &mut Work<'_>, places: &mut Places
                         continue;
                     }
                     out.citations.push(Cited {
+                        scan: false,
                         place: places.at(start + found.start),
                         narrative: found.narrative,
                         cites: found.cites,
@@ -522,6 +523,7 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
             .collect();
         if !cites.is_empty() {
             out.citations.push(Cited {
+                scan: false,
                 place,
                 narrative: TEX_NARRATIVE.contains(&name),
                 cites,
@@ -817,6 +819,7 @@ fn typst_text(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mu
                         .collect();
                     if !cites.is_empty() {
                         out.citations.push(Cited {
+                            scan: false,
                             place: places.at(start),
                             narrative: false,
                             cites,
@@ -839,6 +842,7 @@ fn typst_text(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mu
         let key = masked[start + 1..start + 1 + length].trim_end_matches(['.', ':']);
         if !key.is_empty() && !labels.contains(key) {
             out.citations.push(Cited {
+                scan: false,
                 place: places.at(start),
                 narrative: true,
                 cites: vec![Cite {

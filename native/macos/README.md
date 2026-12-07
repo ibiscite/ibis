@@ -3,7 +3,8 @@
 The native Mac app: the picker, Settings and delivery from
 [decision 0065](../../docs/decisions/0065-one-warm-engine-thin-shells.md).
 It targets macOS 26 and later with Liquid Glass ([decision 0074](../../docs/decisions/0074-latest-os-first.md),
-[0066](../../docs/decisions/0066-native-shells-use-system-parts.md)) and uses the workspace Rust toolchain and Xcode 26 or its Command Line Tools.
+[0066](../../docs/decisions/0066-native-shells-use-system-parts.md)). Building the app bundle uses the workspace
+Rust toolchain and Xcode 26 or later to extract App Intents metadata.
 
 ```sh
 scripts/native-macos.sh install  # rebuild, replace /Applications/Ibis.app and open it
@@ -54,6 +55,56 @@ another app, including another copy of Ibis, already uses ⇧⌘Y, choose
 Quit this build before running a rebuilt bundle or supplying a new
 `--file` argument to a fresh launch.
 
+### Present Ibis
+
+Open **Help › Ibis Demo**, then choose **Present**. The window grows to fit
+its display. Use the toolbar arrows or scene menu to move through the demo.
+**Presenter Notes** opens a separate window with a cue for the current scene.
+Use **Replay Scene** there to run the current example again and keep the rest
+of the presentation in place.
+To show the floating picker during a live citation, share the display that
+contains the Demo. Close **Presenter Notes** before sharing that display.
+Use the text size menu to set reading text from 100% to 200%. The green
+window button enters full screen.
+
+Cite in the LaTeX, Markdown and essay samples using the real picker.
+**Open in Word…** opens a disposable DOCX in installed Microsoft Word. Place
+the caret in the essay and use the Ibis shortcut for an editable citation.
+While the Word demo is active, the shortcut uses the Demo library in Word
+and editable delivery requires the temporary DOCX. Ending the Demo closes it.
+**Preview Markdown** runs Pandoc and opens the rendered notes.
+**Compile PDF** runs latexmk, pdfLaTeX and BibTeX on the sample chapter.
+Set `IBIS_DEMO_PANDOC` or `IBIS_DEMO_LATEXMK` to a local absolute executable
+path to use a specific installation.
+**Check Draft** finds the missing reference in a sample manuscript. **Reading
+Pack** previews the bibliography files and reading list a collaborator would
+receive. **AI App** steps through an example search, citation, and check.
+
+Demo starts with sample references. **Import a Library Copy…** can use a
+BibTeX or CSL-JSON export from a temporary Zotero library. The copy contains
+bibliographic fields only. **End Demo** returns to your regular Ibis setup.
+
+Search, citation, bibliography, lookup, document checks, and library additions
+are available as Ibis actions in Shortcuts and Spotlight. Add to Library opens
+the picker for review. Enable **Show references in Spotlight** in Settings › Libraries
+to find the selected library’s titles in Spotlight. **Open Ibis** is also
+available in the Control Center controls gallery.
+
+Choose **Check Citations** in the picker or menu bar to check clipboard text.
+The picker shows each citation with its status. Fix the mismatches Ibis can
+resolve, add verified online matches, and choose **Copy Corrected Text**.
+
+**Settings › AI Apps › Added by AI** shows additions waiting for optional
+review. Keep or Remove items individually, or choose Keep All. Each addition
+is citable as soon as it’s saved. The menu bar shows the review count, and an
+addition receipt offers Undo.
+
+Use **Cite with Ibis** or **Look Up DOI with Ibis** from the Services menu
+with text selected. A link such as `ibis://cite?q=Invented%20Lanterns` fills
+the picker’s search. Drop a PDF on the menu bar bird to preview the reference
+in the picker, or drop a BibTeX file to open that library. Click a recent
+citation to copy it, or Option-click to copy its bibliography entry when available.
+
 With VoiceOver on, use the arrow keys in the search field to hear each
 selected reference. VoiceOver also reads the result count after typing and
 announces citation additions, removals, Undo and new picker notices.
@@ -80,9 +131,25 @@ libraries you selected there. Ibis reads the selected library before
 remembering it for future launches. The file chooser accepts BibTeX, BibLaTeX, CSL JSON,
 RIS and CSV. The command-line `--file` argument sets a temporary library.
 
+Search **Format** to find a bundled CSL style and preview it on the selected
+reference. **Citation Language** chooses a bundled locale. Import a `.csl`
+file from **Settings › Citing › Custom Styles**. **Projects** in the same pane
+keeps a format and optional `.bib` for each project. Choose a project from
+**Format** while writing in the app that should use it.
+
+Use **Library** from the picker to search a PDF and copy a quotation with its
+citation. **Quick Look PDF** (⌥⌘Y) previews the selected reference’s local PDF.
+Press ⌘↩ to deliver the bibliography entry. When a typed identifier has no
+local match, **Look up online** asks to enable Online actions as needed. The
+result can be cited, saved to Zotero, or saved to the open `.bib`.
+
+In the Ibis window, check a manuscript or export its references as BibTeX,
+RIS, CSL-JSON, or a reading list. **Share** saves a reading pack as a ZIP or
+folder in the chosen style and offers the macOS share menu for the saved pack.
+
 What the app does, and the keys, are specified in
 [Picker › Native macOS app](../../docs/design/picker.md#native-macos-app) and
-[Settings › Native macOS app](../../docs/design/settings.md#native-macos-app);
+[Settings › Native Settings](../../docs/design/settings.md#native-settings);
 the features still to build are issues labelled `area:mac-app`, in the
 tracking issue's Backlog. With the Pasting switch off or paste unavailable,
 Ibis copies the citation. Automatic paste needs this copy of **Ibis**

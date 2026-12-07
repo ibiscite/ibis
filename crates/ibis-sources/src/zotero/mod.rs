@@ -137,6 +137,38 @@ fn schema() -> Result<&'static Schema, MappingError> {
         .map_err(|_| MappingError::InvalidSchema)
 }
 
+/// The field name Zotero stores for a type and a Connector field or base field.
+pub fn writable_field(item_type: &str, field: &str) -> Option<&'static str> {
+    schema()
+        .ok()?
+        .item_types
+        .iter()
+        .find(|kind| kind.item_type == item_type)?
+        .fields
+        .iter()
+        .find(|candidate| candidate.field == field || candidate.base_field.as_deref() == Some(field))
+        .map(|field| field.field.as_str())
+}
+
+/// Choose a creator role that this item type can store.
+pub fn writable_creator(item_type: &str, role: &str) -> Option<&'static str> {
+    let creators = &schema()
+        .ok()?
+        .item_types
+        .iter()
+        .find(|kind| kind.item_type == item_type)?
+        .creator_types;
+    creators
+        .iter()
+        .find(|kind| kind.creator_type == role)
+        .or_else(|| {
+            (role == "author")
+                .then(|| creators.iter().find(|kind| kind.primary))
+                .flatten()
+        })
+        .map(|kind| kind.creator_type.as_str())
+}
+
 /// Maps one bibliographic work. Identity remains library + native item key;
 /// citation-key priority never hides disagreeing values from other sources.
 pub fn map_item(library: LibraryId, item: &ZoteroItem) -> Result<MappedItem, MappingError> {
@@ -239,12 +271,10 @@ pub fn map_item(library: LibraryId, item: &ZoteroItem) -> Result<MappedItem, Map
     }
     // Search identifiers survive citation-only URL suppression without printing
     // a URL that Zotero would omit from a printed article.
-    let identifiers = item
-        .fields
-        .get("url")
-        .and_then(|url| ibis_core::identifier::parse_query(url))
-        .into_iter()
-        .collect();
+    let mut identifiers = Vec::new();
+    if let Some(url) = item.fields.get("url") {
+        identifiers.extend(ibis_core::identifier::parse_query(url));
+    }
     // Zotero's default cite.js behavior: printed periodical articles with pages
     // omit both URL and access date, even if an access timestamp was supplied.
     if matches!(
@@ -252,6 +282,16 @@ pub fn map_item(library: LibraryId, item: &ZoteroItem) -> Result<MappedItem, Map
         "journalArticle" | "newspaperArticle" | "magazineArticle"
     ) && item.fields.get("pages").is_some_and(|value| !value.is_empty())
     {
+        if let Some(url) = csl
+            .get("URL")
+            .and_then(Value::as_str)
+            .and_then(ibis_core::citable::PublicUrl::new)
+        {
+            let id = ibis_core::identifier::Identifier::new("url", url.as_str().to_owned());
+            if !identifiers.contains(&id) {
+                identifiers.push(id);
+            }
+        }
         csl.remove("URL");
         csl.remove("accessed");
     }

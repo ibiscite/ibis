@@ -4,9 +4,17 @@
 //! decoders. The hand-written examples in `fixtures/shell-wire` are the wire
 //! contract, matched with aliases that hold within one example.
 use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, DiagnosticsRequest};
+use ibis_core::contract::home::*;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{
-    SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult,
+    SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest, SettingsBackupResult,
+    SettingsCatalogueRequest, SettingsCatalogueResult, SettingsChangeRequest, SettingsDetailRequest, SettingsFile,
+    SettingsFileRequest, SettingsLicencesRequest, SettingsLicencesResult, SettingsReadRequest, SettingsResult,
+    WelcomeLookupRequest, WelcomeLookupResult,
+};
+use ibis_core::contract::system_actions::{
+    SpotlightChangeRequest, SpotlightChangeResult, SystemActionRequest, SystemActionResult, SystemReferenceChange,
+    SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
@@ -104,10 +112,16 @@ fn cover_every_method(fixtures: &[(&str, Vec<Turn>)]) {
         .map(|turn| turn.method.as_str())
         .collect();
     for method in schemas().keys() {
-        assert!(replied.contains(method.as_str()), "{method} has no captured reply");
+        // The capture runs offline. Welcome lookup exercises the no-consent refusal.
+        let covered = if method == "welcome/lookup" {
+            turns().any(|turn| turn.method == *method && turn.reply.get("error").is_some())
+        } else {
+            replied.contains(method.as_str())
+        };
+        assert!(covered, "{method} has no captured reply");
     }
     // A refusal in each family: the picker session, its practice and settings.
-    for family in ["picker/deliver", "picker/practice", "settings/"] {
+    for family in ["picker/deliver", "picker/practice", "settings/", "home/"] {
         assert!(
             turns().any(|turn| turn.method.starts_with(family) && turn.reply.get("error").is_some()),
             "{family} has no captured refusal"
@@ -150,19 +164,45 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
             let decoded = match method {
                 ShellMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
                 ShellMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
+                ShellMethod::EditorWait => decode::<PickerEditorWaitRequest, PickerEditorWaitResult>(turn),
                 ShellMethod::PracticeOpen => decode::<PickerPracticeOpenRequest, PickerPracticeResult>(turn),
                 ShellMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
                 ShellMethod::Act => decode::<PickerIntent, PickerState>(turn),
                 ShellMethod::Format => decode::<PickerFormatRequest, PickerState>(turn),
                 ShellMethod::FormatPreview => decode::<PickerFormatPreviewRequest, PickerFormatPreviewResult>(turn),
+                ShellMethod::FormatMenu => decode::<PickerFormatMenuRequest, PickerFormatMenu>(turn),
+                ShellMethod::WhyFormat => decode::<PickerWhyFormatRequest, PickerWhyFormat>(turn),
+                ShellMethod::Peek => decode::<PickerPeekRequest, PickerPeek>(turn),
                 ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
                 ShellMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
                 ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
+                ShellMethod::DeliveryReceipt => decode::<PickerDeliveryReceiptRequest, DeliveryReceipt>(turn),
+                ShellMethod::ProjectUndo => decode::<ProjectUndoRequest, ProjectUndoResult>(turn),
+                ShellMethod::Bib => {
+                    decode::<ibis_engine::request::BibRequest, ibis_engine::write::bibtools::BibResult>(turn)
+                }
                 ShellMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
                 ShellMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
+                ShellMethod::SettingsAi => decode::<SettingsAiRequest, SettingsAiResult>(turn),
+                ShellMethod::SettingsAiChange => decode::<SettingsAiChangeRequest, SettingsAiResult>(turn),
+                ShellMethod::SystemAction => decode::<SystemActionRequest, SystemActionResult>(turn),
+                ShellMethod::SystemReferenceChange => decode::<SystemReferenceChange, SystemReferenceChanged>(turn),
+                ShellMethod::SpotlightChange => decode::<SpotlightChangeRequest, SpotlightChangeResult>(turn),
                 ShellMethod::SettingsSearch => decode::<SearchRequest, SearchResult>(turn),
+                ShellMethod::SettingsDetail => {
+                    decode::<SettingsDetailRequest, ibis_engine::settings::detail::SettingsDetailResult>(turn)
+                }
                 ShellMethod::SettingsFile => decode::<SettingsFileRequest, SettingsFile>(turn),
+                ShellMethod::SettingsCatalogue => decode::<SettingsCatalogueRequest, SettingsCatalogueResult>(turn),
+                ShellMethod::SettingsLicences => decode::<SettingsLicencesRequest, SettingsLicencesResult>(turn),
+                ShellMethod::SettingsImport | ShellMethod::SettingsExport => {
+                    decode::<SettingsBackupRequest, SettingsBackupResult>(turn)
+                }
+                ShellMethod::WelcomeLookup => decode::<WelcomeLookupRequest, WelcomeLookupResult>(turn),
                 ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
+                ShellMethod::HomeModel => decode::<HomeReadRequest, HomeModel>(turn),
+                ShellMethod::HomeStart => decode::<HomeStartRequest, HomeJobState>(turn),
+                ShellMethod::HomePoll | ShellMethod::HomeCancel => decode::<HomeJobRequest, HomeJobState>(turn),
             };
             // Every field survives decoding: the engine type writes the same bytes back.
             assert_eq!(
@@ -211,19 +251,25 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert_eq!(settings.build_commit.as_deref(), ibis_engine::about::BUILD_COMMIT);
     let opened: PickerOpenResult = serde_json::from_value(reply("picker-open")).unwrap();
     assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready));
+    // An unlisted app takes keys, except on Linux, which lists no apps yet.
+    let (one, two) = if cfg!(target_os = "linux") {
+        ("(Vale, 2026)", "(Fen & Oro, 2024; Vale, 2026)")
+    } else {
+        ("[@lantern]", "[@lantern; @bridge]")
+    };
     let lantern = typed("picker-act");
-    assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
+    assert_eq!(lantern.screen.preview.unwrap().text, one);
     let both = typed("picker-act.type-more");
     assert_eq!(both.citation.len(), 2);
     assert_eq!(both.citation[0].row.title, "Invented Lantern");
     let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver")).unwrap();
-    assert_eq!(delivered.text, "[@lantern; @bridge]");
-    assert!(!delivered.paste);
+    assert_eq!(delivered.text, two);
+    assert_eq!(delivered.plan.action, DeliveryAction::Copy);
     // After the acknowledgement the citation is spent: the next search starts a new one.
     let after: PickerState = serde_json::from_value(turn("picker-deliver", 1)["result"].clone()).unwrap();
     assert_eq!(after.citation.len(), 1);
     let practice: PickerPracticeResult = serde_json::from_value(reply("picker-practice.complete")).unwrap();
-    assert_eq!(practice.completed.as_deref(), Some("(Vale, 2024) [Sample]"));
+    assert_eq!(practice.completed.as_deref(), Some("(Shannon, 1948) [Sample]"));
 
     assert_eq!(refusal("settings-change.refused").code, ErrorCode::SourceUnavailable);
     assert_eq!(refusal("picker-practice.refused").code, ErrorCode::BadInput);
@@ -442,6 +488,12 @@ impl Validator<'_> {
                     let fits = match rule.as_str() {
                         Some("^[A-Za-z0-9_-]{1,64}$") => word(text, "_-"),
                         Some("^[A-Za-z0-9._+-]{1,64}$") => word(text, "._+-"),
+                        Some("^[0-9a-f]{64}$") => {
+                            text.len() == 64
+                                && text
+                                    .bytes()
+                                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                        }
                         Some("^[a-z-]+(/[a-z-]+)?$") => {
                             text.split('/').count() <= 2
                                 && text.split('/').all(|part| {

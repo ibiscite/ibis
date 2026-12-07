@@ -357,10 +357,22 @@ impl Citations<'_> {
         draft: Draft,
         cancel: Cancellation,
     ) -> Result<CitationTask<Preview>, SessionError> {
+        self.preview_with_lookup(id, draft, None, cancel)
+    }
+
+    pub(crate) fn preview_with_lookup(
+        &self,
+        id: SessionId,
+        draft: Draft,
+        lookup: Option<Arc<Snapshot>>,
+        cancel: Cancellation,
+    ) -> Result<CitationTask<Preview>, SessionError> {
         let mut worker = self.worker(id)?;
         worker.sample = draft.sample;
         let reserved = worker.reserve_preview_with(cancel);
-        Ok(CitationTask(Box::new(move || worker.preview_for(reserved, draft))))
+        Ok(CitationTask(Box::new(move || {
+            worker.preview_for(reserved, draft, lookup.as_ref())
+        })))
     }
     pub fn forms(
         &self,
@@ -705,13 +717,18 @@ impl Worker {
         Ok(latest.1.clone())
     }
 
-    fn preview_for(&self, reservation: u64, draft: Draft) -> Result<Preview, SessionError> {
+    fn preview_for(
+        &self,
+        reservation: u64,
+        draft: Draft,
+        lookup: Option<&Arc<Snapshot>>,
+    ) -> Result<Preview, SessionError> {
         // The worker shares this token with the engine and QuickJS interrupt handler.
         let cancel = self.preview_cancellation(reservation)?;
         let request = draft_request(draft)?;
         let citation = self
             .engine
-            .prepare_citation(&request, &cancel)
+            .prepare_picker_citation(&request, lookup, &cancel)
             .map_err(SessionError::from)?;
         let original_output = citation.request_output().clone();
         let result = citation.result();

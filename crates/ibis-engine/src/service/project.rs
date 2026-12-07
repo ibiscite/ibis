@@ -1,6 +1,7 @@
 //! A project `.bib` beside the libraries, never among them: its keys are
 //! compared exactly as the citation would emit them, and it owns no records.
 use super::*;
+use crate::write::{self, Proposals, WriteError, WriteProblem};
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 
@@ -63,10 +64,37 @@ pub struct ProjectResult {
     pub problem: Option<ProjectProblem>,
     /// Lines that could not be read, which is why nothing can be called missing.
     pub damaged_lines: Vec<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mutation: Option<ProjectMutation>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+pub enum ProjectMutation {
+    Appended { keys: Vec<String>, undo: Fingerprint },
+    Unchanged,
+    Undone,
+    Refused { problem: ibis_core::contract::Problem },
+}
+
+impl From<Option<write::project::Appended>> for ProjectMutation {
+    fn from(appended: Option<write::project::Appended>) -> Self {
+        match appended {
+            Some(appended) => Self::Appended {
+                keys: appended.keys,
+                undo: appended.undo,
+            },
+            None => Self::Unchanged,
+        }
+    }
+}
+
 impl ProjectResult {
     /// Every key is in the file, as far as a check can say.
     pub fn settled(&self) -> bool {
+        if let Some(mutation) = &self.mutation {
+            return !matches!(mutation, ProjectMutation::Refused { .. });
+        }
         self.problem.is_none() && self.keys.iter().all(|key| matches!(key.check, KeyCheck::In { .. }))
     }
 }
@@ -91,6 +119,20 @@ pub fn project_name(path: &Path) -> String {
 }
 
 impl Engine {
+    /// The settings file whose journal and grants every write uses.
+    pub(crate) fn write_settings(&self) -> Result<std::path::PathBuf, WriteError> {
+        self.online_settings
+            .clone()
+            .ok_or_else(|| WriteProblem::NotSaved.into())
+    }
+
+    pub(crate) fn project_store(&self) -> Result<Proposals, WriteError> {
+        self.online_settings
+            .as_deref()
+            .map(Proposals::beside)
+            .ok_or_else(|| WriteProblem::NotSaved.into())
+    }
+
     /// Resolve keys through the same path as an ordinary citation, then apply
     /// one explicit project's output and bibliography. GUI selection is absent.
     pub fn cite_writing_keys(
@@ -127,7 +169,45 @@ impl Engine {
         let mut request = request.clone();
         request.output = writing.format.clone();
         let prepared = self.prepare_consulting(&request, by_key, cancel)?;
-        self.writing_prepared(writing, &request, &prepared, cancel)
+        let check = self.writing_prepared(writing, &request, &prepared, cancel)?;
+        if self.online_settings.is_none()
+            || check.assessment.as_ref().is_some_and(|check| !check.can_copy())
+            || check.bibliography.as_ref().is_some_and(ProjectResult::settled)
+        {
+            return Ok(check);
+        }
+        let Some(mutation) = self.append_writing_prepared(writing, &prepared, cancel) else {
+            return Ok(check);
+        };
+        let mut checked = if matches!(mutation, ProjectMutation::Appended { .. }) {
+            self.writing_prepared(writing, &request, &prepared, cancel)?
+        } else {
+            check
+        };
+        if let Some(bibliography) = &mut checked.bibliography {
+            bibliography.mutation = Some(mutation);
+        }
+        Ok(checked)
+    }
+
+    pub(crate) fn append_writing_prepared(
+        &self,
+        writing: &crate::settings::writings::Writing,
+        prepared: &super::PreparedCitation,
+        cancel: &Cancellation,
+    ) -> Option<ProjectMutation> {
+        let path = writing
+            .bibliography
+            .as_deref()
+            .filter(|_| writing.appends() && prepared.uses_citation_keys())?;
+        let records: Vec<_> = prepared.records().collect();
+        prepared.result().copy_content(records.len())?;
+        Some(
+            self.project_store()
+                .and_then(|store| write::project::append(&store, path, &records, cancel))
+                .map(ProjectMutation::from)
+                .unwrap_or_else(|error| ProjectMutation::Refused { problem: error.into() }),
+        )
     }
 
     /// Check a citation already prepared for `request` against `writing`, as
@@ -167,6 +247,7 @@ impl Engine {
                         keys,
                         problem: read.problem(),
                         damaged_lines: read.damaged_lines().to_vec(),
+                        mutation: None,
                     })
                 })
                 .transpose()?
@@ -219,13 +300,51 @@ impl Engine {
         request: &ProjectRequest,
         cancel: &Cancellation,
     ) -> Result<super::health::Checked<ProjectResult>, EngineError> {
-        if request.keys.len() > MAX_KEYS {
+        if request.keys.len() > MAX_KEYS
+            || request.undo.is_some() && (request.append || !request.keys.is_empty())
+            || request.append && request.keys.is_empty()
+        {
             return Err(error(ErrorCode::BadInput));
         }
         cancel.check()?;
-        let read = ProjectRead::read(&request.path, None);
+        let path = std::path::absolute(&request.path).map_err(|_| error(ErrorCode::BadInput))?;
+        let mutation = if let Some(undo) = &request.undo {
+            Some(
+                self.project_store()
+                    .and_then(|store| write::bib::undo(&store, &path, undo, cancel))
+                    .map(|()| ProjectMutation::Undone),
+            )
+        } else if request.append {
+            let state = self.state()?;
+            let mut records = Vec::new();
+            for key in &request.keys {
+                let pick = select(
+                    state.index.snapshot(),
+                    &state.libraries,
+                    &ItemSelector::Key(key.clone()),
+                )?;
+                let LibraryObject::Record(record) = &pick.object else {
+                    return Err(error(ErrorCode::NotFound));
+                };
+                records.push(record);
+            }
+            Some(
+                self.project_store()
+                    .and_then(|store| write::project::append(&store, &path, &records, cancel))
+                    .map(ProjectMutation::from),
+            )
+        } else {
+            None
+        };
+        let read = ProjectRead::read(&path, None);
         cancel.check()?;
-        self.project_checks_checked(&read, &project_name(&request.path), &request.keys)
+        let mut answer = self.project_checks_checked(&read, &project_name(&path), &request.keys)?;
+        answer.value.mutation = mutation.map(|mutation| {
+            mutation.unwrap_or_else(|failure| ProjectMutation::Refused {
+                problem: failure.into(),
+            })
+        });
+        Ok(answer)
     }
 
     /// Check exact keys across all loaded libraries and report their health.
@@ -260,6 +379,7 @@ impl Engine {
                 keys,
                 problem: read.problem(),
                 damaged_lines: read.damaged_lines().to_vec(),
+                mutation: None,
             },
         })
     }

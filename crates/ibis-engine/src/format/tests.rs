@@ -1,7 +1,7 @@
 use super::*;
 
 use crate::settings::writings::Writing;
-use ibis_core::destination::System::{Macos, Windows};
+use ibis_core::destination::System::{Linux, Macos, Windows};
 
 fn app(system: ibis_core::destination::System, id: &str) -> AppId {
     AppId { system, id: id.into() }
@@ -32,6 +32,8 @@ fn with_nothing_chosen_each_kind_of_app_gets_its_suggestion() {
         // journey pastes into Notepad and copies for a terminal.
         (app(Windows, "notepad.exe"), "apa", FormatKind::Documents),
         (app(Macos, "com.apple.terminal"), "apa", FormatKind::Documents),
+        // Linux names apps by program and lists none, so they keep documents.
+        (app(Linux, "invented-editor"), "apa", FormatKind::Documents),
     ] {
         let chosen = choose(&settings, Some(&target));
         assert_eq!(
@@ -65,6 +67,18 @@ fn an_apps_own_format_beats_yours_whatever_its_kind() {
     // An id this Ibis does not list reads as no choice.
     settings.remember_app_output(&obsidian, "invented-output".into());
     assert_eq!(said(&settings, Some(&obsidian)), ("typst".into(), FormatFrom::Yours));
+}
+
+#[test]
+fn a_linux_app_remembers_its_own_format() {
+    let editor = app(Linux, "invented-editor");
+    let other = app(Linux, "invented-notes");
+    let mut settings = Settings::default();
+    settings.remember_app_output(&editor, "pandoc".into());
+    assert_eq!(said(&settings, Some(&editor)), ("pandoc".into(), FormatFrom::App));
+    assert_eq!(said(&settings, Some(&other)), ("apa".into(), FormatFrom::Suggestion));
+    forget_at(&mut settings, Some(&editor), None);
+    assert_eq!(said(&settings, Some(&editor)), ("apa".into(), FormatFrom::Suggestion));
 }
 
 #[test]
@@ -128,6 +142,8 @@ fn projects_are_offered_once_an_app_has_a_second_format_or_one_exists() {
     // A saved project is never hidden, in any app or none.
     let mut settings = Settings::default();
     settings.device.writings.push(Writing {
+        allow_append: false,
+        append_to_bibliography: None,
         name: "Thesis".into(),
         format: OutputSpec::Key {
             syntax: "pandoc".into(),

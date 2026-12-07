@@ -47,7 +47,7 @@ pub fn config_dir() -> Option<PathBuf> {
 
 /// Per-user cache shared by the desktop and CLI, including closed Zotero reads.
 /// Keep platform paths here; the reader receives only the resolved cache parent.
-pub(crate) fn cache_dir() -> Option<PathBuf> {
+pub fn cache_dir() -> Option<PathBuf> {
     let var = |name: &str| {
         std::env::var_os(name)
             .filter(|value| !value.is_empty())

@@ -18,10 +18,10 @@ final class HotKey {
     }
 
     private static let signature: OSType = 0x49626973 // Ibis
+    private static var nextID: UInt32 = 0
     private var handler: EventHandlerRef?
     private var active: Registration?
     private var reservation: Reservation?
-    private var nextID: UInt32 = 0
     private let action: () -> Void
 
     var registered: OpeningShortcut? { active?.shortcut }
@@ -37,10 +37,16 @@ final class HotKey {
                                         nil, MemoryLayout<EventHotKeyID>.size, nil, &identity) == noErr,
                       identity.signature == HotKey.signature else { return OSStatus(eventNotHandledErr) }
                 let hotKey = Unmanaged<HotKey>.fromOpaque(context).takeUnretainedValue()
-                MainActor.assumeIsolated {
-                    if hotKey.active?.id == identity.id { hotKey.action() }
+                return MainActor.assumeIsolated {
+                    if hotKey.active?.id == identity.id {
+                        hotKey.action()
+                        return noErr
+                    }
+                    if case .replacement(let candidate) = hotKey.reservation, candidate.id == identity.id {
+                        return noErr
+                    }
+                    return OSStatus(eventNotHandledErr)
                 }
-                return noErr
             }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler
         )
     }
@@ -61,8 +67,8 @@ final class HotKey {
             return true
         }
 
-        nextID &+= 1
-        let identity = EventHotKeyID(signature: Self.signature, id: nextID)
+        Self.nextID &+= 1
+        let identity = EventHotKeyID(signature: Self.signature, id: Self.nextID)
         var reference: EventHotKeyRef?
         guard RegisterEventHotKey(UInt32(code), shortcut.carbonModifiers, identity,
                                   GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &reference) == noErr,

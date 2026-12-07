@@ -1,0 +1,348 @@
+use super::Work;
+use super::document::{absolute, export_output, export_text, report, style};
+use crate::picker::session::palette::Links;
+use crate::request::{ItemSelector, ShareRequest};
+use crate::{outputs, recents, settings};
+use ibis_core::contract::home::*;
+use ibis_core::contract::{
+    CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, ItemRef,
+    LibraryObject, OutputSpec, Snapshot,
+};
+use ibis_core::destination::{self, AppId};
+use ibis_os::atomic_file::AtomicFile;
+use std::path::PathBuf;
+
+/// A library record's title as people read it, or its key when it has none.
+pub(super) fn record_title(snapshot: &Snapshot, item: &ItemRef) -> Option<String> {
+    let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
+        return None;
+    };
+    Some(
+        record
+            .csl
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .map(ibis_core::model::strip_markup)
+            .filter(|title| !title.is_empty())
+            .unwrap_or_else(|| item.key.clone()),
+    )
+}
+
+impl Work {
+    pub(super) fn history_off(&self) -> HomeResult {
+        HomeResult::Cited {
+            groups: Vec::new(),
+            message: self.words.get("home-history-off"),
+        }
+    }
+
+    pub(super) fn cited(&self) -> Result<HomeResult, String> {
+        self.phase("home-reading-history")?;
+        let enabled = || {
+            settings::load(&self.settings)
+                .cites()
+                .is_ok_and(|current| current.portable.recent_citations())
+        };
+        if !enabled() {
+            return Ok(self.history_off());
+        }
+        let history;
+        let groups = if let Some(opening) = &self.opening {
+            opening
+        } else {
+            history = recents::List::open(self.settings.with_file_name("recents.json"), true);
+            history.groups()
+        };
+        let snapshot = self.engine.snapshot().map_err(|error| self.words.error(error))?;
+        let groups = groups
+            .iter()
+            .filter_map(|group| {
+                let references: Vec<_> = group
+                    .items
+                    .iter()
+                    .filter_map(|item| {
+                        Some(HomeReference {
+                            item: item.clone(),
+                            title: record_title(&snapshot, item)?,
+                        })
+                    })
+                    .collect();
+                if references.is_empty() {
+                    return None;
+                }
+                let app = AppId {
+                    system: crate::SYSTEM,
+                    id: group.app.clone(),
+                };
+                let app_name = destination::lookup(&app).map_or(app.id.as_str(), |app| app.name);
+                let title = group.document.as_ref().map_or_else(
+                    || app_name.to_owned(),
+                    |document| {
+                        self.words
+                            .with("home-cited-group", &[("document", &document.name), ("app", app_name)])
+                    },
+                );
+                Some(HomeCitedGroup {
+                    app: Some(app.id),
+                    title,
+                    references,
+                })
+            })
+            .collect();
+        if enabled() {
+            Ok(HomeResult::Cited {
+                groups,
+                message: self.words.get("home-no-citations"),
+            })
+        } else {
+            Ok(self.history_off())
+        }
+    }
+
+    pub(super) fn copy(
+        &self,
+        items: Vec<ItemRef>,
+        app: Option<String>,
+        saved: &settings::Settings,
+    ) -> Result<HomeResult, String> {
+        self.phase("home-copying")?;
+        let app = app.map(|id| AppId {
+            system: crate::SYSTEM,
+            id,
+        });
+        let choice = crate::format::choose(saved, app.as_ref()).id;
+        let output = outputs::or_default(choice.as_deref());
+        let output = if output.entries || output.exports_records || output.zotero_items {
+            OutputSpec::Csl {
+                style: outputs::DEFAULT_STYLE.into(),
+            }
+        } else {
+            output.output.clone()
+        };
+        let count = items.len();
+        let citation = self.cite(
+            items,
+            output,
+            CitationForm::Normal,
+            saved.portable.citation_locale.clone(),
+        )?;
+        let copied = citation
+            .copy_content(count)
+            .ok_or_else(|| self.words.error(ErrorCode::BadInput.into()))?;
+        Ok(HomeResult::Copied {
+            text: copied.text.to_owned(),
+            html: copied.html.map(str::to_owned),
+            rtf: copied.rtf.map(str::to_owned),
+            message: self.words.get("home-copied"),
+        })
+    }
+
+    pub(super) fn bibliography(
+        &self,
+        items: Vec<ItemRef>,
+        selected: Option<String>,
+        saved: &settings::Settings,
+    ) -> Result<HomeResult, String> {
+        self.phase("home-copying")?;
+        let count = items.len();
+        let citation = self.cite(
+            items,
+            OutputSpec::Csl {
+                style: selected.unwrap_or_else(|| style(saved)),
+            },
+            CitationForm::BibliographyOnly,
+            saved.portable.citation_locale.clone(),
+        )?;
+        let content = citation
+            .copy_content(count)
+            .ok_or_else(|| self.words.error(ErrorCode::BadInput.into()))?;
+        Ok(HomeResult::Bibliography {
+            text: content.text.to_owned(),
+            html: content.html.map(str::to_owned),
+            rtf: content.rtf.map(str::to_owned),
+        })
+    }
+
+    pub(super) fn open_reference(&self, item: &ItemRef) -> Result<HomeResult, String> {
+        self.phase("home-opening")?;
+        let uri = match Links::for_reference(&self.engine, Some(item), None, &self.cancel).open {
+            Some(uri) => Some(uri),
+            None => self
+                .engine
+                .reference_pdf(item, &self.cancel)
+                .map_err(|error| self.words.error(error))?,
+        };
+        self.cancel.check().map_err(|error| self.words.error(error))?;
+        uri.map(|uri| HomeResult::Open { uri })
+            .ok_or_else(|| self.words.get("home-no-reference-link"))
+    }
+
+    pub(super) fn export_references(
+        &self,
+        items: Vec<ItemRef>,
+        format: HomeExportFormat,
+        destination: String,
+        saved: &settings::Settings,
+    ) -> Result<HomeResult, String> {
+        self.phase("home-exporting")?;
+        let count = items.len();
+        let output = export_output(format, saved);
+        let form = if matches!(output, OutputSpec::Csl { .. }) {
+            CitationForm::BibliographyOnly
+        } else {
+            CitationForm::Normal
+        };
+        let references = self.cite(items, output, form, saved.portable.citation_locale.clone())?;
+        references
+            .copy_content(count)
+            .ok_or_else(|| self.words.get("home-export-empty"))?;
+        self.write_new(&destination, export_text(format, &references).as_bytes())?;
+        Ok(report(self.words.get("home-exported"), Vec::new(), Some(destination)))
+    }
+
+    fn cite(
+        &self,
+        items: Vec<ItemRef>,
+        output: OutputSpec,
+        form: CitationForm,
+        output_locale: Option<String>,
+    ) -> Result<CitationResult, String> {
+        self.engine
+            .cite(
+                &CitationRequest {
+                    strict: false,
+                    items: items
+                        .into_iter()
+                        .map(|item| CitationItem {
+                            item,
+                            expected_cite: None,
+                            form: None,
+                            locator: None,
+                            prefix: Vec::new(),
+                            suffix: Vec::new(),
+                            suppress_author: false,
+                            annotation: None,
+                            expected_annotation_cite: None,
+                        })
+                        .collect(),
+                    form,
+                    keep_order: true,
+                    output,
+                    input_language: None,
+                    output_locale,
+                },
+                &self.cancel,
+            )
+            .map_err(|error| self.words.error(error))
+    }
+
+    pub(super) fn share(
+        &self,
+        source: HomePackSource,
+        pdfs: bool,
+        destination: Option<String>,
+        selected_style: Option<String>,
+        folder: bool,
+        saved: &settings::Settings,
+    ) -> Result<HomeResult, String> {
+        self.phase("home-packing")?;
+        let (items, document) = match source {
+            HomePackSource::Draft {} => {
+                let (draft, _) = saved
+                    .portable
+                    .recent_citations()
+                    .then(|| crate::picker::Drafts::beside(&self.settings).load())
+                    .flatten()
+                    .ok_or_else(|| self.words.get("home-no-draft"))?;
+                (
+                    draft
+                        .items
+                        .into_iter()
+                        .map(|(item, _)| ItemSelector::Id(item))
+                        .collect(),
+                    None,
+                )
+            }
+            HomePackSource::Document { path } => (Vec::new(), Some(self.document(path)?.path.into())),
+            HomePackSource::Selection { items } => (items.into_iter().map(ItemSelector::Id).collect(), None),
+        };
+        let pack = self
+            .engine
+            .share(
+                &ShareRequest {
+                    items,
+                    document,
+                    pdfs,
+                    style: Some(selected_style.unwrap_or_else(|| style(saved))),
+                    output_locale: saved.portable.citation_locale.clone(),
+                    folder,
+                    destination: destination.as_ref().map(PathBuf::from),
+                    dialect: None,
+                    sources: false,
+                },
+                &self.cancel,
+            )
+            .map_err(|error| self.words.error(error))?
+            .value;
+        let mut message = self.words.with(
+            if pack.written {
+                "home-pack-saved"
+            } else {
+                "home-pack-preview"
+            },
+            &[("files", &pack.files.len().to_string())],
+        );
+        if !pack.complete() {
+            message.push(' ');
+            message.push_str(&self.words.get("home-pack-omissions"));
+        }
+        Ok(HomeResult::Report {
+            report: HomeReport {
+                message,
+                findings: Vec::new(),
+                files: pack.files.into_iter().map(|file| file.path).collect(),
+                saved: destination.filter(|_| pack.written),
+                project_append: None,
+                citations: Vec::new(),
+                note: None,
+            },
+        })
+    }
+
+    pub(super) fn start_references(&self, destination: String) -> Result<HomeResult, String> {
+        if !is_bibtex(&destination) {
+            return Err(self.words.get("home-reference-library"));
+        }
+        self.write_new(&destination, b"")?;
+        Ok(HomeResult::Library {
+            path: destination,
+            message: self.words.get("home-library-created"),
+        })
+    }
+
+    pub(super) fn write_new(&self, destination: &str, bytes: &[u8]) -> Result<(), String> {
+        self.phase("home-saving")?;
+        let path = crate::service::destination_path(absolute(destination, self.words)?)
+            .map_err(|error| self.words.error(error))?;
+        let file_error = |error: std::io::Error| {
+            self.words.error(EngineError::because(
+                ErrorCode::BadInput,
+                if error.kind() == std::io::ErrorKind::AlreadyExists {
+                    ErrorReason::DestinationExists
+                } else {
+                    ErrorReason::DestinationUnwritable
+                },
+            ))
+        };
+        let staged = AtomicFile::new(&path, bytes).map_err(file_error)?;
+        self.cancel.check().map_err(|error| self.words.error(error))?;
+        staged.create().map_err(file_error)
+    }
+}
+
+fn is_bibtex(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+}

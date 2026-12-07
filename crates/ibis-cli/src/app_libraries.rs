@@ -25,8 +25,12 @@ fn unchosen() -> EngineError {
     EngineError::because(ErrorCode::Usage, ErrorReason::NoLibraryChosen)
 }
 
-pub(crate) fn load() -> Result<AppLibraries, Failure> {
+pub(crate) fn load(managed: bool) -> Result<AppLibraries, Failure> {
     let missing = || Failure::explained(unchosen(), cli("cli-app-settings-missing", &[]));
+    if managed {
+        let (app, path) = crate::settings_backup::assistant_settings_file()?;
+        return read(app, &path)?.ok_or_else(missing);
+    }
     let directory = ibis_engine::identity::config_dir().ok_or_else(missing)?;
     // The first saved profile wins, even when its settings cannot be used.
     for channel in [settings::Channel::Stable, settings::Channel::Nightly] {
@@ -38,6 +42,13 @@ pub(crate) fn load() -> Result<AppLibraries, Failure> {
     Err(missing())
 }
 
+pub(crate) fn picker() -> Result<AppLibraries, Failure> {
+    let channel = settings::Channel::PICKER;
+    let missing = || Failure::explained(unchosen(), cli("cli-app-settings-missing", &[]));
+    let directory = ibis_engine::identity::config_dir().ok_or_else(missing)?;
+    read(channel.app(), &directory.join(channel.profile()).join("settings.json"))?.ok_or_else(missing)
+}
+
 /// The app's settings, for the format it uses for each app (decision 0042):
 /// none yet means nothing is chosen, and settings that cannot be used as they
 /// are stop the command with their reason, never falling back.
@@ -46,7 +57,7 @@ pub(crate) fn format_settings(nightly: bool) -> Result<settings::Settings, Failu
     let loaded = settings::load(&path);
     match loaded.cites() {
         Err(problem) => Err(Failure::new(
-            ibis_engine::settings_backup::settings_code(problem),
+            problem.code(),
             cli(
                 "cli-app-formats-unreadable",
                 &[("app", app), ("reason", &problem_text(problem))],
@@ -68,7 +79,7 @@ fn read(app: &'static str, path: &Path) -> Result<Option<AppLibraries>, Failure>
         } else {
             problem_text(problem)
         };
-        let code = ibis_engine::settings_backup::settings_code(problem);
+        let code = problem.code();
         let fix = if code == ErrorCode::NewerFormat {
             cli("cli-app-settings-update", &[("app", app)])
         } else {

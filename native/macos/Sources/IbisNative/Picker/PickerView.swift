@@ -1,102 +1,77 @@
 import AppKit
 import SwiftUI
 
-// The picker's content: one field, one list, one footer line, laid out with
-// the system's own controls. Every size is a multiple of the picker's scale.
-
-/// The picker's one grid, as in Spotlight. The search glyph, each row's kind
-/// symbol and the status symbol share the icon column; the query, hints,
-/// titles and bylines start on `title`; headings and the footer on `edge`.
-///
-///     | rowInset |  …  | icon | 10 | title …
-///     ^ window   ^ selection  ^ edge   ^ title
-struct PickerGrid {
-    let s: CGFloat
-    var width: CGFloat { 640 * s }
-    /// Where icons, section headings and the footer start.
-    var edge: CGFloat { 18 * s }
-    /// The icon column's width.
-    var icon: CGFloat { 30 * s }
-    /// Where the query, hints, titles and bylines start.
-    var title: CGFloat { edge + icon + 10 * s }
-    /// The selection fill's outer margin.
-    var rowInset: CGFloat { 8 * s }
-    var trailing: CGFloat { 16 * s }
-    /// The query's font size.
-    var query: CGFloat { fieldFont(.query).pointSize }
-    /// How far the query's x-height middle sits below its line's centre.
-    var queryXHeightDrop: CGFloat {
-        let font = fieldFont(.query)
-        return (font.ascender + font.descender) / 2 - font.xHeight / 2
-    }
-    var header: CGFloat { 56 * s }
-    var hint: CGFloat { 22 * s }
-    var highlightCard: CGFloat { 72 * s }
-    var heading: CGFloat { 26 * s }
-    var resultsInset: CGFloat { 6 * s }
-    var footer: CGFloat { 44 * s }
-    var status: CGFloat { 30 * s }
-    /// Room for an empty state's symbol, two lines and a button, at any text size.
-    var empty: CGFloat { 170 + 50 * s }
-    func row(_ density: Density) -> CGFloat { (density == .compact ? 44 : 52) * s }
-}
-
 struct PickerView: View {
     @ObservedObject var store: PickerStore
     @FocusState private var focusedControl: PickerControl?
+    private var scale: PickerScale { PickerScale(store.textSize) }
 
     var body: some View {
-        let grid = PickerGrid(s: store.scale)
-        GeometryReader { geometry in
-            let layout = store.resultsLayout(in: geometry.size, grid: grid)
-            VStack(spacing: 0) {
-                SearchHeader(store: store, grid: grid)
-                if let readsAs = store.readsAs {
-                    Text(readsAs)
-                        .pickerText(.quiet, grid)
-                        .lineLimit(1)
-                        .padding(.leading, grid.title)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(height: grid.hint, alignment: .top)
-                        .accessibilityLabel(readsAs)
-                }
-                if let highlight = store.highlightCard {
-                    highlightCard(highlight, grid: grid)
-                }
-                if let empty = store.screen?.empty {
-                    Divider().frame(height: 1)
-                    EmptyStateView(state: empty, store: store, grid: grid)
-                        .frame(height: store.emptyViewport(in: geometry.size, grid: grid))
-                        .anchor(.results)
-                } else if store.showsList {
-                    Divider().frame(height: 1)
-                    ResultsList(store: store, grid: grid, layout: layout)
-                        .frame(height: layout.viewport.height)
-                        .anchor(.results)
-                }
-                if let notice = store.engineNotice {
-                    PickerNoticeLine(text: notice.text, kind: notice.kind, notice: notice, store: store, grid: grid, focus: $focusedControl)
-                        .id(InlineNoticeIdentity(opening: notice.opening, prompt: notice.prompt))
-                        .onAppear { store.noticeShown(notice) }
-                        .task(id: notice.text) {
-                            guard notice.kind == .remark else { return }
-                            try? await Task.sleep(for: .seconds(8))
-                            if !Task.isCancelled { store.updateNoticeContext() }
-                        }
-                        .anchor(.status)
-                } else if let problem = store.clientProblem {
-                    PickerNoticeLine(text: problem, kind: .problem, store: store, grid: grid, focus: $focusedControl).anchor(.status)
-                }
-                if store.practicing {
-                    Divider().frame(height: 1)
-                    PickerPracticeLine(store: store, grid: grid)
-                } else if store.showsFooter {
-                    Divider().frame(height: 1)
-                    Footer(store: store, grid: grid, focus: $focusedControl)
-                }
-                if !store.showsList { Spacer(minLength: 0) }
+        if let verification = store.citationVerification {
+            CitationVerificationView(model: verification, maxHeight: store.heightLimit) {
+                store.panel?.closeCitationVerification()
             }
-            .onPreferenceChange(AnchorFrames.self) { store.anchors = $0 }
+            .anchor(.emptyBody)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .onPreferenceChange(AnchorFrames.self) { store.measure($0) }
+            .environment(\.pickerScale, scale)
+            .tint(store.accent.pickerColor)
+        } else {
+            picker
+        }
+    }
+
+    private var picker: some View {
+        VStack(spacing: 0) {
+            header
+                .anchor(.searchChrome)
+            if let mode = store.formatMode {
+                PickerFormatChooser(store: store, mode: mode)
+            } else if store.keyboardHelpOpen, let keys = store.screen?.keys {
+                PickerKeyboardHelp(keys: keys, title: store.title(.keyboardHelp), room: store.heightLimit
+                                   - store.measurements.chromeHeight) { store.keyboardHelpOpen = false }
+                    .anchor(.emptyBody)
+                    .anchor(.results)
+            } else if store.citationDetailsOpen {
+                PickerCitationDetails(store: store, focus: $focusedControl)
+                PickerCitationDetailsFooter(store: store)
+                    .anchor(.footerChrome)
+            } else {
+                if let empty = store.screen?.empty {
+                    if store.scopeSuggestions.isEmpty {
+                        EmptyStateView(state: empty, store: store, focus: $focusedControl)
+                            .anchor(.emptyBody)
+                            .anchor(.results)
+                    }
+                } else if store.showsList {
+                    ResultsList(store: store)
+                        .frame(height: store.resultsHeight)
+                        .anchor(.results)
+                }
+                VStack(spacing: 0) {
+                    // Outside the list, so a long list never scrolls the card away from its row.
+                    if store.showsList, let row = store.flaggedRow, let flag = row.flag {
+                        PickerFlagCard(row: row.id, flag: flag, store: store).padding(.top, scale.spacing)
+                    }
+                    PickerShelf(store: store, focus: $focusedControl)
+                }
+                .anchor(.footerChrome)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .clipped()
+        .dropDestination(for: URL.self, isEnabled: !store.choosingLibrary && !store.isDelivering && !store.formatMenuOpen) { urls, _ in
+            guard urls.count == 1, let url = urls.first, url.isFileURL else { return }
+            _ = store.dropFile(url.standardizedFileURL)
+        }
+        .onPreferenceChange(AnchorFrames.self) { store.measure($0) }
+        .environment(\.pickerScale, scale)
+        .environment(\.backgroundMaterial, .regular)
+        .tint(store.accent.pickerColor)
+        .onChange(of: store.showsFooter) { _, shown in
+            if !shown { store.closeFormatMenu() }
         }
         .onAppear { store.panel?.keyboardFocus = $focusedControl }
         .onDisappear { store.panel?.keyboardFocus = nil }
@@ -107,7 +82,7 @@ struct PickerView: View {
             }
         }
         .onChange(of: focusedControl) { previous, next in
-            store.keyboardFocusMoved(from: previous, to: next)
+            store.keyboardFocusMoved(from: previous)
             guard previous != nil, next == nil else { return }
             // SwiftUI can also clear the binding as the control leaves.
             // Let any new focus settle before returning to the AppKit field.
@@ -117,102 +92,172 @@ struct PickerView: View {
         }
     }
 
-    private func highlightCard(_ highlight: PickerHighlight, grid: PickerGrid) -> some View {
-        VStack(alignment: .leading, spacing: 4 * grid.s) {
-            Text(highlight.excerpt)
-                .pickerText(.quiet, grid)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack {
-                Text([highlight.page, highlight.citation].compactMap { $0 }.joined(separator: " · "))
-                    .pickerText(.quiet, grid)
-                    .lineLimit(1)
-                Spacer(minLength: 8 * grid.s)
-                Button(highlight.actionLabel) { store.send(.citeHighlight) }
-                    .controlSize(.small)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if store.searchVisible { SearchHeader(store: store) }
+            if !store.formatMenuOpen && !store.citationDetailsOpen { referenceHeader }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Lines and cards between the search and the body. Each keeps the search's
+    /// own gap below it, so the rhythm holds whichever are shown.
+    @ViewBuilder private var referenceHeader: some View {
+        Group {
+            if store.showsSearchOptions {
+                PickerSearchOptions(store: store, focus: $focusedControl)
+            }
+            if let problem = store.clientProblem {
+                problemLine(problem)
+            } else if let notice = store.engineNotice, notice.placement == .banner {
+                PickerNoticeLine(notice: notice, store: store, focus: $focusedControl)
+                    .padding(.horizontal, scale.inset)
+            }
+            if let readsAs = store.readsAs, store.scopeSuggestions.isEmpty {
+                Text(readsAs).macTextStyle(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    .measured("readsAs")
+                    .pickerTextColumn()
+            }
+            if store.query.isEmpty, !store.inPalette, let document = store.openDocument {
+                Button("Check \(document.lastPathComponent)…") { store.panel?.checkDocument?(document) }
+                    .buttonStyle(.link)
+                    .pickerTextColumn()
+            }
+            if let receipt = store.libraryUndo {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(receipt.text).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                        .measured("libraryUndo")
+                    Spacer()
+                    Button(receipt.label, action: store.undoLibraryChoice)
+                }
+                .controlSize(scale.cardControlSize)
+                .pickerTextColumn()
+            }
+            if let highlight = store.highlightCard { highlightCard(highlight) }
+            if let addition = store.screen?.addition {
+                PickerAdditionView(addition: addition, store: store, focus: $focusedControl)
             }
         }
-        .padding(.horizontal, grid.edge)
-        .frame(height: grid.highlightCard)
-        .background(Color.secondary.opacity(0.08))
+        .padding(.bottom, scale.spacing)
     }
-}
 
-private struct InlineNoticeIdentity: Hashable {
-    let opening: UInt64
-    let prompt: NoticePrompt?
+    private func problemLine(_ problem: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: scale.spacing) {
+            PickerIconLine(symbol: "exclamationmark.circle", name: "problem") {
+                VStack(alignment: .leading, spacing: scale.tightSpacing) {
+                    Text(problem)
+                    HStack {
+                        ForEach(store.screenRecordingFixes, id: \.self) { fix in
+                            let perform = { store.runFix(fix) }
+                            Button(PickerWords.text(fix == .useCopiedScreenshot ? .useCopiedScreenshot : .allowScreenRecording),
+                                   action: perform)
+                                .buttonStyle(.bordered)
+                                .pickerKeyboardFocus(activate: perform)
+                                .focused($focusedControl, equals: .clientFix(fix))
+                        }
+                    }
+                    .controlSize(scale.cardControlSize)
+                }
+                if let recovery = store.clientRecovery {
+                    Button(PickerWords.text(recovery.word), action: recovery.perform).buttonStyle(.bordered)
+                }
+            }
+            RowButton(symbol: "xmark", label: .dismissNotice, ink: .secondary, animatesSymbol: false,
+                      perform: store.dismissClientProblem)
+        }
+        .macTextStyle(.subheadline)
+        .padding(.horizontal, scale.inset)
+    }
+
+    private func highlightCard(_ highlight: PickerHighlight) -> some View {
+        VStack(alignment: .leading, spacing: scale.tightSpacing) {
+            Text(highlight.excerpt).macTextStyle(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                .measured("highlight")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline) {
+                Text([highlight.page, highlight.citation].compactMap { $0 }.joined(separator: " · "))
+                    .macTextStyle(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                Button(highlight.actionLabel) { store.send(.citeHighlight) }
+                    .buttonStyle(.bordered)
+                    .controlSize(scale.cardControlSize)
+            }
+        }
+        .pickerTextColumn()
+    }
 }
 
 // MARK: Search
 
 private struct SearchHeader: View {
+    @Environment(\.pickerLayout) private var scale
     @ObservedObject var store: PickerStore
-    let grid: PickerGrid
-
-    private var drag: some Gesture {
-        WindowDragGesture().onEnded { _ in store.panel?.rememberPosition() }
-    }
 
     var body: some View {
-        let label = PickerWords.text(.search)
-        let placeholder = store.screen.map { $0.searchPrompt ?? "" } ?? label
-        HStack(spacing: 0) {
-            SearchFieldGlyph(grid: grid)
-                .contentShape(Rectangle())
-                .gesture(drag)
-                .simultaneousGesture(LongPressGesture().onEnded { _ in store.panel?.resetPosition() })
+        let label = store.formatMenuOpen ? PickerWords.text(.searchFormats)
+            : (store.screen?.searchPrompt ?? PickerWords.text(.search))
+        let font = scale.searchFont
+        // The query's text, not the field's edge, starts on the text column.
+        PickerIconLine(textInset: NativeTextField.textInset) {
+            SearchFieldGlyph(icon: store.searchIcon, font: font, format: store.formatMenuOpen)
+                .anchor(.glyph, if: store.searchIcon != .none || store.formatMenuOpen)
+                .gesture(WindowDragGesture().onEnded { _ in store.panel?.rememberPosition() })
                 .allowsWindowActivationEvents()
-                .anchor(.glyph)
-                .padding(.trailing, grid.title - grid.edge - grid.icon)
+        } content: {
             NativeTextField(
-                text: store.query,
-                selectAllOnChange: store.selectionSeed,
-                placeholder: placeholder,
-                label: label,
-                style: .plain,
-                font: grid.fieldFont(.query),
-                textColor: grid.fieldColor(.query),
-                placeholderColor: grid.fieldColor(.quiet),
-                register: { store.searchField = $0 },
+                text: store.formatMenuOpen ? store.formatQuery : store.displayedQuery,
+                selectAllOnChange: !store.formatMenuOpen && store.selectionSeed, focusOnAttach: true,
+                placeholder: label, label: label, style: .launcher, font: font, trailingColumn: scale.iconWidth, trailingGap: scale.iconGap,
+                register: { store.searchField = $0 }, command: { store.formatMode?.handle($0) == true },
                 change: { store.searchInput($0) }
             )
+            .controlSize(scale.footerControlSize)
+            .alignmentGuide(.firstTextBaseline) { NativeTextField.baseline(inHeight: $0.height, font: font) }
             .anchor(.query)
-            if store.isOpening {
-                ProgressView().controlSize(.small)
-            }
+            .pickerKeyHint(store.key(for: .clearSearch), shown: store.numbers && !store.query.isEmpty && !store.formatMenuOpen,
+                           besideTextIn: font)
         }
-        .padding(.leading, grid.edge)
-        .padding(.trailing, grid.trailing)
-        .frame(height: grid.header)
+        .padding(.horizontal, scale.inset)
+        .padding(.top, scale.columnGap)
+        // The same gap as between the rows and the footer.
+        .padding(.bottom, scale.spacing)
         .background {
             Color.clear.contentShape(Rectangle())
-                .gesture(drag)
+                .gesture(WindowDragGesture().onEnded { _ in store.panel?.rememberPosition() })
                 .allowsWindowActivationEvents()
         }
     }
 }
 
-/// The search field's colour bird in the icon column, centred above the rows' symbols.
+/// The PDF is rasterized by AppKit at the display's backing scale.
 struct SearchFieldGlyph: View {
-    let grid: PickerGrid
+    @Environment(\.pickerLayout) private var scale
+    let icon: SearchIcon
+    let font: NSFont
+    var format = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        // The transparent margins leave about three quarters of the PDF visible.
+        let glyphHeight = font.pointSize * 1.4
         Group {
-            if let image = PickerArt.image(scheme == .dark ? "pickerMark-dark" : "pickerMark") {
-                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-                    .frame(height: 28 * grid.s)
+            if format {
+                Image(systemName: "textformat").macTextStyle(.title3).foregroundStyle(.secondary)
+            } else if icon == .bird, let image = PickerArt.image("pickerMark", in: scheme) {
+                Image(nsImage: image).resizable().scaledToFit()
+                    .frame(width: glyphHeight, height: glyphHeight)
+            } else if icon != .none {
+                Image(systemName: "magnifyingglass").macTextStyle(.title3).foregroundStyle(.secondary)
+            } else {
+                Color.clear
             }
         }
-        .frame(width: grid.icon)
-        // Sized to the query, and centred on its x-height rather than its line box.
-        .offset(y: grid.queryXHeightDrop)
+        .frame(width: scale.iconWidth, height: glyphHeight)
+        .centredOnCaps(of: font)
         .accessibilityHidden(true)
     }
 }
 
-/// The brand's drawings bundled for the picker, by file name.
 enum PickerArt {
     private static let images: [String: NSImage] = {
         guard let folder = Bundle.main.resourceURL?.appendingPathComponent("macos-picker"),
@@ -224,15 +269,21 @@ enum PickerArt {
         })
     }()
 
-    static func image(_ name: String) -> NSImage? { images[name] }
+    static func image(_ name: String, in scheme: ColorScheme) -> NSImage? {
+        images[scheme == .dark ? name + "-dark" : name]
+    }
 }
 
 // MARK: Results
 
 private struct ResultsList: View {
+    @Environment(\.pickerLayout) private var scale
     @ObservedObject var store: PickerStore
-    let grid: PickerGrid
-    let layout: PickerResultsLayout
+    private var layout: PickerResultsLayout { store.resultsLayout }
+    private var emphasizesSelection: Bool {
+        store.isKey && !store.formatMenuOpen
+            && store.explainingFormat == nil && store.editing == nil && !store.citationDetailsOpen
+    }
     @State private var position = ScrollPosition()
 
     var body: some View {
@@ -240,15 +291,27 @@ private struct ResultsList: View {
             // The engine bounds the results. A regular stack gives the scroll
             // view exact offsets even when headings and rows differ in height.
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(store.sections, id: \.kind) { section in
-                    SectionHeading(title: section.kind.label, grid: grid)
+                ForEach(store.resultSections, id: \.kind) { section in
+                    if !store.inPalette && (store.resultSections.count > 1 || ![.best, .closest].contains(section.kind)) {
+                        SectionHeading(title: section.kind.label,
+                                       overflowCount: layout.maximumOffset > 0 ? section.rows.count : nil)
+                            .pickerTextColumn()
+                    }
                     ForEach(section.rows, id: \.id) { row in
-                        resultRow(row)
+                        resultRow(row).anchor(.referenceRow(row.id))
                     }
                 }
+                if let tip = store.tipNotice {
+                    PickerTipCard(notice: tip, store: store).padding(.vertical, scale.spacing)
+                }
+                if let detail = store.screen?.referenceList?.detail {
+                    ReferenceListRow(store: store, detail: detail)
+                }
             }
-            .padding(.vertical, grid.resultsInset)
+            .anchor(.resultsContent)
+            .background { PickerOverlayScroller().allowsHitTesting(false) }
         }
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollIndicators(.automatic)
         .scrollPosition($position)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
@@ -262,72 +325,144 @@ private struct ResultsList: View {
             position.scrollTo(y: target)
             if target == layout.offset { store.updateResultsOffset(target) }
         }
-        .accessibilityLabel(PickerWords.text(.references))
+        .accessibilityLabel(PickerWords.text(store.inPalette ? .actionsTitle : .references))
     }
 
     @ViewBuilder private func resultRow(_ row: PickerRow) -> some View {
         let highlighted = row.id == store.highlight
-        let added = store.isAdded(row.id)
-        let view = ResultRow(row: row, highlighted: highlighted, emphasized: highlighted && store.isKey,
-                         added: added, note: store.entry(row.id)?.note, number: store.numbers ? layout.number(for: row.id) : nil,
-                         density: store.density, grid: grid, marksColumns: row.id == store.rows.first?.id,
-                         actions: store.practicing ? RowActions() :
-                            RowActions(toggle: {
-                                if !added { store.reportButton(.toggle) }
-                                store.toggle(row.id)
-                            }, peek: { store.togglePeek(row.id) }))
-            .onTapGesture { click(row) }
-            .contextMenu { if !store.practicing { rowMenu(row, added: added) } }
-        if highlighted, ReviewState.requested == .larger {
-            view.anchor(.selectedRow)
+        if let command = row.command, let action = store.action(command) {
+            PickerPaletteRow(action: action, highlighted: highlighted, isKey: emphasizesSelection)
+                .onTapGesture { click(row) }
+                .accessibilityAction { if action.enabled { _ = store.runPalette(row: row.id) } }
+                .anchor(.selectedRow, if: highlighted)
         } else {
-            view
+            referenceRow(row, highlighted: highlighted)
         }
     }
 
-    @ViewBuilder private func rowMenu(_ row: PickerRow, added: Bool) -> some View {
-        Button(PickerWords.text(added ? .remove : .add)) { store.toggle(row.id) }
-        if added { Button(PickerWords.text(.editPage)) { store.edit(row.id) } }
-        Button(PickerWords.text(.peek)) { store.togglePeek(row.id) }
+    private func referenceRow(_ row: PickerRow, highlighted: Bool) -> some View {
+        let added = store.isAdded(row.id)
+        let referenceActions = !store.practicing
+        return ResultRow(row: row, highlighted: highlighted, emphasized: highlighted && emphasizesSelection,
+                         added: added, note: store.entry(row.id)?.note,
+                         number: store.numbers ? layout.number(for: row.id) : nil,
+                         density: store.density, showItemType: store.showItemType,
+                         marksColumns: row.id == store.resultSections.first?.rows.first?.id,
+                         showingPeek: store.peek == row.id,
+                         actions: referenceActions ? RowActions(toggle: {
+                                if !added { store.reportButton(.toggle) }
+                                store.toggle(row.id)
+                            }, peek: { store.togglePeek(row.id) }, page: added ? { store.edit(row.id) } : nil,
+                            toggleKey: store.numbers && highlighted ? store.key(for: .toggle) : nil,
+                            peekKey: store.numbers && highlighted ? store.key(for: .peek) : nil) : RowActions())
+            .onTapGesture { click(row) }
+            .accessibilityAction { click(row) }
+            .onDrag { store.referenceDrag(row.id) }
+            .contextMenu { if referenceActions { rowMenu(row) } }
+            .anchor(.selectedRow, if: highlighted)
+    }
+
+    private func rowMenu(_ row: PickerRow) -> some View {
+        let actions = store.referenceMenu(for: row.id)
+        return ForEach(actions.indices, id: \.self) { index in
+            Button(actions[index].label, action: actions[index].perform)
+        }
     }
 
     private func click(_ row: PickerRow) {
         let event = NSApp.currentEvent
-        if !store.practicing, event?.modifierFlags.contains(.command) == true {
+        if store.inPalette {
+            _ = store.runPalette(row: row.id)
+        } else if !store.practicing, event?.modifierFlags.contains(.command) == true {
             store.toggle(row.id)
-        } else if (event?.clickCount ?? 1) >= 2, row.id == store.highlight {
-            store.deliver()
+        } else if store.doubleClickSends, (event?.clickCount ?? 1) >= 2 {
+            store.deliverRow(row.id)
             return
         } else {
             store.highlight(row.id)
         }
-        store.focusSearch()
+        store.focusSearch(caretAtEnd: false)
     }
 }
 
-private struct SectionHeading: View {
+/// A scrollbar in the picker can come and go without moving the result rails.
+struct PickerOverlayScroller: NSViewRepresentable {
+    func makeNSView(context: Context) -> View { View() }
+
+    func updateNSView(_ view: View, context: Context) {}
+
+    final class View: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let scroll = enclosingScrollView {
+                scroll.scrollerStyle = .overlay
+                scroll.autohidesScrollers = true
+            }
+        }
+    }
+}
+
+/// A list's group heading on the text column: results, formats.
+struct SectionHeading: View {
+    @Environment(\.pickerLayout) private var scale
     let title: String
-    let grid: PickerGrid
+    var overflowCount: Int?
 
     var body: some View {
-        Text(title)
-            .pickerText(.heading, grid)
-            .padding(.leading, grid.edge)
-            .padding(.bottom, 4 * grid.s)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            .frame(height: grid.heading)
+        HStack {
+            Text(title).measured("heading \(title)").frame(maxWidth: .infinity, alignment: .leading)
+            if let overflowCount { Text(overflowCount.formatted()).monospacedDigit().accessibilityHidden(true) }
+        }
+            .macTextStyle(.subheadline).fontWeight(.semibold).foregroundStyle(.primary)
+            .padding(.vertical, scale.tightSpacing)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct PickerPaletteRow: View {
+    @Environment(\.pickerLayout) private var scale
+    let action: PickerAction
+    let highlighted: Bool
+    let isKey: Bool
+
+    var body: some View {
+        let key = PickerActionKey(action.keys.first)?.glyph
+        // Commands have no symbol: an empty icon column keeps their names on the text column.
+        PickerIconLine(alignment: .center) {
+            Color.clear.frame(height: 0)
+        } content: {
+            Text(action.label)
+                .measured("palette \(action.label)")
+                .foregroundStyle(MacLayout.selectionInk(highlighted && isKey, otherwise: action.enabled ? .primary : .secondary))
+        } trailing: {
+            if let key {
+                PickerKeycap(glyph: key, selected: highlighted && isKey)
+            }
+        }
+        .lineLimit(1)
+        .pickerRow(fill: highlighted ? MacLayout.selection(isKey) : .clear, compact: true)
+        .contentShape(Rectangle())
+        .help(action.refusal?.text ?? "")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(action.label)
+        .accessibilityHint(action.refusal?.text ?? key ?? "")
+        .accessibilityAddTraits(highlighted ? [.isSelected, .isButton] : .isButton)
     }
 }
 
 struct RowActions {
     var toggle: (() -> Void)?
     var peek: (() -> Void)?
+    var page: (() -> Void)?
+    var toggleKey: PickerActionKey?
+    var peekKey: PickerActionKey?
+    /// The toggle only removes, as in citation details.
+    var removes = false
 }
 
-/// Two lines: the title and its actions, then the byline and trailing date.
-/// A reference in the citation carries a check in the icon column.
+/// The result keeps its title on the search column and actions at the trailing edge.
 struct ResultRow: View {
+    @Environment(\.pickerLayout) private var scale
     let row: PickerRow
     let highlighted: Bool
     let emphasized: Bool
@@ -335,26 +470,37 @@ struct ResultRow: View {
     let note: String?
     let number: Int?
     let density: Density
-    let grid: PickerGrid
-    /// The first row records where its icon and title sit, so review shots can check the grid.
+    var showItemType = true
+    /// The first row records where its icon and title sit for the gallery.
     var marksColumns = false
+    var showingPeek = false
     var actions = RowActions()
     @State private var hovered = false
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
-    // Each piece has its own type, so the compiler checks the row quickly.
-    private var ink: Color { grid.textColor(.body, selected: emphasized) }
-    private var accent: Color { emphasized ? ink : Color.accentColor }
+    private var showsActions: Bool { hovered || highlighted || actions.toggleKey != nil || actions.peekKey != nil }
 
     var body: some View {
-        HStack(spacing: 0) {
+        PickerIconLine(alignment: .center) {
             icon
+        } content: {
             lines
+        } trailing: {
+            HStack(spacing: scale.tightSpacing) {
+                if let toggle = actions.toggle { toggleButton(toggle) }
+                if let peek = actions.peek {
+                    RowButton(symbol: showingPeek ? "eye.fill" : "eye", label: .peek,
+                              ink: MacLayout.selectionInk(emphasized), animatesSymbol: false, perform: peek)
+                        .anchor(.trailingRowAction, if: marksColumns)
+                        .pickerKeyHint(actions.peekKey, shown: true)
+                }
+            }
+            .opacity(showsActions ? 1 : 0)
+            .allowsHitTesting(showsActions)
+            .accessibilityHidden(!showsActions)
+            .anchor(.referenceActions(row.id))
         }
-        .padding(.leading, grid.edge - grid.rowInset)
-        .padding(.trailing, 12 * grid.s)
-        .frame(height: grid.row(density))
-        .background(RoundedRectangle(cornerRadius: 10 * grid.s, style: .continuous).fill(fill))
-        .padding(.horizontal, grid.rowInset)
+        .pickerRow(fill: fill, compact: density == .compact)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .help(tooltip)
@@ -365,82 +511,68 @@ struct ResultRow: View {
         .accessibilityActions { accessibilityButtons }
     }
 
-    /// The icon column: a number while ⌘ is held, a check once added, else the kind.
-    @ViewBuilder private var symbol: some View {
-        if let number {
-            Text(verbatim: "\(number)").monospacedDigit().pickerText(.key, grid, selected: emphasized)
-        } else if added {
-            Image(systemName: "checkmark.circle.fill").pickerSymbol(.added, grid).foregroundStyle(accent)
-        } else {
-            Image(systemName: row.kind.symbol).pickerSymbol(.kind, grid).foregroundStyle(grid.textColor(.quiet, selected: emphasized))
-        }
-    }
-
     private var icon: some View {
-        symbol
-            .frame(width: grid.icon)
-            .anchor(.rowIcon, if: marksColumns)
-            .padding(.trailing, grid.title - grid.edge - grid.icon)
+        Group {
+            if let number {
+                PickerKeycap(glyph: "⌘\(number)", selected: emphasized)
+            } else if added {
+                Image(systemName: "checkmark").macTextStyle(.body)
+                    .anchor(.addedMark(row.id), if: ReviewState.requested != nil)
+            } else if showItemType {
+                Image(systemName: row.typeSymbol).macTextStyle(.body)
+            } else {
+                Color.clear
+            }
+        }
+        .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: .secondary))
+        .frame(width: scale.iconWidth)
+        .anchor(.rowIcon, if: marksColumns)
+        .measured("row.icon \(row.id.key)")
     }
 
     private var lines: some View {
-        VStack(alignment: .leading, spacing: (density == .compact ? 1 : 3) * grid.s) {
-            titleLine(hovered: hovered)
-            HStack(alignment: .firstTextBaseline, spacing: 12 * grid.s) {
-                RowByline(options: bylines, note: note, matchReasons: row.matchReasons)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let date = row.dateText {
-                    Text(date)
-                        .lineLimit(1)
-                        .monospacedDigit()
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(1)
+        VStack(alignment: .leading, spacing: MacLayout.hairline) {
+            HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
+                // Long titles take a second line where the text is large enough to need it.
+                // Without a mark beside it, the title holds the whole column, so a wrapped title
+                // measures the same whether or not the row's actions show.
+                Text(row.title).macTextStyle(.headline).lineLimit(scale.titleLines)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: row.flag == nil ? .infinity : nil, alignment: .leading)
+                    .anchor(.rowTitle, if: marksColumns)
+                    .anchor(.referenceTitle(row.id))
+                    .measured("row.title \(row.id.key)")
+                if let flag = row.flag {
+                    // A small mark sized with the title; the card says what it means. Without
+                    // colour cues, the mark also says it in a word.
+                    Label(flag.title, systemImage: flag.kind.symbol)
+                        .labelStyle(PickerFlagMarkStyle(named: differentiateWithoutColor))
+                        .macTextStyle(.subheadline)
+                        .anchor(.flagMark, if: ReviewState.requested != nil)
                 }
             }
-            .pickerText(.quiet, grid, selected: emphasized)
-        }
-    }
-
-    func titleLine(hovered: Bool) -> some View {
-        let actionCount = (actions.toggle == nil ? 0 : 1) + (actions.peek == nil ? 0 : 1)
-        let actionWidth = CGFloat(actionCount) * HoverButton.width(grid) + CGFloat(max(0, actionCount - 1)) * actionGap
-        // The buttons keep their own room beside the title, so they never cover its words and
-        // the title does not move when they appear. The tooltip holds the whole title.
-        return HStack(spacing: actionGap) {
-            Text(row.title)
-                .pickerText(.title, grid, selected: emphasized)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .anchor(.rowTitle, if: marksColumns)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if hovered, actionCount > 0 {
-                hoverButtons.fixedSize()
-            } else if actionCount > 0 {
-                Color.clear.frame(width: actionWidth, height: 1)
+            .foregroundStyle(MacLayout.selectionInk(emphasized))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ZStack(alignment: .leading) {
+                Text(verbatim: " ").hidden().accessibilityHidden(true)
+                RowByline(options: bylines, note: note, matchReasons: row.matchReasons, date: row.dateText)
+                    .measured("row.byline \(row.id.key)")
             }
+            .macTextStyle(.subheadline)
+            .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: .secondary))
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(height: 18 * grid.s)
-    }
-
-    private var actionGap: CGFloat { 6 * grid.s }
-
-    private var hoverButtons: some View {
-        HStack(spacing: actionGap) {
-            if let toggle = actions.toggle {
-                HoverButton(symbol: added ? "minus" : "plus", label: added ? .remove : .add, ink: ink,
-                            grid: grid, perform: toggle)
-            }
-            if let peek = actions.peek { HoverButton(symbol: "eye", label: .peek, ink: ink, grid: grid, perform: peek) }
-        }
+        .layoutPriority(1)
     }
 
     @ViewBuilder private var accessibilityButtons: some View {
         if let toggle = actions.toggle { Button(PickerWords.text(added ? .remove : .add), action: toggle) }
         if let peek = actions.peek { Button(PickerWords.text(.peek), action: peek) }
+        if let page = actions.page { Button(PickerWords.text(.editPage), action: page) }
     }
 
     private var tooltip: String {
-        let parts: [String] = [row.title, row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
+        let parts: [String] = [row.title, row.flag?.title ?? "", row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -458,7 +590,7 @@ struct ResultRow: View {
     }
 
     var spokenLabel: String {
-        var parts = [row.title] + row.authors
+        var parts = [row.title, row.flag?.title].compactMap { $0 } + row.authors
         parts += [row.journal, bylineKind, note].compactMap { $0 }
         parts += row.matchReasons
         if let date = row.dateText { parts.append(date) }
@@ -469,28 +601,50 @@ struct ResultRow: View {
     }
 
     private var fill: Color {
-        if emphasized { return PickerGrid.selectionFill }
-        if highlighted { return Color(nsColor: .unemphasizedSelectedContentBackgroundColor) }
-        return hovered ? Color.primary.opacity(0.06) : .clear
+        if highlighted { return MacLayout.selection(emphasized) }
+        return hovered ? Color.primary.opacity(MacLayout.hoverOpacity) : .clear
+    }
+
+    private func toggleButton(_ toggle: @escaping () -> Void) -> some View {
+        // The label names the action for VoiceOver; the tooltip adds its key.
+        RowButton(symbol: actions.removes ? "minus.circle" : added ? "minus" : "plus", label: added ? .remove : .add,
+                  ink: MacLayout.selectionInk(emphasized),
+                  help: [PickerWords.text(added ? .remove : .add), actions.toggleKey?.glyph].compactMap { $0 }
+                      .joined(separator: "  "),
+                  perform: toggle)
+            .pickerKeyHint(actions.toggleKey, shown: true)
     }
 }
 
-/// The people, venue, locator and match reason can share the room left by the date.
+/// The people, venue, date, locator and match reason share one byline.
 struct RowByline: View {
     let options: [String]
     let note: String?
     let matchReasons: [String]
+    var date: String? = nil
     @Environment(\.layoutDirection) private var direction
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(options, id: \.self) { byline($0).fixedSize() }
+            byline(options.last ?? "")
+        }
+    }
+
+    private func byline(_ source: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Byline(options: options)
+            if !source.isEmpty { Text(source).lineLimit(1) }
+            if let date {
+                Text(verbatim: Self.line([date], after: source.isEmpty ? "" : " · ", direction))
+                    .monospacedDigit().fixedSize()
+            }
             if let note {
-                Text(verbatim: Self.line([note], after: options.isEmpty ? "" : " · ", direction))
+                Text(verbatim: Self.line([note], after: source.isEmpty && date == nil ? "" : " · ", direction))
                     .lineLimit(1)
             }
             if !matchReasons.isEmpty {
-                Text(verbatim: Self.line(matchReasons, after: "  ", direction)).italic().lineLimit(1)
+                Text(verbatim: Self.line(matchReasons, after: source.isEmpty && date == nil && note == nil ? "" : " · ", direction))
+                    .italic().lineLimit(1)
             }
         }
     }
@@ -504,51 +658,52 @@ struct RowByline: View {
     }
 }
 
-private struct HoverButton: View {
+/// The one icon-only button in the picker: a row's add and remove, Peek, and every dismiss ×.
+struct RowButton: View {
+    @Environment(\.pickerLayout) private var scale
     let symbol: String
     let label: PickerWord
-    let ink: Color
-    let grid: PickerGrid
+    var ink: Color = .primary
+    var animatesSymbol = true
+    /// The tooltip, when it says more than the label, such as the key.
+    var help: String?
     let perform: () -> Void
-
-    static func width(_ grid: PickerGrid) -> CGFloat { 24 * grid.s }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let animate = animatesSymbol && !reduceMotion
         Button(action: perform) {
-            Image(systemName: symbol)
-                .pickerSymbol(.rowAction, grid)
+            Image(systemName: symbol).macTextStyle(.body).fontWeight(.medium)
                 .foregroundStyle(ink)
-                .frame(width: Self.width(grid), height: Self.width(grid))
-                .background(Circle().fill(Color.primary.opacity(0.08)))
+                .contentTransition(animate ? .symbolEffect(.replace) : .identity)
+                .animation(animate ? .default : nil, value: symbol)
+                .frame(width: scale.iconWidth, height: scale.iconWidth)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(PickerWords.text(label))
+        .help(help ?? PickerWords.text(label))
         .accessibilityLabel(PickerWords.text(label))
     }
 }
 
-/// The engine sends bylines longest first; show the first one that fits whole.
-private struct Byline: View {
-    let options: [String]
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(options, id: \.self) { Text($0).lineLimit(1).fixedSize() }
-            Text(options.last ?? "").lineLimit(1)
-        }
-    }
-}
-
-extension PickerRowKind {
-    var symbol: String {
-        switch self {
-        case .article: "doc.text"
-        case .book: "book.closed"
-        case .chapter: "text.book.closed"
-        case .thesis: "graduationcap"
-        case .web: "globe"
-        case .report: "doc.richtext"
-        case .other: "doc"
+private extension PickerRow {
+    var typeSymbol: String {
+        switch (kind, itemType) {
+        case (.article, _): "doc.text"
+        case (.book, _): "book.closed"
+        case (.chapter, _): "text.book.closed"
+        case (.thesis, _): "graduationcap"
+        case (.web, _): "globe"
+        case (.report, _): "doc.richtext"
+        case (.other, "legal_case"): "scalemass"
+        case (.other, "legislation"), (.other, "bill"), (.other, "hearing"),
+             (.other, "regulation"), (.other, "treaty"): "building.columns"
+        case (.other, "broadcast"): "antenna.radiowaves.left.and.right"
+        case (.other, "motion_picture"): "film"
+        case (.other, "song"): "music.note"
+        case (.other, "dataset"): "tablecells"
+        case (.other, "software"): "chevron.left.forwardslash.chevron.right"
+        case (.other, _): "doc"
         }
     }
 }
@@ -556,6 +711,7 @@ extension PickerRowKind {
 extension PickerSectionKind {
     var label: String {
         let word: PickerWord = switch self {
+        case .chosen: .chosenReferences
         case .best: .best
         case .closest: .closest
         case .citedHere: .citedHere
@@ -569,267 +725,177 @@ extension PickerSectionKind {
 // MARK: Status and empty states
 
 private struct EmptyStateView: View {
+    @Environment(\.pickerLayout) private var scale
     let state: PickerEmpty
-    let store: PickerStore
-    let grid: PickerGrid
+    @ObservedObject var store: PickerStore
+    let focus: FocusState<PickerControl?>.Binding
 
     var body: some View {
         Group {
-            if state.kind == .noMatches {
-                VStack(spacing: 3 * grid.s) {
-                    Text(state.title).pickerText(.panelTitle, grid)
-                    if let detail = state.detail { Text(detail).pickerText(.quiet, grid) }
-                    HStack(spacing: 12 * grid.s) { actions }
-                        .pickerText(.body, grid)
-                }
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, grid.edge)
+            if state.kind == .newLibrary, state.primary == nil, state.secondary == nil {
+                // An empty search says nothing; the day's tip may sit here.
+                if let tip = store.tipNotice { PickerTipCard(notice: tip, store: store) }
             } else {
-                card
+                PickerStateCard(symbol: symbol, title: state.title, line: state.detail,
+                                primary: state.primary.map(action), link: link, showsKeys: store.numbers,
+                                focus: state.kind == .noMatches ? focus : nil,
+                                primaryControl: state.primary.map { .noMatch($0.id) },
+                                controlSize: store.showsFooter ? nil : scale.footerControlSize)
             }
+        }
+        // Without the search above, the card keeps a row inset from the panel's top as from its sides.
+        .padding(.top, store.searchVisible ? 0 : scale.rowInset)
+        .padding(.bottom, scale.spacing)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var link: PickerStateCard.Action? {
+        if let secondary = state.secondary { return action(secondary) }
+        guard state.kind == .missing else { return nil }
+        return .init(title: PickerWords.text(.settingsReplaceLibrary)) { store.choosePickerLibrary() }
+    }
+
+    private func action(_ action: PickerAction) -> PickerStateCard.Action {
+        .init(title: action.label, enabled: action.enabled, key: store.key(for: action.id)) {
+            // Practice runs apart from the library; choosing one leaves it.
+            if store.practicing, action.id == .chooseLibrary { store.choosePickerLibrary() }
+            else { store.run(action.id) }
         }
     }
 
-    private var card: some View {
-        ContentUnavailableView {
-            if let symbol {
-                Label(state.title, systemImage: symbol).pickerText(.panelTitle, grid)
-            } else {
-                Text(state.title).pickerText(.panelTitle, grid)
-            }
-        } description: {
-            if let detail = state.detail { Text(detail).pickerText(.quiet, grid) }
-        } actions: {
-            actions.pickerText(.body, grid)
-        }
-        .controlSize(grid.s >= 1.4 ? .large : .regular)
-        // A library file dragged from Finder opens as the chooser would open it.
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            guard state.kind == .choose || state.kind == .practiceOffer, let provider = providers.first else { return false }
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                guard let url else { return }
-                DispatchQueue.main.async { _ = store.dropLibrary(url.standardizedFileURL) }
-            }
-            return true
-        }
-    }
-
-    @ViewBuilder private var actions: some View {
-        if let primary = state.primary {
-            PickerTextAction(primary.label, grid: grid, style: store.isKey ? .prominent : .bordered) {
-                store.run(primary.id)
-            }
-            .disabled(!primary.enabled)
-        }
-        if let secondary = state.secondary {
-            PickerTextAction(secondary.label, grid: grid) { store.run(secondary.id) }
-                .disabled(!secondary.enabled)
-        }
-    }
-
-    private var symbol: String? {
+    private var symbol: String {
         switch state.kind {
-        case .newLibrary, .choose: "books.vertical"
-        case .practiceOffer: "quote.bubble"
+        case .choose: "books.vertical"
+        case .practiceOffer, .practiceSearch: "quote.bubble"
         case .missing: "questionmark.folder"
         case .unreadable: "exclamationmark.triangle"
-        case .noMatches, .practiceSearch: nil
+        case .noMatches: "magnifyingglass"
+        case .newLibrary: "tray"
         }
     }
 }
 
-// MARK: Footer
-
-/// One line: the format, exactly what Return delivers, and the two keys.
-private struct Footer: View {
+/// The day's "Did you know?" tip: gone on typing, dismissed with one click.
+struct PickerTipCard: View {
+    let notice: PickerNotice
     @ObservedObject var store: PickerStore
-    let grid: PickerGrid
-    let focus: FocusState<PickerControl?>.Binding
-
-    private var formatName: String { store.screen?.formatName ?? "" }
-
-    private func canHoldFocus(_ control: PickerControl) -> Bool {
-        store.canHoldFocus(control, focused: focus.wrappedValue)
-    }
 
     var body: some View {
-        HStack(spacing: 12 * grid.s) {
-            PickerTextAction(formatName, grid: grid, style: .menu, perform: store.openFormatMenu)
-                .disabled(!store.canRun(.format))
-                .pickerKeyboardFocus(enabled: canHoldFocus(.format),
-                                     activate: store.openFormatMenu)
-                .focused(focus, equals: .format)
-                .frame(maxWidth: 140 * grid.s)
-                .fixedSize()
-                .help(store.screen?.formatContext ?? formatName)
-                .accessibilityLabel(store.screen?.formatAccessibilityLabel ?? formatName)
-                .accessibilityHint(store.screen?.formatContext ?? "")
-                .anchor(.format)
-
-            CitationPreview(store: store, grid: grid, focus: focus)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .anchor(.citation)
-                .popover(isPresented: Binding(
-                    get: { store.editing != nil },
-                    set: { if !$0 { store.editingClosed() } }
-                ), arrowEdge: .bottom) {
-                    if let item = store.editing { DetailsPopover(store: store, item: item) }
-                }
-
-            // The full title, or one word when Larger Text leaves no room: never clipped.
-            ViewThatFits(in: .horizontal) {
-                deliveryButton(store.deliveryTitle)
-                deliveryButton(store.deliveryShortTitle)
-            }
-            .pickerKeyboardFocus(enabled: canHoldFocus(.delivery),
-                                 activate: deliver)
-            .focused(focus, equals: .delivery)
-            .layoutPriority(1)
-            .anchor(.delivery)
-
-            PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command,
-                             perform: {
-                                 store.reportButton(.actions)
-                                 store.openActionsMenu()
-                             })
-            .disabled(store.isOpening)
-            .pickerKeyboardFocus(activate: store.openActionsMenu)
-            .fixedSize()
-            .focused(focus, equals: .actions)
-            .help([PickerWords.text(.actionsTitle), store.key(for: .actions)?.glyph].compactMap { $0 }.joined(separator: "  "))
-            .accessibilityLabel(PickerWords.text(.actionsTitle))
-            .anchor(.actions)
-        }
-        .pickerText(.body, grid)
-        .padding(.leading, grid.edge)
-        .padding(.trailing, grid.trailing)
-        .frame(height: grid.footer)
-    }
-
-    private func deliver() {
-        guard !store.isOpening else { return }
-        store.deliver(copyOnly: store.optionHeld)
-    }
-
-    private func deliveryButton(_ title: String) -> some View {
-        PickerTextAction(title, grid: grid, style: .command, icon: store.destinationIcon, perform: deliver)
-        .fixedSize()
-        .help([store.deliveryTitle, store.deliveryKey].compactMap { $0 }.joined(separator: "  "))
-        .disabled(!store.canRun(store.optionHeld ? .copy : .deliver))
-        .accessibilityLabel(store.deliveryTitle)
-        .accessibilityHint(store.action(store.optionHeld ? .copy : .deliver)?.refusal?.text ?? PickerWords.text(.returnKey))
+        PickerStateCard(symbol: "lightbulb", title: PickerWords.text(.tipTitle), line: notice.text,
+                        primary: notice.command.map { command in
+                            .init(title: notice.actionLabel ?? store.title(command), enabled: store.canRun(command)) {
+                                store.run(command)
+                            }
+                        },
+                        dismiss: { store.dismissNotice(notice) })
+            .onChange(of: notice.opening, initial: true) { _, _ in store.noticeShown(notice) }
     }
 }
 
-/// The citation exactly as Return delivers it. The match not yet added is
-/// drawn quieter. With several added references a count opens their menu:
-/// page, order and removal live there, not in a tray.
-private struct CitationPreview: View {
+/// What the last online check found about the selected reference, with the page to read.
+struct PickerFlagCard: View {
+    let row: ItemRef
+    let flag: PickerRowFlag
     @ObservedObject var store: PickerStore
-    let grid: PickerGrid
-    let focus: FocusState<PickerControl?>.Binding
 
     var body: some View {
-        let added = store.added
-        HStack(spacing: 8 * grid.s) {
-            if store.canHoldFocus(.citation, focused: focus.wrappedValue), let preview = store.state?.preview {
-                let provisional = Set(store.citation.indices.filter { !store.citation[$0].added })
-                Button(action: store.citationClicked) {
-                    Text(CitationText.styled(preview.display, fallback: preview.text, grid: grid,
-                                             quiet: provisional))
-                        .pickerText(.citation, grid)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .buttonStyle(.plain)
-                .pickerKeyboardFocus(activate: store.citationClicked)
-                .focused(focus, equals: .citation)
-                .help(preview.text)
-                .accessibilityLabel(PickerWords.text(.token, preview.text))
-            }
-            if store.canHoldFocus(.references, focused: focus.wrappedValue) {
-                PickerTextAction(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid, style: .menu,
-                                 perform: store.openCitationMenu)
-                .pickerKeyboardFocus()
-                .focused(focus, equals: .references)
-                .fixedSize()
-            }
+        PickerStateCard(symbol: flag.kind.symbol, title: flag.title, line: flag.line,
+                        primary: flag.action.map { action in
+                            .init(title: action.label) { store.send(.rowAction(action: action.id, item: row)) }
+                        })
+    }
+}
+
+extension PickerRowFlagKind {
+    var symbol: String {
+        switch self {
+        case .retraction: "exclamationmark.triangle"
+        case .correction: "info.circle"
+        case .deadLink: "personalhotspot.slash"
         }
     }
 }
 
 /// The page, the words before and after, and the form of one reference.
-private struct DetailsPopover: View {
+struct CitationFields: View {
+    private var scale: PickerScale { PickerScale(store.textSize) }
     @ObservedObject var store: PickerStore
     let item: ItemRef
+    var showsTitle = false
 
     var body: some View {
-        let grid = PickerGrid(s: store.scale)
         let entry = store.entry(item)
         let details = store.details(for: item)
         let options = store.catalog?.locators ?? []
         let term = store.locatorKind(for: item)
         let name = options.first { $0.term == term }?.name ?? PickerWords.text(.page)
-        VStack(alignment: .leading, spacing: 10 * grid.s) {
-        if let title = entry?.row.title {
-            Text(title).pickerText(.panelTitle, grid).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-        }
-        Form {
-            LabeledContent {
-                NativeTextField(
-                    text: details.locator?.value ?? "", placeholder: "", label: name, style: .rounded,
-                    font: grid.fieldFont(.body),
-                    textColor: grid.fieldColor(.body),
-                    register: { store.locatorField = $0 },
-                    clicked: { store.reportInput(.page, mouse: true) },
-                    change: { value in store.changeLocator(item, value: value) }
-                )
-                .frame(width: 120 * grid.s)
-            } label: {
-                // The locator's kind is the row's label, so "Page" is said once.
-                Picker(PickerWords.text(.locatorType), selection: Binding(
-                    get: { term },
-                    set: { next in store.chooseLocatorKind(item, next) }
-                )) {
-                    ForEach(options, id: \.term) { Text($0.name).tag($0.term) }
-                }
-                .labelsHidden()
-                // A borderless pop-up reads as the label column's own text.
-                .pickerStyle(.menu)
-                .buttonStyle(.borderless)
-                .fixedSize()
+        VStack(alignment: .leading, spacing: scale.spacing) {
+            if showsTitle, let title = entry?.row.title {
+                Text(title).macTextStyle(.headline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
-            TextField(PickerWords.text(.before), text: Binding(
-                get: { details.prefix ?? "" },
-                set: { store.changeDetails(item, to: details.with(prefix: $0)) }
-            ), prompt: prompt(.beforeExample, grid: grid))
-            TextField(PickerWords.text(.after), text: Binding(
-                get: { details.suffix ?? "" },
-                set: { store.changeDetails(item, to: details.with(suffix: $0)) }
-            ), prompt: prompt(.afterExample, grid: grid))
-            let forms = formChoices(details)
-            if forms.count > 1 {
-                Picker(PickerWords.text(.showAs), selection: Binding(
-                    get: { details.form ?? .normal },
-                    set: { store.changeDetails(item, to: details.with(form: $0 == .normal ? nil : $0)) }
-                )) {
-                    ForEach(forms, id: \.form) { option in Text(option.name).tag(option.form) }
+            Form {
+                LabeledContent {
+                    NativeTextField(
+                        text: details.locator?.value ?? "", focusOnAttach: true, label: name, style: .rounded,
+                        register: { store.locatorField = $0 },
+                        clicked: { store.reportInput(.page, mouse: true) },
+                        command: { command in
+                            guard command == #selector(NSResponder.insertNewline(_:))
+                                || command == #selector(NSResponder.cancelOperation(_:)) else { return false }
+                            finishEditing()
+                            return true
+                        },
+                        change: { value in store.changeLocator(item, value: value) }
+                    )
+                    .frame(idealWidth: 120)
+                } label: {
+                    // The locator's kind is the row's label, so "Page" is said once.
+                    Picker(PickerWords.text(.locatorType), selection: Binding(
+                        get: { term },
+                        set: { next in store.chooseLocatorKind(item, next) }
+                    )) {
+                        ForEach(options, id: \.term) { Text($0.name).tag($0.term) }
+                    }
+                    .labelsHidden()
+                    // A borderless pop-up reads as the label column's own text.
+                    .pickerStyle(.menu)
+                    .buttonStyle(.borderless)
+                    .fixedSize()
                 }
-                .buttonStyle(.borderless)
+                TextField(PickerWords.text(.before), text: Binding(
+                    get: { details.prefix ?? "" },
+                    set: { store.changeDetails(item, to: details.with(prefix: $0)) }
+                ), prompt: Text(PickerWords.text(.beforeExample)))
+                TextField(PickerWords.text(.after), text: Binding(
+                    get: { details.suffix ?? "" },
+                    set: { store.changeDetails(item, to: details.with(suffix: $0)) }
+                ), prompt: Text(PickerWords.text(.afterExample)))
+                let forms = formChoices(details)
+                if forms.count > 1 {
+                    Picker(PickerWords.text(.showAs), selection: Binding(
+                        get: { details.form ?? .normal },
+                        set: { store.changeDetails(item, to: details.with(form: $0 == .normal ? nil : $0)) }
+                    )) {
+                        ForEach(forms, id: \.form) { option in Text(option.name).tag(option.form) }
+                    }
+                    .buttonStyle(.borderless)
+                }
             }
+            // One box: the popover is the group, so the form draws none of its own.
+            .formStyle(.columns)
         }
-        // One box: the popover is the group, so the form draws none of its own.
-        .formStyle(.columns)
-        .pickerText(.body, grid)
-        }
-        .padding(16 * grid.s)
-        .frame(width: 340 * grid.s)
         .fixedSize(horizontal: false, vertical: true)
-        .onSubmit { store.closeEditing() }
+        .environment(\.pickerScale, PickerScale(store.textSize))
+        .environment(\.backgroundMaterial, .regular)
+        .onSubmit { finishEditing() }
+        .onExitCommand(perform: finishEditing)
     }
 
-    private func prompt(_ word: PickerWord, grid: PickerGrid) -> Text {
-        Text(PickerWords.text(word)).font(grid.textFont(.quiet)).foregroundColor(grid.textColor(.quiet))
+    private func finishEditing() {
+        // Let AppKit finish the field editor's key event before removing it.
+        DispatchQueue.main.async {
+            if store.editing == item { store.closeEditing() }
+        }
     }
 
     /// Only forms this format writes for this reference, shown with the engine's names.
@@ -846,27 +912,28 @@ private struct DetailsPopover: View {
 
 /// The engine's rich runs as text: italics, small caps and superscripts kept.
 enum CitationText {
-    /// Runs owned by a pending entry take the quiet colour.
-    static func styled(_ display: DisplayTree, fallback: String, grid: PickerGrid,
-                       quiet: Set<Int> = []) -> AttributedString {
-        let runs = display.nodes.flatMap { node in node.content.map { (run: $0, item: node.item.map(Int.init)) } }
-        guard !runs.isEmpty else { return AttributedString(fallback) }
+    static func styled(_ display: DisplayTree, fallback: String, scale: PickerScale,
+                       style: Font.TextStyle = .body, singleLine: Bool = true) -> AttributedString {
+        let runs = display.nodes.flatMap(\.content)
+        if runs.isEmpty {
+            var text = AttributedString(fallback)
+            text[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = scale.font(style)
+            return text
+        }
         var text = AttributedString()
-        for (run, item) in runs {
+        for run in runs {
             let shift = run.script == .superscript ? 1 : (run.script == .`subscript` ? -1 : 0)
-            var part = AttributedString(run.text.replacingOccurrences(of: "\n", with: " "))
-            var font = grid.textFont(shift == 0 ? .citation : .citationScript, bold: run.bold == true)
+            var part = AttributedString(singleLine ? run.text.replacingOccurrences(of: "\n", with: " ") : run.text)
+            var font = scale.font(shift == 0 ? style : .caption)
+            if run.bold == true { font = font.bold() }
             if run.italic == true { font = font.italic() }
             if run.smallCaps == true { font = font.lowercaseSmallCaps() }
             part[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = font
             if shift != 0 {
-                part[AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] = CGFloat(shift * 3) * grid.s
+                part[AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] = CGFloat(shift * 3)
             }
             if run.underline == true {
                 part[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] = Text.LineStyle.single
-            }
-            if let item, quiet.contains(item) {
-                part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = grid.textColor(.quiet)
             }
             text += part
         }
@@ -876,6 +943,95 @@ enum CitationText {
 
 // MARK: Helpers
 
+private struct PickerRowFrame: ViewModifier {
+    @Environment(\.pickerLayout) private var scale
+    let fill: Color
+    let compact: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, scale.inset - scale.rowInset)
+            .padding(.vertical, compact ? scale.tightSpacing : scale.spacing)
+            .background(fill, in: scale.cardShape)
+            .padding(.horizontal, scale.rowInset)
+    }
+}
+
+private struct PickerTextColumn: ViewModifier {
+    @Environment(\.pickerLayout) private var scale
+
+    func body(content: Content) -> some View {
+        content.padding(.leading, scale.titleInset).padding(.trailing, scale.inset)
+    }
+}
+
+/// An icon and its words on the picker's columns, the icon in its first line's text style.
+/// The one line on the picker's columns: a mark in the icon column, the content
+/// from the text column, and any trailing controls ending on the action column.
+/// Rows, cards, notices, the citation shelf, the search field and the guide's
+/// heading are all this line. A line of text aligns on its first baseline, so a
+/// symbol in the line's text style centres on its capitals; a row of two lines
+/// centres its mark on both.
+struct PickerIconLine<Icon: View, Content: View, Trailing: View>: View {
+    @Environment(\.pickerLayout) private var scale
+    let alignment: VerticalAlignment
+    /// How far the content's text sits inside its frame, as a field's does, so
+    /// the text and not the frame starts on the text column.
+    let textInset: CGFloat
+    /// Names the icon and text for the review shots' column measure.
+    let name: String?
+    let icon: Icon
+    let content: Content
+    let trailing: Trailing
+
+    init(alignment: VerticalAlignment = .firstTextBaseline, textInset: CGFloat = 0, name: String? = nil,
+         @ViewBuilder icon: () -> Icon, @ViewBuilder content: () -> Content,
+         @ViewBuilder trailing: () -> Trailing) {
+        self.alignment = alignment
+        self.textInset = textInset
+        self.name = name
+        self.icon = icon()
+        self.content = content()
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        let measures = name != nil && ReviewState.requested != nil
+        HStack(alignment: alignment, spacing: scale.iconGap - textInset) {
+            icon
+                .frame(width: scale.iconWidth)
+                .anchor(.measure("\(name ?? "").icon"), if: measures)
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .anchor(.measure("\(name ?? "").text"), if: measures)
+            trailing
+        }
+    }
+}
+
+extension PickerIconLine where Trailing == EmptyView {
+    init(alignment: VerticalAlignment = .firstTextBaseline, textInset: CGFloat = 0, name: String? = nil,
+         @ViewBuilder icon: () -> Icon, @ViewBuilder content: () -> Content) {
+        self.init(alignment: alignment, textInset: textInset, name: name, icon: icon, content: content) { EmptyView() }
+    }
+}
+
+extension PickerIconLine where Icon == PickerSymbol, Trailing == EmptyView {
+    /// A symbol in the line's text style, then its words.
+    init(symbol: String, name: String = "line", @ViewBuilder content: () -> Content) {
+        self.init(name: name, icon: { PickerSymbol(name: symbol) }, content: content)
+    }
+}
+
+/// A line's symbol: decorative, in the text style around it.
+struct PickerSymbol: View {
+    let name: String
+
+    var body: some View {
+        Image(systemName: name).accessibilityHidden(true)
+    }
+}
+
 struct AnchorFrames: PreferenceKey {
     static let defaultValue: [PickerStore.Anchor: CGRect] = [:]
     static func reduce(value: inout [PickerStore.Anchor: CGRect], nextValue: () -> [PickerStore.Anchor: CGRect]) {
@@ -883,11 +1039,53 @@ struct AnchorFrames: PreferenceKey {
     }
 }
 
-private extension View {
+extension View {
     /// Records where a control sits, so its native menu opens at it.
     func anchor(_ anchor: PickerStore.Anchor, if recorded: Bool = true) -> some View {
         background(GeometryReader { geometry in
             Color.clear.preference(key: AnchorFrames.self, value: recorded ? [anchor: geometry.frame(in: .global)] : [:])
         })
+    }
+
+    /// A row on the picker's columns: its contents run from the icon column's
+    /// leading edge to the action column's trailing edge, and its fill sits a
+    /// row inset inside the panel, concentric with the panel's corner.
+    func pickerRow(fill: Color = .clear, compact: Bool = false) -> some View {
+        modifier(PickerRowFrame(fill: fill, compact: compact))
+    }
+
+    /// Centres an icon on the capitals of the text beside it, as a symbol centres
+    /// on its own. For a stack aligned on its first text baseline.
+    func centredOnCaps(of font: NSFont) -> some View {
+        alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + font.capHeight / 2 }
+    }
+
+    /// A line without an icon, such as a hint or a heading, on the text column.
+    func pickerTextColumn() -> some View {
+        modifier(PickerTextColumn())
+    }
+
+    /// Records a part for the review shots' column measure; nothing outside a review.
+    func measured(_ name: String) -> some View {
+        anchor(.measure(name), if: ReviewState.requested != nil)
+    }
+}
+
+extension Accent {
+    var pickerColor: Color? {
+        self == .ibis ? .ibisScarlet : nil
+    }
+}
+
+/// A flag's mark: its symbol, and its word too when colour cues are off.
+private struct PickerFlagMarkStyle: LabelStyle {
+    let named: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if named {
+            HStack(spacing: 0) { configuration.icon; Text(verbatim: " "); configuration.title }
+        } else {
+            configuration.icon
+        }
     }
 }

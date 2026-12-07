@@ -326,7 +326,7 @@ pub(super) fn read(
         }
     }
     let attachments = attachments(&db, &budget)?;
-    let note_parents = note_parents(&db, &budget)?;
+    let notes = notes(&db, &budget)?;
     control.check()?;
     Ok((
         ClosedSnapshot {
@@ -343,29 +343,41 @@ pub(super) fn read(
             better_bibtex_unmoved: false,
             owner,
             attachments,
-            note_parents,
+            notes,
         },
         zotero,
     ))
 }
 
-/// Read the parent keys only. Note contents never enter the search snapshot.
-fn note_parents(db: &Connection, budget: &Budget) -> Result<Vec<(i64, String)>, ClosedError> {
+/// Keep note text in the private read's memory with the attachment inventory.
+fn notes(db: &Connection, budget: &Budget) -> Result<Vec<super::ClosedNote>, ClosedError> {
     if validate_table(db, "itemNotes", &["itemID", "parentItemID"]).is_err() {
         return Ok(Vec::new());
     }
-    let sql = "SELECT DISTINCT P.libraryID,P.key FROM itemNotes N JOIN items I USING(itemID) JOIN items P ON P.itemID=N.parentItemID AND P.libraryID=I.libraryID WHERE typeof(P.key)='text' AND octet_length(P.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=N.itemID OR X.itemID=P.itemID)";
-    let mut parents = Vec::new();
-    each(db, sql, budget, |row| {
-        if parents.len() >= MAX_ITEMS {
+    let text = if validate_table(db, "itemNotes", &["note"]).is_ok() {
+        "CASE WHEN typeof(N.note)='text' AND octet_length(N.note)<=65536 THEN N.note ELSE '' END"
+    } else {
+        "''"
+    };
+    let sql = format!(
+        "SELECT P.libraryID,P.key,{text} FROM itemNotes N JOIN items I USING(itemID) JOIN items P ON P.itemID=N.parentItemID AND P.libraryID=I.libraryID WHERE typeof(P.key)='text' AND octet_length(P.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=N.itemID OR X.itemID=P.itemID)"
+    );
+    let mut notes = Vec::new();
+    each(db, &sql, budget, |row| {
+        if notes.len() >= MAX_ITEMS {
             return budget.limit();
         }
-        let key: String = row.get(1)?;
-        budget.charge(key.len().saturating_add(32))?;
-        parents.push((row.get(0)?, key));
+        let parent: String = row.get(1)?;
+        let text = budget.text(row, 2)?;
+        budget.charge(parent.len().saturating_add(32))?;
+        notes.push(super::ClosedNote {
+            library_id: row.get(0)?,
+            parent,
+            text,
+        });
         Ok(())
     })?;
-    Ok(parents)
+    Ok(notes)
 }
 
 fn database(copy: &super::private_copy::Copy, control: &Control) -> Result<(Connection, i64), ClosedError> {
@@ -777,7 +789,7 @@ fn column_shape(table: &str, column: &str, declared: &str) -> bool {
         "valueID" if table == "itemData" => matches!(affinity, "integer" | "blob"),
         "dateAdded" | "dateModified" => matches!(affinity, "text" | "numeric"),
         "schema" | "type" | "name" | "key" | "typeName" | "fieldName" | "firstName" | "lastName" | "creatorType"
-        | "setting" | "contentType" | "path" | "collectionName" | "text" | "pageLabel" => affinity == "text",
+        | "setting" | "contentType" | "path" | "collectionName" | "text" | "pageLabel" | "note" => affinity == "text",
         _ => affinity == "integer",
     }
 }

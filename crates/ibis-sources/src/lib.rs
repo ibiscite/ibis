@@ -28,6 +28,7 @@ mod attachments;
 mod bibtex;
 /// Edits to a `.bib` file that keep every byte they do not change (decision 0055).
 pub use bibtex::edit as bibtex_edit;
+pub use bibtex::tools as bibtex_tools;
 pub mod bookmarks;
 mod candidates;
 mod child;
@@ -36,7 +37,6 @@ mod csl_json;
 #[allow(unsafe_code)]
 mod dataless;
 pub mod document;
-#[cfg(feature = "endnote")]
 pub mod endnote;
 mod exported;
 mod file;
@@ -59,8 +59,9 @@ use serde::{Deserialize, Serialize};
 pub use csl_json::{RequestRecords, request_records};
 pub use file::{
     FileLoads, MAX_LIBRARY_BYTES, SourceError, SourceRevision, SourceSnapshot, SourceWatch, attachment_file,
-    attachment_files, inspect_io, library_file_extensions, load_file, load_file_snapshot, load_text, names_a_library,
-    original_entry, reload_file, reload_file_reusing, reload_file_snapshot,
+    attachment_files, file_kind, inspect_import, inspect_io, library_file_extensions, library_id, load_file,
+    load_file_snapshot, load_text, names_a_library, original_entry, reload_file, reload_file_reusing,
+    reload_file_snapshot,
 };
 
 // Real bibliographies reach 100,000 entries (#1251). Memory follows file size
@@ -333,6 +334,7 @@ struct ParsedLibrary {
     reused: Vec<usize>,
     warnings: Vec<SourceWarning>,
     attachments: Vec<(ItemRef, String, Option<usize>)>,
+    collections: Vec<ibis_core::contract::Collection>,
     /// Records after a limit were left unread: `LoadedLibrary::cut_short`.
     cut_short: bool,
     duplicate_keys: BTreeMap<String, Vec<SourceWarning>>,

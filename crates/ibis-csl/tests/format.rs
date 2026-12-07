@@ -745,6 +745,144 @@ fn citation_never_invents_document_year_suffixes_or_keeps_cached_metadata() {
 }
 
 #[test]
+fn document_disambiguation_uses_bibliography_order_across_separate_citations() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let records = library(&["Zebra maps", "Amber maps"].map(|title| {
+        json!({
+            "type":"book", "title":title, "author":[{"family":"Vale","given":"Robin"}],
+            "issued":{"date-parts":[[2019]]}, "publisher":"Invented Press"
+        })
+    }));
+    let mut request = selection(&records, "apa", false);
+    request.items.push(request.items[0].clone());
+    let clusters = [0, 1, 2].map(|index| ibis_csl::Cluster {
+        items: vec![index],
+        ..first_cluster()
+    });
+    let formatted = Formatter::new()
+        .unwrap()
+        .submit_document(
+            &records,
+            &request,
+            &ibis_csl::ResolvedOutput::new("apa", None).unwrap(),
+            &clusters,
+        )
+        .unwrap()
+        .wait_document()
+        .unwrap();
+    let ibis_csl::DocumentAnswer::Formatted(formatted) = formatted else {
+        panic!("{formatted:?}")
+    };
+    let citations = formatted
+        .citations
+        .iter()
+        .map(|runs| runs.iter().map(|run| run.text.as_str()).collect::<String>())
+        .collect::<Vec<_>>();
+    assert_eq!(citations, ["(Vale, 2019b)", "(Vale, 2019a)", "(Vale, 2019b)"]);
+    for (entry, (suffix, title)) in formatted
+        .entries
+        .iter()
+        .zip([("2019a", "Amber maps"), ("2019b", "Zebra maps")])
+    {
+        let text = entry.content.iter().map(|run| run.text.as_str()).collect::<String>();
+        assert!(text.contains(suffix) && text.contains(title), "{text}");
+    }
+}
+
+#[test]
+fn apa_applies_its_citation_and_bibliography_rules_to_a_long_byline() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let authors = (0..22)
+        .map(|index| json!({"family":format!("Invented{index:02}"), "given":"Rui"}))
+        .collect::<Vec<_>>();
+    let records =
+        library(&[json!({"type":"book", "title":"Many maps", "author":authors, "issued":{"date-parts":[[2019]]}})]);
+    let formatter = Formatter::new().unwrap();
+    assert_eq!(
+        formatter
+            .format(&records, &selection(&records, "apa", false))
+            .unwrap()
+            .text,
+        "(Invented00 et al., 2019)"
+    );
+    let entry = formatter
+        .format(&records, &selection(&records, "apa", true))
+        .unwrap()
+        .text;
+    assert!(
+        entry.contains("Invented18") && entry.contains("Invented21") && entry.contains('…'),
+        "{entry}"
+    );
+    assert!(
+        !entry.contains("Invented19") && !entry.contains("Invented20"),
+        "{entry}"
+    );
+}
+
+#[test]
+fn apa_credits_an_editor_and_the_translator_of_a_reprint() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let formatter = Formatter::new().unwrap();
+    let edited = library(&[
+        json!({"type":"book", "title":"Invented map collection", "editor":[{"family":"Vale","given":"Rui"}],
+        "publisher":"Invented Press", "issued":{"date-parts":[[2018]]}}),
+    ]);
+    let short = formatter
+        .format(&edited, &selection(&edited, "apa", false))
+        .unwrap()
+        .text;
+    let entry = formatter
+        .format(&edited, &selection(&edited, "apa", true))
+        .unwrap()
+        .text;
+    assert_eq!(short, "(Vale, 2018)");
+    assert!(entry.contains("Vale, R. (Ed.)."), "{entry}");
+
+    let translated = library(&[
+        json!({"type":"book", "title":"Invented tides", "author":[{"family":"Fen","given":"Rui"}],
+        "translator":[{"family":"Noor","given":"Ada"}], "issued":{"date-parts":[[2019]]},
+        "original-date":{"date-parts":[[1903]]}, "publisher":"Invented Press"}),
+    ]);
+    let short = formatter
+        .format(&translated, &selection(&translated, "apa", false))
+        .unwrap()
+        .text;
+    let entry = formatter
+        .format(&translated, &selection(&translated, "apa", true))
+        .unwrap()
+        .text;
+    assert_eq!(short, "(Fen, 1903/2019)");
+    assert!(
+        entry.contains("A. Noor, Trans.") && entry.contains("Original work published 1903"),
+        "{entry}"
+    );
+}
+
+#[test]
+fn formatted_pinpoints_keep_the_locator_label_and_value() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let formatter = Formatter::new().unwrap();
+    for (kind, input, expected) in [
+        ("book", "pp. 12-15", "pp. 12–15"),
+        ("webpage", "para. 7", "para. 7"),
+        ("book", "§ 3", "Section 3"),
+        ("legal_case", "§ 3", "§ 3"),
+        ("motion_picture", "12:34", "12:34"),
+    ] {
+        let records = library(&[
+            json!({"type":kind, "title":"Invented survey", "author":[{"family":"Vale"}], "issued":{"date-parts":[[2019]]}}),
+        ]);
+        let mut request = selection(&records, "apa", false);
+        request.items[0].locator =
+            ibis_core::locator::read_given(input).or_else(|| ibis_core::locator::read_time(input));
+        assert!(request.items[0].locator.is_some(), "{input}");
+        let result = formatter.format(&records, &request).unwrap();
+        assert!(result.text.contains(expected), "{input}: {}", result.text);
+        assert!(result.losses.is_empty(), "{input}: {:?}", result.losses);
+    }
+}
+
+#[test]
 fn explicitly_literal_year_suffixes_keep_era_names_in_date_order() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let formatter = Formatter::new().unwrap();
@@ -1358,35 +1496,39 @@ fn narrative_citations_name_the_author_then_cite_the_rest() {
 }
 
 #[test]
-fn apa_narrative_refuses_name_lists_that_need_a_different_conjunction() {
+fn narrative_articles_use_the_styles_author_only_names_and_optional_tail() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let formatter = Formatter::new().unwrap();
-    let author = json!([{"family":"Taylor"}]);
-    let multiple = json!([{"family":"Taylor"},{"family":"Dale"}]);
-    for creators in [
-        json!({"author":multiple}),
-        json!({"author":author,"composer":multiple}),
-        json!({"author":[{"family":"Taylor"},{"literal":" "}]}),
-    ] {
-        let mut csl = json!({"type":"book","title":"Synthetic signals","issued":{"date-parts":[[2026]]}});
-        csl.as_object_mut()
-            .unwrap()
-            .extend(creators.as_object().unwrap().clone());
-        let snapshot = library(&[csl]);
-        let mut request = selection(&snapshot, "apa", false);
-        request.form = CitationForm::Narrative;
-        let result = formatter.format(&snapshot, &request).unwrap();
-        assert_eq!(
-            result.outcomes,
-            [ItemOutcome::Refused {
-                item: 0,
-                error: CitationError::UnsupportedForm
-            }]
-        );
-        assert!(result.copy_content(1).is_none());
-        request.form = CitationForm::Normal;
-        assert!(formatter.format(&snapshot, &request).unwrap().copy_content(1).is_some());
+    for kind in ["article-journal", "article"] {
+        for (authors, apa, mla) in [
+            (
+                json!([{"family":"Taylor"},{"family":"Dale"}]),
+                "Taylor and Dale (2017)",
+                "Taylor and Dale",
+            ),
+            (
+                json!([{"family":"Taylor"},{"family":"Dale"},{"family":"Fen"}]),
+                "Taylor et al. (2017)",
+                "Taylor et al.",
+            ),
+        ] {
+            let snapshot = library(&[
+                json!({"type":kind,"title":"Synthetic signals","author":authors,"issued":{"date-parts":[[2017]]}}),
+            ]);
+            for (style, expected) in [("apa", apa), ("modern-language-association", mla)] {
+                let mut request = selection(&snapshot, style, false);
+                request.form = CitationForm::Narrative;
+                let result = formatter.format(&snapshot, &request).unwrap();
+                assert_eq!(result.copy_content(1).unwrap().text, expected, "{kind}: {style}");
+            }
+        }
     }
+    let snapshot = library(&[
+        json!({"type":"article","title":"Synthetic signals","author":[{"family":"Taylor"},{"family":"Dale"}],"issued":{"date-parts":[[2017]]}}),
+    ]);
+    let request = selection(&snapshot, "apa", false);
+    let result = formatter.format(&snapshot, &request).unwrap();
+    assert_eq!(result.copy_content(1).unwrap().text, "(Taylor & Dale, 2017)");
 }
 
 #[test]

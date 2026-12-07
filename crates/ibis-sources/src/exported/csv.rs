@@ -1,5 +1,5 @@
-//! Ibis's CSV template for references kept in a spreadsheet. The columns are
-//! listed in docs/compatibility.md › CSV template; keep the two together.
+//! Ibis's CSV template for references kept in a spreadsheet. `ibis_core::csv`
+//! owns the columns and writes them; docs/compatibility.md › CSV template lists them.
 use std::collections::BTreeMap;
 
 use ibis_core::contract::{LibraryId, Snapshot};
@@ -8,27 +8,7 @@ use serde_json::Value;
 use super::{RecordProblem, Records, Serial, date_parts, doi, person, serials};
 use crate::{ParsedLibrary, SourceError, WarningCause, WarningCode};
 
-/// The template's columns, each a CSL variable. `type` and `title` are required.
-pub(crate) const COLUMNS: [&str; 18] = [
-    "type",
-    "title",
-    "author",
-    "editor",
-    "issued",
-    "container-title",
-    "collection-title",
-    "volume",
-    "issue",
-    "page",
-    "number",
-    "edition",
-    "publisher",
-    "publisher-place",
-    "DOI",
-    "ISBN",
-    "ISSN",
-    "URL",
-];
+use ibis_core::csv::COLUMNS;
 
 pub(crate) fn load(library: &LibraryId, text: &str, previous: Option<&Snapshot>) -> Result<ParsedLibrary, SourceError> {
     if text.contains('\0') {
@@ -109,8 +89,8 @@ fn csl(columns: &[&str], cells: &[String]) -> Result<(BTreeMap<String, Value>, b
         let value = match column {
             "type" if crate::csl_json::valid_type(cell) => Value::String(cell.into()),
             "type" => return Err((WarningCause::UnknownType, None)),
-            "author" | "editor" => Value::Array(cell.split(';').filter_map(person).collect()),
-            "issued" => {
+            "author" | "editor" => Value::Array(cell.split(';').filter_map(|name| person(name, false)).collect()),
+            "issued" | "accessed" => {
                 let mut parts = cell.splitn(3, '-');
                 let (year, month, day) = (parts.next().unwrap_or_default(), parts.next(), parts.next());
                 date_parts(year, month, day).unwrap_or_else(|| serde_json::json!({"literal": cell}))

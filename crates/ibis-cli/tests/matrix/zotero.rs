@@ -1,6 +1,5 @@
 //! A stand-in for Zotero's local API and Better BibTeX's JSON-RPC, serving
-//! invented items. Dropping it closes its port, as quitting Zotero does; hold
-//! the port with [`hold_closed`] at once so no real Zotero can answer.
+//! invented items. Dropping it closes its port, as quitting Zotero does.
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -79,6 +78,9 @@ fn answer(stream: std::net::TcpStream, items: &[Value], bbt: Option<&Value>, sha
     let _ = reader.read_exact(&mut body);
     let request = head.lines().next().unwrap_or_default().to_owned();
     let path = request.split(' ').nth(1).unwrap_or_default();
+    let empty_inventory = path.starts_with("/api/users/0/collections?")
+        || path.starts_with("/api/users/0/items?itemType=attachment&")
+        || path.starts_with("/api/users/0/items?itemType=note&");
     let mut unexpected = None;
     let (status, reply) = if request == "POST /better-bibtex/json-rpc HTTP/1.1" {
         let call: Value = serde_json::from_slice(&body).unwrap_or_default();
@@ -111,7 +113,7 @@ fn answer(stream: std::net::TcpStream, items: &[Value], bbt: Option<&Value>, sha
         ("404 Not Found", json!("Not found"))
     } else if sharing_off {
         ("403 Forbidden", json!("Local API is not enabled"))
-    } else if path.starts_with("/api/users/0/collections?") {
+    } else if empty_inventory {
         ("200 OK", json!([]))
     } else if path.starts_with("/api/users/0/items/top?") && path.contains("format=versions") {
         let versions: serde_json::Map<_, _> = items
@@ -145,11 +147,7 @@ fn answer(stream: std::net::TcpStream, items: &[Value], bbt: Option<&Value>, sha
          X-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-matrix\r\nLast-Modified-Version: 1\r\n\
          Total-Results: {}\r\n\r\n{reply}",
         reply.len(),
-        if path.starts_with("/api/users/0/collections?") {
-            0
-        } else {
-            items.len()
-        }
+        if empty_inventory { 0 } else { items.len() }
     );
     // Let the client hang up first, so the closed connection's wait does not
     // keep Zotero's port from being held closed next.
@@ -158,17 +156,6 @@ fn answer(stream: std::net::TcpStream, items: &[Value], bbt: Option<&Value>, sha
         .set_read_timeout(Some(std::time::Duration::from_millis(500)));
     let _ = reader.read_to_end(&mut Vec::new());
     unexpected
-}
-
-/// Zotero closed: its own port held without listening, so connections are
-/// refused as when Zotero is not running and no real Zotero can take it.
-/// `None` when something else holds the port.
-pub fn hold_closed() -> Option<socket2::Socket> {
-    let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).ok()?;
-    socket
-        .bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 23119)).into())
-        .ok()?;
-    Some(socket)
 }
 
 impl Drop for Zotero {

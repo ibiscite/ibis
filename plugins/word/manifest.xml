@@ -1,28 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: MIT -->
-<!-- Desktop Word. WordApi 1.5 writes field codes and footnotes. -->
+<!-- Desktop Word, PowerPoint and Excel. The pane checks for WordApi 1.5, which writes
+     field codes and footnotes, in Word; the other two take citations as plain text.
+     One long-lived runtime per document carries the pane and its shortcut. -->
 <OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
            xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
            xsi:type="TaskPaneApp">
   <Id>c34400e2-53c9-4fdf-9fca-b33df84f7e78</Id>
-  <Version>0.1.0.0</Version>
+  <Version>0.4.1.0</Version>
   <ProviderName>Ibis</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Ibis"/>
-  <Description DefaultValue="Cite from your library in Zotero's own citation fields."/>
-  <IconUrl DefaultValue="https://localhost:37477/favicon-32.png"/>
-  <HighResolutionIconUrl DefaultValue="https://localhost:37477/favicon-64.png"/>
-  <Hosts><Host Name="Document"/></Hosts>
-  <Requirements><Sets DefaultMinVersion="1.5"><Set Name="WordApi"/></Sets></Requirements>
+  <Description DefaultValue="Cite from your library: in Word as Zotero citations, in PowerPoint and Excel as text."/>
+  <IconUrl DefaultValue="https://localhost:37477/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://localhost:37477/icon-64.png"/>
+  <Hosts>
+    <Host Name="Document"/>
+    <Host Name="Presentation"/>
+    <Host Name="Workbook"/>
+  </Hosts>
   <DefaultSettings><SourceLocation DefaultValue="https://localhost:37477/taskpane.html"/></DefaultSettings>
   <Permissions>ReadWriteDocument</Permissions>
   <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
-    <Requirements>
-      <bt:Sets DefaultMinVersion="1.5"><bt:Set Name="WordApi"/></bt:Sets>
-    </Requirements>
     <Hosts>
       <Host xsi:type="Document">
+        <Runtimes><Runtime resid="Taskpane.Url" lifetime="long"/></Runtimes>
         <DesktopFormFactor>
           <FunctionFile resid="Taskpane.Url"/>
           <ExtensionPoint xsi:type="PrimaryCommandSurface">
@@ -32,6 +35,8 @@
                 <Icon>
                   <bt:Image size="16" resid="Ibis.Icon16"/>
                   <bt:Image size="32" resid="Ibis.Icon32"/>
+                  <bt:Image size="48" resid="Ibis.Icon48"/>
+                  <bt:Image size="64" resid="Ibis.Icon64"/>
                   <bt:Image size="80" resid="Ibis.Icon80"/>
                 </Icon>
                 <Control xsi:type="Button" id="Ibis.OpenPane">
@@ -43,6 +48,84 @@
                   <Icon>
                     <bt:Image size="16" resid="Ibis.Icon16"/>
                     <bt:Image size="32" resid="Ibis.Icon32"/>
+                    <bt:Image size="48" resid="Ibis.Icon48"/>
+                    <bt:Image size="64" resid="Ibis.Icon64"/>
+                    <bt:Image size="80" resid="Ibis.Icon80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>Ibis.Cite</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+      <Host xsi:type="Presentation">
+        <Runtimes><Runtime resid="Taskpane.Url" lifetime="long"/></Runtimes>
+        <DesktopFormFactor>
+          <FunctionFile resid="Taskpane.Url"/>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="Ibis.Cite">
+                <Label resid="Cite.Label"/>
+                <Icon>
+                  <bt:Image size="16" resid="Ibis.Icon16"/>
+                  <bt:Image size="32" resid="Ibis.Icon32"/>
+                  <bt:Image size="48" resid="Ibis.Icon48"/>
+                  <bt:Image size="64" resid="Ibis.Icon64"/>
+                  <bt:Image size="80" resid="Ibis.Icon80"/>
+                </Icon>
+                <Control xsi:type="Button" id="Ibis.OpenPane">
+                  <Label resid="Ibis.Label"/>
+                  <Supertip>
+                    <Title resid="Ibis.Label"/>
+                    <Description resid="Ibis.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Ibis.Icon16"/>
+                    <bt:Image size="32" resid="Ibis.Icon32"/>
+                    <bt:Image size="48" resid="Ibis.Icon48"/>
+                    <bt:Image size="64" resid="Ibis.Icon64"/>
+                    <bt:Image size="80" resid="Ibis.Icon80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>Ibis.Cite</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+      <Host xsi:type="Workbook">
+        <Runtimes><Runtime resid="Taskpane.Url" lifetime="long"/></Runtimes>
+        <DesktopFormFactor>
+          <FunctionFile resid="Taskpane.Url"/>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="Ibis.Cite">
+                <Label resid="Cite.Label"/>
+                <Icon>
+                  <bt:Image size="16" resid="Ibis.Icon16"/>
+                  <bt:Image size="32" resid="Ibis.Icon32"/>
+                  <bt:Image size="48" resid="Ibis.Icon48"/>
+                  <bt:Image size="64" resid="Ibis.Icon64"/>
+                  <bt:Image size="80" resid="Ibis.Icon80"/>
+                </Icon>
+                <Control xsi:type="Button" id="Ibis.OpenPane">
+                  <Label resid="Ibis.Label"/>
+                  <Supertip>
+                    <Title resid="Ibis.Label"/>
+                    <Description resid="Ibis.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Ibis.Icon16"/>
+                    <bt:Image size="32" resid="Ibis.Icon32"/>
+                    <bt:Image size="48" resid="Ibis.Icon48"/>
+                    <bt:Image size="64" resid="Ibis.Icon64"/>
                     <bt:Image size="80" resid="Ibis.Icon80"/>
                   </Icon>
                   <Action xsi:type="ShowTaskpane">
@@ -58,9 +141,11 @@
     </Hosts>
     <Resources>
       <bt:Images>
-        <bt:Image id="Ibis.Icon16" DefaultValue="https://localhost:37477/favicon-16.png"/>
-        <bt:Image id="Ibis.Icon32" DefaultValue="https://localhost:37477/favicon-32.png"/>
-        <bt:Image id="Ibis.Icon80" DefaultValue="https://localhost:37477/favicon-80.png"/>
+        <bt:Image id="Ibis.Icon16" DefaultValue="https://localhost:37477/icon-16.png"/>
+        <bt:Image id="Ibis.Icon32" DefaultValue="https://localhost:37477/icon-32.png"/>
+        <bt:Image id="Ibis.Icon48" DefaultValue="https://localhost:37477/icon-48.png"/>
+        <bt:Image id="Ibis.Icon64" DefaultValue="https://localhost:37477/icon-64.png"/>
+        <bt:Image id="Ibis.Icon80" DefaultValue="https://localhost:37477/icon-80.png"/>
       </bt:Images>
       <bt:Urls>
         <bt:Url id="Taskpane.Url" DefaultValue="https://localhost:37477/taskpane.html"/>
@@ -70,8 +155,10 @@
         <bt:String id="Ibis.Label" DefaultValue="Ibis"/>
       </bt:ShortStrings>
       <bt:LongStrings>
-        <bt:String id="Ibis.Tooltip" DefaultValue="Search your library and cite in this document"/>
+        <bt:String id="Ibis.Tooltip" DefaultValue="Search your library and cite here"/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>
+  <!-- The pane's keyboard shortcut, where this Office has shared runtimes. -->
+  <ExtendedOverrides Url="https://localhost:37477/shortcuts.json"/>
 </OfficeApp>

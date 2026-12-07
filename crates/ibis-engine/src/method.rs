@@ -1,16 +1,23 @@
 //! The method registry shared by typed engine calls and headless front ends.
+use crate::IndexProgress;
 use crate::health::Checked;
 use crate::online::{self, *};
 use crate::outputs::OutputsResult;
 use crate::request::*;
+use crate::service::preflight::{self, ImportPreflightRequest};
+use crate::service::reading::{IndexReceipt, index_answer, index_status_answer};
+use crate::service::verification::{self, Verification, VerifyRequest};
 use crate::service::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
-    FieldsRequest, FieldsResult, FindInResult, LibrariesResult, OutlineResult, ProjectResult, QuoteResult, ReadResult,
-    Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, answers, parameters,
+    ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
+    LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest,
+    ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
+use ibis_core::contract::home::*;
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::{SettingsChangeRequest, SettingsFileRequest, SettingsReadRequest, SettingsResult};
+use ibis_core::contract::settings::*;
+use ibis_core::contract::system_actions::*;
 use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails, SnapshotObject};
 use ibis_sources::SourceCapability;
 use schemars::{JsonSchema, schema_for};
@@ -42,6 +49,25 @@ impl Method {
     }
     pub fn palette(self) -> &'static [Selection] {
         self.row().palette
+    }
+    fn has(self, fact: Fact) -> bool {
+        self.row().facts.contains(&fact)
+    }
+    /// Whether a front end that reads the app's settings opens the app's libraries by default.
+    pub fn reads_app(self) -> bool {
+        self.has(Fact::ReadsApp)
+    }
+    /// Whether the method reads attachment text, so the front end opens the text index.
+    pub fn reads_attachment_text(self) -> bool {
+        self.has(Fact::AttachmentText)
+    }
+    /// Whether asking the daemon twice is safe: a read, or a write of the same bytes.
+    pub fn repeatable(self) -> bool {
+        self.has(Fact::Repeatable)
+    }
+    /// Whether the Word pane may call it: nothing that writes files or settings.
+    pub fn word_pane(self) -> bool {
+        self.has(Fact::WordPane)
     }
 }
 
@@ -86,6 +112,19 @@ pub enum Network {
     AsCalled,
 }
 
+/// One fact about a method that front ends read instead of keeping a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fact {
+    /// Opens the app's libraries by default when run from a command line that follows the app's settings.
+    ReadsApp,
+    /// Reads attachment text, so the front end opens the text index.
+    AttachmentText,
+    /// Safe to send again after a lost reply.
+    Repeatable,
+    /// The Word pane may call it.
+    WordPane,
+}
+
 /// A selection ⌘K can offer a method for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -115,6 +154,8 @@ pub trait Row {
     const NETWORK: Network;
     /// The selections ⌘K offers this method for; empty when it is not a ⌘K verb.
     const PALETTE: &'static [Selection];
+    /// What else the front ends need to know about this method.
+    const FACTS: &'static [Fact];
     type Params: DeserializeOwned + JsonSchema;
     type Result: Serialize + JsonSchema;
     fn answer(
@@ -137,6 +178,7 @@ pub(crate) struct Entry {
     pub needs: Needs,
     pub network: Network,
     pub palette: &'static [Selection],
+    pub facts: &'static [Fact],
     pub params: fn() -> Value,
     pub result: fn() -> Value,
     pub route: fn(&Engine, &Value, &Cancellation) -> Result<DispatchResult<Reply>, EngineError>,
@@ -148,6 +190,7 @@ impl Entry {
             needs: M::NEEDS,
             network: M::NETWORK,
             palette: M::PALETTE,
+            facts: M::FACTS,
             params: || schema_for!(M::Params).into(),
             result: || schema_for!(M::Result).into(),
             route: |engine, params, cancel| {
@@ -177,6 +220,7 @@ macro_rules! rows {
                 needs: $needs:ident,
                 network: $network:ident,
                 palette: [$($palette:ident),*],
+                facts: [$($fact:ident),*],
                 $(omitted: $omitted:tt,)?
             }
         )*}
@@ -215,6 +259,7 @@ macro_rules! rows {
                     const NEEDS: Needs = Needs::$needs;
                     const NETWORK: Network = Network::$network;
                     const PALETTE: &'static [Selection] = &[$(Selection::$palette),*];
+                    const FACTS: &'static [Fact] = &[$(Fact::$fact),*];
                     type Params = $params;
                     type Result = $result;
                     fn answer(
@@ -298,6 +343,7 @@ rows! {
             needs: Nothing,
             network: Offline,
             palette: [],
+            facts: [ReadsApp],
             omitted: {"action": "list"},
         }
         /// References that match some words, best first, across the open libraries.
@@ -307,6 +353,7 @@ rows! {
             needs: Records,
             network: Offline,
             palette: [],
+            facts: [ReadsApp, Repeatable],
         }
         /// One reference, by id or citation key, with what its library holds for it.
         Show "show": ShowRequest => Checked<SnapshotObject> {
@@ -315,6 +362,7 @@ rows! {
             needs: Records,
             network: Offline,
             palette: [Reference],
+            facts: [ReadsApp, Repeatable],
         }
         /// A link to show a reference or open its PDF in Zotero.
         ZoteroLink "zotero-link": ZoteroLinkRequest => Checked<ZoteroLinkResult> {
@@ -323,6 +371,7 @@ rows! {
             needs: Records,
             network: Offline,
             palette: [],
+            facts: [Repeatable],
         }
         /// A citation or bibliography of references from the open libraries, in a style or a key format.
         Cite "cite": CitationRequest => Checked<CitationResult> {
@@ -331,30 +380,34 @@ rows! {
             needs: Records,
             network: Offline,
             palette: [],
+            facts: [ReadsApp, Repeatable],
         }
-        /// Look up a DOI, PubMed ID or arXiv ID and format its reference. Sends only the identifier.
+        /// Look up or import one reference from an identifier, software package, web URL, legal citation, text, or a local PDF.
         Lookup "lookup": LookupRequest => LookupResult {
             answer: online::lookup,
             reply: Reply::Lookup,
             needs: Nothing,
             network: OptIn,
             palette: [Query],
+            facts: [WordPane],
         }
-        /// Append a reference to an existing BibTeX file or send it to Zotero on this computer.
-        AddLookup "add-lookup": AddRequest => Added {
+        /// Preview a reference for BibTeX or Zotero, and save it after confirmation.
+        AddLookup "add": AddRequest => Added {
             answer: online::add,
             reply: Reply::Added,
             needs: Nothing,
             network: OptIn,
             palette: [],
+            facts: [],
         }
-        /// Remove the unchanged BibTeX entry that a previous add appended.
-        UndoLookup "undo-lookup": UndoRequest => Undone {
+        /// Undo an unchanged addition to BibTeX or Zotero.
+        UndoLookup "undo": UndoRequest => Undone {
             answer: online::undo,
             reply: Reply::Undone,
             needs: Nothing,
             network: OptIn,
             palette: [],
+            facts: [],
         }
         /// Check a DOI, library or manuscript for updates listed by Crossref.
         RetractionCheck "retraction-check": CheckOnlineRequest => RetractionResult {
@@ -363,6 +416,7 @@ rows! {
             needs: Nothing,
             network: OptIn,
             palette: [Query, Reference],
+            facts: [],
         }
         /// Check links for availability and follow public web redirects.
         DeadLinkCheck "dead-link-check": CheckOnlineRequest => LinkResult {
@@ -371,6 +425,7 @@ rows! {
             needs: Nothing,
             network: OptIn,
             palette: [Query, Reference],
+            facts: [],
         }
         /// Find a Wayback snapshot, or explicitly ask Wayback to save the link.
         ArchiveLink "archive-link": ArchiveRequest => ArchiveResult {
@@ -379,6 +434,34 @@ rows! {
             needs: Nothing,
             network: OptIn,
             palette: [Query, Reference],
+            facts: [],
+        }
+        /// Where Unpaywall finds a free copy of a DOI, library or manuscript's works.
+        OpenAccess "open-access": CheckOnlineRequest => OpenAccessResult {
+            answer: online::open_access,
+            reply: Reply::OpenAccess,
+            needs: Nothing,
+            network: OptIn,
+            palette: [],
+            facts: [],
+        }
+        /// Check every DOI and ISBN of a library or .bib file and suggest fixes, without writing them.
+        CheckIdentifiers "check-identifiers": CheckOnlineRequest => Suggestions {
+            answer: online::identifiers,
+            reply: Reply::Changes,
+            needs: Nothing,
+            network: OptIn,
+            palette: [],
+            facts: [],
+        }
+        /// Suggest fuller author names from ORCID for a library or .bib file, without writing them.
+        SuggestNames "suggest-names": CheckOnlineRequest => Suggestions {
+            answer: online::names,
+            reply: Reply::Changes,
+            needs: Nothing,
+            network: OptIn,
+            palette: [],
+            facts: [],
         }
         /// A citation or export of CSL-JSON records sent with the request, without a library.
         Records "records": RecordsRequest => Checked<CitationResult> {
@@ -387,14 +470,25 @@ rows! {
             needs: Nothing,
             network: Offline,
             palette: [],
+            facts: [Repeatable, WordPane],
         }
-        /// Which of some keys one project `.bib` holds, read without writing to it.
+        /// Check keys, append missing references or undo an append in one project's own `.bib`.
         Project "project": ProjectRequest => Checked<ProjectResult> {
             answer: answers::project,
             reply: Reply::Project,
             needs: Nothing,
             network: Offline,
             palette: [],
+            facts: [],
+        }
+        /// Check a `.bib` file, or fix, replace, merge or extract it with every change shown first and one exact undo.
+        Bib "bib": BibRequest => crate::write::bibtools::BibResult {
+            answer: answers::bib,
+            reply: |result| Reply::Bib(Box::new(result)),
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            facts: [],
         }
         /// A manuscript's citations checked against the open libraries, a reference set and, when asked, the quoted sources.
         Check "check": CheckRequest => Checked<CheckResult> {
@@ -403,6 +497,43 @@ rows! {
             needs: Records,
             network: Offline,
             palette: [],
+            facts: [],
+        }
+        /// Verify citations or a reference list. Online checks only resolve explicit DOIs.
+        Verify "verify": VerifyRequest => Checked<Verification> {
+            answer: verification::answer,
+            reply: Reply::Verify,
+            needs: Records,
+            network: OptIn,
+            palette: [],
+            facts: [ReadsApp],
+        }
+        /// Preview which entries a BibTeX, RIS or EndNote XML file can supply.
+        ImportPreflight "import-preview": ImportPreflightRequest => preflight::ImportPreflight {
+            answer: preflight::answer,
+            reply: Reply::ImportPreflight,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            facts: [],
+        }
+        /// Write a static Word or OpenDocument copy with its citations and bibliography formatted in a CSL style.
+        Format "format": FormatRequest => FormatResult {
+            answer: answers::format,
+            reply: Reply::Format,
+            needs: Records,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp],
+        }
+        /// Save references and mint missing keys in a project's CSL-JSON reference set, or forget a former key.
+        ReferenceSet "reference-set": ReferenceSetRequest => ReferenceSetResult {
+            answer: answers::reference_set,
+            reply: Reply::ReferenceSet,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            facts: [],
         }
         /// One reference's original BibTeX entry, with what it needs to stand alone.
         Entry "entry": EntryRequest => Checked<EntryResult> {
@@ -411,30 +542,52 @@ rows! {
             needs: OriginalEntries,
             network: Offline,
             palette: [Reference],
+            facts: [ReadsApp, Repeatable],
         }
         /// A reference's attachments: what each is and whether its text can be read.
-        Outline "outline": OutlineRequest => Checked<OutlineResult> {
+        Outline "attachments": OutlineRequest => Checked<OutlineResult> {
             answer: answers::outline,
             reply: Reply::Outline,
             needs: Records,
             network: Offline,
             palette: [Reference],
+            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
         }
-        /// The text of an attachment `outline` listed, a few pages at a time.
+        /// The text of an attachment `attachments` listed, a few pages at a time.
         Read "read": ReadRequest => Checked<ReadResult> {
             answer: answers::read,
             reply: Reply::Read,
             needs: AttachmentText,
             network: Offline,
             palette: [Attachment],
+            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
         }
         /// Short passages of an attachment that hold some words, with their pages.
-        FindIn "find-in": FindInRequest => Checked<FindInResult> {
+        FindIn "find": FindInRequest => Checked<FindInResult> {
             answer: answers::find_in,
             reply: Reply::FindIn,
             needs: AttachmentText,
             network: Offline,
             palette: [Attachment],
+            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
+        }
+        /// Queue the local PDFs of a reference for background text indexing.
+        IndexPdfs "index": OutlineRequest => IndexReceipt {
+            answer: index_answer,
+            reply: Reply::PdfIndex,
+            needs: AttachmentText,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp, AttachmentText],
+        }
+        /// Get progress of the PDF text index on this computer.
+        IndexStatus "index-status": OutputsRequest => IndexProgress {
+            answer: index_status_answer,
+            reply: Reply::IndexStatus,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            facts: [],
         }
         /// Words from a PDF, their page, and text ready to paste with a citation when the printed page is known.
         Quote "quote": QuoteRequest => Checked<QuoteResult> {
@@ -443,14 +596,34 @@ rows! {
             needs: AttachmentText,
             network: Offline,
             palette: [Attachment],
+            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
+        }
+        /// One page of a PDF attachment `attachments` listed, drawn as a PNG in base64.
+        PageImage "page-image": PageImageRequest => Checked<PageImageResult> {
+            answer: answers::page_image,
+            reply: Reply::PageImage,
+            needs: AttachmentText,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp, AttachmentText, WordPane],
         }
         /// A pack of references to hand to someone: a reading list, a `.bib` and, when asked, their PDFs.
-        Share "share": ShareRequest => Checked<ShareResult> {
+        Share "pack": ShareRequest => Checked<ShareResult> {
             answer: answers::share,
-            reply: Reply::Share,
+            reply: |result| Reply::Share(Box::new(result)),
             needs: Records,
             network: Offline,
             palette: [Reference, References],
+            facts: [ReadsApp],
+        }
+        /// One `.bib` kept in step with chosen references, for Overleaf's Git or Dropbox sync: sorted by key, the same bytes every run, replaced atomically only when it changes.
+        ExportBib "export-bib": ExportBibRequest => Checked<ExportBibResult> {
+            answer: answers::export_bib,
+            reply: Reply::ExportBib,
+            needs: Records,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp, Repeatable],
         }
         /// A Word or LibreOffice document's citation fields, in Zotero's format: what to write in each to insert, change or refresh its citations and bibliography.
         Fields "fields": FieldsRequest => FieldsResult {
@@ -459,6 +632,7 @@ rows! {
             needs: Nothing,
             network: Offline,
             palette: [],
+            facts: [WordPane],
         }
         /// Ranked local references for typed document clues, with each reference's locator.
         Clues "clues": CluesRequest => CluesResult {
@@ -467,6 +641,7 @@ rows! {
             needs: Records,
             network: Offline,
             palette: [],
+            facts: [ReadsApp, Repeatable, WordPane],
         }
         /// A page of the CSL styles Ibis carries: the curated ones first, then the rest by id.
         Styles "styles": StylesRequest => StylesResult {
@@ -475,6 +650,7 @@ rows! {
             needs: Nothing,
             network: Offline,
             palette: [],
+            facts: [Repeatable, WordPane],
         }
         /// The citation formats and record exports, with what each can do.
         Outputs "outputs": OutputsRequest => OutputsResult {
@@ -483,6 +659,7 @@ rows! {
             needs: Nothing,
             network: Offline,
             palette: [],
+            facts: [Repeatable],
         }
         /// The parameter and result schemas of one method, or of every one.
         Schema "schema": SchemaRequest => Vec<answers::MethodSchema> {
@@ -491,6 +668,7 @@ rows! {
             needs: Nothing,
             network: Offline,
             palette: [],
+            facts: [Repeatable],
         }
         /// Any other method by name, with its parameters.
         Call "call": CallRequest => Reply {
@@ -499,6 +677,7 @@ rows! {
             needs: AsCalled,
             network: AsCalled,
             palette: [],
+            facts: [],
         }
     }
     shell {
@@ -506,6 +685,8 @@ rows! {
         CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice { turn: Read }
         /// Open the picker for a destination, or open it again after a reconnect.
         Open "picker/open": PickerOpenRequest => PickerOpenResult { turn: Read }
+        /// Wait on a separate connection for an editor to open or leave the picker.
+        EditorWait "picker/editor-wait": PickerEditorWaitRequest => PickerEditorWaitResult { turn: Read }
         /// Open the practice, apart from any library.
         PracticeOpen "picker/practice-open": PickerPracticeOpenRequest => PickerPracticeResult { turn: Read }
         /// The practice's typing, moves and completion.
@@ -514,24 +695,67 @@ rows! {
         Act "picker/act": PickerIntent => PickerState { turn: Change }
         /// The session again, with the format scope its destination has now.
         Format "picker/format": PickerFormatRequest => PickerState { turn: Read }
+        /// Filter the picker catalogue for the current destination.
+        FormatMenu "picker/format-menu": PickerFormatMenuRequest => PickerFormatMenu { turn: Read }
         /// Display the current citation in a format being considered.
         FormatPreview "picker/format-preview": PickerFormatPreviewRequest => PickerFormatPreviewResult { turn: Read }
+        /// Explain and compare the current format and a useful alternative.
+        WhyFormat "picker/why-format": PickerWhyFormatRequest => PickerWhyFormat { turn: Read }
+        /// Render one visible reference independently of the citation to deliver.
+        Peek "picker/peek": PickerPeekRequest => PickerPeek { turn: Read }
         /// Remember or forget the format for the captured destination.
         ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState { turn: Change }
         /// The citation forms of one reference in a preview.
         Forms "picker/forms": PickerFormsRequest => FormDetails { turn: Read }
         /// Copy or paste the previewed citation; held open until the shell's native write ends.
         Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { turn: Held }
+        /// The receipt for the native effect, in the picker's words.
+        DeliveryReceipt "picker/delivery-receipt": PickerDeliveryReceiptRequest => ibis_core::contract::picker::DeliveryReceipt { turn: Read }
+        /// Check, tidy, merge or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
+        Bib "bib/run": crate::request::BibRequest => crate::write::bibtools::BibResult { turn: Change }
+        /// Undo the latest unchanged append to a saved project's bibliography.
+        ProjectUndo "picker/project-undo": ProjectUndoRequest => ProjectUndoResult { turn: Change }
         /// The settings, or the libraries Ibis can find.
         SettingsRead "settings/read": SettingsReadRequest => SettingsResult { turn: Read }
         /// Change one setting or the library.
         SettingsChange "settings/change": SettingsChangeRequest => SettingsResult { turn: Change }
+        /// Observe local AI app connections and prepare manual setup.
+        SettingsAi "settings/ai": SettingsAiRequest => SettingsAiResult { turn: Read }
+        /// Change one AI app connection against the revision shown.
+        SettingsAiChange "settings/ai-change": SettingsAiChangeRequest => SettingsAiResult { turn: Change }
+        /// References, formatted citations and metadata for desktop system actions.
+        SystemAction "system/action": SystemActionRequest => SystemActionResult { turn: Read }
+        /// Apply a reference action the person chose in the desktop shell.
+        SystemReferenceChange "system/reference-change": ibis_core::contract::system_actions::SystemReferenceChange => SystemReferenceChanged { turn: Change }
+        /// Grant or revoke local system indexing of a saved library.
+        SpotlightChange "system/spotlight-change": SpotlightChangeRequest => SpotlightChangeResult { turn: Change }
         /// Settings rows matching typed words, ranked the same on every system.
         SettingsSearch "settings/search": crate::settings::declaration::SearchRequest => crate::settings::declaration::SearchResult { turn: Read }
+        /// Draw one Settings detail using the actions and words owned by the engine.
+        SettingsDetail "settings/detail": SettingsDetailRequest => crate::settings::detail::SettingsDetailResult { turn: Read }
         /// The settings file, made if missing, and a note when Ibis cannot use it.
         SettingsFile "settings/file": SettingsFileRequest => ibis_core::contract::settings::SettingsFile { turn: Read }
+        /// Format, locale and local Zotero profile choices for Settings.
+        SettingsCatalogue "settings/catalogue": SettingsCatalogueRequest => SettingsCatalogueResult { turn: Read }
+        /// The bundled project licence and individual third-party licences.
+        SettingsLicences "settings/licences": SettingsLicencesRequest => SettingsLicencesResult { turn: Read }
+        /// Import portable settings from a file chosen by the person.
+        SettingsImport "settings/import": SettingsBackupRequest => SettingsBackupResult { turn: Change }
+        /// Export portable settings to a file chosen by the person.
+        SettingsExport "settings/export": SettingsBackupRequest => SettingsBackupResult { turn: Change }
+        /// Cite a public DOI from Welcome using the person's online setting.
+        WelcomeLookup "welcome/lookup": WelcomeLookupRequest => WelcomeLookupResult { turn: Read }
         /// The diagnostics report, with the shell's own facts.
         Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport { turn: Read }
+        /// The window's sections, supported files and controls.
+        HomeModel "home/model": HomeReadRequest => ibis_core::contract::home::HomeModel { turn: Read }
+        /// The number of proposals waiting for approval.
+        /// Start a window job on this connection.
+        HomeStart "home/start": HomeStartRequest => HomeJobState { turn: Change }
+        /// Read progress or the final result on the connection that started a job.
+        HomePoll "home/poll": HomeJobRequest => HomeJobState { turn: Change }
+        /// Stop the running job at its next cancellation point.
+        HomeCancel "home/cancel": HomeJobRequest => HomeJobState { turn: Change }
     }
 }
 
@@ -608,6 +832,23 @@ mod tests {
     }
 
     #[test]
+    fn the_facts_agree_with_what_a_method_needs() {
+        for method in Method::ALL {
+            // Whatever reads attachment text needs a library that offers it, or lists attachments.
+            if method.needs() == Needs::AttachmentText {
+                assert!(method.reads_attachment_text(), "{}", method.as_str());
+            }
+            // A write never repeats unless it writes the same bytes: only these rows may.
+            assert!(
+                !method.repeatable() || method.network() == Network::Offline,
+                "{}",
+                method.as_str()
+            );
+        }
+        assert!(Method::Entry.reads_app() && Method::Clues.reads_app());
+    }
+
+    #[test]
     fn a_typed_row_names_its_method() {
         fn check<M: Row>() {
             assert_eq!(M::METHOD.as_str(), M::NAME);
@@ -631,8 +872,19 @@ mod tests {
                 method.network() == Network::OptIn,
                 matches!(
                     method,
-                    Lookup | AddLookup | UndoLookup | RetractionCheck | DeadLinkCheck | ArchiveLink
-                )
+                    Lookup
+                        | AddLookup
+                        | UndoLookup
+                        | RetractionCheck
+                        | DeadLinkCheck
+                        | ArchiveLink
+                        | OpenAccess
+                        | CheckIdentifiers
+                        | SuggestNames
+                        | Verify
+                ),
+                "{}",
+                method.as_str()
             );
             // A ⌘K verb acts on what is selected, so it needs a library's records or text.
             if !method.palette().is_empty() && !method.palette().contains(&Selection::Query) {

@@ -1,7 +1,7 @@
 {
   "name": "ibis",
   "version": "0.3.13",
-  "description": "Cite from your own reference library: search Zotero, BibTeX or CSL-JSON and format citations from real records, read-only and offline.",
+  "description": "Cite from your own reference library: search Zotero, BibTeX or CSL-JSON and format citations from real records or add missing references.",
   "author": {
     "name": "Ibis contributors",
     "url": "https://github.com/ibiscite"

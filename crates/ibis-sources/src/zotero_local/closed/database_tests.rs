@@ -277,7 +277,14 @@ fn attachments_carry_zoteros_index_counts_and_never_fail_a_read() {
          INSERT INTO deletedItems(itemID) VALUES(18);",
     );
     let snapshot = read_fixture(dir.path()).unwrap();
-    assert_eq!(snapshot.note_parents, [(1, "SYNTH001".to_owned())]);
+    assert_eq!(
+        snapshot
+            .notes
+            .iter()
+            .map(|note| (note.library_id, note.parent.as_str(), note.text.as_str()))
+            .collect::<Vec<_>>(),
+        [(1, "SYNTH001", "Invented note")]
+    );
     let attachments = snapshot.attachments.unwrap();
     assert_eq!(attachments.len(), 2);
     let pdf = attachments

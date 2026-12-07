@@ -52,7 +52,7 @@ mod output;
 mod runtime;
 mod service;
 
-pub use catalog::{Curated, LocaleEntry, Release, StyleEntry, StylePage, curated, files, styles};
+pub use catalog::{Curated, LocaleEntry, Release, StyleEntry, StylePage, curated, files, locales, style_title, styles};
 use ibis_core::citable::FieldProjection;
 use ibis_core::contract::{CitationForm, CitationRequest, CitationResult, OutputSpec, Snapshot};
 pub use input::CitationRepresentations;
@@ -166,6 +166,15 @@ pub fn style_writes_entries(id: &str) -> Result<bool, FormatError> {
     input::style_writes_entries(id)
 }
 
+/// The full reference in this style, including for styles that only cite in notes or inline.
+pub fn reference_form(id: &str) -> Result<CitationForm, FormatError> {
+    Ok(if catalog::resolve(id)?.traits.bibliography {
+        CitationForm::BibliographyOnly
+    } else {
+        CitationForm::Normal
+    })
+}
+
 #[derive(Clone)]
 pub struct Formatter {
     service: Arc<service::Service>,
@@ -234,6 +243,10 @@ impl Formatter {
     /// Whether the style `id` writes its citations as notes.
     pub fn style_writes_notes(id: &str) -> Result<bool, FormatError> {
         input::style_writes_notes(id)
+    }
+    /// Whether the style `id` sets its bibliography with a hanging indent.
+    pub fn style_hangs_entries(id: &str) -> Result<bool, FormatError> {
+        input::style_hangs_entries(id)
     }
     /// Best-effort startup work. Call off the UI thread; no library is read and
     /// no citation is published. A foreground request retires late warm-ups.

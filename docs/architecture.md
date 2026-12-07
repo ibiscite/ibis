@@ -79,6 +79,14 @@ hidden window opens again on its connection, so the warm engine checks the
 library and resumes the search; a connection that ended while hidden starts
 again once and resumes there, never replaying a copy or a settings change.
 
+An opt-in editor endpoint lives in the daemon. A shell waits on a separate
+picker connection, so search and delivery keep their ordered stream. A
+tokened loopback request binds the opening to the editor's chosen format
+and form. The same delivery turn checks the citation before returning it
+over HTTP, after the shell acknowledges any requested clipboard write.
+The last waiting shell's departure closes the listener.
+[Decision 0008](decisions/0008-offline-by-default.md).
+
 - Linux uses a `0700` directory at `$XDG_RUNTIME_DIR/ibis`. macOS uses a
   `0700` directory at `$TMPDIR/ibis-<uid>` with a short `/tmp` path when the
   socket name would exceed `sun_path`. Each end checks the peer UID with
@@ -128,16 +136,14 @@ that times out waiting for the delivery lock retries once if another writer
 saved during the wait.
 
 A shell that writes the clipboard itself, such as the
-[WinUI picker](../native/windows/README.md), starts `ibis __picker_daemon`.
-It authenticates the
-same-user socket or named pipe and relays one picker session, from search
-through Copy, to the warm engine. The engine checks the same preview ticket
-as on the private stream and waits for the shell's word on its clipboard
-write, which the relay passes on; a shell that never answers closes the
-connection. Such a connection copies only: the engine never grants it a
-paste, whatever it asks. While a delivery waits for that word, a drain for a
-newer build waits too. When no daemon can be reached or it is full, the relay
-serves the shell with an engine of its own, as `ibis __picker_stdio` does.
+[WinUI picker](../native/windows/README.md) or [GTK picker](../native/linux/README.md),
+starts `ibis __picker_daemon`. It authenticates the same-user socket or
+named pipe and relays the picker session to the warm engine. The engine checks
+the preview ticket and holds the delivery until the shell acknowledges the
+native write. A relay that can paste holds the delivery fence across that
+turn. A drain for a newer build waits for the acknowledgement or its
+deadline. If the daemon is unreachable or full, the relay serves the shell
+with an engine of its own, as `ibis __picker_stdio` does.
 The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
 
@@ -231,7 +237,18 @@ one has no entry. Only `Engine::keep_folder` writes it, appending entries for
 new PDFs from what the PDF child (`ibis __extract-pdf --details`) read, through
 the proposal writer's lock, change check, atomic replace and backups.
 
-File formats and limits are in [compatibility](compatibility.md#library-files). Files are bounded to 64 MiB; parsers report skipped records without discarding valid neighbours.
+File formats and limits are in [compatibility](compatibility.md#library-files).
+Files are bounded to 64 MiB. Parsers report skipped records without discarding
+valid neighbours. Import preflight uses the same file readers and EndNote
+adapter, without publishing a library or opening its attachments.
+
+The PDF reader owns a private on-disk indexing queue keyed by the opened
+file's identity and modification stamp. The warm engine resumes queued PDFs.
+The worker publishes text after a stable read. On Mac, the Vision helper
+receives the same bounded PDF input and returns one physical page per call,
+so each recognized page can be checkpointed. Model startup and recognition
+share a three-minute per-page limit in the worker. File access and MCP
+attachment grants are checked again when a client requests passages.
 
 Zotero reads use the same pinned Zotero-to-CSL mapping in both modes:
 
@@ -383,8 +400,17 @@ for its platform and language. A status row lists its states, each with its
 words and at most one fix. Each saved library comes back from `settings/read`
 with one status line and at most one fix, a `PickerFix` id with its label.
 `scripts/gen.mjs` generates Swift, C# and TypeScript types and checks the data
-against the schema. Mac Settings search indexes the same rows as the form,
-including help and choice labels.
+against the schema. The engine ranks Settings search across the same rows that appear in each
+form, including help and choice labels.
+
+The AI connections row reads `settings/ai` separately from Ibis preferences.
+`ibis_engine::agent_apps` shares discovery and edits with `ibis agents`. The
+reply gives each app's status, any proposed replacement and the request for
+its button, pinned to the observed connection by a revision. The shell sends
+that request once and displays the fresh reply. Direct file edits recheck the
+observed entry inside the writer lock before staging a private backup and
+replacement. The engine prepares the manual setup text and shells write it
+to the system clipboard on request.
 
 The engine chooses one output: the selected project, the app's remembered format, the person's
 format for its kind (keys or documents), then a suggestion, naming its source. Key formats come first: an app Ibis does not list is suggested the engine's default key output; Word, LibreOffice and other listed document apps a style.
@@ -394,7 +420,12 @@ newer choices. Formats per app live in `settings.json`; paste choices live in
 `apps.json`. Nothing polls while hidden. Storage and data flows are documented
 in [PRIVACY.md](../PRIVACY.md).
 
-Native copy writes the prepared result. Paste uses a one-use proof tied to
+The picker screen's `DeliveryPlan` names the action, target and any reason
+for Copy. Return carries the plan that was shown. The engine can revoke an
+offered paste before granting the checked write, and a shown Copy stays Copy.
+After acknowledging the write, shells send a typed `DeliveryEffect` to
+`picker/delivery-receipt` for the wording. That read can be retried without
+repeating a clipboard write or paste. Paste uses a one-use proof tied to
 the target, picker presentation and clipboard generation:
 
 - **macOS:** requires Accessibility and paste-event authorization. Captured
@@ -406,7 +437,13 @@ the target, picker presentation and clipboard generation:
   surface are not fully detectable.
 - **Windows:** `ibis-native` owns the clipboard and guarded Ctrl+V. The guard
   checks target identity, clipboard sequence and held keys.
-- **Linux:** copies and reports why; the person pastes.
+- **Linux:** paste starts off. With paste enabled, GTK checks focus on X11
+  or uses the keyboard granted by the desktop's Wayland portal. It uses the
+  same held delivery turn with a desktop-wide permission. Where the
+  destination's process names an app (a Flatpak ID, else the program's file
+  name, found through XRes on X11 or the accessibility bus on Wayland), the
+  app ID chooses formats and recent citations, never the paste choice.
+  Interpreters, sandboxes and bus proxies name no app.
 
 Paste refusals do not retry; permission recovery needs a fresh summon and
 Enter. Platform coverage is in [compatibility](compatibility.md).
@@ -420,18 +457,27 @@ The daemon supplies result summaries, recent references, settings, formats
 and citation previews over JSON-RPC. `scripts/gen.mjs` generates the Swift
 request and reply types from the picker rows in `ibis-engine/src/method.rs`.
 
-The format chooser shows `picker/open`'s `formats` in catalogue order under
-each `group` heading. Choices marked `once_only` go through
+The Mac format chooser sends its query and the shown revision to
+`picker/format-menu`. The engine returns matching formats grouped by
+suggestion, recent choices, pins and catalogue section. Pins are shared with
+Settings. Recent choices include formats selected for one citation during
+the daemon’s lifetime and remembered app formats. Choices that cannot be
+remembered go through
 `picker/act` with `{"intent":"use-format","id":…}`. The **Share references**
 group contains the record outputs, including DOI links, Reading list and
 BibTeX. They copy the current references and clear on successful delivery.
 Reading list uses the same share-safe fields and default APA bibliography
 formatter as the CLI share pack. To show a live preview, send
 `picker/format-preview` with the choice's `id` and the shown state's
-`revision`. The engine returns bounded `text` for the current citation,
-including an unadded highlight when the draft is empty. Absent text clears
-the preview. The read is cached for the shown revision and leaves the delivery
+`revision`. The engine returns a bounded, styled citation and bibliography
+entry when the output has one. An empty draft previews the highlighted
+reference. The read is cached for the shown revision and leaves the delivery
 ticket alone. Shells discard replies when the highlight or revision changes.
+
+Running a command with the `run-palette` intent returns the query to display
+and feedback in `reads_as` or the notice. Row activation sends the row ID.
+If the shell needs to do something,
+`palette_effect` describes the action to perform once after applying that reply.
 
 Citation Redo is a `picker/act` intent `{"intent":"redo"}`, with
 `state.can_redo` and the `redo` action's `enabled` and `keys` describing
@@ -459,6 +505,42 @@ opens again rather than change a citation the engine no longer holds.
 The native bundle has its own settings profile and Accessibility grant.
 The Reader remains planned as a separate, isolated web view under
 [0036](decisions/0036-reader-trust-boundary.md).
+
+### Ibis window jobs
+
+The [Ibis window](design.md#the-ibis-window) uses the `home/*` shell
+contract in `ibis-core/src/contract/home.rs`. Its connection is independent
+of the picker so a document check or pack leaves search and citation delivery
+available. `home/model` supplies sections and labels from the engine.
+`home/start` starts one job per connection. `home/poll` reads the current
+phase or final result, and `home/cancel` and connection closure signal the
+worker’s cancellation token. A running job keeps its slot until it stops.
+The shell reads results on the original connection and handles clipboard,
+open and reveal actions in response to the person’s request.
+
+The engine uses the same document scan, export, static formatter and pack
+writer as the CLI. The window’s check can collect links and citation keys
+in one scan. Online checks use the existing policy and client for web
+links and Crossref. Cited projects the acknowledged delivery history with
+the open library’s records. When macOS can identify a local document for a
+delivery, history holds its file name and a digest of its path. The
+`recent_citations` setting gates the history and the saved picker draft.
+
+### AI additions
+
+The engine's `write` module owns the add boundary for MCP and native review.
+An add resolves an authoritative identifier when Online actions allow it,
+checks the destination for duplicates and either appends a verified record or
+saves a pending confirmation. App settings govern whether the request may
+reach publication. BibTeX additions preserve existing bytes and use the
+backed-up file writer. Zotero 10 additions use the authorized desktop API with
+a version precondition. Receipts pin Undo to the added entry and version.
+
+The `system/action` read returns confirmation, receipt and review rows from the
+local journal. The desktop shell performs `system/reference-change` only for a
+person's decision. MCP has no edit, delete, approve or Undo method. Citation
+verification also uses the system contract: the engine supplies statuses and
+precise correction spans, and the picker copies the corrected text.
 
 ## Engine model
 

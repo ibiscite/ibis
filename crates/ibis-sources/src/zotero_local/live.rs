@@ -92,6 +92,42 @@ impl fmt::Debug for ItemData {
         f.debug_struct("ItemData").finish_non_exhaustive()
     }
 }
+
+impl From<&ItemData> for crate::zotero::ZoteroItem {
+    fn from(raw: &ItemData) -> Self {
+        Self {
+            key: raw.key.clone(),
+            item_type: raw.item_type.clone(),
+            fields: raw.fields.clone(),
+            tags: raw.tags.clone(),
+            collections: raw.collections.clone(),
+            creators: raw
+                .creators
+                .iter()
+                .map(|creator| crate::zotero::ZoteroCreator {
+                    creator_type: creator.creator_type.clone(),
+                    first_name: creator.first_name.clone(),
+                    last_name: creator.last_name.clone(),
+                    name: creator.name.clone(),
+                    field_mode: creator.field_mode,
+                })
+                .collect(),
+            better_bibtex_keys: Vec::new(),
+        }
+    }
+}
+
+/// Project a single saved local API item as the library reader would.
+pub fn citable_item(
+    library: ibis_core::contract::LibraryId,
+    row: Value,
+) -> Result<ibis_core::contract::Record, LiveError> {
+    let (_, entry, _) = entry(row)?;
+    let item = entry.item.as_ref().ok_or(LiveError::Incomplete)?;
+    crate::zotero::map_item(library, &item.into())
+        .map(|mapped| mapped.record)
+        .map_err(|_| LiveError::Incomplete)
+}
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct CreatorData {
     pub creator_type: String,

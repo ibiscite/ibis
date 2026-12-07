@@ -17,18 +17,16 @@ pub struct TestHome {
 impl TestHome {
     pub fn new() -> io::Result<Self> {
         let mut builder = tempfile::Builder::new();
-        builder.prefix("ibis-test-");
+        // Leave room for a daemon socket under macOS's canonical scratch path.
+        builder.prefix("ibis-");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             builder.permissions(std::fs::Permissions::from_mode(0o700));
         }
-        // Keep macOS Unix socket paths short and free of the /tmp symlink.
-        let directory = if cfg!(target_os = "macos") {
-            builder.tempdir_in("/private/tmp")
-        } else {
-            builder.tempdir()
-        }?;
+        // Resolve the test runner's scratch root before passing it to a
+        // child. Attachment readers never follow a symlink in that path.
+        let directory = builder.tempdir_in(std::env::temp_dir().canonicalize()?)?;
         let home = directory.path().join("home");
         std::fs::create_dir(&home)?;
         Ok(Self { directory, home })
@@ -72,19 +70,22 @@ impl TestHome {
 /// An agent-app home passed directly to the code under test.
 pub struct AgentHome {
     home: Home,
-    _directory: TestHome,
+    _directory: TempDir,
 }
 
 impl AgentHome {
     pub fn new() -> io::Result<Self> {
-        let directory = TestHome::new()?;
-        let bin = directory.path().join("bin");
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        let bin = root.join("bin");
         std::fs::create_dir(&bin)?;
         Ok(Self {
             home: Home {
-                root: directory.path().to_path_buf(),
-                config: Some(directory.config_dir()),
+                root: root.to_path_buf(),
+                config: Some(root.join("config")),
                 path: vec![bin],
+                program_dirs: Vec::new(),
+                locks: Some(root.join("ibis-cache").join("agent-app-locks")),
                 codex_home: None,
                 copilot_home: None,
                 ibis: None,

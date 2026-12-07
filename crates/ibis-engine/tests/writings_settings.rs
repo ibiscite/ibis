@@ -104,7 +104,7 @@ fn another_process_refuses_immediately_with_recovery_and_retry_preserves_its_cha
     save.join().unwrap();
     assert!(matches!(error, settings::SettingsError::Busy));
     assert_eq!(
-        ibis_engine::settings_backup::settings_problem(&error),
+        ibis_engine::settings_backup::settings_problem(&error).as_str(),
         "settings are being saved by another Ibis"
     );
     assert_eq!(

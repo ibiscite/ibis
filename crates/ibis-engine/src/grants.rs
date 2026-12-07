@@ -13,7 +13,10 @@
 //! that is gone may have held a Copy only choice.
 
 use ibis_core::contract::picker::PasteChoice;
-use ibis_core::destination::{AppId, AppPaste, CopyReason, PasteSafety, has_citation_plugins, lookup};
+use ibis_core::contract::settings::AppDelivery;
+use ibis_core::destination::{
+    AppId, AppPaste, CopyReason, PasteSafety, System, finds_in_app, has_citation_plugins, lookup,
+};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -21,7 +24,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// Apps remembered; the least recently chosen goes first.
+/// Apps remembered; the oldest entry without a delivery choice goes first.
 pub const MAX_APPS: usize = 200;
 /// A file this large was not written by Ibis.
 const MAX_BYTES: u64 = 256 * 1024;
@@ -34,8 +37,10 @@ const VERSION: u32 = 1;
 struct Remembered {
     app: AppId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     paste: Option<AppPaste>,
-    /// Only unlisted apps approved for Paste need a location binding.
+    /// Only unlisted apps need a location binding to offer Paste in Settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     identity: Option<String>,
     /// The one-time note about reference manager plugins has been shown.
@@ -95,6 +100,112 @@ impl Grants {
         Self::open(settings.with_file_name("apps.json"))
     }
 
+    pub(crate) fn delivery_apps(&self, system: System) -> io::Result<Vec<AppDelivery>> {
+        let file = self.current()?;
+        let mut apps: Vec<_> = file
+            .apps
+            .into_iter()
+            .filter(|entry| entry.app.system == system)
+            .map(|entry| {
+                let known = lookup(&entry.app);
+                let can_paste = can_approve(&entry.app, entry.identity.as_deref());
+                AppDelivery {
+                    name: known.map_or_else(
+                        || entry.name.unwrap_or_else(|| unlisted_name(&entry.app)),
+                        |app| app.name.to_owned(),
+                    ),
+                    app: entry.app.id,
+                    choice: if can_paste {
+                        entry.paste.unwrap_or(if known.is_some() && !file.recovery {
+                            AppPaste::Paste
+                        } else {
+                            AppPaste::CopyOnly
+                        })
+                    } else {
+                        AppPaste::CopyOnly
+                    },
+                    can_paste,
+                }
+            })
+            .collect();
+        apps.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.app.cmp(&b.app)));
+        Ok(apps)
+    }
+
+    /// A successful native copy makes this app available in Settings. Learning
+    /// an app never authorizes it or displaces a saved rule.
+    pub(crate) fn remember(&self, app: &AppId, identity: Option<&str>, name: Option<&str>) {
+        let app = normalized(app);
+        if !valid_app(&app) || !supports_app_choice(&app) {
+            return;
+        }
+        let unlisted = lookup(&app).is_none();
+        let identity = identity.filter(|digest| unlisted && valid_identity(digest));
+        let name = name
+            .map(str::trim)
+            .filter(|name| unlisted && valid_name(name) && !name.eq_ignore_ascii_case(&app.id));
+        let needs_identity = |entry: &Remembered| {
+            identity.is_some() && entry.paste != Some(AppPaste::Paste) && entry.identity.as_deref() != identity
+        };
+        let needs_name = |entry: &Remembered| name.is_some() && entry.name.as_deref() != name;
+        let Ok(current) = self.current() else { return };
+        if current
+            .apps
+            .iter()
+            .find(|entry| entry.app == app)
+            .is_some_and(|entry| !needs_identity(entry) && !needs_name(entry))
+        {
+            return;
+        }
+        let _ = self.change(|file| {
+            if let Some(found) = file.apps.iter_mut().find(|entry| entry.app == app) {
+                if needs_identity(found) {
+                    found.identity = identity.map(str::to_owned);
+                }
+                if needs_name(found) {
+                    found.name = name.map(str::to_owned);
+                }
+            } else {
+                file.apps.push(Remembered {
+                    app,
+                    name: name.map(str::to_owned),
+                    paste: None,
+                    identity: identity.map(str::to_owned),
+                    noted: false,
+                });
+            }
+            Ok(())
+        });
+    }
+
+    /// Set a choice using the remembered binding, or remove this app and its
+    /// rule in the same locked write. A stale editor cannot recreate a row.
+    pub(crate) fn edit_delivery(&self, app: &AppId, choice: Option<AppPaste>) -> io::Result<()> {
+        let app = normalized(app);
+        if !valid_app(&app) || app.system == System::Web {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.change(|file| {
+            let Some(index) = file.apps.iter().position(|entry| entry.app == app) else {
+                return if choice.is_none() {
+                    Ok(())
+                } else {
+                    Err(io::ErrorKind::NotFound.into())
+                };
+            };
+            let Some(choice) = choice else {
+                file.apps.remove(index);
+                return Ok(());
+            };
+            let entry = &mut file.apps[index];
+            if choice == AppPaste::Paste && !can_approve(&app, entry.identity.as_deref()) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            entry.paste = Some(choice);
+            Ok(())
+        })
+    }
+
     /// The remembered delivery for `app`. An approval to paste into an app
     /// Ibis does not list holds only for the program it was given to, named by
     /// `identity`. While the file needs recovery, an app with no choice is
@@ -137,11 +248,8 @@ impl Grants {
     /// must name the program, and an app Ibis refuses cannot be approved.
     pub fn set_choice(&self, app: &AppId, paste: AppPaste, identity: Option<String>) -> io::Result<()> {
         let app = normalized(app);
-        if paste == AppPaste::Paste && lookup(&app).is_some_and(|entry| entry.safety != PasteSafety::Normal) {
+        if paste == AppPaste::Paste && !can_approve(&app, identity.as_deref()) {
             return Err(io::Error::other("this app cannot be approved for automatic paste"));
-        }
-        if paste == AppPaste::Paste && lookup(&app).is_none() && identity.is_none() {
-            return Err(io::Error::other("this app has no proven identity to approve"));
         }
         let identity = (paste == AppPaste::Paste && lookup(&app).is_none())
             .then_some(identity)
@@ -152,11 +260,16 @@ impl Grants {
                 "not an app Ibis can remember",
             ));
         }
-        self.change(|apps| {
-            let noted = apps.iter().any(|entry| entry.app == app && entry.noted);
-            apps.retain(|entry| entry.app != app);
+        self.change(|file| {
+            let apps = &mut file.apps;
+            let previous = apps
+                .iter()
+                .position(|entry| entry.app == app)
+                .map(|index| apps.remove(index));
+            let noted = previous.as_ref().is_some_and(|entry| entry.noted);
             apps.push(Remembered {
                 app,
+                name: previous.and_then(|entry| entry.name),
                 paste: Some(paste),
                 identity,
                 noted,
@@ -176,15 +289,16 @@ impl Grants {
         if !valid_app(&app) {
             return false;
         }
-        self.change(|apps| match apps.iter_mut().find(|entry| entry.app == app) {
+        self.change(|file| match file.apps.iter_mut().find(|entry| entry.app == app) {
             Some(entry) if entry.noted => Err(io::ErrorKind::AlreadyExists.into()),
             Some(entry) => {
                 entry.noted = true;
                 Ok(())
             }
             None => {
-                apps.push(Remembered {
+                file.apps.push(Remembered {
                     app,
+                    name: None,
                     paste: None,
                     identity: None,
                     noted: true,
@@ -223,7 +337,7 @@ impl Grants {
 
     /// Read, change and replace the file while holding its lock, so two
     /// processes changing different apps both keep their change.
-    fn change(&self, change: impl FnOnce(&mut Vec<Remembered>) -> io::Result<()>) -> io::Result<()> {
+    fn change(&self, change: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
         if let Some(directory) = self.path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
             fs::create_dir_all(directory)?;
         }
@@ -244,9 +358,16 @@ impl Grants {
         let lock = open_private(&self.lock_path())?;
         lock_within(&lock, LOCK_WAIT)?;
         let mut file = self.current_after(written)?;
-        change(&mut file.apps)?;
-        let excess = file.apps.len().saturating_sub(MAX_APPS);
-        file.apps.drain(..excess);
+        change(&mut file)?;
+        if file.apps.len() > MAX_APPS {
+            // Each change can append one row. Keep it only if an older
+            // observation can make room without dropping a saved choice.
+            let disposable = file.apps[..MAX_APPS]
+                .iter()
+                .position(|entry| entry.paste.is_none())
+                .ok_or(io::ErrorKind::StorageFull)?;
+            file.apps.remove(disposable);
+        }
         write(&self.path, &file)
     }
 
@@ -262,6 +383,42 @@ impl Grants {
 /// An app ID Ibis can store: what the reader accepts, checked before writing.
 fn valid_app(app: &AppId) -> bool {
     !app.id.is_empty() && !app.id.chars().any(char::is_control)
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 256 && !name.contains(['/', '\\']) && !name.chars().any(char::is_control)
+}
+
+/// The label for an app whose capture did not provide a display name.
+fn unlisted_name(app: &AppId) -> String {
+    let stem = match app.system {
+        System::Macos => app.id.rsplit('.').next().unwrap_or(&app.id),
+        System::Windows => app.id.strip_suffix(".exe").unwrap_or(&app.id),
+        _ => &app.id,
+    };
+    let name = stem
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter_map(|part| {
+            let mut letters = part.chars();
+            Some(format!("{}{}", letters.next()?.to_uppercase(), letters.as_str()))
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if name.is_empty() || name == app.id {
+        crate::catalogue::text("settings-app-delivery-unknown", None, &[]).unwrap_or_else(|| "Unknown app".into())
+    } else {
+        name
+    }
+}
+
+fn supports_app_choice(app: &AppId) -> bool {
+    matches!(app.system, System::Macos | System::Windows)
+        && !finds_in_app(app)
+        && lookup(app).is_none_or(|entry| entry.safety == PasteSafety::Normal)
+}
+
+fn can_approve(app: &AppId, identity: Option<&str>) -> bool {
+    supports_app_choice(app) && (lookup(app).is_some() || identity.is_some())
 }
 
 /// A program location digest, as the desktop's capture makes one.
@@ -285,6 +442,10 @@ fn read(path: &Path) -> io::Result<File> {
     let mut ids = std::collections::HashSet::new();
     for entry in &mut file.apps {
         entry.app = normalized(&entry.app);
+        entry.name = entry
+            .name
+            .take()
+            .filter(|name| valid_name(name) && !name.eq_ignore_ascii_case(&entry.app.id));
         if !valid_app(&entry.app)
             || !ids.insert(entry.app.clone())
             || !entry.identity.as_deref().is_none_or(valid_identity)

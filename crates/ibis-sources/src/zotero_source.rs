@@ -20,12 +20,11 @@ use crate::{
 use ibis_core::contract::{
     CitationKeySource, Collection, ErrorReason, ItemRef, LibraryId, LibraryKind, LibraryObject, Snapshot, Tag,
 };
-use ibis_os::sync::MutexExt;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 use thiserror::Error;
 
@@ -140,20 +139,20 @@ pub struct ZoteroSource {
     mode: Option<ZoteroMode>,
     /// The profile to read while Zotero is closed, by its safe name.
     profile_name: Option<String>,
+    better_bibtex: bool,
     /// Groups the last closed read listed; Zotero has no API while closed.
     closed_groups: Vec<Group>,
     /// What the last closed read found of attachments; nothing after a live
     /// read, which asks Zotero instead.
     closed_attachments: Option<Arc<ClosedAttachments>>,
-    holdings: Arc<Mutex<Holdings>>,
+    search_children: Arc<SearchChildren>,
     /// The data directory whose storage folder holds attachment files and
     /// Zotero's text cache: the one a closed read copied, or while Zotero runs
     /// the lone or chosen directory found on this computer.
     data: Option<PathBuf>,
 }
 
-/// Attachments by library and parent key, from one closed read.
-type Holdings = BTreeMap<(LibraryId, ChildKind), Arc<BTreeSet<String>>>;
+type SearchChildren = BTreeMap<LibraryId, fulltext::SearchChildren>;
 
 type ClosedAttachments = BTreeMap<LibraryId, BTreeMap<String, Vec<closed::ClosedAttachment>>>;
 impl Default for ZoteroSource {
@@ -164,9 +163,10 @@ impl Default for ZoteroSource {
             current: vec![],
             mode: None,
             profile_name: None,
+            better_bibtex: true,
             closed_groups: vec![],
             closed_attachments: None,
-            holdings: Arc::default(),
+            search_children: Arc::default(),
             data: None,
         }
     }
@@ -192,9 +192,10 @@ impl ZoteroSource {
             current: vec![],
             mode: None,
             profile_name: None,
+            better_bibtex: true,
             closed_groups: vec![],
             closed_attachments: None,
-            holdings: Arc::default(),
+            search_children: Arc::default(),
             data: None,
         })
     }
@@ -206,6 +207,13 @@ impl ZoteroSource {
     }
     pub fn profile(&self) -> Option<&str> {
         self.profile_name.as_deref()
+    }
+    pub fn with_better_bibtex(mut self, enabled: bool) -> Self {
+        self.better_bibtex = enabled;
+        self
+    }
+    pub fn better_bibtex(&self) -> bool {
+        self.better_bibtex
     }
     /// Group libraries the last private read listed.
     pub fn closed_groups(&self) -> Option<&[Group]> {
@@ -225,6 +233,7 @@ impl ZoteroSource {
         let mut chosen = Self::new(libraries)?;
         chosen.profile = self.profile.clone();
         chosen.profile_name = self.profile_name.clone();
+        chosen.better_bibtex = self.better_bibtex;
         Ok(chosen)
     }
     /// The id this source gives `library`, for a known profile.
@@ -448,40 +457,29 @@ impl ZoteroSource {
                     field: None,
                 })
                 .collect();
-            let bbt_keys = keys.find(transport, reader.library(), &keyless).unwrap_or_else(|()| {
-                warnings.push(SourceWarning {
-                    code: WarningCode::CitationKeysUnavailable,
-                    line: None,
-                    key: None,
-                    entry: None,
-                    cause: None,
-                    field: None,
-                });
+            let bbt_keys = if !self.better_bibtex {
                 BTreeMap::new()
-            });
+            } else {
+                keys.find(transport, reader.library(), &keyless).unwrap_or_else(|()| {
+                    warnings.push(SourceWarning {
+                        code: WarningCode::CitationKeysUnavailable,
+                        line: None,
+                        key: None,
+                        entry: None,
+                        cause: None,
+                        field: None,
+                    });
+                    BTreeMap::new()
+                })
+            };
             if cancelled() {
                 return Err(LiveError::Cancelled.into());
             }
             let mapped = self.map_items(
                 library_id(&profile, reader.library()),
                 reader.items().into_iter().map(|raw| ZoteroItem {
-                    key: raw.key.clone(),
-                    item_type: raw.item_type.clone(),
-                    fields: raw.fields.clone(),
-                    tags: raw.tags.clone(),
-                    collections: raw.collections.clone(),
-                    creators: raw
-                        .creators
-                        .iter()
-                        .map(|creator| ZoteroCreator {
-                            creator_type: creator.creator_type.clone(),
-                            first_name: creator.first_name.clone(),
-                            last_name: creator.last_name.clone(),
-                            name: creator.name.clone(),
-                            field_mode: creator.field_mode,
-                        })
-                        .collect(),
                     better_bibtex_keys: bbt_keys.get(&raw.key).cloned().into_iter().collect(),
+                    ..raw.into()
                 }),
                 reader.collections(),
                 warnings,
@@ -494,7 +492,7 @@ impl ZoteroSource {
         self.current = loaded.clone();
         self.mode = Some(ZoteroMode::Live);
         self.closed_attachments = None;
-        self.holdings = Arc::default();
+        self.search_children = Arc::default();
         Ok(loaded)
     }
     fn publish_closed(
@@ -513,7 +511,7 @@ impl ZoteroSource {
         cancelled: &impl Fn() -> bool,
     ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
         let mut attachments = BTreeMap::new();
-        let mut holdings = BTreeMap::new();
+        let mut children = BTreeMap::new();
         let attachment_rows = snapshot.attachments.as_ref().filter(|_| mode == ZoteroMode::Closed);
         let chosen = self.libraries();
         let profile = match &self.profile {
@@ -547,7 +545,7 @@ impl ZoteroSource {
                 })
                 .map(|code| (code, None))
                 .chain(
-                    snapshot.better_bibtex_unknown.then_some((
+                    (self.better_bibtex && snapshot.better_bibtex_unknown).then_some((
                         WarningCode::CitationKeysUnavailable,
                         snapshot
                             .better_bibtex_unmoved
@@ -574,14 +572,16 @@ impl ZoteroSource {
                 })
                 .map(|attachment| attachment.parent.clone())
                 .collect();
-            let notes = snapshot
-                .note_parents
-                .iter()
-                .filter(|(id, _)| *id == found.library_id)
-                .map(|(_, parent)| parent.clone())
-                .collect();
-            holdings.insert((id.clone(), ChildKind::Pdf), Arc::new(pdfs));
-            holdings.insert((id, ChildKind::Note), Arc::new(notes));
+            let notes = snapshot.notes.iter().filter(|note| note.library_id == found.library_id);
+            children.insert(
+                id,
+                fulltext::SearchChildren {
+                    pdfs,
+                    notes: notes.clone().map(|note| note.parent.clone()).collect(),
+                    note_text: notes.map(|note| (note.parent.clone(), note.text.clone())).collect(),
+                    attachments: Vec::new(),
+                },
+            );
             if let Some(found_attachments) = attachment_rows {
                 let mut by_parent = BTreeMap::<String, Vec<closed::ClosedAttachment>>::new();
                 for attachment in found_attachments
@@ -621,7 +621,11 @@ impl ZoteroSource {
                                 field_mode: creator.field_mode,
                             })
                             .collect(),
-                        better_bibtex_keys: raw.better_bibtex_keys.clone(),
+                        better_bibtex_keys: if self.better_bibtex {
+                            raw.better_bibtex_keys.clone()
+                        } else {
+                            Vec::new()
+                        },
                     }
                 }),
                 &found.collections,
@@ -633,7 +637,7 @@ impl ZoteroSource {
         self.current = loaded.clone();
         self.mode = Some(mode);
         self.closed_attachments = attachment_rows.map(|_| Arc::new(attachments));
-        self.holdings = Arc::new(Mutex::new(holdings));
+        self.search_children = Arc::new(children);
         self.data = data.map(closed::trusted_folder);
         self.readers = Self::readers(&chosen);
         self.closed_groups = closed_groups(snapshot);
@@ -803,6 +807,27 @@ impl ZoteroSource {
 }
 
 impl ZoteroSource {
+    /// Read the live child inventory as part of loading a library so typing
+    /// never needs a request to Zotero, even for a holdings filter.
+    pub fn prepare_search(&mut self, port: u16, cancelled: &dyn Fn() -> bool) {
+        if self.mode != Some(ZoteroMode::Live) {
+            return;
+        }
+        let mut transport = LocalZotero::on_port(port).with_byte_budget(64 * 1024 * 1024);
+        let children = self
+            .current
+            .iter()
+            .zip(self.libraries())
+            .map(|(loaded, library)| {
+                (
+                    loaded.library.clone(),
+                    fulltext::search_children(&mut transport, library, cancelled),
+                )
+            })
+            .collect();
+        self.search_children = Arc::new(children);
+    }
+
     /// What reading attachments needs, taken out of the source so that no lock
     /// is held while Zotero answers or a file is read.
     pub fn reading(&self) -> ZoteroReading {
@@ -815,7 +840,7 @@ impl ZoteroSource {
                 .collect(),
             mode: self.mode,
             closed: self.closed_attachments.clone(),
-            holdings: self.holdings.clone(),
+            search_children: self.search_children.clone(),
             data: self.data.clone(),
         }
     }
@@ -830,27 +855,85 @@ pub struct ZoteroReading {
     libraries: Vec<(LibraryId, Library)>,
     mode: Option<ZoteroMode>,
     closed: Option<Arc<ClosedAttachments>>,
-    holdings: Arc<Mutex<Holdings>>,
+    search_children: Arc<SearchChildren>,
     data: Option<PathBuf>,
 }
 impl ZoteroReading {
-    /// Parent keys for one holdings filter. Live metadata is read on demand
-    /// and reused until the next source refresh.
-    pub fn holding_parents(
+    pub fn same_search_content(&self, other: &Self) -> bool {
+        self.mode == other.mode
+            && self.libraries == other.libraries
+            && self.search_children == other.search_children
+            && self.closed == other.closed
+            && self.data == other.data
+    }
+
+    /// Parent keys from the current publication, with no source I/O.
+    pub fn holding_parents(&self, id: &LibraryId, kind: ChildKind) -> Option<&BTreeSet<String>> {
+        let children = self.search_children.get(id)?;
+        Some(match kind {
+            ChildKind::Pdf => &children.pdfs,
+            ChildKind::Note => &children.notes,
+        })
+    }
+
+    /// Feed a local search index with note text and Zotero's already indexed
+    /// attachment text. This runs off the search thread, with a shared budget.
+    pub fn index_search_text(
         &self,
-        transport: &mut impl Transport,
-        id: &LibraryId,
-        kind: ChildKind,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Arc<BTreeSet<String>>, ZoteroError> {
-        let key = (id.clone(), kind);
-        if let Some(found) = self.holdings.recover_lock().get(&key).cloned() {
-            return Ok(found);
+        transport: LocalZotero,
+        content: &mut ibis_core::search::SearchContent,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) {
+        let mut transport = transport.with_byte_budget(32 * 1024 * 1024);
+        let item = |library: &LibraryId, key: &str| ItemRef {
+            library: library.clone(),
+            key: key.into(),
+        };
+        for (id, library) in &self.libraries {
+            if cancelled() || !content.has_room() {
+                return;
+            }
+            if let Some(children) = self.search_children.get(id) {
+                for (parent, note) in &children.note_text {
+                    content.add_note(item(id, parent), note);
+                }
+            }
+            match self.mode {
+                Some(ZoteroMode::Live) => {
+                    if let Some(children) = self.search_children.get(id) {
+                        for (parent, key, _) in &children.attachments {
+                            if cancelled() || !content.has_room() {
+                                return;
+                            }
+                            if let Ok(Some(indexed)) = fulltext::indexed(&mut transport, *library, key) {
+                                content.add_attachment(item(id, parent), &indexed.text);
+                            }
+                        }
+                    }
+                }
+                Some(ZoteroMode::Closed) => {
+                    if let Some((data, parents)) = self
+                        .data
+                        .as_deref()
+                        .zip(self.closed.as_ref().and_then(|closed| closed.get(id)))
+                    {
+                        for (parent, attachments) in parents {
+                            for attachment in attachments.iter().filter(|attachment| attachment.indexed.is_some()) {
+                                if cancelled() || !content.has_room() {
+                                    return;
+                                }
+                                if let Ok(Some(text)) =
+                                    closed::read_text_cache(data, &attachment.key, cancelled.clone())
+                                {
+                                    content.add_attachment(item(id, parent), &text);
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
-        let library = self.library(id)?;
-        let parents = Arc::new(fulltext::holding_parents(transport, library, kind, cancelled)?);
-        self.holdings.recover_lock().insert(key, parents.clone());
-        Ok(parents)
     }
 
     /// Read one PDF highlight for a picker opening. A closed Zotero uses the
@@ -981,7 +1064,7 @@ impl ZoteroReading {
         {
             return Err(ZoteroError::AttachmentOutsideLibrary);
         }
-        let file = self.file(attachment, outside_library)?;
+        let file = self.file(transport, parent, attachment, outside_library)?;
         if file.is_none() && Path::new(&attachment.location).is_absolute() {
             return Ok(TextState::Refused(crate::pdf::Refusal::Missing));
         }
@@ -1030,8 +1113,14 @@ impl ZoteroReading {
     /// The attachment's stored file or an absolute linked file, inside Zotero's
     /// storage unless `outside_library`. Relative linked files require Zotero's
     /// base-folder preference, which this source lacks.
-    pub fn file(&self, attachment: &SourceAttachment, outside_library: bool) -> Result<Option<PathBuf>, ZoteroError> {
-        let path = if let Some(name) = attachment.location.strip_prefix("storage:") {
+    pub fn file(
+        &self,
+        transport: &mut impl Transport,
+        parent: &ItemRef,
+        attachment: &SourceAttachment,
+        outside_library: bool,
+    ) -> Result<Option<PathBuf>, ZoteroError> {
+        let (path, base) = if let Some(name) = attachment.location.strip_prefix("storage:") {
             let mut parts = Path::new(name).components();
             let (Some(std::path::Component::Normal(name)), None) = (parts.next(), parts.next()) else {
                 return Ok(None);
@@ -1039,16 +1128,26 @@ impl ZoteroReading {
             if !valid_key(&attachment.key) {
                 return Ok(None);
             }
-            let Some(data) = &self.data else { return Ok(None) };
-            data.join("storage").join(&attachment.key).join(name)
+            let relative = Path::new("storage").join(&attachment.key).join(name);
+            let data = if self.mode == Some(ZoteroMode::Live) {
+                fulltext::attachment_file(transport, self.library(&parent.library)?, &attachment.key).and_then(|path| {
+                    if !path.ends_with(&relative) {
+                        return None;
+                    }
+                    path.ancestors().nth(3).map(closed::trusted_folder)
+                })
+            } else {
+                self.data.clone()
+            };
+            let Some(data) = data else { return Ok(None) };
+            (data.join(relative), Some(data.join("storage")))
         } else {
             let path = Path::new(&attachment.location);
             if !path.is_absolute() {
                 return Ok(None);
             }
-            path.to_owned()
+            (path.to_owned(), self.data.as_ref().map(|data| data.join("storage")))
         };
-        let base = self.data.as_ref().map(|data| data.join("storage"));
         if !outside_library && base.is_none() {
             return Err(ZoteroError::AttachmentOutsideLibrary);
         }
@@ -1639,7 +1738,7 @@ mod tests {
                 better_bibtex_unmoved: false,
                 owner: 0,
                 attachments: None,
-                note_parents: Vec::new(),
+                notes: Vec::new(),
             };
             let loaded = ZoteroSource::default()
                 .publish_closed(&snapshot, None, &|| false)
@@ -1890,7 +1989,7 @@ mod tests {
                 better_bibtex_unmoved: false,
                 owner,
                 attachments: None,
-                note_parents: Vec::new(),
+                notes: Vec::new(),
             };
             let mut source = several();
             let loaded = source.publish_closed(&snapshot, None, &|| false).unwrap();
@@ -2012,7 +2111,7 @@ mod tests {
             better_bibtex_unmoved: false,
             owner: 0,
             attachments: None,
-            note_parents: Vec::new(),
+            notes: Vec::new(),
         };
         let loaded = ZoteroSource::default()
             .publish_closed(&snapshot, None, &|| false)
@@ -2081,7 +2180,7 @@ mod tests {
             better_bibtex_unknown: false,
             better_bibtex_unmoved: false,
             owner: 0,
-            note_parents: Vec::new(),
+            notes: Vec::new(),
             attachments: Some(vec![
                 attachment("PDF00001", 1, Some(2)),
                 attachment("PDF00002", 1, Some(3)),
@@ -2116,13 +2215,17 @@ mod tests {
         );
         // A stored file is looked for only in its own storage folder.
         assert_eq!(
-            reading.file(&found[0], false).unwrap(),
+            reading.file(unused, &parent, &found[0], false).unwrap(),
             Some(closed::trusted_folder(data.path()).join("storage/PDF00001/PDF00001.pdf"))
         );
         let mut elsewhere = found[0].clone();
         for location in ["storage:../PDF00002/x.pdf", "storage:"] {
             elsewhere.location = location.into();
-            assert_eq!(reading.file(&elsewhere, false).unwrap(), None, "{location}");
+            assert_eq!(
+                reading.file(unused, &parent, &elsewhere, false).unwrap(),
+                None,
+                "{location}"
+            );
         }
         for location in ["attachments:papers/x.pdf", "papers/x.pdf"] {
             elsewhere.location = location.into();
@@ -2221,7 +2324,7 @@ mod tests {
             better_bibtex_unmoved: false,
             owner: 0,
             attachments: None,
-            note_parents: Vec::new(),
+            notes: Vec::new(),
         };
         let (port, _) = serve_groups(invented_libraries());
         for chosen in [

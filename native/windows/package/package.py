@@ -1,20 +1,22 @@
-"""Build or check the unpackaged, self-contained Windows x64 development picker."""
+"""Build or verify the self-contained Windows x64 picker zip."""
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
 import struct
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "native/windows/IbisPicker"
 NOTICE_FILES = ("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt")
-NATIVE_FILES = ("IbisPicker.exe", "ibis.exe", "ibis_native_ffi.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.UI.Xaml.dll")
+NATIVE_FILES = ("IbisPicker.exe", "ibis.exe", "IbisOCR.exe", "ibis_native_ffi.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.UI.Xaml.dll")
 
 
 def check(folder):
@@ -40,8 +42,34 @@ def check(folder):
     runtime = json.loads((folder / "IbisPicker.runtimeconfig.json").read_text(encoding="utf-8-sig"))["runtimeOptions"]
     if not list((folder / "notices/nuget/microsoft.windowsappsdk").glob("*/*.nuspec")):
         raise ValueError("Missing Windows App SDK package notices")
+    if not (folder / "notices/native-licences.json").is_file():
+        raise ValueError("Missing native licence inventory")
     if not any(f["name"] == "Microsoft.NETCore.App" for f in runtime.get("includedFrameworks", [])):
         raise ValueError("The published picker needs an external .NET runtime")
+
+
+def verify(archive, folder, version):
+    """Extract the zip into a fresh directory and check its bundled CLI."""
+    folder = folder.resolve()
+    folder.mkdir(parents=True)
+    with zipfile.ZipFile(archive) as bundle:
+        bundle.extractall(folder)
+    check(folder)
+    engine = folder / "ibis.exe"
+    with tempfile.TemporaryDirectory(prefix="ibis-winui-verify-", ignore_cleanup_errors=True) as profile:
+        environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
+
+        def run(*args):
+            return subprocess.check_output([engine, *args], cwd=folder, env=environment,
+                                           encoding="utf-8", timeout=30).strip()
+
+        reported = run("--version")
+        if reported != f"ibis {version}":
+            raise ValueError(f"The packaged ibis.exe reports {reported!r}, expected 'ibis {version}'")
+        citation = run("cite", "vale2024lanterns", "--file", "sample.bib", "--style", "apa")
+        if citation != "(Vale, 2024)":
+            raise ValueError(f"The packaged ibis.exe cited {citation!r} from the invented sample")
+    print(f"Verified {archive.name}: picker, CLI {version}, runtimes, notices and sample library.")
 
 
 def copy_nuget_notices(stage):
@@ -56,24 +84,42 @@ def copy_nuget_notices(stage):
     for framework in runtime["runtimeOptions"].get("includedFrameworks", []):
         pack = framework["name"] + ".Runtime.win-x64"
         packages.setdefault(Path(pack.lower()) / framework["version"], None)
+    components = []
     for relative, files in packages.items():
         package_dir = next((root / relative for root in [*roots, sdk] if (root / relative).is_dir()), None)
         if package_dir is None:
             raise ValueError(f"Missing restored NuGet package {relative}")
         if files is None:
             files = [file.relative_to(package_dir) for file in package_dir.iterdir() if file.is_file()]
+        component = {
+            "id": "nuget/" + relative.as_posix(), "name": relative.parent.name, "version": relative.name,
+            "expression": "", "files": [],
+        }
         for item in map(Path, files):
             if is_notice(item) or item.suffix.lower() == ".nuspec":
-                output = stage / "notices" / "nuget" / relative / item
+                saved = Path("nuget") / relative / item
+                output = stage / "notices" / saved
                 output.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(package_dir / item, output)
+                if item.suffix.lower() == ".nuspec":
+                    metadata = ET.parse(output).getroot().find("{*}metadata")
+                    if metadata is not None:
+                        component["name"] = metadata.findtext("{*}id") or component["name"]
+                        license = metadata.find("{*}license")
+                        if license is not None and license.get("type") == "expression":
+                            component["expression"] = (license.text or "").strip()
+                else:
+                    component["files"].append(saved.as_posix())
+        component["files"].sort()
+        components.append(component)
+    runpy.run_path(str(ROOT / "scripts/native-licences.py"))["write"](stage / "notices", components)
 
 
 def build(engine, notices, output):
     if output.suffix.lower() != ".zip":
         raise ValueError("The output file must have a .zip extension")
-    if not engine.is_file() or not engine.with_name("ibis_native_ffi.dll").is_file():
-        raise ValueError("Pass a Windows x64 ibis.exe built from this checkout, with ibis_native_ffi.dll beside it")
+    if not all(path.is_file() for path in (engine, engine.with_name("ibis_native_ffi.dll"), engine.with_name("IbisOCR.exe"))):
+        raise ValueError("Pass a Windows x64 ibis.exe built from this checkout, with ibis_native_ffi.dll and IbisOCR.exe beside it")
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ibis-winui-", dir=output.parent) as scratch:
@@ -89,6 +135,8 @@ def build(engine, notices, output):
         shutil.copyfile(engine, stage / "ibis.exe")
         # The picker's paste library, built by the same cargo build as the engine.
         shutil.copyfile(engine.with_name("ibis_native_ffi.dll"), stage / "ibis_native_ffi.dll")
+        # The page helper beside ibis.exe draws PDF pages and reads scans.
+        shutil.copyfile(engine.with_name("IbisOCR.exe"), stage / "IbisOCR.exe")
         for name in NOTICE_FILES:
             shutil.copyfile(notices / name, stage / name)
         copy_nuget_notices(stage)
@@ -106,14 +154,20 @@ def build(engine, notices, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    pack = commands.add_parser("build", help="publish WinUI and write the development zip")
+    pack = commands.add_parser("build", help="publish WinUI and write the zip")
     pack.add_argument("engine", type=Path, help="ibis.exe built from this checkout for Windows x64, beside ibis_native_ffi.dll")
     pack.add_argument("notices", type=Path, help="notices generated for this checkout")
     pack.add_argument("output", type=Path, help="destination zip file")
-    commands.add_parser("check", help="verify an extracted development package").add_argument("folder", type=Path)
+    commands.add_parser("check", help="check an extracted package").add_argument("folder", type=Path)
+    unpack = commands.add_parser("verify", help="extract the zip, check it and run the bundled ibis.exe")
+    unpack.add_argument("archive", type=Path)
+    unpack.add_argument("folder", type=Path, help="new directory for the extracted package")
+    unpack.add_argument("version", help="expected ibis.exe version, including the Nightly commit")
     args = parser.parse_args()
     if args.command == "build":
         build(args.engine, args.notices, args.output)
+    elif args.command == "verify":
+        verify(args.archive, args.folder, args.version)
     else:
         check(args.folder)
         print("Verified the Windows x64 picker, engine, runtimes, notices and sample library.")

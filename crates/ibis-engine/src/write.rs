@@ -1,229 +1,231 @@
-//! Library changes an agent proposes and the person confirms in Ibis
-//! (decisions 0051 and 0055).
-//!
-//! An agent never writes. `ibis mcp --allow-writes` records what it proposes,
-//! one private file per proposal beside the app's settings, and no library
-//! changes. The person reads the preview in Ibis and applies or rejects it
-//! there. [`Engine::apply_proposal`] is for the app's confirmation screen
-//! only: it is never an MCP tool, an `ibis` command or a generated method.
-//!
-//! A proposal adds a reference from CSL-JSON fields, sets fields of one
-//! reference, or adds and removes its tags (BibTeX `keywords`), in one
-//! library. Every field goes through the share-safe filter first, so a
-//! proposal never carries notes, files or private links.
-//!
-//! Only `.bib` libraries take proposals for now; Zotero waits for its official
-//! local write API (0051). Applying refuses when the entry changed since the
-//! proposal or the file is reached through a link, edits only that entry's
-//! text or adds the new entry at the end, keeps every other byte, writes
-//! atomically and keeps the last five replaced versions in Ibis’s data folder.
-//! Applies run one at a time, across Ibis processes.
+//! The add-only boundary for AI clients. The engine resolves identifiers,
+//! checks the destination, and journals only appends. Native review can remove
+//! an unchanged entry created by this journal.
 
 pub(crate) mod bib;
+pub mod bibtools;
 mod folder;
 mod key;
+pub(crate) mod project;
+mod review;
 mod store;
 #[cfg(test)]
 mod tests;
+mod zotero;
+pub(crate) use zotero::Pdf;
 
+pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
+pub use ibis_core::contract::write::{MAX_PENDING, MAX_PROPOSAL_BYTES, WriteProblem};
+pub(crate) use key::KeyStyle;
 pub use key::citation_key;
-pub use store::{MAX_BACKUPS, MAX_KEPT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposals};
+pub(crate) use review::{authorize_zotero, state as review_state};
+pub use store::{MAX_BACKUPS, Proposals};
 
-use crate::request::{ItemSelector, ShowRequest};
+use crate::settings::{self, agent_access};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
-use ibis_core::contract::{ErrorCode, Fingerprint, ItemRef, LibraryId, LibraryObject, Message, Problem, RecoveryInfo};
+use ibis_core::contract::change::ChangeSet;
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId, Problem, Record};
+use ibis_core::{identifier, zotero::Library as ZoteroLibrary};
+use ibis_sources::bibtex_edit::BibFile;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// Version of the proposal file format this build reads and writes.
-pub const FORMAT: u32 = 1;
-/// Tags one proposal adds and removes, together.
-pub const MAX_TAGS: usize = 20;
-/// Characters in one tag.
-pub const MAX_TAG_CHARS: usize = 64;
-/// Characters kept of a reference's title to name it in a preview.
-const LABEL_CHARS: usize = 120;
+const FORMAT: u32 = 3;
+const MARKER: &str = "Added by AI";
 
-/// Who proposed a change.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// A connection's configured app ID determines authority. A manual client's
+/// handshake name is display text only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
-    pub via: Via,
-    /// The name the client gave itself; unchecked, so shown as a claim.
-    pub client: String,
+    pub app: String,
+    pub name: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum Via {
-    Mcp,
-}
-
-/// The one `.bib` library a proposal changes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
     pub library: LibraryId,
-    /// The path the library was opened at.
     pub path: PathBuf,
-    /// Where that path led when the proposal was made, with links resolved.
     pub resolved: PathBuf,
 }
 
-impl Target {
-    /// How a person knows the library: its file name.
-    pub fn name(&self) -> String {
-        self.path.file_name().map_or_else(
-            || "the .bib file".to_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        )
-    }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Destination {
+    Bibtex {
+        file: Target,
+        project: Option<String>,
+    },
+    Zotero {
+        library: LibraryId,
+        zotero: ZoteroLibrary,
+        server: String,
+        name: String,
+    },
 }
 
-/// What a proposal changes. `record` names a reference in the target: its
-/// citation key in a `.bib` file, its item key in Zotero.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum Change {
-    /// A new reference from CSL-JSON fields, under the citation key Ibis made.
-    Add { key: String, fields: Map<String, Value> },
-    /// New values for CSL-JSON fields of one reference.
-    Fields {
-        record: String,
-        label: String,
-        fields: Map<String, Value>,
-    },
-    /// Tags to add to and remove from one reference.
-    Tags {
-        record: String,
-        label: String,
-        add: Vec<String>,
-        remove: Vec<String>,
-    },
+impl Destination {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Bibtex {
+                project: Some(project), ..
+            } => project,
+            Self::Bibtex { file, .. } => file.path.file_name().and_then(|name| name.to_str()).unwrap_or("BibTeX"),
+            Self::Zotero { name, .. } => name,
+        }
+    }
+
+    pub(crate) fn library(&self) -> &LibraryId {
+        match self {
+            Self::Bibtex { file, .. } => &file.library,
+            Self::Zotero { library, .. } => library,
+        }
+    }
+
+    fn same_library(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Bibtex { file: a, .. }, Self::Bibtex { file: b, .. }) => a.resolved == b.resolved,
+            (
+                Self::Zotero {
+                    zotero: a,
+                    server: a_server,
+                    ..
+                },
+                Self::Zotero {
+                    zotero: b,
+                    server: b_server,
+                    ..
+                },
+            ) => a == b && a_server == b_server,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
     Pending,
-    Rejected,
+    Writing,
     Applied,
+    Kept,
+    Rejected,
+    Undone,
 }
 
-/// One proposal as its file holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Unverified {
+    NoIdentifier,
+    OnlineOff,
+    NoMatch,
+    LookupUnavailable,
+    ConflictingTitle,
+}
+
+impl Unverified {
+    pub fn message(self, language: ibis_core::contract::Language) -> String {
+        crate::catalogue::text_in(language, &crate::catalogue::id("ai-add", self), None, &[]).unwrap_or_default()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Receipt {
+    Bibtex {
+        key: String,
+        entry: Fingerprint,
+        offset: usize,
+        length: usize,
+        appended: Fingerprint,
+    },
+    Zotero {
+        key: String,
+        version: u64,
+        /// The key of the PDF attachment added with it.
+        attachment: Option<String>,
+    },
+}
+
+impl Receipt {
+    pub fn bibtex_key(&self) -> Option<&str> {
+        match self {
+            Self::Bibtex { key, .. } => Some(key),
+            Self::Zotero { .. } => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Proposal {
-    /// [`FORMAT`].
     pub ibis_proposal: u32,
-    /// Sixteen lowercase hexadecimal digits.
     pub id: String,
     pub created_ms: u64,
-    pub source: Source,
-    pub target: Target,
-    pub change: Change,
-    /// The reference as it was when proposed: its `.bib` entry text, or its
-    /// Zotero fields. Absent for a new reference.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fingerprint: Option<Fingerprint>,
+    pub source: Option<Source>,
+    pub target: Destination,
+    pub fields: Map<String, Value>,
+    pub preferred_key: Option<String>,
+    pub unverified: Option<Unverified>,
     pub status: Status,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decided_ms: Option<u64>,
+    pub receipt: Option<Receipt>,
+    pub notified: bool,
 }
 
-/// What a person reads before applying: the change in words and, for a
-/// `.bib` file, the entry exactly as it is and as it would be written.
-#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
-pub struct Preview {
-    pub proposal: Proposal,
-    /// The library's file name, or Zotero's library.
-    pub library: String,
-    /// One sentence on what applying does.
-    pub summary: Message,
-    /// The change field by field.
-    pub lines: Vec<String>,
-    /// The entry as the file holds it now.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<String>,
-    /// The entry as applying would write it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub after: Option<String>,
-    /// Why applying would refuse now; absent when it can apply.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub refusal: Option<Problem>,
+impl Proposal {
+    /// An addition the person asked for: journaled, never marked as an AI's.
+    pub(crate) fn by_person(target: Destination, fields: Map<String, Value>) -> Self {
+        Self {
+            ibis_proposal: FORMAT,
+            id: String::new(),
+            created_ms: 0,
+            source: None,
+            target,
+            fields,
+            preferred_key: None,
+            unverified: None,
+            status: Status::Pending,
+            decided_ms: None,
+            receipt: None,
+            notified: true,
+        }
+    }
+
+    pub fn title(&self) -> &str {
+        self.fields.get("title").and_then(Value::as_str).unwrap_or("")
+    }
 }
 
-/// A change made: the proposal as now saved and the backup of the file.
-#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
-pub struct Applied {
-    pub proposal: Proposal,
-    pub backup: PathBuf,
-}
-
-/// Why a proposal was not recorded, shown or applied.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum WriteProblem {
-    /// No proposal has this id.
-    UnknownProposal,
-    /// A proposal file is damaged, from a newer Ibis or not a file.
-    ProposalUnreadable,
-    /// The directory holding proposals could not be read.
-    StoreUnreadable,
-    /// The proposal could not be saved.
-    NotSaved,
-    /// [`MAX_PENDING`] proposals wait already.
-    TooMany,
-    /// The proposal would be larger than [`MAX_PROPOSAL_BYTES`].
-    TooLarge,
-    /// The proposal was applied or rejected already.
-    Decided,
-    /// A field, tag or reference in the proposal cannot be used.
-    Invalid,
-    /// A proposal must name a library when there is no single default.
-    NoTarget,
-    /// The named library is not open.
-    UnknownLibrary,
-    /// The reference is not in an open library.
-    UnknownReference,
-    /// Ibis cannot add references to this kind of library.
-    LibraryKind,
-    /// Ibis cannot edit the reference in its source library.
-    LibraryKindEdit,
-    /// A reference with this DOI is in the library already.
-    AlreadyInLibrary,
-    /// The library is not open in Ibis.
-    NotOpen,
-    /// The reference changed since the proposal.
-    Changed,
-    /// A PDF folder or its bibliography changed while Ibis was keeping PDFs.
-    FolderChanged,
-    /// Another entry took the new entry's citation key.
-    KeyTaken,
-    /// Every candidate citation key is in use.
-    NoFreeKey,
-    /// Some entry in the file cannot be read, so nothing is edited.
-    Damaged,
-    /// Two entries in the file have the reference's key.
-    Repeated,
-    /// A field to change uses a macro or joins parts.
-    NotLiteral,
-    /// The library file cannot be read as text.
-    Unreadable,
-    /// The backup could not be written; nothing changed.
-    BackupFailed,
-    /// The file could not be written; nothing changed.
-    NotWritten,
+/// The only write intents accepted from an AI connection.
+pub enum AddReference {
+    Library {
+        library: Option<LibraryId>,
+        identifier: Option<String>,
+        fields: Map<String, Value>,
+    },
+    Project {
+        project: String,
+        item: ItemRef,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteError {
     kind: WriteProblem,
     problem: Box<Problem>,
+}
+
+impl WriteError {
+    /// Why, without the wording.
+    pub fn kind(&self) -> WriteProblem {
+        self.kind
+    }
 }
 
 impl From<WriteProblem> for WriteError {
@@ -235,70 +237,11 @@ impl From<WriteProblem> for WriteError {
     }
 }
 
-impl WriteProblem {
-    /// The catalogue message, naming the field when the proposal named one.
-    pub fn message_id(self, named: bool) -> String {
-        let id = crate::catalogue::id("refusal", self);
-        if named && matches!(self, Self::Invalid | Self::NotLiteral) {
-            format!("{id}-field")
-        } else {
-            id
-        }
-    }
-
-    /// What happened and what to do, as data each front end words.
-    pub fn problem(self) -> Problem {
-        self.diagnostic(None)
-    }
-
-    fn diagnostic(self, field: Option<&str>) -> Problem {
-        use ibis_core::contract::Recovery as R;
-        // No catch-all: a new problem cannot compile without its recovery.
-        let recovery = match self {
-            Self::UnknownProposal | Self::TooMany => R::ListProposals,
-            Self::ProposalUnreadable | Self::Changed | Self::KeyTaken => R::ProposeAgain,
-            Self::StoreUnreadable | Self::NotSaved | Self::FolderChanged | Self::BackupFailed | Self::NotWritten => {
-                R::Retry
-            }
-            Self::Decided => R::Close,
-            Self::TooLarge | Self::Invalid => R::EditInput,
-            Self::NoTarget | Self::UnknownLibrary | Self::LibraryKind | Self::NotOpen | Self::NoFreeKey => {
-                R::ChooseLibrary
-            }
-            Self::UnknownReference | Self::AlreadyInLibrary => R::SearchReferences,
-            Self::LibraryKindEdit | Self::Damaged | Self::Repeated | Self::NotLiteral | Self::Unreadable => {
-                R::ReviewLibrary
-            }
-        };
-        let field = field.filter(|_| matches!(self, Self::Invalid | Self::NotLiteral));
-        let mut info = RecoveryInfo::new(&self.message_id(field.is_some()), recovery);
-        if let Some(field) = field {
-            info = info.argument(
-                "field",
-                field.chars().filter(|c| !c.is_control()).take(64).collect::<String>(),
-            );
-        }
-        match self {
-            Self::TooMany => info = info.argument("count", MAX_PENDING.to_string()),
-            Self::TooLarge => info = info.argument("kib", (MAX_PROPOSAL_BYTES / 1024).to_string()),
-            _ => {}
-        }
-        Problem {
-            code: serde_json::to_value(self)
-                .ok()
-                .and_then(|code| code.as_str().map(str::to_owned))
-                .unwrap_or_default(),
-            info,
-        }
-    }
-}
-
 impl WriteError {
-    /// A refusal that names a field or tag from the proposal.
-    pub fn about(kind: WriteProblem, field: &str) -> Self {
+    pub(crate) fn about(field: &str) -> Self {
         Self {
-            kind,
-            problem: Box::new(kind.diagnostic(Some(field))),
+            kind: WriteProblem::Invalid,
+            problem: Box::new(WriteProblem::Invalid.about(Some(field))),
         }
     }
 
@@ -306,19 +249,8 @@ impl WriteError {
         &self.problem
     }
 
-    /// The operation's outcome category, independent of the proposal diagnosis.
     pub fn category(&self) -> ErrorCode {
-        match self.kind {
-            WriteProblem::UnknownProposal | WriteProblem::UnknownLibrary | WriteProblem::UnknownReference => {
-                ErrorCode::NotFound
-            }
-            WriteProblem::Decided
-            | WriteProblem::Invalid
-            | WriteProblem::NoTarget
-            | WriteProblem::LibraryKind
-            | WriteProblem::LibraryKindEdit => ErrorCode::BadInput,
-            _ => ErrorCode::SourceUnavailable,
-        }
+        self.kind.code()
     }
 }
 
@@ -328,456 +260,742 @@ impl From<WriteError> for Problem {
     }
 }
 
-/// What an agent asks to change.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ProposeRequest {
-    /// Add a reference to `library`, or to the only open library.
-    Add {
-        library: Option<LibraryId>,
-        fields: Map<String, Value>,
-    },
-    Fields {
-        item: ItemRef,
-        fields: Map<String, Value>,
-    },
-    Tags {
-        item: ItemRef,
-        add: Vec<String>,
-        remove: Vec<String>,
-    },
+/// Every refusal reaches the picker and the CLI as itself: the error names
+/// it (`refusal`), so its message and fix are the write's own. A refusal
+/// that front ends also tell apart by reason keeps that reason.
+impl From<WriteError> for EngineError {
+    fn from(error: WriteError) -> Self {
+        let refused = EngineError::from(error.kind);
+        let reason = match error.kind {
+            WriteProblem::AddingDisabled => ErrorReason::AiAddingDisabled,
+            WriteProblem::ZoteroAuthorization => ErrorReason::ZoteroAddAuthorization,
+            WriteProblem::ZoteroWrite => ErrorReason::OnlineZotero,
+            WriteProblem::LookupOff => ErrorReason::OnlineActionsOff,
+            WriteProblem::LookupNotFound => ErrorReason::OnlineNotFound,
+            WriteProblem::LookupUnavailable => ErrorReason::OnlineService,
+            WriteProblem::AlreadyInLibrary => ErrorReason::AdditionDuplicate,
+            WriteProblem::Changed => ErrorReason::AdditionChanged,
+            WriteProblem::NoTarget | WriteProblem::NotOpen => ErrorReason::NoLibraryChosen,
+            _ => return refused,
+        };
+        Self {
+            reason: Some(reason),
+            ..refused
+        }
+    }
+}
+
+pub fn enabled(path: &Path, app: Option<&str>) -> bool {
+    permission(settings::load(path).cites().ok(), app.unwrap_or(agent_access::MANUAL)).is_ok()
+}
+
+fn permission(saved: Option<&settings::Settings>, app: &str) -> Result<(), WriteProblem> {
+    saved
+        .filter(|saved| !saved.device.pause_ai && agent_access::adding_enabled(saved, app))
+        .map(|_| ())
+        .ok_or(WriteProblem::AddingDisabled)
+}
+
+fn project_file(saved: &settings::Settings, name: &str) -> Option<PathBuf> {
+    settings::writings::find(saved, name)
+        .ok()
+        .filter(|project| project.allow_append)?
+        .bibliography
+        .clone()
+}
+
+fn clean_label(text: &str) -> String {
+    ibis_core::model::strip_markup(text)
+        .chars()
+        .filter(|c| !c.is_control() && !ibis_core::model::is_hidden(*c))
+        .take(180)
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl Engine {
-    /// Record what an agent proposes. No library changes.
-    pub fn propose(&self, store: &Proposals, source: Source, request: ProposeRequest) -> Result<Proposal, WriteError> {
-        let snapshot = self.snapshot().map_err(|_| WriteProblem::UnknownReference)?;
-        let (library, unsupported) = match &request {
-            ProposeRequest::Add {
-                library: Some(library), ..
-            } => (library.clone(), WriteProblem::LibraryKind),
-            ProposeRequest::Add { library: None, .. } => {
-                let open = self.libraries().map_err(|_| WriteProblem::NoTarget)?.libraries;
-                match open.as_slice() {
-                    [only] => (only.id.clone(), WriteProblem::LibraryKind),
-                    _ => return Err(WriteProblem::NoTarget.into()),
-                }
-            }
-            ProposeRequest::Fields { item, .. } | ProposeRequest::Tags { item, .. } => {
-                (item.library.clone(), WriteProblem::LibraryKindEdit)
-            }
+    /// Configuration may nominate an open library or an append-enabled project.
+    /// The application name in an MCP message never grants write access.
+    pub fn add_from_ai(
+        &self,
+        settings_path: &Path,
+        app: Option<&str>,
+        claimed_name: &str,
+        request: AddReference,
+        cancel: &Cancellation,
+    ) -> Result<Proposal, WriteError> {
+        cancelled(cancel)?;
+        let app = app.unwrap_or(agent_access::MANUAL);
+        let loaded = settings::load(settings_path);
+        let saved = loaded.cites().ok();
+        permission(saved, app)?;
+        let name = match app {
+            "codex" if claimed_name.eq_ignore_ascii_case("chatgpt") => "ChatGPT".into(),
+            "codex" => "Codex".into(),
+            _ => crate::agent_apps::label(app).map(str::to_owned).unwrap_or_else(|| {
+                let name = clean_label(claimed_name);
+                if name.is_empty() { "AI app".into() } else { name }
+            }),
         };
-        let target = self.proposal_target(&library)?.ok_or(unsupported)?;
-        let record = match &request {
-            ProposeRequest::Add { .. } => None,
-            ProposeRequest::Fields { item, .. } | ProposeRequest::Tags { item, .. } => {
-                let found = self
-                    .show(&ShowRequest {
-                        item: ItemSelector::Id(item.clone()),
-                    })
-                    .map_err(|_| WriteProblem::UnknownReference)?;
-                let LibraryObject::Record(record) = &found.object else {
-                    return Err(WriteProblem::UnknownReference.into());
-                };
-                Some(record.clone())
-            }
-        };
-        let text = bib::read(&target.path)?;
-        let file = ibis_sources::bibtex_edit::BibFile::read(&text).map_err(bib::problem)?;
-        let (change, fingerprint) = match (request, record) {
-            (ProposeRequest::Add { fields, .. }, _) => {
-                let citable = citable(&fields, &["id", "citation-key"])?;
-                if !citable
-                    .plain()
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .is_some_and(|title| !title.trim().is_empty())
-                {
-                    return Err(WriteError::about(WriteProblem::Invalid, "title"));
-                }
-                if let Some(doi) = citable.doi() {
-                    let doi = doi.identifier().to_lowercase();
-                    let held = snapshot.objects().iter().any(|object| {
-                        matches!(&object.object, LibraryObject::Record(record)
-                            if record.id.library == library
-                                && record.csl.to_map().get("DOI").and_then(Value::as_str)
-                                    .is_some_and(|held| held.to_lowercase() == doi))
-                    });
-                    if held {
-                        return Err(WriteProblem::AlreadyInLibrary.into());
-                    }
-                }
-                let pending = store.list()?;
-                let proposed = |key: &str| {
-                    pending.iter().any(|other| {
-                        other.status == Status::Pending
-                            && other.target.library == library
-                            && matches!(&other.change, Change::Add { key: other, .. } if other.eq_ignore_ascii_case(key))
-                    })
-                };
-                let key = citation_key(&citable, |key| file.key_taken(key) || proposed(key))
-                    .ok_or(WriteProblem::NoFreeKey)?;
-                (Change::Add { key, fields }, None)
-            }
-            (ProposeRequest::Fields { fields, .. }, Some(record)) => {
-                if fields.is_empty() {
-                    return Err(WriteError::about(WriteProblem::Invalid, "fields"));
-                }
-                citable(&fields, &["id", "citation-key", "type", "keyword"])?;
-                let key = bib_key(&record)?;
-                let entry = file.entry(&key).map_err(bib::problem)?;
-                bib::field_changes(entry, &fields)?;
-                let fingerprint = Fingerprint::of_bytes(entry.text().as_bytes());
-                let label = label(&record);
-                (
-                    Change::Fields {
-                        record: key,
-                        label,
-                        fields,
-                    },
-                    Some(fingerprint),
-                )
-            }
-            (ProposeRequest::Tags { add, remove, .. }, Some(record)) => {
-                let (add, remove) = tags(add, remove)?;
-                let key = bib_key(&record)?;
-                let entry = file.entry(&key).map_err(bib::problem)?;
-                bib::keywords(entry, &add, &remove)?;
-                let fingerprint = Fingerprint::of_bytes(entry.text().as_bytes());
-                let label = label(&record);
-                (
-                    Change::Tags {
-                        record: key,
-                        label,
-                        add,
-                        remove,
-                    },
-                    Some(fingerprint),
-                )
-            }
-            _ => return Err(WriteProblem::UnknownReference.into()),
-        };
-        let source = Source {
-            via: source.via,
-            client: client_name(&source.client),
-        };
-        store.create(source, target, change, fingerprint)
-    }
-
-    /// Apply a pending proposal to its `.bib` file, which must be open in
-    /// this engine. For the app's confirmation screen, after the person has
-    /// read [`Proposals::show`]'s preview and confirmed it there.
-    pub fn apply_proposal(&self, store: &Proposals, id: &str) -> Result<Applied, WriteError> {
-        // One apply at a time, also across Ibis processes.
-        let _lock = store.lock()?;
-        let proposal = store.get(id)?;
-        if proposal.status != Status::Pending {
-            return Err(WriteProblem::Decided.into());
-        }
-        let path = &proposal.target.path;
-        // Only a library the person has open, at the path proposed.
-        let open = self
-            .libraries()
-            .map_err(|_| WriteProblem::NotOpen)?
-            .libraries
-            .into_iter()
-            .find(|info| self.proposal_path(&info.id).as_deref() == Some(path.as_path()))
-            .ok_or(WriteProblem::NotOpen)?;
-        // A folder swapped for a link since the proposal could point the write elsewhere.
-        if std::fs::canonicalize(path).ok().as_ref() != Some(&proposal.target.resolved) {
-            return Err(WriteProblem::NotOpen.into());
-        }
-        let text = bib::read(path)?;
-        let plan = bib::plan(&text, &proposal)?;
-        let check = || match bib::read(path) {
-            Ok(latest) if latest == text => Ok(()),
-            _ => Err(WriteProblem::Changed),
-        };
-        let backup = store.replace_library(&proposal.target, text.as_bytes(), plan.text.as_bytes(), check)?;
-        let proposal = store.decide(id, Status::Applied)?;
-        // The file watch would see it too; reading now shows the change at once.
-        let _ = self.reload_files(Some(&open.id), &Cancellation::default());
-        Ok(Applied { proposal, backup })
-    }
-
-    /// Find the target for an open library, if its source supports proposals.
-    pub fn proposal_target(&self, library: &LibraryId) -> Result<Option<Target>, WriteError> {
-        let info = self
-            .libraries()
-            .map_err(|_| WriteProblem::UnknownLibrary)?
-            .libraries
-            .into_iter()
-            .find(|info| &info.id == library)
-            .ok_or(WriteProblem::UnknownLibrary)?;
-        let Some(path) = self.proposal_path(library) else {
-            return Ok(None);
-        };
-        let resolved = std::fs::canonicalize(&path).map_err(|_| WriteProblem::Unreadable)?;
-        Ok(Some(Target {
-            library: info.id,
-            path,
-            resolved,
-        }))
-    }
-}
-
-impl Proposals {
-    /// The proposal with its preview, read against the library as it is now.
-    pub fn show(&self, id: &str) -> Result<Preview, WriteError> {
-        let proposal = self.get(id)?;
-        let text = bib::read(&proposal.target.path);
-        Ok(preview(proposal, text.as_deref()))
-    }
-
-    /// Pending previews, with one bounded read per library and no library writes.
-    pub fn waiting(&self) -> Result<Vec<Preview>, WriteError> {
-        let mut libraries = std::collections::BTreeMap::<PathBuf, Vec<Proposal>>::new();
-        for proposal in self
-            .list()?
-            .into_iter()
-            .filter(|proposal| proposal.status == Status::Pending)
-        {
-            libraries
-                .entry(proposal.target.path.clone())
-                .or_default()
-                .push(proposal);
-        }
-        let mut previews = Vec::new();
-        for (path, proposals) in libraries {
-            let text = bib::read(&path);
-            previews.extend(proposals.into_iter().map(|proposal| preview(proposal, text.as_deref())));
-        }
-        previews.sort_by(|a, b| {
-            b.proposal
-                .created_ms
-                .cmp(&a.proposal.created_ms)
-                .then_with(|| a.proposal.id.cmp(&b.proposal.id))
-        });
-        Ok(previews)
-    }
-
-    /// Reject this app's pending proposals across libraries, under one writer lock.
-    /// The source is the app's claimed name, not an authenticated identity.
-    pub fn reject_from(&self, source: &Source) -> Result<usize, WriteError> {
-        let _lock = self.lock()?;
-        let mut rejected = 0;
-        for proposal in self
-            .list()?
-            .into_iter()
-            .filter(|proposal| proposal.status == Status::Pending && &proposal.source == source)
-        {
-            self.decide(&proposal.id, Status::Rejected)?;
-            rejected += 1;
-        }
-        Ok(rejected)
-    }
-
-    /// Mark a pending proposal rejected. Nothing else changes.
-    pub fn reject(&self, id: &str) -> Result<Proposal, WriteError> {
-        let _lock = self.lock()?;
-        if self.get(id)?.status != Status::Pending {
-            return Err(WriteProblem::Decided.into());
-        }
-        self.decide(id, Status::Rejected)
-    }
-}
-
-fn preview(proposal: Proposal, text: Result<&str, &WriteError>) -> Preview {
-    let mut preview = Preview {
-        library: proposal.target.name(),
-        summary: summary(&proposal),
-        lines: lines(&proposal.change),
-        before: None,
-        after: None,
-        refusal: None,
-        proposal,
-    };
-    match text
-        .map_err(Clone::clone)
-        .and_then(|text| bib::plan(text, &preview.proposal))
-    {
-        Ok(plan) => {
-            preview.before = plan.before;
-            preview.after = Some(plan.after);
-        }
-        Err(error) => preview.refusal = Some(error.into()),
-    }
-    if preview.proposal.status != Status::Pending {
-        preview.refusal = Some(WriteProblem::Decided.problem());
-    }
-    preview
-}
-
-/// One sentence on what applying a proposal does, naming no file, for each
-/// front end to word in its own language.
-pub fn summary(proposal: &Proposal) -> Message {
-    let message = |id: &str, args: &[(&str, &str)]| Message {
-        id: id.into(),
-        args: args
-            .iter()
-            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
-            .collect(),
-        context: None,
-    };
-    match &proposal.change {
-        Change::Add { key, fields } => {
-            let title = fields.get("title").map(display).unwrap_or_default();
-            message("app-proposal-add", &[("title", &title), ("key", key)])
-        }
-        Change::Fields { label, fields, .. } => {
-            let names: Vec<&str> = fields.keys().map(String::as_str).collect();
-            message(
-                "app-proposal-fields",
-                &[("fields", &names.join(", ")), ("label", label)],
-            )
-        }
-        Change::Tags { label, add, remove, .. } => {
-            let state = match (add.is_empty(), remove.is_empty()) {
-                (false, true) => "add",
-                (true, false) => "remove",
-                _ => "both",
-            };
-            message(
-                "app-proposal-tags",
-                &[
-                    ("state", state),
-                    ("add", &add.join(", ")),
-                    ("remove", &remove.join(", ")),
-                    ("label", label),
-                ],
-            )
-        }
-    }
-}
-
-/// The change field by field, as a person reads it.
-fn lines(change: &Change) -> Vec<String> {
-    match change {
-        Change::Add { fields, .. } | Change::Fields { fields, .. } => fields
-            .iter()
-            .map(|(name, value)| format!("{name}: {}", display(value)))
-            .collect(),
-        Change::Tags { add, remove, .. } => add
-            .iter()
-            .map(|tag| format!("+ {tag}"))
-            .chain(remove.iter().map(|tag| format!("- {tag}")))
-            .collect(),
-    }
-}
-
-/// A value on one line, with nothing hidden.
-fn display(value: &Value) -> String {
-    let text = match value {
-        Value::String(text) => text.clone(),
-        Value::Array(names) => names
-            .iter()
-            .map(|name| {
-                let part = |part: &str| name.get(part).and_then(Value::as_str).unwrap_or_default();
-                match (part("literal"), part("family"), part("given")) {
-                    (literal, _, _) if !literal.is_empty() => literal.to_owned(),
-                    (_, family, "") => family.to_owned(),
-                    (_, family, given) => format!("{family}, {given}"),
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("; "),
-        Value::Object(date) if date.contains_key("date-parts") => date["date-parts"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|parts| {
-                parts
-                    .as_array()
-                    .into_iter()
+        let source = Source { app: app.into(), name };
+        let (target, explicit, fields, key) = match request {
+            AddReference::Library {
+                library,
+                identifier,
+                fields,
+            } => (
+                self.add_destination(settings_path, library.as_ref())?,
+                identifier,
+                checked_fields(fields)?,
+                None,
+            ),
+            AddReference::Project { project, item } => {
+                let saved = saved.filter(|saved| !saved.device.ai_search_denied.contains(app));
+                let path = saved
+                    .and_then(|saved| project_file(saved, &project))
+                    .ok_or(WriteProblem::NoTarget)?;
+                let resolved = path.canonicalize().map_err(|_| WriteProblem::Unreadable)?;
+                let snapshot = self.snapshot().map_err(|_| WriteProblem::UnknownReference)?;
+                let record = snapshot
+                    .get(&item)
+                    .and_then(|object| object.object.as_record())
+                    .ok_or(WriteProblem::UnknownReference)?;
+                let key = record
+                    .citation_key()
+                    .ok()
                     .flatten()
-                    .map(|part| part.to_string().trim_matches('"').to_owned())
-                    .collect::<Vec<_>>()
-                    .join("-")
-            })
-            .collect::<Vec<_>>()
-            .join("/"),
-        Value::Object(date) => date
-            .get("literal")
-            .or_else(|| date.get("raw"))
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned(),
-        other => other.to_string(),
-    };
-    let visible: String = text.chars().filter(|c| !ibis_core::model::is_hidden(*c)).collect();
-    visible.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// The fields through the share-safe filter, refusing any it would drop or
-/// that a proposal may not set, by name.
-fn citable(fields: &Map<String, Value>, refused: &[&str]) -> Result<CitableFields, WriteError> {
-    if let Some(name) = fields.keys().find(|name| refused.contains(&name.as_str())) {
-        return Err(WriteError::about(WriteProblem::Invalid, name));
-    }
-    let citable = CitableFields::new(fields.clone());
-    if let Some(name) = fields.keys().find(|name| !citable.plain().contains_key(*name)) {
-        return Err(WriteError::about(WriteProblem::Invalid, name));
-    }
-    Ok(citable)
-}
-
-/// Tags to add and remove, trimmed, each once, none in both lists.
-fn tags(add: Vec<String>, remove: Vec<String>) -> Result<(Vec<String>, Vec<String>), WriteError> {
-    let clean = |tags: Vec<String>| -> Result<Vec<String>, WriteError> {
-        let mut kept: Vec<String> = Vec::new();
-        for tag in tags {
-            let tag = tag.trim().to_owned();
-            if tag.is_empty()
-                || tag.chars().count() > MAX_TAG_CHARS
-                || tag
-                    .chars()
-                    .any(|c| matches!(c, ',' | ';' | '{' | '}') || c.is_control() || ibis_core::model::is_hidden(c))
-            {
-                return Err(WriteError::about(WriteProblem::Invalid, &tag));
+                    .filter(|key| snapshot.unique_key_owner(key).is_some())
+                    .map(str::to_owned);
+                let identifier = identifier::of_record(record)
+                    .into_iter()
+                    .find(authority)
+                    .and_then(|id| id.public_link());
+                (
+                    Destination::Bibtex {
+                        file: Target {
+                            library: ibis_sources::library_id(&resolved),
+                            path,
+                            resolved,
+                        },
+                        project: Some(project),
+                    },
+                    identifier,
+                    CitableFields::for_shared_file(record.csl.to_map()).plain().clone(),
+                    key,
+                )
             }
-            if !kept.iter().any(|kept| kept.to_lowercase() == tag.to_lowercase()) {
-                kept.push(tag);
+        };
+        let engine = self.clone().with_online_settings(settings_path.to_path_buf());
+        let (fields, unverified) = resolve(&engine, fields, explicit.as_deref(), cancel)?;
+        let proposal = Proposal {
+            ibis_proposal: FORMAT,
+            id: String::new(),
+            created_ms: 0,
+            source: Some(source),
+            target,
+            fields,
+            preferred_key: key,
+            unverified,
+            status: Status::Pending,
+            decided_ms: None,
+            receipt: None,
+            notified: false,
+        };
+        self.submit_add(settings_path, proposal, cancel)
+    }
+
+    pub(crate) fn add_verified_citation(
+        &self,
+        settings_path: &Path,
+        library: &LibraryId,
+        identifier: &str,
+        cancel: &Cancellation,
+    ) -> Result<(), WriteError> {
+        let engine = self.clone().with_online_settings(settings_path.to_path_buf());
+        let (fields, _) = resolve(&engine, Map::new(), Some(identifier), cancel)?;
+        let proposal = Proposal::by_person(self.add_destination(settings_path, Some(library))?, fields);
+        self.submit_add(settings_path, proposal, cancel)?;
+        Ok(())
+    }
+
+    pub(crate) fn default_add_library(&self) -> Option<LibraryId> {
+        let mut targets = self
+            .libraries()
+            .ok()?
+            .libraries
+            .into_iter()
+            .filter(|info| info.zotero.is_some() || self.proposal_path(&info.id).is_some());
+        let first = targets.next()?;
+        targets.next().is_none().then_some(first.id)
+    }
+
+    /// The one add path for every front end: the picker, `add-lookup`, an AI
+    /// app, a verified citation and an AI project append. One duplicate rule
+    /// ([`Identity`]), one key rule (the target library's own key style),
+    /// one entry writer ([`bib::entry`]), one journal and one undo
+    /// ([`Engine::remove_addition`]). With [`Review::Confirm`] nothing is
+    /// written until the preview's `confirm` comes back.
+    pub(crate) fn add(
+        &self,
+        settings_path: &Path,
+        proposal: Proposal,
+        review: Review,
+        pdf: Option<Pdf>,
+        cancel: &Cancellation,
+    ) -> Result<AddOutcome, WriteError> {
+        let store = Proposals::beside(settings_path);
+        let _lock = store.lock()?;
+        permit_commit(settings_path, &proposal, |_| Ok(()))?;
+        let working = store.recover(store.list()?, &self.zotero_root())?;
+        let identity = Identity::new(&proposal.fields);
+        if let Some(same) = working.iter().find(|other| {
+            matches!(other.status, Status::Pending | Status::Writing)
+                && other.target.same_library(&proposal.target)
+                && identity.matches(&Identity::new(&other.fields))
+        }) {
+            if same.status == Status::Pending && same.source == proposal.source && proposal.unverified.is_some() {
+                return Ok(AddOutcome::Added {
+                    proposal: Box::new(same.clone()),
+                    record: None,
+                    attachment_saved: None,
+                });
+            }
+            return Err(WriteProblem::AlreadyInLibrary.into());
+        }
+        let plan = match self.plan_add(settings_path, &proposal, &identity, pdf, cancel)? {
+            Planned::Existing(record) => return Ok(AddOutcome::Existing(record)),
+            Planned::New(plan) => *plan,
+        };
+        if let Review::Confirm(confirm) = review {
+            let preview = plan.preview(&proposal.target);
+            if confirm.as_ref() != Some(&preview.changes.confirm) {
+                return Ok(AddOutcome::Preview(Box::new(preview)));
             }
         }
-        Ok(kept)
-    };
-    let (add, remove) = (clean(add)?, clean(remove)?);
-    if add.is_empty() && remove.is_empty() || add.len() + remove.len() > MAX_TAGS {
-        return Err(WriteError::about(WriteProblem::Invalid, "tags"));
+        let record = plan.record(&proposal.target);
+        let mut proposal = store.create(proposal, working)?;
+        let attachment_saved = if proposal.unverified.is_none() {
+            self.commit_add(settings_path, &store, &mut proposal, plan, cancel)?
+        } else {
+            None
+        };
+        Ok(AddOutcome::Added {
+            proposal: Box::new(proposal),
+            record,
+            attachment_saved,
+        })
     }
-    if let Some(both) = add
-        .iter()
-        .find(|tag| remove.iter().any(|other| other.to_lowercase() == tag.to_lowercase()))
+
+    /// An addition an AI app or a verified citation asks for: made at once,
+    /// and refused when the work is already there.
+    fn submit_add(
+        &self,
+        settings_path: &Path,
+        proposal: Proposal,
+        cancel: &Cancellation,
+    ) -> Result<Proposal, WriteError> {
+        match self.add(settings_path, proposal, Review::None, None, cancel)? {
+            AddOutcome::Added { proposal, .. } => Ok(*proposal),
+            AddOutcome::Existing(_) | AddOutcome::Preview(_) => Err(WriteProblem::AlreadyInLibrary.into()),
+        }
+    }
+
+    fn add_destination(&self, settings: &Path, library: Option<&LibraryId>) -> Result<Destination, WriteError> {
+        let libraries = self.libraries().map_err(|_| WriteProblem::NoTarget)?.libraries;
+        let id = library
+            .cloned()
+            .or_else(|| self.default_add_library())
+            .ok_or(WriteProblem::NoTarget)?;
+        let info = libraries
+            .into_iter()
+            .find(|info| info.id == id)
+            .ok_or(WriteProblem::UnknownLibrary)?;
+        if let Some(zotero) = info.zotero {
+            let root = self.zotero_root();
+            let server = zotero::server_id(&root)?;
+            zotero::authorized(settings, &root, &server)?;
+            let name = self.picker_library_name(&info.id).unwrap_or_else(|| "Zotero".into());
+            return Ok(Destination::Zotero {
+                library: info.id,
+                zotero,
+                server,
+                name,
+            });
+        }
+        let path = self.proposal_path(&info.id).ok_or(WriteProblem::LibraryKind)?;
+        let resolved = path.canonicalize().map_err(|_| WriteProblem::Unreadable)?;
+        Ok(Destination::Bibtex {
+            file: Target {
+                library: info.id,
+                path,
+                resolved,
+            },
+            project: None,
+        })
+    }
+
+    fn plan_add(
+        &self,
+        settings_path: &Path,
+        proposal: &Proposal,
+        identity: &Identity,
+        pdf: Option<Pdf>,
+        cancel: &Cancellation,
+    ) -> Result<Planned, WriteError> {
+        match &proposal.target {
+            Destination::Bibtex { file, .. } => {
+                let before = bib::read(&file.path)?;
+                let bibliography = BibFile::read(&before).map_err(bib::problem)?;
+                let current = ibis_sources::load_text(file.library.clone(), "library.bib", &before)
+                    .map_err(|_| WriteProblem::Damaged)?;
+                if !current.duplicate_keys.is_empty() {
+                    return Err(WriteProblem::Repeated.into());
+                }
+                if current.cut_short || !current.damaged_keys.is_empty() {
+                    return Err(WriteProblem::Damaged.into());
+                }
+                if let Some(record) = existing(current.snapshot.objects(), identity, cancel)? {
+                    return Ok(Planned::Existing(record));
+                }
+                let fields = CitableFields::new(proposal.fields.clone());
+                let key = match &proposal.preferred_key {
+                    Some(key) if bibliography.key_taken(key) => return Err(WriteProblem::KeyTaken.into()),
+                    Some(key) => key.clone(),
+                    None => KeyStyle::infer(current.snapshot.objects())
+                        .key(&fields, |key| bibliography.key_taken(key))
+                        .ok_or(WriteProblem::NoFreeKey)?,
+                };
+                let mut fields = proposal.fields.clone();
+                if proposal.source.is_some() {
+                    let keywords = fields
+                        .get("keyword")
+                        .and_then(Value::as_str)
+                        .filter(|value| !value.is_empty());
+                    let marked = keywords.map_or_else(|| MARKER.to_owned(), |value| format!("{value}, {MARKER}"));
+                    fields.insert("keyword".into(), Value::String(marked));
+                }
+                let entry = bib::entry(&bibliography, &key, &fields)?;
+                let after = bibliography.append(&entry);
+                let appended = &after[before.len()..];
+                let receipt = Receipt::Bibtex {
+                    key,
+                    entry: Fingerprint::of_bytes(appended.trim().as_bytes()),
+                    offset: before.len(),
+                    length: appended.len(),
+                    appended: Fingerprint::of_bytes(appended.as_bytes()),
+                };
+                Ok(Planned::New(Box::new(Plan::Bibtex { before, after, receipt })))
+            }
+            Destination::Zotero {
+                library,
+                zotero,
+                server,
+                ..
+            } => {
+                let client = zotero::authorized(settings_path, &self.zotero_root(), server)?;
+                let version = client.library_version(*zotero)?;
+                let reader = if self
+                    .libraries()
+                    .is_ok_and(|listed| listed.libraries.iter().any(|info| &info.id == library))
+                {
+                    self.clone()
+                } else {
+                    let reader = Engine::with_zotero_port(self.zotero_port()).map_err(|_| WriteProblem::NotOpen)?;
+                    reader
+                        .dispatch(
+                            crate::Method::Libraries,
+                            &serde_json::json!({"action":"open-zotero", "libraries":[zotero]}),
+                            cancel,
+                        )
+                        .map_err(|_| WriteProblem::NotOpen)?;
+                    reader
+                };
+                reader
+                    .reload_files(Some(library), cancel)
+                    .map_err(|_| WriteProblem::NotOpen)?;
+                let (snapshot, libraries) = reader.health().map_err(|_| WriteProblem::NotOpen)?;
+                if !libraries.iter().any(|info| {
+                    &info.id == library
+                        && !info.cut_short
+                        && info.refresh_error.is_none()
+                        && info.zotero_read == Some(ibis_core::contract::diagnostics::ZoteroRead::Live)
+                }) {
+                    return Err(WriteProblem::NotOpen.into());
+                }
+                if let Some(record) = existing(
+                    snapshot
+                        .objects()
+                        .iter()
+                        .filter(|object| &object.object.id().library == library),
+                    identity,
+                    cancel,
+                )? {
+                    return Ok(Planned::Existing(record));
+                }
+                let plan = client.prepare(*zotero, version, &proposal.fields, proposal.source.is_some(), pdf)?;
+                Ok(Planned::New(Box::new(Plan::Zotero { client, plan })))
+            }
+        }
+    }
+
+    fn commit_add(
+        &self,
+        settings_path: &Path,
+        store: &Proposals,
+        proposal: &mut Proposal,
+        plan: Plan,
+        cancel: &Cancellation,
+    ) -> Result<Option<bool>, WriteError> {
+        cancelled(cancel)?;
+        let status = if proposal.source.is_some() {
+            Status::Applied
+        } else {
+            Status::Kept
+        };
+        let receipt = match &plan {
+            Plan::Bibtex { receipt, .. } => receipt.clone(),
+            Plan::Zotero { plan, .. } => plan.receipt()?,
+        };
+        proposal.status = Status::Writing;
+        proposal.receipt = Some(receipt);
+        store.save(proposal)?;
+        let published = permit_commit(settings_path, proposal, |proposal| {
+            cancelled(cancel)?;
+            match (&proposal.target, plan) {
+                (Destination::Bibtex { file, .. }, Plan::Bibtex { before, after, .. }) => {
+                    bib::replace(store, file, &before, &after, cancel)?;
+                    Ok(None)
+                }
+                (Destination::Zotero { .. }, Plan::Zotero { client, plan }) => client.add(plan).map(Some),
+                _ => Err(WriteProblem::Invalid.into()),
+            }
+        });
+        let mut attachment_saved = None;
+        match published {
+            Ok(Some(made)) => {
+                if let Some(Receipt::Zotero { version, .. }) = &mut proposal.receipt {
+                    *version = made.version;
+                }
+                attachment_saved = made.attachment_saved;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                // A dropped Zotero response can follow a successful write.
+                // Recovery checks the exact object key before settling it.
+                if error.kind != WriteProblem::ZoteroWrite {
+                    proposal.receipt = None;
+                    proposal.status = Status::Rejected;
+                    store.save(proposal)?;
+                }
+                return Err(error);
+            }
+        }
+        proposal.status = status;
+        let _ = store.save(proposal);
+        let _ = self.reload_files(Some(proposal.target.library()), &Cancellation::default());
+        Ok(attachment_saved)
+    }
+
+    /// The desktop write API of the Zotero this engine reads.
+    pub(crate) fn zotero_root(&self) -> String {
+        zotero::root(self.zotero_port())
+    }
+
+    /// The Zotero library a person's addition goes to: the one named, or
+    /// else My Library, or else the only Zotero library open.
+    pub(crate) fn zotero_destination(
+        &self,
+        settings: &Path,
+        library: Option<&LibraryId>,
+    ) -> Result<Destination, WriteError> {
+        let id = match library {
+            Some(id) => id.clone(),
+            None => {
+                let libraries = self.libraries().map_err(|_| WriteProblem::NoTarget)?.libraries;
+                let mut zotero: Vec<_> = libraries.into_iter().filter(|info| info.zotero.is_some()).collect();
+                zotero.sort_by_key(|info| info.zotero != Some(ZoteroLibrary::User));
+                zotero.first().ok_or(WriteProblem::NoTarget)?.id.clone()
+            }
+        };
+        match self.add_destination(settings, Some(&id))? {
+            destination @ Destination::Zotero { .. } => Ok(destination),
+            Destination::Bibtex { .. } => Err(WriteProblem::LibraryKind.into()),
+        }
+    }
+}
+
+/// Whether an addition is shown before it is made.
+pub(crate) enum Review {
+    /// Made at once: an AI app's or a verified citation's addition.
+    None,
+    /// Shown first, and made only when this names the preview shown.
+    Confirm(Option<Fingerprint>),
+}
+
+/// What [`Engine::add`] did.
+pub(crate) enum AddOutcome {
+    /// Nothing written: the change, to confirm.
+    Preview(Box<AddPreview>),
+    /// Nothing written: the work is already in the library.
+    Existing(Box<Record>),
+    /// Journaled, and written unless it waits for the person.
+    Added {
+        proposal: Box<Proposal>,
+        /// The new entry as the library reads it, when already known.
+        record: Option<Box<Record>>,
+        /// Whether the PDF was stored with it, when there was one.
+        attachment_saved: Option<bool>,
+    },
+}
+
+/// An addition shown before it is made.
+pub(crate) struct AddPreview {
+    pub changes: ChangeSet,
+    /// What is written: the entry's text, or the Zotero item.
+    pub contents: String,
+}
+
+enum Planned {
+    Existing(Box<Record>),
+    New(Box<Plan>),
+}
+
+enum Plan {
+    Bibtex {
+        before: String,
+        after: String,
+        receipt: Receipt,
+    },
+    Zotero {
+        client: zotero::Client,
+        plan: zotero::Plan,
+    },
+}
+
+impl Plan {
+    /// The change this plan makes, in the one change-set shape.
+    fn preview(&self, target: &Destination) -> AddPreview {
+        match (self, target) {
+            (Plan::Bibtex { before, after, .. }, Destination::Bibtex { file, .. }) => {
+                let confirm = bibtools::confirm(&file.resolved, before, after);
+                AddPreview {
+                    changes: bibtools::change_set(target.name(), before, after, &[], confirm),
+                    contents: after[before.len()..].to_owned(),
+                }
+            }
+            (Plan::Zotero { plan, .. }, _) => AddPreview {
+                changes: plan.preview(target.name()),
+                contents: plan.contents(),
+            },
+            (Plan::Bibtex { .. }, Destination::Zotero { .. }) => {
+                unreachable!("a BibTeX plan is only made for a BibTeX destination")
+            }
+        }
+    }
+
+    /// The new entry, read back through the library loader for its identity.
+    fn record(&self, target: &Destination) -> Option<Box<Record>> {
+        let (Plan::Bibtex { before, after, .. }, Destination::Bibtex { file, .. }) = (self, target) else {
+            return None;
+        };
+        let loaded = ibis_sources::load_text(file.library.clone(), "addition.bib", &after[before.len()..]).ok()?;
+        let [object] = loaded.snapshot.objects() else {
+            return None;
+        };
+        object.object.as_record().cloned().map(Box::new)
+    }
+}
+
+fn permit_commit<T>(
+    path: &Path,
+    proposal: &Proposal,
+    apply: impl FnOnce(&Proposal) -> Result<T, WriteError>,
+) -> Result<T, WriteError> {
+    if let Some(source) = &proposal.source {
+        return settings::with_delivery_settings(path, |saved| {
+            permission(saved, &source.app)?;
+            if let Destination::Bibtex {
+                file,
+                project: Some(name),
+            } = &proposal.target
+                && saved
+                    .filter(|saved| !saved.device.ai_search_denied.contains(&source.app))
+                    .and_then(|saved| project_file(saved, name))
+                    .as_ref()
+                    != Some(&file.path)
+            {
+                return Err(WriteProblem::NotOpen.into());
+            }
+            apply(proposal)
+        })
+        .map_err(|_| WriteProblem::AddingDisabled)?;
+    }
+    apply(proposal)
+}
+
+fn cancelled(cancel: &Cancellation) -> Result<(), WriteProblem> {
+    cancel.check().map_err(|_| WriteProblem::Cancelled)
+}
+
+fn checked_fields(fields: Map<String, Value>) -> Result<Map<String, Value>, WriteError> {
+    let clean = CitableFields::new(fields.clone());
+    if let Some(name) = fields
+        .keys()
+        .find(|name| matches!(name.as_str(), "id" | "citation-key") || !clean.plain().contains_key(*name))
     {
-        return Err(WriteError::about(WriteProblem::Invalid, both));
+        return Err(WriteError::about(name));
     }
-    Ok((add, remove))
+    Ok(clean.plain().clone())
 }
 
-fn bib_key(record: &ibis_core::contract::Record) -> Result<String, WriteError> {
-    match record.citation_key() {
-        Ok(Some(key)) => Ok(key.to_owned()),
-        _ => Err(WriteProblem::UnknownReference.into()),
+fn authority(id: &identifier::Identifier) -> bool {
+    matches!(id.kind.as_str(), "doi" | "arxiv" | "isbn" | "pmid" | "legal")
+}
+
+/// A record's identifiers the duplicate rule compares: its authority
+/// identifiers and, for cases and legislation, its printed identity.
+fn identifiers(record: &Record) -> Vec<identifier::Identifier> {
+    let mut ids: Vec<_> = identifier::of_record(record).into_iter().filter(authority).collect();
+    if let Some(id) = crate::online::legal_identity(&record.csl) {
+        ids.push(identifier::Identifier::new("legal", id));
+    }
+    ids
+}
+
+fn resolve(
+    engine: &Engine,
+    fields: Map<String, Value>,
+    explicit: Option<&str>,
+    cancel: &Cancellation,
+) -> Result<(Map<String, Value>, Option<Unverified>), WriteError> {
+    let identity = Identity::new(&fields);
+    let id = explicit
+        .map(identifier::parse_lookup)
+        .unwrap_or_else(|| identity.ids.iter().find(|id| authority(id)).cloned());
+    let id_given = id.is_some();
+    let reason = match id {
+        None => Unverified::NoIdentifier,
+        Some(_) if !engine.online_actions_enabled() => Unverified::OnlineOff,
+        Some(id) => match crate::online::lookup_record(engine, &id, cancel) {
+            Ok(Value::Object(record)) => {
+                let canonical = CitableFields::new(record).plain().clone();
+                let looked_up = Identity::new(&canonical);
+                if !looked_up.ids.contains(&id) {
+                    Unverified::NoMatch
+                } else if !looked_up.title.is_empty() && !identity.title.is_empty() && identity.title != looked_up.title
+                {
+                    Unverified::ConflictingTitle
+                } else if !looked_up.title.is_empty() {
+                    return Ok((canonical, None));
+                } else {
+                    Unverified::NoMatch
+                }
+            }
+            Ok(_) => Unverified::NoMatch,
+            Err(error) if error.code == ErrorCode::Cancelled => return Err(WriteProblem::Cancelled.into()),
+            Err(error) if error.code == ErrorCode::NotFound => Unverified::NoMatch,
+            Err(_) => Unverified::LookupUnavailable,
+        },
+    };
+    if identity.title.is_empty() {
+        // With no title to propose, the identifier was the whole request: say why it gave nothing.
+        return Err(match (explicit, id_given, reason) {
+            (Some(_), false, _) => WriteError::about("identifier"),
+            (_, true, Unverified::OnlineOff) => WriteProblem::LookupOff.into(),
+            (_, true, Unverified::NoMatch) => WriteProblem::LookupNotFound.into(),
+            (_, true, Unverified::LookupUnavailable) => WriteProblem::LookupUnavailable.into(),
+            _ => WriteError::about("title"),
+        });
+    }
+    Ok((fields, Some(reason)))
+}
+
+struct Identity {
+    ids: Vec<identifier::Identifier>,
+    title: String,
+    author: Option<String>,
+    year: Option<String>,
+    book: bool,
+}
+
+impl Identity {
+    fn new(fields: &Map<String, Value>) -> Self {
+        let mut value = Value::Object(fields.clone());
+        value["id"] = Value::String("addition".into());
+        let parsed = ibis_sources::request_records(&crate::online::lookup_library(), std::slice::from_ref(&value)).ok();
+        let ids = parsed
+            .as_ref()
+            .and_then(|parsed| parsed.records.first())
+            .map(identifiers)
+            .unwrap_or_default();
+        Self::read(|field| fields.get(field), ids)
+    }
+
+    fn read<'a>(get: impl Fn(&str) -> Option<&'a Value>, ids: Vec<identifier::Identifier>) -> Self {
+        let norm = |text: &str| {
+            ibis_core::search::normalize(&ibis_core::model::strip_markup(text))
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|word| !word.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let author = get("author")
+            .or_else(|| get("editor"))
+            .and_then(|names| names.get(0))
+            .and_then(|name| name.get("family").or_else(|| name.get("literal")))
+            .and_then(Value::as_str)
+            .map(norm);
+        let year = get("issued").and_then(|date| {
+            date.pointer("/date-parts/0/0")
+                .and_then(Value::as_i64)
+                .map(|year| year.to_string())
+                .or_else(|| {
+                    date.get("literal")
+                        .or_else(|| date.get("raw"))
+                        .and_then(Value::as_str)
+                        .and_then(ibis_core::citable::literal_year)
+                        .map(|(year, _)| year.to_string())
+                })
+        });
+        Self {
+            ids,
+            title: get("title").and_then(Value::as_str).map(norm).unwrap_or_default(),
+            author,
+            year,
+            book: get("type").and_then(Value::as_str) == Some("book"),
+        }
+    }
+
+    fn matches(&self, other: &Self) -> bool {
+        let title = !self.title.is_empty() && self.title == other.title;
+        self.ids.iter().any(|id| {
+            authority(id) && (id.kind != "isbn" || self.book && other.book || title) && other.ids.contains(id)
+        }) || title
+            && !self
+                .author
+                .as_ref()
+                .zip(other.author.as_ref())
+                .is_some_and(|(a, b)| a != b)
+            && !self.year.as_ref().zip(other.year.as_ref()).is_some_and(|(a, b)| a != b)
     }
 }
 
-/// The reference's title, short and on one line, to name it in a preview.
-fn label(record: &ibis_core::contract::Record) -> String {
-    let citable = CitableFields::new(record.csl.to_map());
-    let title = citable.plain().get("title").map(display).unwrap_or_default();
-    let title = ibis_core::model::strip_markup(&title);
-    match title.char_indices().nth(LABEL_CHARS) {
-        Some((end, _)) => format!("{}…", &title[..end]),
-        None => title,
+/// The one duplicate rule: the first record among `objects` that is the
+/// same work as `identity`.
+fn existing<'a>(
+    objects: impl IntoIterator<Item = &'a std::sync::Arc<ibis_core::contract::SnapshotObject>>,
+    identity: &Identity,
+    cancel: &Cancellation,
+) -> Result<Option<Box<Record>>, WriteError> {
+    for object in objects {
+        cancelled(cancel)?;
+        if let Some(record) = object.object.as_record()
+            && identity.matches(&Identity::read(|field| record.csl.get(field), identifiers(record)))
+        {
+            return Ok(Some(Box::new(record.clone())));
+        }
     }
-}
-
-/// The client's own name, short and on one line.
-pub fn client_name(name: &str) -> String {
-    let name = display(&Value::String(name.to_owned()));
-    let name: String = name.chars().take(64).collect();
-    if name.is_empty() {
-        "an MCP client".to_owned()
-    } else {
-        name
-    }
+    Ok(None)
 }

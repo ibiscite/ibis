@@ -125,7 +125,7 @@ fn a_saved_site_format_change_retires_prepared_citations_in_the_same_opening() {
     let old_output = output::stored(before.format.id.as_deref());
     assert!(
         bibliography
-            .capture(Some(before.context_version), Some(old_output))
+            .capture(Some(before.context_version), Some(old_output.clone()))
             .is_ok()
     );
     settings
