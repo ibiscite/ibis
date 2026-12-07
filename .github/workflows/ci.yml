@@ -85,6 +85,7 @@ jobs:
         with:
           persist-credentials: false
       - run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
+      - run: cargo fetch --locked
       - run: cargo check --locked -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc
 
   linux:
