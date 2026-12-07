@@ -56,6 +56,7 @@ build both executables into the same directory:
 ```sh
 export CARGO_TARGET_DIR="$PWD/target"
 export CARGO_BUILD_JOBS=4
+cargo fetch --locked
 cargo build --locked -p ibis
 cargo build --locked --manifest-path native/linux/Cargo.toml
 ```
