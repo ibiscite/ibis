@@ -2,7 +2,7 @@
 //! `check-manuscript`, and completion of their arguments from what Ibis ships:
 //! style ids from every official CSL style, and the manuscript kinds. Nothing
 //! here reads a library; the prompts send the agent to the tools for that.
-use ibis_core::model::is_hidden;
+use ibis_core::{contract::TextKind, model::is_hidden};
 use ibis_engine::Engine;
 use ibis_engine::request::StylesRequest;
 use serde_json::{Value, json};
@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 pub(super) const METHODS: [&str; 3] = ["prompts/list", "prompts/get", "completion/complete"];
 /// Values one completion offers; MCP allows at most 100.
 const MOST: usize = 20;
-const KINDS: [&str; 3] = ["markdown", "latex", "typst"];
 
 fn list() -> Value {
     json!([
@@ -29,7 +28,7 @@ fn list() -> Value {
             "title": "Check a manuscript's citations",
             "description": "Check every citation in the current manuscript against your library.",
             "arguments": [
-                {"name": "kind", "description": "markdown, latex or typst", "required": true},
+                {"name": "kind", "description": "markdown, quarto, latex or typst", "required": true},
             ],
         },
     ])
@@ -79,8 +78,8 @@ fn get(params: &Value) -> Result<Value, &'static str> {
         }
         Some("check-manuscript") => {
             let kind = argument(params, "kind")?
-                .filter(|kind| KINDS.contains(kind))
-                .ok_or("Invalid params: kind must be markdown, latex or typst")?;
+                .filter(|kind| TextKind::from_name(kind).is_some())
+                .ok_or("Invalid params: kind must be markdown, quarto, latex or typst")?;
             (
                 "Check a manuscript's citations",
                 format!(
@@ -117,10 +116,12 @@ fn complete(engine: &Engine, params: &Value) -> Result<Value, &'static str> {
             (ids, page.total)
         }
         (Some("check-manuscript"), Some("kind")) => {
-            let kinds: Vec<String> = KINDS
-                .iter()
-                .filter(|kind| kind.starts_with(value))
-                .map(|kind| (*kind).to_owned())
+            let kinds: Vec<String> = TextKind::ALL
+                .into_iter()
+                .filter_map(|kind| match json!(kind) {
+                    Value::String(kind) if kind.starts_with(value) => Some(kind),
+                    _ => None,
+                })
                 .collect();
             let total = kinds.len();
             (kinds, total)

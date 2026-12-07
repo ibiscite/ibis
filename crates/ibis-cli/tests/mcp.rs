@@ -681,13 +681,13 @@ fn prompts_offer_cite_and_check_with_completed_arguments() {
     let check = call(
         4,
         "prompts/get",
-        json!({"name": "check-manuscript", "arguments": {"kind": "latex"}}),
+        json!({"name": "check-manuscript", "arguments": {"kind": "quarto"}}),
     );
     assert!(
         check["result"]["messages"][0]["content"]["text"]
             .as_str()
             .unwrap()
-            .contains("kind latex")
+            .contains("kind quarto")
     );
     for (id, params) in [
         (5, json!({"name": "cite", "arguments": {}})),
@@ -738,10 +738,10 @@ fn prompts_offer_cite_and_check_with_completed_arguments() {
     assert_eq!(every["hasMore"], true);
     // Completion reads no library: the prompt sends the agent to search.
     assert_eq!(complete(10, "cite", "reference", "sleep")["values"], json!([]));
-    let kinds = complete(11, "check-manuscript", "kind", "la");
+    let kinds = complete(11, "check-manuscript", "kind", "qua");
     assert_eq!(
         (&kinds["values"], &kinds["hasMore"]),
-        (&json!(["latex"]), &json!(false))
+        (&json!(["quarto"]), &json!(false))
     );
 }
 
