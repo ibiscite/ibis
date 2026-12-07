@@ -3,7 +3,7 @@
 //! span holds its start, so it keeps that span's formatting; its own
 //! formatting comes from automatic styles added for it.
 use super::archive::Archive;
-use super::xml::{Events, Frames, Plan, Segment, attribute, escape, reference};
+use super::xml::{Events, Frames, OFFICE, Plan, Segment, TEXT, escape, reference};
 use super::{Part, Refusal};
 use ibis_core::contract::{DisplayRun, Script};
 use quick_xml::Writer;
@@ -310,16 +310,17 @@ fn walk(
         if matches!(event, Event::Eof) {
             break;
         }
+        let name = events.name(&event, if out.is_some() { &[OFFICE, TEXT] } else { &[] })?;
+        let name = name.as_bytes();
         let mut write = true;
         match &event {
             Event::Start(element) | Event::Empty(element) => {
-                let name = element.name().into_inner().as_bytes().to_vec();
                 let empty = matches!(event, Event::Empty(_));
-                match name.as_slice() {
+                match name {
                     b"text:p" | b"text:h" => {
                         let index = frames.open(places.part(part))?;
                         if Some(index) == at {
-                            found.at_style = attribute(element, b"text:style-name")?;
+                            found.at_style = events.attribute(element, "text:style-name")?;
                             if out.is_some() {
                                 swallow = Some(paragraphs.len());
                             }
@@ -339,9 +340,10 @@ fn walk(
                     }
                     b"text:s" | b"text:tab" | b"text:line-break" if empty => {
                         if let Some(paragraph) = frames.current() {
-                            let piece = match name.as_slice() {
+                            let piece = match name {
                                 b"text:s" => {
-                                    let count = attribute(element, b"text:c")?
+                                    let count = events
+                                        .attribute(element, "text:c")?
                                         .map_or(Ok(1), |count| count.parse::<usize>())
                                         .map_err(|_| Refusal::Damaged)?;
                                     if count > MAX_SPACES {
@@ -372,10 +374,10 @@ fn walk(
                         }
                     }
                     b"style:style" if in_automatic => {
-                        if let Some(style) = attribute(element, b"style:name")? {
+                        if let Some(style) = events.attribute(element, "style:name")? {
                             found
                                 .automatic
-                                .insert(style, attribute(element, b"style:parent-style-name")?);
+                                .insert(style, events.attribute(element, "style:parent-style-name")?);
                         }
                     }
                     // A document without automatic styles gets them before its body.
@@ -392,14 +394,13 @@ fn walk(
                     _ => {}
                 }
                 if !empty {
-                    places.count(&name, true);
-                    if opaque(&name) {
+                    places.count(name, true);
+                    if opaque(name) {
                         frames.opaque(true);
                     }
                 }
             }
-            Event::End(element) => {
-                let name = element.name().into_inner().as_bytes();
+            Event::End(_) => {
                 places.count(name, false);
                 if opaque(name) {
                     frames.opaque(false);

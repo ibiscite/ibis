@@ -2,7 +2,7 @@
 //! the formatting or an edit history changes. A replacement splits the run
 //! it starts in and takes that run's properties.
 use super::archive::Archive;
-use super::xml::{Capture, Child, Events, Frames, Plan, Segment, attribute, escape, ordered, reference};
+use super::xml::{Capture, Child, Events, Frames, Plan, Segment, WORD, attribute, escape, ordered, reference};
 use super::{Bibliography, Part, Refusal};
 use ibis_core::contract::{DisplayRun, Script};
 use quick_xml::Writer;
@@ -160,13 +160,18 @@ fn walk(
         if matches!(event, Event::Eof) {
             break;
         }
+        let name = events.name(&event, if out.is_some() { &[WORD] } else { &[] })?;
+        let name = name.as_bytes();
         let parent = stack.last().map(Vec::as_slice);
         if let Event::Start(element) | Event::Empty(element) = &event
-            && element.name().into_inner().as_bytes() == b"w:vanish"
+            && name == b"w:vanish"
             && parent == Some(b"w:rPr")
             && stack.get(stack.len().saturating_sub(2)).map(Vec::as_slice) == Some(b"w:r")
         {
-            let hidden = !matches!(attribute(element, b"w:val")?.as_deref(), Some("false" | "0" | "off"));
+            let hidden = !matches!(
+                events.attribute(element, "w:val")?.as_deref(),
+                Some("false" | "0" | "off")
+            );
             if hidden != hidden_run {
                 frames.opaque(hidden);
                 hidden_run = hidden;
@@ -196,8 +201,7 @@ fn walk(
         };
         match &event {
             Event::Start(element) => {
-                let name = element.name().into_inner().as_bytes().to_vec();
-                match name.as_slice() {
+                match name {
                     b"w:p" => {
                         let index = frames.open(if boxes > 0 { Part::TextBox } else { part })?;
                         if plan.is_some_and(|plan| plan.edits.bibliography.at == Some(index)) {
@@ -288,27 +292,20 @@ fn walk(
                     _ => {}
                 }
                 if let (Some(plan), Some((_, writer))) = (plan, &mut out)
-                    && name.as_slice() == b"w:sectPr"
-                    && append(&name, parent)
+                    && name == b"w:sectPr"
+                    && append(name, parent)
                     && plan.edits.bibliography.at.is_none()
                     && !appended
                 {
                     appended = true;
                     entries(writer, plan, &[], &[])?;
                 }
-                stack.push(name);
+                stack.push(name.to_vec());
             }
-            Event::Empty(element) => match element.name().into_inner().as_bytes() {
+            Event::Empty(_) => match name {
                 b"w:tab" | b"w:br" | b"w:cr" if parent == Some(b"w:r") => {
                     if let Some(paragraph) = frames.current() {
-                        let at = frames.push(
-                            paragraph,
-                            if element.name().into_inner().as_bytes() == b"w:tab" {
-                                "\t"
-                            } else {
-                                "\n"
-                            },
-                        )?;
+                        let at = frames.push(paragraph, if name == b"w:tab" { "\t" } else { "\n" })?;
                         if let Some(plan) = plan {
                             write = !plan.removes(paragraph, at, 1)?;
                         }
@@ -329,9 +326,9 @@ fn walk(
                     }
                 }
             },
-            Event::End(element) => {
+            Event::End(_) => {
                 stack.pop();
-                match element.name().into_inner().as_bytes() {
+                match name {
                     b"w:p" => {
                         frames.close();
                         if let Some(replaced) = swallow.take_if(|s| s.depth == stack.len()) {

@@ -215,9 +215,9 @@ mod tests {
             .start_file("word/document.xml", zip::write::SimpleFileOptions::default())
             .unwrap();
         let citations = "<w:p><w:r><w:t>[@vale2024]</w:t></w:r></w:p>".repeat(1000);
-        archive
-            .write_all(format!("<w:document><w:body>{citations}</w:body></w:document>").as_bytes())
-            .unwrap();
+        let namespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        let xml = format!(r#"<w:document xmlns:w="{namespace}"><w:body>{citations}</w:body></w:document>"#);
+        archive.write_all(xml.as_bytes()).unwrap();
         std::fs::write(&document, archive.finish().unwrap().into_inner()).unwrap();
         let library = root.join("refs.bib");
         std::fs::write(
