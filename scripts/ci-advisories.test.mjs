@@ -13,23 +13,14 @@ function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "ibis-ci-advisories-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   writeFileSync(join(cwd, "git"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n[ "$DIFF_STATUS" = 0 ] || exit "$DIFF_STATUS"\nprintf "%s" "$FILES"\n', { mode: 0o755 });
-  writeFileSync(join(cwd, "gh"), `#!/bin/sh
-printf '%s\\n' "$*" >> "$CALLS"
-[ "$GH_STATUS" = 0 ] || exit "$GH_STATUS"
-if [ "$2" = list ]; then printf '%s' "$ISSUE"; fi
-while [ "$#" -gt 0 ]; do
-  if [ "$1" = --body-file ]; then cat "$2" > "$BODY"; break; fi
-  shift
-done
-`, { mode: 0o755 });
   return (mode, overrides = {}) => {
-    const calls = join(cwd, "calls"), body = join(cwd, "body");
-    writeFileSync(calls, ""); writeFileSync(body, "");
+    const calls = join(cwd, "calls");
+    writeFileSync(calls, "");
     const result = spawnSync("bash", [script, mode], {
       cwd, encoding: "utf8", timeout: 5000,
-      env: { ...process.env, PATH: `${cwd}${delimiter}${process.env.PATH}`, CALLS: calls, BODY: body, DIFF_STATUS: "0", GH_STATUS: "0", ISSUE: "", FILES: "", EVENT: "push", BASE_SHA: "a".repeat(40), HEAD_SHA: "b".repeat(40), REF: "refs/heads/main", SCHEDULE: "", OUTCOME: "failure", BLOCKING: "false", GITHUB_REPOSITORY: "example/ibis", RUN_URL: "https://github.com/example/ibis/actions/runs/7", ...overrides },
+      env: { ...process.env, PATH: `${cwd}${delimiter}${process.env.PATH}`, CALLS: calls, DIFF_STATUS: "0", FILES: "", EVENT: "push", BASE_SHA: "a".repeat(40), HEAD_SHA: "b".repeat(40), REF: "refs/heads/main", SCHEDULE: "", OUTCOME: "failure", BLOCKING: "false", ...overrides },
     });
-    return { ...result, calls: readFileSync(calls, "utf8"), body: readFileSync(body, "utf8") };
+    return { ...result, calls: readFileSync(calls, "utf8") };
   };
 }
 
@@ -99,26 +90,9 @@ test("an unrelated advisory failure annotates a warning and succeeds; blocking c
   const run = fixture(t);
   const warning = run("report");
   assert.equal(warning.status, 0, warning.stderr);
-  assert.match(warning.stdout, /::warning::/);
+  assert.equal(warning.stdout, "::warning::RustSec advisory check failed; see the advisory step for the report.\n");
   assert.equal(warning.calls, "");
   assert.equal(run("report", { BLOCKING: "true" }).status, 1);
   assert.equal(run("report", { OUTCOME: "" }).status, 1);
   assert.equal(run("report", { OUTCOME: "success", BLOCKING: "true" }).calls, "");
-});
-
-test("the weekly main check opens or updates one issue, and a failed issue write remains visible", posix, (t) => {
-  const run = fixture(t);
-  const weekly = { EVENT: "schedule", SCHEDULE: "43 5 * * 1", REF: "refs/heads/main", BLOCKING: "true" };
-  const opened = run("report", weekly);
-  assert.equal(opened.status, 1);
-  assert.match(opened.calls, /issue create .*--title RustSec advisory check failing on main/);
-  assert.match(opened.body, /https:\/\/github.com\/example\/ibis\/actions\/runs\/7/);
-  const updated = run("report", { ...weekly, ISSUE: "42" });
-  assert.equal(updated.status, 1);
-  assert.match(updated.calls, /issue edit 42 /);
-  assert.doesNotMatch(updated.calls, /issue create|issue comment/);
-  assert.equal(run("report", { ...weekly, GH_STATUS: "17" }).status, 17);
-  for (const env of [{ SCHEDULE: "17 5 * * *" }, { REF: "refs/heads/other" }, { EVENT: "push" }, { OUTCOME: "success" }]) {
-    assert.equal(run("report", { ...weekly, ...env }).calls, "", JSON.stringify(env));
-  }
 });
