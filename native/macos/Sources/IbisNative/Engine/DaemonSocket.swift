@@ -3,6 +3,7 @@ import Foundation
 
 enum DaemonError: LocalizedError, Equatable {
     case disconnected, invalidFrame, wrongPeer, newerEngine, noEngine, busy, changed
+    case atCapacity, draining, differentBuild
 
     var errorDescription: String? {
         let word: PickerWord = switch self {
@@ -13,6 +14,7 @@ enum DaemonError: LocalizedError, Equatable {
         case .noEngine: .noEngine
         case .busy: .busy
         case .changed: .changed
+        case .atCapacity, .draining, .differentBuild: .requestFailed
         }
         return PickerWords.text(word)
     }
@@ -156,13 +158,58 @@ final class DaemonSocket: EngineLink {
         self.init(fd: try Self.connect(endpoint.socket), lockPath: endpoint.deliveryLock)
         try configureTimeouts(read: 2, write: 2)
         try send(endpoint.hello)
-        struct Ready: Decodable { let pid: Int32 }
-        struct Welcome: Decodable { let ready: Ready? }
-        guard let ready = try JSONDecoder().decode(Welcome.self, from: receive()).ready else {
-            throw DaemonError.disconnected
+        let reply = try receive()
+        guard let welcome = try? JSONDecoder().decode(Welcome.self, from: reply) else {
+            throw DaemonError.invalidFrame
         }
-        pid = ready.pid
+        switch welcome {
+        case .ready(let status): pid = status.pid
+        case .atCapacity: throw DaemonError.atCapacity
+        case .draining: throw DaemonError.draining
+        case .differentBuild: throw DaemonError.differentBuild
+        }
         try configureTimeouts(read: 30, write: 5)
+    }
+
+    /// Rust's externally tagged Welcome uses strings for unit variants.
+    private enum Welcome: Decodable {
+        struct Status: Decodable { let pid: Int32 }
+        struct Build: Decodable {
+            let `protocol`: UInt32
+            let version: String
+            let modifiedNS: UInt64
+            let bytes: UInt64
+
+            private enum CodingKeys: String, CodingKey {
+                case `protocol`, version, bytes
+                case modifiedNS = "modified_ns"
+            }
+        }
+
+        case ready(Status), atCapacity, draining, differentBuild
+
+        private enum Key: String, CodingKey {
+            case ready, differentBuild = "different-build"
+        }
+
+        init(from decoder: Decoder) throws {
+            if let unit = try? decoder.singleValueContainer().decode(String.self) {
+                switch unit {
+                case "busy": self = .atCapacity
+                case "draining": self = .draining
+                default: throw DaemonError.invalidFrame
+                }
+                return
+            }
+            let value = try decoder.container(keyedBy: Key.self)
+            switch value.allKeys {
+            case [.ready]: self = .ready(try value.decode(Status.self, forKey: .ready))
+            case [.differentBuild]:
+                _ = try value.decode(Build.self, forKey: .differentBuild)
+                self = .differentBuild
+            default: throw DaemonError.invalidFrame
+            }
+        }
     }
 
     deinit { close(fd) }
