@@ -15,10 +15,11 @@ The [README](README.md), [architecture](docs/architecture.md) and
 [compatibility guide](docs/compatibility.md) describe what works now.
 The milestones below order the work. Nightly is public while Ibis is being
 built, and the beta is the native Mac Nightly given to a few named testers
-([M2](#m2-the-native-mac-app-the-first-numbered-release)). The native Mac app is the first numbered release, with native
-Windows and Linux development proceeding in parallel. The full public stable
-release is 1.0, after the product in milestones M0 to M5 is complete and
-qualified on real systems and apps (the maintainer, 2026-11-28).
+([M2](#m2-the-native-mac-app-the-first-numbered-release)). Finish and qualify
+the native Mac workflows first, then design and qualify the Windows and Linux
+apps against the same workflows. The full public stable release is 1.0, after
+the product in milestones M0 to M5 is complete and qualified on real systems
+and apps.
 
 Ibis is a solo project, tested on the maintainer's own Mac, Windows and Linux
 machines. The Mac comes first, and everything is built for Windows and Linux
@@ -67,16 +68,13 @@ and interface work follows or runs alongside
 
 ## Milestones
 
-The milestones say what each release contains. The work runs in parallel
-lanes over one engine ([0076](docs/decisions/0076-lanes-and-thin-clients.md)):
-main and CI, the core contract, documents (editable Word and LibreOffice
-citations, brought forward from M3) and AI surfaces start now; shell features
-wait only for finished rows and text from the engine. The tracking issue
-holds each lane's order. Each foundation lands just before the first feature
-that needs it, and the first
-person to serve is an academic writing in LaTeX or Markdown; Ibis should feel
-like an invisible utility: summon, cite, gone, with depth only when asked. The
-tracking issue holds the order.
+The milestones say what each release contains. The Mac app, core contract,
+documents, AI integrations and release pipeline can advance in parallel over
+one engine ([0076](docs/decisions/0076-lanes-and-thin-clients.md)). Each
+foundation lands with the first workflow that needs it. The first person to
+serve is an academic writing in LaTeX or Markdown. The
+[tracking issue](https://github.com/ibiscite/ibis/issues/2014) holds the
+current order and qualification evidence.
 
 Every capability says what a person gets at each rung. **Rung 0:** Ibis with
 files, PDFs or a `.bib`. **Rung 1:** plus Zotero. **Rung 2:** plus Better
@@ -131,7 +129,7 @@ every support claim has proof. Only the native Mac app is in this release.
 
 **Beta first.** Before this release, the native Mac Nightly on macOS 26 and 27
 goes to a few named testers once the beta gate in
-[#2443](https://github.com/ibiscite/ibis/issues/2443) passes. Native Windows and Linux join Nightly as each becomes usable.
+[#2443](https://github.com/ibiscite/ibis/issues/2443) passes.
 
 | Capability | Rung 0 | Rung 1 | Rung 2 |
 | --- | --- | --- | --- |
@@ -214,19 +212,23 @@ co-authors on different managers working from one reference set.
 
 **Payoff:** the same Ibis on every desktop.
 
-M4 runs alongside M2. The Windows app uses WinUI 3 and the Linux app uses
-GTK 4. The maintainer and agents test on the maintainer's own Windows and Linux
-machines. Each native app matches the Mac's user-facing workflows and proves
-the same journeys on its system. Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+After Mac qualification, bring the same workflows to WinUI 3 on Windows and
+GTK 4 on Linux. Each native app proves the same journeys on its own systems
+and joins Nightly once its package installs, launches and cites. Record any
+OS-specific limits and the behavior available in the
+[compatibility guide](docs/compatibility.md). Windows and Linux users should
+install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13)
+until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
 
 - **Delivery:** automatic paste on Windows, X11, and GNOME and KDE on Wayland
   after a one-time system consent. Sway and Hyprland copy and say so until
   their desktops offer the portal. Wayland names no target app, so there paste
   is one choice for all apps. A Linux trial (X11, then GNOME Wayland) settles
   its delivery ticket.
-- **Windows:** tailored windows, focus and setup text; Windows 10 and 11
-  qualified with NVDA; the Microsoft Store, which signs its copy for free, and
-  winget.
+- **Windows:** tailored windows, focus and setup text. Qualify Windows 10
+  22H2 (build 19045) and the latest generally available Windows 11 with NVDA.
+  Verify the direct installer at the Windows 10 floor and qualify Microsoft
+  Store and winget installation on the systems their packages support.
 - **Linux:** tailored windows and setup text, the desktop accent, Orca; paste
   qualified on X11, GNOME and KDE; Flathub.
 - **Every system:** ARM64 builds and declared oldest systems; non-US keyboard
