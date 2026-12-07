@@ -197,11 +197,9 @@ fn import(args: &ArgMatches, backend: &crate::headless::Backend<'_>) -> Result<D
         .ok_or_else(|| Failure::new(ErrorCode::Usage, cli("cli-settings-backup-needed", &[])))?;
     let (backup, plan) = backup::prepare(path.clone(), chosen).map_err(|error| backup_failure(&error))?;
     let dry_run = args.get_flag("dry-run");
-    if !dry_run && !plan.is_empty() {
-        // Through the one settings owner, in turn with any other change (decision 0040).
-        backend.restore(path, &plan)?;
-    }
     let restored = !dry_run && !plan.is_empty();
+    // Through the one settings owner, in turn with any other change (decision 0040).
+    let backed_up = restored && backend.restore(path, &plan)?;
     let changes: Vec<_> = plan.changes.iter().map(backup::shown).collect();
     let data = json!({
         "app": app,
@@ -211,10 +209,10 @@ fn import(args: &ArgMatches, backend: &crate::headless::Backend<'_>) -> Result<D
         "notes": plan.notes,
         "restored": restored,
     });
-    Ok(result(data, Some(import_text(app, &backup, &plan, dry_run))))
+    Ok(result(data, Some(import_text(app, &backup, &plan, dry_run, backed_up))))
 }
 
-fn import_text(app: &str, backup: &Backup, plan: &backup::Plan, dry_run: bool) -> String {
+fn import_text(app: &str, backup: &Backup, plan: &backup::Plan, dry_run: bool, backed_up: bool) -> String {
     let made = cli(
         "cli-settings-backup-made",
         &[("system", system_label(backup.made_on)), ("version", &backup.made_by)],
@@ -248,6 +246,10 @@ fn import_text(app: &str, backup: &Backup, plan: &backup::Plan, dry_run: bool) -
             Note::RepairsSettings => "cli-settings-repairs-settings",
         };
         text.push_str(&cli(id, &[]));
+        text.push('\n');
+    }
+    if backed_up {
+        text.push_str(&cli("cli-settings-replaced-backup", &[]));
         text.push('\n');
     }
     text.push_str(&cli(

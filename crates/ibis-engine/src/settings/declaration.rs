@@ -2823,18 +2823,28 @@ mod tests {
     fn each_preference_has_exactly_one_row() {
         let schema = schemars::schema_for!(Preference);
         let mut expected: Vec<_> = schema.as_object().unwrap()["enum"].as_array().unwrap().clone();
-        let mut declared: Vec<_> = PageId::ALL
-            .into_iter()
-            .flat_map(|page| groups(page, Platform::MacOS))
-            .flat_map(|group| group.rows)
-            .filter_map(|row| match row.binding {
-                Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
-                Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } | Binding::AiApps => None,
-            })
-            .collect();
         expected.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
-        declared.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
-        assert_eq!(declared, expected);
+        let word_fields = serde_json::to_value(Preference::WordFields).unwrap();
+        for platform in Platform::ALL {
+            let expected: Vec<_> = expected
+                .iter()
+                .filter(|key| matches!(platform, Platform::Windows) || *key != &word_fields)
+                .cloned()
+                .collect();
+            let mut declared: Vec<_> = PageId::ALL
+                .into_iter()
+                .flat_map(|page| groups(page, platform))
+                .flat_map(|group| group.rows)
+                .filter_map(|row| match row.binding {
+                    Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
+                    Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } | Binding::AiApps => {
+                        None
+                    }
+                })
+                .collect();
+            declared.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+            assert_eq!(declared, expected, "{platform:?}");
+        }
     }
 
     #[test]

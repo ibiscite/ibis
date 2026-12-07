@@ -653,17 +653,19 @@ impl Owner {
     }
 
     /// Restores exactly the previewed settings, preserving this device's state.
-    pub fn restore(&self, plan: &super::backup::Plan) -> Result<Settings, super::backup::BackupError> {
+    /// Returns whether this restore wrote `settings.json.bak`.
+    pub fn restore(&self, plan: &super::backup::Plan) -> Result<bool, super::backup::BackupError> {
         self.in_turn(|path| {
-            let saved = super::backup::restore(path.map_err(super::backup::BackupError::from)?, plan)?;
+            let backed_up = super::backup::restore(path.map_err(super::backup::BackupError::from)?, plan)?;
             let before = &plan.current.portable;
-            if before != &saved.portable {
+            let after = &plan.restored.portable;
+            if before != after {
                 *self.reset.recover_lock() = Some(Reset::new(UndoableSettings::Import {
                     before: Box::new(before.clone()),
-                    after: Box::new(saved.portable.clone()),
+                    after: Box::new(after.clone()),
                 }));
             }
-            Ok(saved)
+            Ok(backed_up)
         })
         .map_err(|error| match error {
             super::backup::BackupError::Settings(problem) => super::backup::BackupError::Current(problem),
@@ -838,6 +840,28 @@ mod tests {
             s.portable.density = Some(density);
             Ok(())
         })
+    }
+
+    #[test]
+    fn an_import_reports_its_backup_and_can_be_undone() {
+        use crate::settings_backup as backup;
+
+        let (directory, owner) = owner();
+        let source = directory.path().join("import.json");
+        let (after, ()) = density(&owner, Density::Compact).unwrap();
+        let exported = backup::export_file(owner.path().to_owned(), ibis_core::VERSION).unwrap();
+        backup::save(&source, &exported, false).unwrap();
+        let (before, ()) = density(&owner, Density::Comfortable).unwrap();
+        let (_, plan) = backup::prepare(owner.path().to_owned(), source).unwrap();
+
+        assert!(owner.restore(&plan).unwrap());
+        let saved = settings::load(owner.path()).settings;
+        assert_eq!(saved, after);
+        let (token, _, message) = owner.pending_edit_undo(&saved).unwrap();
+        assert_eq!(message, "settings-import-done");
+
+        assert_eq!(owner.undo_reset(token).unwrap(), before);
+        assert_eq!(settings::load(owner.path()).settings, before);
     }
 
     /// A change's outcome, or `None` when nothing came of it within the limit.

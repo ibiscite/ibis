@@ -373,7 +373,6 @@ impl Host {
             Intent::Restore { nightly, plan } => encode(
                 self.settings(nightly)?
                     .restore(&plan)
-                    .map(|_| ())
                     .map_err(settings_backup::RestoreProblem::from),
             ),
             Intent::StartMcp(_) => Err(EngineError::new(ErrorCode::Usage)),
@@ -719,15 +718,14 @@ impl<'a> Backend<'a> {
         }
     }
 
-    pub fn restore(&self, path: PathBuf, plan: &backup::Plan) -> Result<(), Failure> {
+    pub fn restore(&self, path: PathBuf, plan: &backup::Plan) -> Result<bool, Failure> {
         let nightly = settings_backup::is_nightly(&path);
         match self {
             Self::Local(_) => Owner::open(path)
                 .restore(plan)
-                .map(|_| ())
                 .map_err(|error| settings_backup::backup_failure(&error)),
             Self::Remote(remote) => locked(remote)
-                .call::<Result<(), settings_backup::RestoreProblem>>(
+                .call::<Result<bool, settings_backup::RestoreProblem>>(
                     &Intent::Restore {
                         nightly,
                         plan: Box::new(plan.clone()),

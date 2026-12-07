@@ -2864,7 +2864,8 @@ cli-settings-library-not-found = Note: the backup’s bibliography file is not o
 cli-settings-shortcut-kept = Note: the backup has no opening shortcut for this system, so this computer’s is kept.
 cli-settings-repairs-settings = Note: the settings file on this computer is damaged or missing. Restoring writes it again, and keeps any damaged file beside it.
 cli-settings-dry-run = Nothing changed. Run it again without --dry-run to restore.
-cli-settings-restored-next = The replaced settings are kept as settings.json.bak. Paste approvals and window places stay as they were.
+cli-settings-replaced-backup = The replaced settings are kept as settings.json.bak.
+cli-settings-restored-next = Paste approvals and window places stay as they were.
     Ibis uses the restored settings the next time it opens; quit and reopen it if it is running.
 cli-writing-style-unavailable = That citation style is unavailable. List styles with: ibis styles
 cli-writing-output-unavailable = That output is unavailable. List outputs with: ibis outputs
