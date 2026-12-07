@@ -25,7 +25,7 @@ macOS minimum in [0065](0065-one-warm-engine-thin-shells.md) and
    build that needs a newer glibc would stop starting on systems older builds
    reached. They move once the Windows and Linux Nightly is paused.
 5. **The maintainer's machines are the primary evidence for the latest
-   versions** where they run them ([testing](../testing.md#where-checks-run)).
+   versions** where they run them ([testing](../../GUIDE.md#test)).
 
 2026-12-02 (maintainer): until the native Mac beta ships
 ([#2443](https://github.com/ibiscite/ibis/issues/2443)), the rolling Nightly

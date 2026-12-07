@@ -1,5 +1,7 @@
 # 0076 Parallel lanes over one engine, thin clients everywhere
 
+
+The [current lane handoff](../../GUIDE.md#parallel-lanes) uses GitHub pull requests.
 **Decided** 2026-12-04 by the maintainer, after a review of the last month's
 work. It changes the order in [0073](0073-milestones-and-zotero-documents.md)
 and [0072](0072-standards-and-reliability-first.md) point 2 as stated below,

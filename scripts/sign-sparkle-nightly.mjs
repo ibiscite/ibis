@@ -8,7 +8,7 @@ const [signer, config = "native/macos/NightlyUpdate.plist", explicitVersion, pla
   dist = "dist", feed = "feed"] = process.argv.slice(2);
 const secret = process.env.SPARKLE_EDDSA_PRIVATE_KEY;
 delete process.env.SPARKLE_EDDSA_PRIVATE_KEY;
-if (!signer || !secret || !/^[A-Za-z0-9+/]{43}=$/.test(secret)) {
+if (!signer || !explicitVersion || !secret || !/^[A-Za-z0-9+/]{43}=$/.test(secret)) {
   throw new Error("Expected the pinned Sparkle signer and a base64 Ed25519 seed");
 }
 
@@ -20,7 +20,7 @@ if (publicKey.export({ format: "jwk" }).x !== Buffer.from(plist("SUPublicEDKey")
   throw new Error("Sparkle signing key does not match the native Nightly public key");
 }
 
-const version = explicitVersion ?? execFileSync(process.execPath, ["scripts/release-version.mjs", "version"], { encoding: "utf8" }).trim();
+const version = explicitVersion;
 const build = version.split(".").at(-1);
 const feedURL = plist("SUFeedURL");
 const runSigner = (args, failure) => {

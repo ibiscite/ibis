@@ -10,7 +10,7 @@ case "$TARGET" in
 esac
 notices=${NOTICES:-target/notices}
 product=Ibis
-if [[ "${GITHUB_REF:-}" != refs/tags/v* ]]; then product='Ibis Nightly'; fi
+if [[ "${IBIS_RELEASE_CHANNEL:-nightly}" != stable ]]; then product='Ibis Nightly'; fi
 
 mkdir dist cli
 cp "$bundle/dmg/$product.dmg" "dist/Ibis-$platform.dmg"

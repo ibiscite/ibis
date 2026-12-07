@@ -1,20 +1,7 @@
 name: Nix
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/nix.yml
-      - flake.nix
-      - flake.lock
-      - nix/**
-      - Cargo.lock
-      - Cargo.toml
-  schedule:
-    - cron: "29 6 * * 1"
-  workflow_dispatch:
+on: workflow_dispatch
 
-# This workflow reports independently; it confirms Nix builds after merge.
 permissions:
   contents: read
 

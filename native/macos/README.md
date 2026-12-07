@@ -173,7 +173,7 @@ builds use the same bundle ID and settings profile.
 
 Install Ibis Nightly in Applications from the disk image. It downloads verified
 updates in the background and applies them by itself when Ibis is not in use.
-Choose Restart to Update from its menu bar to apply a ready update at once. See the [release workflow](../../RELEASING.md#how-a-release-is-built)
+Choose Restart to Update from its menu bar to apply a ready update at once. See the [release workflow](../../GUIDE.md#release)
 for verification and signing.
 
 ## Build a local Nightly disk image
@@ -181,7 +181,7 @@ for verification and signing.
 Run `scripts/native-macos.sh package TARGET NOTICES` on macOS. Use
 `aarch64-apple-darwin` for Apple silicon or `x86_64-apple-darwin` for Intel.
 Install the Rust target with `rustup target add TARGET` and give the script
-the generated notices directory described in [Releasing](../../RELEASING.md).
+the generated notices directory described in [Releasing](../../GUIDE.md#release).
 The release-mode app and its bundled `ibis` are built from this checkout.
 The ad-hoc signed disk image is under `target/TARGET/release/bundle/dmg/`.
 
@@ -198,7 +198,7 @@ and places the result in a separate `bundle-sparkle` directory.
   notices=/path/to/generated/notices
   checkout=$PWD
   bash scripts/native-macos.sh package "$target" "$notices" /path/to/Sparkle-2.10.1.tar.xz
-  version=$(node scripts/release-version.mjs version)
+  version=${IBIS_RELEASE_VERSION:?Set IBIS_RELEASE_VERSION to the version of the package}
   commit=$(git rev-parse HEAD | cut -c1-7)
   staging=$(mktemp -d)
   cd "$staging"

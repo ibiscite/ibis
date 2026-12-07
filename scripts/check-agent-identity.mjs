@@ -5,9 +5,10 @@ import { fileURLToPath } from "node:url";
 
 const SHA = /^[a-f0-9]{40}$/;
 const maintainer = (name) => ["diyanko bhowmik", "diyanko", "@diyanko"].includes(name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase());
-const publicEmail = (email) => /^(?:diyanko@ibiscite\.org|noreply@github\.com|[^\s<>@]+@users\.noreply\.github\.com)$/i.test(email);
-// Co-authorship can disclose any AI product; never depend on a brand allowlist.
+const projectEmail = "diyanko@ibiscite.org";
 const assisted = /^(?:Assisted-by|Co-authored-by)[ \t]*:/im;
+const assistanceTrailer = /^Assisted-by: \S[^\r\n]*$/m;
+const signoffTrailer = /^Signed-off-by: Diyanko Bhowmik <diyanko@ibiscite\.org>$/m;
 const fail = (message) => { throw new Error(`Commit identity check: ${message}`); };
 
 function git(args) {
@@ -83,14 +84,17 @@ export function checkAgentIdentities(event = eventInput()) {
     if (parts.length !== 5) fail("commit metadata is malformed.");
     const [author, authorEmail, committer, committerEmail, body] = parts;
     const message = body.replace(/\r?\n[ \t]+/g, " "); // Git trailers can fold onto continuation lines.
-    if (!assisted.test(message) && !/^(?:Codex|Claude|ChatGPT|GitHub Copilot)\b/i.test(author)) continue;
     const identities = [["author", author, authorEmail], ["committer", committer, committerEmail]];
     for (const match of message.matchAll(/^(Signed-off-by|Co-authored-by)[ \t]*:[ \t]*([^\r\n]*)/gim)) {
       const identity = match[2].match(/^(.*?)\s*<([^<>]*)>\s*$/);
       identities.push([match[1].toLowerCase(), identity?.[1]?.trim() ?? match[2].split("<")[0].trim(), identity?.[2] ?? ""]);
     }
-    for (const [role, name, email] of identities) if (maintainer(name) && !publicEmail(email)) {
-      errors.push(`Commit identity ${index + 1}: maintainer ${role} must use the public project or GitHub noreply address.`);
+    for (const [role, name, email] of identities) if (maintainer(name) && email !== projectEmail) {
+      errors.push(`Commit identity ${index + 1}: maintainer ${role} must use the project address.`);
+    }
+    if (maintainer(author) && assisted.test(message) &&
+        (!assistanceTrailer.test(message) || !signoffTrailer.test(message))) {
+      errors.push(`Commit identity ${index + 1}: use Assisted-by and the project Signed-off-by trailer.`);
     }
   }
   return { errors, count: commits.length };

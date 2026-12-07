@@ -1,0 +1,94 @@
+# Ibis guide
+
+## Set up
+
+Use Rust from `rust-toolchain.toml`, Node 26, Python 3 and
+[`cargo-nextest`](https://nexte.st/docs/installation/pre-built-binaries/).
+Mac needs Xcode 26 or later, Windows needs .NET 8 and the Visual Studio C++
+tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev`.
+
+## Develop
+
+Start a small branch from `origin/main` and open one pull request. A small
+fix needs only the PR. Keep planned work in [TODO](TODO.md) and public bug
+reports in [GitHub Issues](https://github.com/ibiscite/ibis/issues).
+Enable auto-merge to squash the PR once **Quick check** passes. Use the
+project email in Git and include these trailers in agent commits and PR bodies.
+Use the actual assistant name when it differs.
+
+```text
+Assisted-by: Codex
+Signed-off-by: Diyanko Bhowmik <diyanko@ibiscite.org>
+```
+
+- CLI: `cargo run -p ibis -- --help`.
+- Mac: `bash scripts/native-macos.sh build` or `bash scripts/native-macos.sh test`.
+- Windows: `dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64`.
+- Linux: `cargo build --locked --manifest-path native/linux/Cargo.toml`.
+- Website: `node website/build.mjs`.
+
+## Test
+
+Run `bash scripts/check.sh` for format, Clippy, nextest and script tests.
+For a focused Rust test, run `cargo nextest run -p CRATE FILTER`.
+Use `node scripts/gen.mjs` after a shared contract change. Run the changed
+app or CLI against invented data. Fix the smallest reproducible failure
+and rerun it. Quick check runs on Linux. A PR that touches a native folder
+also builds that app on its own system.
+
+## Parallel lanes
+
+One agent on the Mac owns `native/macos`, one on the Predator owns
+`native/windows`, and one on Ubuntu owns `native/linux`. Each uses its
+own branch and checkout, tests locally, and lands small PRs through Quick
+check. Land a shared engine or contract change first in its own small PR,
+then each lane pulls main. GitHub is the only handoff between lanes.
+
+## Release
+
+In **Actions → Release**, choose **Run workflow** on `main`. Leave **version**
+blank for Nightly or enter a new version such as `0.3.14`. **Platforms**
+defaults to `mac`. Enter `mac,windows,linux` to ship all three.
+Mac means Apple silicon. The workflow signs the Mac app and must start the
+installed copy before publication. Nightly retains the signed Sparkle feed.
+Numbered releases also publish the MCP bundles and register them.
+Homebrew keeps a numbered formula and a Nightly formula.
+
+Download the disk image from the workflow's release link. Compare its
+SHA-256 with the accompanying `SHA256SUMS-*.txt`. Run
+`gh attestation verify FILE --repo ibiscite/ibis --source-ref refs/heads/main`
+to check its provenance. See [first run](docs/first-run.md) for opening and updating.
+Keep signing keys private. Ask before changing secrets or removing releases
+or tags. Use the **CodeQL** and **Nix** workflows by hand when needed.
+
+## Connect assistants
+
+Official address of this guide: https://ibiscite.org/setup
+
+Install Ibis from https://ibiscite.org or https://github.com/ibiscite/ibis.
+Open **Settings → AI Apps**, or run `ibis agents setup` to preview and approve
+the local configuration. Restart the assistant after setup.
+
+### Claude
+
+For Claude Desktop, open the [numbered MCP bundle](https://github.com/ibiscite/ibis/releases/latest/download/ibis-mcp-macOS.mcpb).
+For Claude Code, run `claude plugin install ibis --marketplace ibiscite/ibis`.
+
+### Codex
+
+Run `codex mcp add ibis -- ibis mcp --app-libraries --settings-client codex`.
+
+### Cursor
+
+Use **Copy Manual Setup** in Ibis to add the local MCP server.
+
+### VS Code
+
+Use **Copy Manual Setup** for the local MCP server.
+
+### ChatGPT desktop
+
+Use the same local setup as Codex.
+Test search with a reference the person knows. Ask before changing their
+settings, adding an unverified reference or sharing library or document
+content outside their computer. Read the [CLI details](docs/cli.md#ai-agents-mcp).

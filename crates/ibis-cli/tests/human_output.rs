@@ -249,7 +249,7 @@ fn transcript(entry: &mut String, typed: &str, (code, stdout, stderr): (u8, Stri
     entry.push('\n');
 }
 
-/// Reviewed with `cargo insta review` (docs/testing.md); the wording is the contract.
+/// Reviewed with `cargo insta review` (GUIDE.md); the wording is the contract.
 #[test]
 fn errors_name_the_key_file_or_argument_and_keep_their_exit_codes() -> Result<(), Box<dyn std::error::Error>> {
     let path = library_file("errors.bib", SAME_AUTHOR_YEAR)?;

@@ -2,7 +2,7 @@
 // The add-in's document side against the real `ibis` command, with a stand-in
 // for Word's object model: `IBIS=target/debug/ibis node --test plugins/word/office.test.mjs`.
 // crates/ibis-cli/tests/word.rs runs it with the built command. Real Word
-// is checked by hand (docs/testing.md).
+// is checked by hand (GUIDE.md).
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";

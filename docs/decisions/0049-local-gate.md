@@ -8,5 +8,5 @@ focused checks for what they change, push in batches and arm auto-merge; no
 one runs the full suite on the shared Mac or waits on CI. While main is red,
 only fixes and reverts land.
 
-See [development](../development.md#the-local-first-loop) for the procedure
-and [testing](../testing.md#where-checks-run) for the check selection.
+See [development](../../GUIDE.md#develop) for the procedure
+and [testing](../../GUIDE.md#test) for the check selection.

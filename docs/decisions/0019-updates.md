@@ -26,7 +26,7 @@ Nightly never had one, since Windows Installer versions cannot carry â€œnightlyâ
 the release-hardening series lands. Every file, SBOMs included, is attached
 while a release is a draft. The rolling `nightly` and `stable` releases
 predate the setting and stay replaceable; they must never be recreated
-([RELEASING.md](../../RELEASING.md#immutable-releases)).
+([RELEASING.md](../../GUIDE.md#release)).
 
 2026-11-29 (maintainer): the native apps update quietly. On the Mac, Sparkle
 downloads and verifies an update in the background; the menu bar menu then shows

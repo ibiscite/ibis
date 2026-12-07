@@ -6,7 +6,7 @@ This development package can be built and qualified locally.
 
 Build on Windows x64 with the .NET 8 SDK, Visual Studio C++ build tools, Rust,
 Node.js and Python 3.11 or later. Use the three notice files from the same
-checkout’s Preview notices job or generate them with
+checkout’s Release notices job or generate them with
 `scripts/third-party-notices.py`. The packager publishes WinUI into a fresh
 directory, adds the adjacent engine and paste DLL, collects NuGet notices and
 prints the zip’s SHA-256.
@@ -14,7 +14,7 @@ prints the zip’s SHA-256.
 From the repository root in PowerShell, with the generated files under `target/notices`:
 
 ```powershell
-$env:IBIS_VERSION = "$(node scripts/release-version.mjs version)+$(git rev-parse --short=7 HEAD)"
+$env:IBIS_VERSION = "0.3.14-nightly.20261207000000+$(git rev-parse --short=7 HEAD)"
 cargo build --locked -p ibis -p ibis-native-ffi --release --target x86_64-pc-windows-msvc
 python native/windows/package/package.py build target/x86_64-pc-windows-msvc/release/ibis.exe target/notices target/Ibis-Windows-x64.zip
 $destination = Join-Path target ([guid]::NewGuid().ToString())

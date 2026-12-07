@@ -23,9 +23,9 @@ learn the token from an editor. The token is kept in `settings.json` (and its `.
 until the next save), never in exported backups, logs or the picker. It exposes only
 whether Ibis is ready and the citation the person chooses.
 
-A weekly GitHub workflow reads only the rolling
+The former weekly GitHub workflow read only the rolling
 `stable` release's public asset names, aggregate download counters and asset
-`updated_at` timestamps, appending rows of UTC date, asset name, `download_count`
+`updated_at` timestamps and appended rows of UTC date, asset name, `download_count`
 and `updated_at` to `counts.csv` on the orphan `stats` branch. The asset timestamp
 identifies the upload for each counter; no version is inferred or `latest.json`
 downloaded. Timestamp order cannot establish publication completeness, so it

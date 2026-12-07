@@ -16,7 +16,7 @@
   virtualization); everything else it creates in AppData stays private to the
   package. Windows 10 ignores that exclusion, so the Store copy needs Windows
   11 and Windows 10 keeps the installer. The listing waits for the
-  owner's Partner Center account ([RELEASING.md](../../RELEASING.md#the-microsoft-store)).
+  owner's Partner Center account ([RELEASING.md](../../GUIDE.md#release)).
 - **Code signing.** Signing stays a 1.0 question under
   [decision 0032](0032-release-gates.md). Meanwhile, downloads are verifiable
   with [build provenance](../../TRADEMARKS.md#how-to-recognise-official-ibis).

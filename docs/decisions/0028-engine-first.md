@@ -25,7 +25,7 @@ Canonical requests in `fixtures/cases` run through each front end.
 
 Until the stable 1.0 any release may change any part of the contract, and
 progress wins over compatibility.
-[`contract-compat.mjs`](../../scripts/contract-compat.mjs) compares the
+[`contract-compat.mjs`](https://github.com/ibiscite/ibis/blob/3450a165817ef23360584d71a3a427dcf1a3c0b7/scripts/contract-compat.mjs) compares the
 generated contract (`fixtures/engine-contract.schema.json`,
 `fixtures/cli-schema.json`, `fixtures/mcp-tools.json` and
 `fixtures/cli-surface.json`) with a published release. It reports structural

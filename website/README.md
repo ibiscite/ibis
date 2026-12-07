@@ -17,7 +17,7 @@ notice rules; the page's prose colours cannot override the app pictures.
 There is no maintained second palette. Check with
 `node --test scripts/website*.test.mjs`.
 
-`docs/agents.md` is the single source for `/setup` and `/setup.md`. The build
+The assistant section of [GUIDE.md](../GUIDE.md#connect-assistants) supplies `/setup` and `/setup.md`. The build
 publishes identical Markdown at both paths, resolving relative links to the
 GitHub repository while preserving anchors. `llms.txt` indexes the setup guide,
 CLI and MCP contract, privacy policy, and official name and logo policy.
@@ -96,14 +96,20 @@ referrers do not mean that a visit came from a particular source. Request
 counts include scanners and assets and are not visits. Cloudflare's free
 adaptive request datasets retain at least 31 days; other datasets can differ.
 
-The [weekly stable download snapshots](https://github.com/ibiscite/ibis/blob/stats/counts.csv)
-keep cumulative counts per asset. Compare consecutive snapshots of the same
-asset only while its `updated_at` is unchanged; a replacement resets its count,
-and downloads between the previous snapshot and replacement are unknown.
-Missing weeks are gaps, not zeroes. Group installer files by platform, keeping
-`latest.json`, checksums and update archives separate. These counts include
-testing, repeat downloads and some updates; they omit nightly and direct
-versioned-release downloads. They are neither installations nor active users.
+Read GitHub's aggregate installer counts for the latest numbered release and Nightly:
+
+```sh
+for release in latest tags/nightly; do
+  gh api "repos/ibiscite/ibis/releases/$release" --jq '
+    .tag_name as $tag | .assets[]
+    | select(.name | test("[.](dmg|AppImage|deb|rpm)$|-setup[.]exe$|^Ibis-Windows-x64[.]zip$"))
+    | [$tag, .name, .download_count] | @tsv'
+done
+```
+
+Counts are cumulative per upload and include repeat downloads and testing.
+Nightly replacements reset the counter. The [historical snapshots](https://github.com/ibiscite/ibis/blob/stats/counts.csv)
+cover the old rolling stable release.
 
 Cloudflare Real User Measurements is disabled; the site does not use its
 analytics beacon. Use the filtered domain Visitors view for approximate traffic

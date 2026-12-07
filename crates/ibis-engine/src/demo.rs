@@ -22,7 +22,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Famous papers, public bibliographic metadata only (docs/testing.md).
+/// Famous papers, public bibliographic metadata only (GUIDE.md).
 pub const SAMPLES: &str = include_str!("../resources/samples.csljson");
 
 /// The sample library's file in a demo profile; its stem is the name the picker shows.

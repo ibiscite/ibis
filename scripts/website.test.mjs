@@ -56,9 +56,10 @@ test("public build has four canonical routes, local assets, safe headers and no 
       assert.match(headers, new RegExp(`^/${path.replaceAll(".", "\\.")}\\n  Content-Type: text/markdown; charset=utf-8$`, "m"));
     }
     assert.match(headers, /^\/llms\.txt\n  Content-Type: text\/plain; charset=utf-8$/m);
-    const original = await readFile(new URL("../docs/agents.md", import.meta.url), "utf8");
+    const original = "# Set up Ibis for your assistant\n\n" +
+      (await readFile(new URL("../GUIDE.md", import.meta.url), "utf8")).split("\n## Connect assistants\n")[1].trimStart();
     const guide = await readFile(join(dir, "setup"), "utf8");
-    assert.equal(guide, original.replaceAll("](cli.md#", "](https://github.com/ibiscite/ibis/blob/main/docs/cli.md#"));
+    assert.equal(guide, original.replaceAll("](docs/cli.md#", "](https://github.com/ibiscite/ibis/blob/main/docs/cli.md#"));
     assert.equal(await readFile(join(dir, "setup.md"), "utf8"), guide);
     assert.deepEqual(links(guide), [], "the published guide has no relative links");
     assert.match(guide, /^Official address of this guide: https:\/\/ibiscite.org\/setup$/m);

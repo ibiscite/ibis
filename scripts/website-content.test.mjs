@@ -115,7 +115,7 @@ test("Get shows every download, installation notes and shared setup steps withou
   assert.doesNotMatch(html, /<details\b|<summary\b/);
 });
 
-// The latest published release (gh release list), not version.txt, which runs ahead of it.
+// The latest published release (gh release list), independent of the source version.
 test("Features renders all four status lists from one source and credits features new in 0.3.13", async () => {
   const html = await page("features/");
   const status = JSON.parse(await read("content/status.json"));
@@ -162,12 +162,12 @@ test("assistant chips offer exactly one action, starting with a copyable setup p
     "claude mcp add --scope user ibis -- ibis mcp --app-libraries --settings-client claude-code",
     "codex mcp add ibis -- ibis mcp --app-libraries --settings-client codex",
   ];
-  const guide = await readFile(new URL("../docs/agents.md", import.meta.url), "utf8");
+  const guide = await readFile(new URL("../GUIDE.md", import.meta.url), "utf8");
   for (const path of ["README.md", "docs/cli.md"]) {
     const doc = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
     assert.deepEqual(doc.match(/^Set up Ibis for me:.*$/gm), [setup[0]], `${path} offers the same prompt`);
   }
-  assert.deepEqual(brokenLinks(["docs/agents.md"]), []);
+  assert.deepEqual(brokenLinks(["GUIDE.md"]), []);
   for (const [i, app] of apps.entries()) {
     const tab = tabs[i][0], panel = panels[i][0];
     const id = tab.match(/id="([^"]+)"/)[1], target = tab.match(/aria-controls="([^"]+)"/)[1];
@@ -203,6 +203,6 @@ test("assistant chips offer exactly one action, starting with a copyable setup p
   for (const copy of ["@agents", "Your library, in your AI assistant", "Find references and format citations from the libraries you choose.", "Try asking", "“Find the lantern gardens paper in my library and cite it as Pandoc.”", "Paste into your assistant", "AI apps can search, cite, and add new references to the libraries you choose. Your AI provider’s privacy policy applies."]) assert.ok(text(html).includes(copy), copy);
   assert.match(html, /href="\/cli\/#install"/);
   assert.match(text(html), /Install ibis first/);
-  assert.match(html, /href="https:\/\/github.com\/ibiscite\/ibis\/blob\/main\/docs\/agents.md" data-agent-guide>Setup guide/);
+  assert.match(html, /href="https:\/\/github.com\/ibiscite\/ibis\/blob\/main\/GUIDE.md" data-agent-guide>Setup guide/);
   assert.match(html, /class="draft"/);
 });

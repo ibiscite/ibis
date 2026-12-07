@@ -214,7 +214,7 @@ class Packages(unittest.TestCase):
         cli.write_bytes(b"invented CLI")
         collector = Path(__file__).with_name("collect-packages.sh").resolve()
         subprocess.run(["bash", str(collector), str(bundle)], cwd=self.dir, check=True, capture_output=True,
-                       env={**os.environ, "TARGET": target, "GITHUB_REF": "refs/tags/v0.3.13", "NOTICES": str(self.notices)})
+                       env={**os.environ, "TARGET": target, "IBIS_RELEASE_CHANNEL": "stable", "NOTICES": str(self.notices)})
         dist = self.dir / "dist"
         packages = verify.expected_packages(target, [p.name for p in dist.iterdir()])
         verify.check_sums(dist, target, packages)
