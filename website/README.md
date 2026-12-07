@@ -108,8 +108,7 @@ done
 ```
 
 Counts are cumulative per upload and include repeat downloads and testing.
-Nightly replacements reset the counter. The [historical snapshots](https://github.com/ibiscite/ibis/blob/stats/counts.csv)
-cover the old rolling stable release.
+Nightly replacements reset the counter. Older snapshots are archived locally.
 
 Cloudflare Real User Measurements is disabled; the site does not use its
 analytics beacon. Use the filtered domain Visitors view for approximate traffic
