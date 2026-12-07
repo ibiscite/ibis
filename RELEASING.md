@@ -71,18 +71,19 @@ release app token, starting
    waits in the `registry` environment, which admits only `v*` tags. It runs
    once the repository variable `MCP_REGISTRY` is `publish`.
 
-Every merge to main builds and publishes the Nightly. Publication first
-requires the merge queue's successful CI for that exact commit
-(`scripts/ci-main.mjs`), which is the only full CI a commit gets, and skips a
-commit older than the published Nightly. A runner GitHub loses is retried once
+A merge to main that changes more than Markdown or the website builds the
+Nightly. The build requires successful merge-queue CI for that exact commit
+and base (`scripts/ci-main.mjs`). The signed package must start and pass the
+installed citation journey before publication. An older run cannot replace
+a newer Nightly. A runner GitHub loses is retried once
 (`retry-lost-runners.yml`). GitHub has refused the workflow token a tag at a
 commit when no branch holds all of its workflow files, as when main changes a
 workflow during the build. Publication checks this before uploading and stops
 with the preceding Nightly whole; the next merge publishes again.
 The merge queue runs release-mode, minimum Rust version and budget checks; daily CI adds fuzzing.
 The published Nightly is checked on Apple silicon by
-[Nightly qualification](.github/workflows/nightly.yml). Run both with
-`workflow_dispatch` on main before a numbered release.
+[Nightly qualification](.github/workflows/nightly.yml). Run it and the
+[installed update check](.github/workflows/mac-update-e2e.yml) before a numbered release.
 
 Ibis Nightly uses bundle ID `com.ibiscite.ibis.native` and requires macOS
 26 or later. It bundles the matching `ibis` command and engine. Open the disk
@@ -119,8 +120,7 @@ packages and checksum file after `--journey` to test a downloaded build.
 Enable `macos_installed_journey` in a publication-disabled branch Preview
 to exercise the same checks on the hosted Apple silicon runner.
 
-The daily installed-update check uses the previous Windows and Linux Nightly,
-so it pauses with them.
+The daily Mac installed-update check builds and signs two disposable versions.
 See [testing](docs/testing.md#native-journeys-and-installed-updates).
 
 ## The Microsoft Store

@@ -28,9 +28,6 @@ function fakeGithub() {
   };
   save();
   if (args[0] === "api") {
-    if (args[1].startsWith("repos/example/ibis/actions/workflows/ci.yml/runs?")) {
-      console.log(JSON.stringify({ workflow_runs: [{ event: "merge_group", head_branch: "gh-readonly-queue/main/pr-1", head_sha: "a".repeat(40), head_repository: { full_name: "example/ibis" }, status: "completed", conclusion: state.ciConclusion ?? "success" }] })); return;
-    }
     if (args[1] === "repos/example/ibis/git/ref/tags/nightly") {
       const status = state.refStatus ?? (state.currentSha ? 200 : 404);
       const body = state.refBody ?? JSON.stringify({ object: { type: "commit", sha: state.currentSha } });
@@ -116,7 +113,7 @@ function fixture(t, initial = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ibis-release-config-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const name of ["scripts", "dist", "feed", "sbom", "style-changes"]) mkdirSync(join(dir, name));
-  for (const name of ["release-version.mjs", "release-notes.mjs", "publication-guard.mjs", "ci-main.mjs", ...Object.values(scripts)]) {
+  for (const name of ["release-version.mjs", "release-notes.mjs", "publication-guard.mjs", ...Object.values(scripts)]) {
     copyFileSync(new URL(name, import.meta.url), join(dir, "scripts", name));
   }
   writeFileSync(join(dir, "gh"), `#!/usr/bin/env node\n(${fakeGithub.toString()})();\n`, { mode: 0o755 });
@@ -190,13 +187,6 @@ test("public numbered releases and bot tags without a draft still refuse publica
     assert.match(result.stdout, /already public|No draft release/);
     assert.ok(f.state().calls.every((args) => args[0] === "api" || args[1] === "view"));
   }
-});
-
-test("red main prevents every nightly publication mutation", { skip }, (t) => {
-  const f = fixture(t, { ciConclusion: "failure" });
-  const result = f.run("nightly", { TAG: "nightly" });
-  assert.notEqual(result.status, 0);
-  assert.ok(f.state().calls.every((args) => args[0] === "api" && !args.includes("--method")));
 });
 
 test("nightly only publishes after a successful ahead comparison or confirmed ref absence", { skip }, (t) => {
@@ -283,7 +273,7 @@ test("nightly leaves a newer, equal or diverged nightly untouched", { skip }, (t
     const result = f.run("nightly", { TAG: "nightly" });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual(f.state().releases.nightly.assets, assets);
-    assert.equal(f.state().calls.length, 3, "only the commit's merge queue CI, the nightly ref and comparison may be read");
+    assert.equal(f.state().calls.length, 2, "only the nightly ref and comparison may be read");
   }
 });
 

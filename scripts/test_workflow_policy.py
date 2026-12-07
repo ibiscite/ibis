@@ -1,11 +1,10 @@
 """Workflow rules that only the workflow's structure can show, read with a YAML
 parser, never with regular expressions.
 
-"CI result" is the required merge check and confirms main before publication.
-Main and daily/manual runs test every platform. Pull requests select checks by
-changed paths. Daily/manual runs add fuzzing.
-Installed packages are qualified apart, by Nightly qualification, whose result
-names the Nightly it installed. Reporters are outside the results.
+"CI result" gates the merge queue and Nightly publication uses that proof.
+Pull requests select checks by changed paths. Daily/manual runs add fuzzing.
+Preview checks packages before publication. Nightly qualification checks the
+download served to users and reports its source commit.
 """
 
 import json
@@ -171,6 +170,20 @@ class CiResultTest(unittest.TestCase):
                 self.assertIn(need, jobs[name]["needs"])
             self.assertTrue(any("bash scripts/verify-sboms.sh" in step.get("run", "") for step in jobs[name]["steps"]))
         self.assertEqual(jobs["publish"]["environment"], "updates")
+
+    def test_main_nightly_requires_queue_proof_and_the_installed_journey(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
+        jobs = workflow["jobs"]
+        self.assertEqual(jobs["build"]["needs"], "notices")
+        self.assertEqual(jobs["notices"]["permissions"]["actions"], "read")
+        proof = next(step for step in jobs["notices"]["steps"] if "scripts/ci-main.mjs" in step.get("run", ""))
+        self.assertEqual(proof["if"], "github.ref == 'refs/heads/main'")
+        self.assertEqual(proof["env"]["PUSH_BASE"], "${{ github.event.before }}")
+        self.assertFalse(proof.get("continue-on-error", False))
+        installed = next(step for step in jobs["check"]["steps"] if "install-and-start.sh" in step.get("run", ""))
+        self.assertIn("github.ref == 'refs/heads/main'", installed["env"]["IBIS_INSTALLED_JOURNEY"])
+        self.assertEqual(installed["env"]["ARTIFACT_REVISION"], "${{ github.sha }}")
+        self.assertFalse(installed.get("continue-on-error", False))
 
     def test_signing_never_overwrites_its_attested_input(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))

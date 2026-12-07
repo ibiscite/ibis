@@ -30,6 +30,10 @@ on:
       - "website/**"
   workflow_dispatch:
     inputs:
+      macos_installed_journey:
+        description: "Exercise citation paste and copy in a branch Preview"
+        type: boolean
+        default: false
       zotero_capture_version:
         description: "Exact Zotero release for an opt-in synthetic capture (empty keeps the ordinary smoke test)"
         required: false
@@ -95,12 +99,27 @@ jobs:
     name: Third-party notices
     runs-on: *linux
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # Read the exact main commit's merge queue CI.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+          fetch-depth: 2
+
+      - name: Require green merge-queue CI before building the Nightly
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          # A main dispatch has no push event. The queue merges one squash at a time.
+          BASE_SHA="${PUSH_BASE:-$(git rev-parse HEAD^)}" node scripts/ci-main.mjs
 
       # cargo-about's own release build, pinned by its SHA-256 digest.
       - name: Install cargo-about
@@ -524,6 +543,8 @@ jobs:
       - name: Install, start and remove
         env:
           IBIS_LIBRARY: ${{ github.workspace }}/fixtures/bibtex/real-world.bib
+          IBIS_INSTALLED_JOURNEY: ${{ (github.ref == 'refs/heads/main' || inputs.macos_installed_journey) && '1' || '0' }}
+          ARTIFACT_REVISION: ${{ github.sha }}
         run: bash scripts/install-and-start.sh
 
       - name: Keep install screenshots and logs
