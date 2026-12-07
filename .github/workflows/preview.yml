@@ -454,7 +454,8 @@ jobs:
     name: Sign (${{ matrix.name }})
     # A failed attest-builds fails signing's provenance check, never skips it.
     needs: [build-macos-intel, attest-builds]
-    runs-on: *macos
+    # Signing uses system tools and works on the minimum supported macOS.
+    runs-on: &macos-signing macos-26
     timeout-minutes: 15
     # Holds the signing certificate; deployable only from main and v tags.
     environment: macos-signing
@@ -545,7 +546,7 @@ jobs:
     if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.MACOS_SIGNING_LEAF != '' && needs.build-apple-silicon.result == 'success' }}
     name: Sign (${{ matrix.name }})
     needs: [build-apple-silicon, attest-builds]
-    runs-on: *macos
+    runs-on: *macos-signing
     timeout-minutes: 15
     environment: macos-signing
     permissions: *sign-permissions
