@@ -1,6 +1,7 @@
 # Windows picker development build
 
-The WinUI 3 picker opens the repository’s invented library. Type `vale` and
+In a fresh development profile, choose the bundled `sample.bib` in Welcome.
+Type `vale` in the WinUI 3 picker and
 use Down and Up to move between the two matches. The preview follows the
 highlight. The engine supplies notices in English. When a citation is ready,
 the button names the app that was in front when the picker opened, such as
@@ -43,16 +44,35 @@ Version** includes the build commit when available. Press Escape to close Settin
 
 ## Build and open
 
-Use a Windows x64 development machine with the .NET 8 SDK, Rust, and the
-Visual Studio C++ build tools. From the repository root in PowerShell:
+Use Windows x64 with the .NET 8 SDK, Rust and Visual Studio C++ build tools.
+Choose **Quit Ibis** from the tray before rebuilding or opening this copy.
+A second launch in the same Windows account summons the running picker.
+
+From the repository root in PowerShell:
 
 ```powershell
+cargo fetch --locked
+if ($LASTEXITCODE) { throw 'Cargo fetch failed.' }
 cargo build -p ibis -p ibis-native-ffi --locked
+if ($LASTEXITCODE) { throw 'Cargo build failed.' }
+
 $bundle = Join-Path $PWD 'target/winui-picker'
 dotnet build native/windows/IbisPicker -p:Platform=x64 --output $bundle
-Copy-Item target/debug/ibis.exe, target/debug/ibis_native_ffi.dll $bundle
-Start-Process (Join-Path $bundle 'IbisPicker.exe')
+if ($LASTEXITCODE) { throw 'WinUI build failed.' }
+Copy-Item target/debug/ibis.exe, target/debug/ibis_native_ffi.dll, target/debug/IbisOCR.exe $bundle -ErrorAction Stop
+
+$previousProfile = $env:IBIS_CONFIG_DIR
+try {
+    $env:IBIS_CONFIG_DIR = Join-Path $bundle 'profile'
+    Start-Process (Join-Path $bundle 'IbisPicker.exe')
+} finally {
+    $env:IBIS_CONFIG_DIR = $previousProfile
+}
 ```
+
+The launch keeps its development profile under the bundle directory, so
+settings carry over between builds. Choose the `sample.bib` in that directory
+when Welcome opens. The staged `IbisOCR.exe` handles PDF pages and OCR.
 
 This is an unpackaged build with the Windows App SDK runtime beside it. The
 bundled CLI relays the picker session to the warm engine, or runs one of its
