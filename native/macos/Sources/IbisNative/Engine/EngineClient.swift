@@ -493,13 +493,19 @@ final class EngineClient: @unchecked Sendable {
                 // effects have ended, and the restart fence has been released.
                 do {
                     return try self.read(PickerDeliveryReceiptMethod.self, facts, restoring: false)
-                } catch where facts.wordFallback == true || facts.effect == .unknown(uncertainty: .wordField) {
-                    let word: PickerWord = switch facts.effect {
-                    case .pasteSent: .wordPastedText
-                    case .copied: .wordCopiedText
-                    case .writeFailed: .wordInsertFailed
-                    case .unknown(.wordField): .wordFieldUnconfirmed
-                    case .unknown: .wordPasteUncertain
+                } catch {
+                    let word: PickerWord
+                    switch (facts.wordFallback == true, facts.effect) {
+                    case (_, .copied(.clipboardChanged)): word = .deliveryClipboardChanged
+                    case (_, .copied(.priorPaste)): word = .deliveryPriorPaste
+                    case (_, .unknown(.wordField)): word = .wordFieldUnconfirmed
+                    case (true, .pasteSent): word = .wordPastedText
+                    case (true, .copied): word = .wordCopiedText
+                    case (true, .writeFailed): word = .wordInsertFailed
+                    case (true, .unknown): word = .wordPasteUncertain
+                    case (false, .pasteSent): word = .deliveryPasteSent
+                    case (false, .copied): word = .copied
+                    case (false, .writeFailed), (false, .unknown): throw error
                     }
                     return DeliveryReceipt(countsForLogin: false, effect: facts.effect, fix: nil, text: PickerWords.text(word))
                 }

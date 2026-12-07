@@ -147,14 +147,17 @@ pub(crate) fn pref_pieces(prefs: &str) -> Vec<(String, String)> {
 pub(crate) enum Problem {
     /// Word did not do what it was asked, with its error number when it gave one.
     Word(Option<i64>),
+    /// Word failed to return a read-only response before the deadline.
+    #[cfg(target_os = "macos")]
+    ReadTimedOut,
     /// No document is open in Word, or Word is not running.
     NoDocument,
     /// Another document came to the front while Ibis worked.
     Switched,
     /// The document changed between reading and writing.
     Changed,
-    /// Word may have changed the new field before reporting an error.
-    InsertUnconfirmed,
+    /// An interrupted mutation may still have reached Word.
+    ChangeUnconfirmed,
     /// The engine refused, with its reason.
     Refused(String),
     /// The engine could not be asked.
@@ -172,12 +175,12 @@ impl Problem {
         match self {
             Self::Word(Some(code)) => format!("Word did not do it (error {code})."),
             Self::Word(None) => "Word did not do it.".to_owned(),
+            #[cfg(target_os = "macos")]
+            Self::ReadTimedOut => "Word did not finish reading the document in time.".to_owned(),
             Self::NoDocument => "Open a document in Word first.".to_owned(),
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
-            Self::InsertUnconfirmed => {
-                ibis_engine::catalogue::text("picker-word-field-unconfirmed", None, &[]).unwrap_or_default()
-            }
+            Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
             Self::Refused(reason) if reason == "no-style" => {
                 "This document has no Ibis citations yet, so there is nothing to update.".to_owned()
             }
@@ -323,9 +326,13 @@ pub(crate) fn run(
         let answer = ask(&next, Some((&id, set)))?;
         store(document, &next, &answer, Some(&id))
     })();
-    // Only the empty placeholder goes. A failed cleanup needs the person's review.
-    if written.is_err() && document.remove(&id, code).is_err() {
-        return Err(Problem::InsertUnconfirmed);
+    // A timed-out Apple Event may still write the field. Leave it for review.
+    if written
+        .as_ref()
+        .is_err_and(|error| *error != Problem::ChangeUnconfirmed)
+        && document.remove(&id, code).is_err()
+    {
+        return Err(Problem::ChangeUnconfirmed);
     }
     written
 }
@@ -364,7 +371,7 @@ fn store(
     let changed = if prefs.is_some() || !edits.is_empty() {
         document.write(prefs.as_deref(), &edits).map_err(|error| {
             if inserted.is_some() {
-                Problem::InsertUnconfirmed
+                Problem::ChangeUnconfirmed
             } else {
                 error
             }

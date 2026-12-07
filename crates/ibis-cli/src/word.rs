@@ -274,7 +274,7 @@ fn edit(
     let outcome =
         match word.and_then(|mut word| document::run(&mut word, command, style.as_deref(), restyle, &mut fields)) {
             // The app says why, so it can offer the setting that lets Ibis in.
-            Err(problem @ document::Problem::InsertUnconfirmed) if with_app => {
+            Err(problem @ document::Problem::ChangeUnconfirmed) if with_app => {
                 app_outcome(output, &problem)?;
                 return Ok(ExitCode::Findings);
             }

@@ -6,7 +6,7 @@ struct DemoSceneView: View {
     @ObservedObject var session: DemoSession
     let tab: DemoTab
     let scale: CGFloat
-    let presenting: Bool
+    let stageTop: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var run = 0
     @State private var running = false
@@ -36,7 +36,7 @@ struct DemoSceneView: View {
                 }
                 .frame(width: width, alignment: .topLeading)
                 .padding(.horizontal, margin)
-                .padding(.top, presenting ? margin * scale * 2 : margin)
+                .padding(.top, max(stageTop, margin))
                 .padding(.bottom, margin)
                 .frame(maxWidth: .infinity)
             }
@@ -72,10 +72,12 @@ struct DemoSceneView: View {
             }
             if let action = tab.action {
                 HStack {
-                    Button(SettingsDeclaration.text(action)) { run += 1 }
-                        .controlSize(.large)
-                        .buttonStyle(.bordered)
-                        .disabled(running)
+                    Button { run += 1 } label: {
+                        Text(SettingsDeclaration.text(action)).macTextStyle(.callout).fontWeight(.semibold)
+                    }
+                    .controlSize(.large)
+                    .buttonStyle(.bordered)
+                    .disabled(running)
                     if running { ProgressView().controlSize(.small) }
                 }
             }

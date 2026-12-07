@@ -64,6 +64,9 @@ enum PickerWord {
     case copyMode
     case copyVersion
     case dark
+    case deliveryClipboardChanged
+    case deliveryPasteSent
+    case deliveryPriorPaste
     case density
     case details
     case detailsAdd
@@ -812,6 +815,9 @@ enum PickerWords {
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .copyVersion: "Copy Version",
             .dark: "Dark",
+            .deliveryClipboardChanged: "The clipboard changed. Copy the citation again.",
+            .deliveryPasteSent: "Paste sent.",
+            .deliveryPriorPaste: "A paste may already have been sent.",
             .density: "Row density",
             .details: "Citation Details",
             .detailsAdd: "Add Reference",

@@ -76,6 +76,9 @@ pub use crate::child::{
     ClientOperation, GUARD_ARGUMENT, Termination, detach, exit_on_termination, guard_daemon_children, run_guard,
 };
 
+#[cfg(target_os = "macos")]
+pub use crate::child::{ChildError, Limits as ChildLimits, run as run_bounded_child};
+
 /// The argument that makes `ibis` serve a built-in adapter: `ibis __source NAME`.
 pub const CHILD_ARGUMENT: &str = "__source";
 /// The built-in EndNote adapter, served by the CLI.

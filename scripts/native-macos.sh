@@ -153,6 +153,9 @@ export IBIS_NATIVE_RUST_ARCHIVE="$rust_bin/libibis_native_ffi.a"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 
 # The optional arrays are empty for the repo build (including Bash 3.2).
+# The bundled licence inventory reads workspace metadata offline. A build
+# of just these two packages does not fetch all of that metadata on its own.
+cargo fetch --locked
 cargo build --locked -p ibis -p ibis-native-ffi ${rust_build[@]+"${rust_build[@]}"}
 # SwiftPM treats both files as linker flags. Relink when their contents change.
 fingerprint=$(shasum -a 256 "$IBIS_NATIVE_RUST_ARCHIVE" ${build_mark:+"$build_mark"})

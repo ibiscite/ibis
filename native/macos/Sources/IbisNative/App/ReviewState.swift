@@ -1108,6 +1108,7 @@ enum ReviewState: String, CaseIterable {
                 let inFront = (onScreen ?? []).prefix { ($0[kCGWindowNumber as String] as? Int) != backdrop.windowNumber }
                 let overlap = inFront.first(where: { entry in
                     guard let id = entry[kCGWindowNumber as String] as? Int, !ids.contains(id),
+                          (entry[kCGWindowLayer as String] as? Int) != Int(CGWindowLevelForKey(.cursorWindow)),
                           (entry[kCGWindowOwnerPID as String] as? Int32) != ProcessInfo.processInfo.processIdentifier,
                           (entry[kCGWindowAlpha as String] as? Double ?? 0) > 0,
                           let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
@@ -1344,6 +1345,7 @@ enum ReviewState: String, CaseIterable {
             backdrop(behind: window)
             session.document.presenting = true
             session.document.scale = .presentation
+            _ = await readyWindows { [window] }
             await cite(.latex, ["turing, 433"])
         case .demoLatex:
             await cite(.latex, ["turing", "shannon"])
@@ -1412,7 +1414,8 @@ enum ReviewState: String, CaseIterable {
         default: break
         }
         if controller.session.pickerIsOpen { controller.session.panel.dismiss() }
-        _ = await readyWindows { [captureWindow] }
+        // The system's find indicator is intentionally over the settled window.
+        if self != .demoReveal { _ = await readyWindows { [captureWindow] } }
         if !session.document.presenting { reportSubtitleRegion(in: captureWindow) }
         // The OCR can mistake the three native window buttons for a word.
         let trafficLights = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]

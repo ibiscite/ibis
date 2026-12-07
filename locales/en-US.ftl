@@ -2023,7 +2023,7 @@ picker-paste-refusal =
         [copy-only] Copy Only is set for this app.
         [nonstandard-shortcut] Use this app’s own paste command.
         [target-changed] The target app or window changed.
-        [clipboard-changed] The clipboard changed. Copy the citation again.
+        [clipboard-changed] { picker-delivery-clipboard-changed }
         [paste-expired] The paste expired.
         [no-permission] Ibis needs your OK to paste.
         [accessibility-required] Ibis needs Accessibility access to paste safely.
@@ -2038,7 +2038,7 @@ picker-paste-refusal =
         }
         [selection-not-shown] Ibis replaces only text it showed you.
         [citation-not-selected] Ibis replaces a citation only when it is selected.
-        [prior-paste] A paste may already have been sent.
+        [prior-paste] { picker-delivery-prior-paste }
        *[paste-unavailable] Ibis couldn’t confirm where the text would go.
     }
 picker-delivery-copied =
@@ -2058,8 +2058,11 @@ picker-delivery-copied =
 picker-delivery-paste-sent =
     { $named ->
         [yes] Paste sent to { $app }.
-       *[no] Paste sent.
+       *[no] { picker-delivery-paste-sent-generic }
     }
+picker-delivery-paste-sent-generic = Paste sent.
+picker-delivery-clipboard-changed = The clipboard changed. Copy the citation again.
+picker-delivery-prior-paste = A paste may already have been sent.
 picker-delivery-check =
     { $named ->
         [yes] Check { $app } and press { $key } there only if the citation is missing.

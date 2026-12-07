@@ -70,6 +70,7 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
         content.sizingOptions = []
         panel.contentViewController = content
         panel.title = SettingsDeclaration.text(declaration.presenterNotes)
+        panel.titleVisibility = .hidden
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
@@ -135,6 +136,10 @@ enum DemoMetrics {
     static let tourWidth = MacLayout.settingsFieldWidth + MacLayout.appIconWidth * 2
     /// The essay's page: a readable measure of serif text.
     static let pageWidth = MacLayout.settingsFieldWidth * 2 + MacLayout.windowInset * 2
+
+    static func stageInset(height: CGFloat, scale: CGFloat) -> CGFloat {
+        max(MacLayout.formInset * scale * 2, height / 6)
+    }
 }
 
 private struct DemoRoot: View {
@@ -157,15 +162,16 @@ private struct DemoRoot: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let stageTop = document.presenting ? DemoMetrics.stageInset(height: geometry.size.height, scale: scale) : 0
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     if let tab = document.selectedTab {
                         if tab.id == .ai {
-                            DemoConversation(document: document, declaration: declaration)
+                            DemoConversation(document: document, declaration: declaration, stageTop: stageTop)
                         } else if tab.manuscript != nil {
-                            DemoSceneView(session: session, tab: tab, scale: scale, presenting: document.presenting).id(tab.id)
+                            DemoSceneView(session: session, tab: tab, scale: scale, stageTop: stageTop).id(tab.id)
                         } else {
-                            DemoEditor(document: document, tab: tab)
+                            DemoEditor(document: document, tab: tab, stageTop: stageTop)
                         }
                     }
                 }
@@ -287,19 +293,22 @@ private struct DemoPresenterNotes: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                if let tab = document.selectedTab {
-                    VStack(alignment: .leading, spacing: MacLayout.spacing) {
-                        Text(SettingsDeclaration.text(tab.title)).macTextStyle(.headline)
-                        Text(SettingsDeclaration.text(tab.cue)).macTextStyle(.body)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(SettingsDeclaration.text(session.usesSamples ? declaration.library : declaration.libraryCopy))
-                            .macTextStyle(.caption)
-                            .foregroundStyle(settingsSupportingInk)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(MacLayout.windowInset)
+            if let tab = document.selectedTab {
+                HStack(alignment: .firstTextBaseline, spacing: MacLayout.spacing) {
+                    Text(SettingsDeclaration.text(declaration.presenterNotes)).macTextStyle(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: MacLayout.spacing)
+                    Text(SettingsDeclaration.text(tab.title)).foregroundStyle(settingsSupportingInk)
                 }
+                .padding(.horizontal, MacLayout.windowInset)
+                .padding(.bottom, MacLayout.spacing)
+                ViewThatFits(in: .vertical) {
+                    cue(tab).fixedSize(horizontal: false, vertical: true)
+                    ScrollView { cue(tab) }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.horizontal, MacLayout.windowInset)
+                .padding(.bottom, MacLayout.spacing)
             }
             Divider()
             Button(SettingsDeclaration.text(declaration.replayScene)) {
@@ -311,12 +320,24 @@ private struct DemoPresenterNotes: View {
             .padding(.vertical, MacLayout.spacing)
         }
     }
+
+    private func cue(_ tab: DemoTab) -> some View {
+        VStack(alignment: .leading, spacing: MacLayout.spacing) {
+            Text(SettingsDeclaration.text(tab.cue)).macTextStyle(.body)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(SettingsDeclaration.text(session.usesSamples ? declaration.library : declaration.libraryCopy))
+                .macTextStyle(.caption)
+                .foregroundStyle(settingsSupportingInk)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 }
 
 /// Identifies the editor and its citation syntax next to the editable text.
 private struct DemoDocumentHeader: View {
     let place: WritingPlace
     let scale: CGFloat
+    let presenting: Bool
     private var text: (String) -> String { SettingsDeclaration.text }
 
     var body: some View {
@@ -329,7 +350,7 @@ private struct DemoDocumentHeader: View {
                 Spacer(minLength: MacLayout.spacing)
                 if let example = writing.example {
                     Text(example).monospaced().foregroundStyle(settingsSupportingInk).lineLimit(1)
-                } else if let line = writing.line {
+                } else if !presenting, let line = writing.line {
                     Text(text(line)).foregroundStyle(settingsSupportingInk).lineLimit(1)
                 }
             }
@@ -345,24 +366,37 @@ private struct DemoDocumentHeader: View {
 private struct DemoEditor: View {
     @ObservedObject var document: DemoDocument
     let tab: DemoTab
+    let stageTop: CGFloat
+    private var scale: CGFloat { document.scale.multiplier }
 
     var body: some View {
         let editor = VStack(spacing: 0) {
             if let place = tab.place {
-                DemoDocumentHeader(place: place, scale: document.scale.multiplier)
+                DemoDocumentHeader(place: place, scale: scale, presenting: document.presenting)
                 Divider()
             }
             DemoTextView(scroll: document.editor(for: tab), scale: document.scale).id(tab.id)
         }
-        if tab.id == .word || document.presenting {
+        if document.presenting {
+            GeometryReader { geometry in
+                // An essay has room for prose and a bibliography entry at the same zoom.
+                let lines = tab.id == .word ? 4 : 1
+                let page = (MacLayout.codePreviewHeight + MacLayout.settingsRowHeight * CGFloat(lines)) * scale
+                let room = geometry.size.height - stageTop - MacLayout.formInset
+                editor
+                    .frame(maxWidth: DemoMetrics.pageWidth * scale)
+                    .frame(height: max(0, min(page, room)))
+                    .modifier(DemoPaper())
+                    .padding(.horizontal, MacLayout.formInset)
+                    .padding(.top, stageTop)
+                    .frame(maxWidth: .infinity)
+            }
+            .background(Color(nsColor: .underPageBackgroundColor))
+        } else if tab.id == .word {
             editor
-                .frame(maxWidth: DemoMetrics.pageWidth * document.scale.multiplier)
+                .frame(maxWidth: DemoMetrics.pageWidth * scale)
                 .frame(maxHeight: .infinity)
-                .background(Color(nsColor: .textBackgroundColor))
-                .clipShape(.rect(cornerRadius: MacLayout.tightSpacing))
-                .overlay {
-                    RoundedRectangle(cornerRadius: MacLayout.tightSpacing).strokeBorder(.quaternary)
-                }
+                .modifier(DemoPaper())
                 .padding(MacLayout.formInset)
                 .frame(maxWidth: .infinity)
                 .background(Color(nsColor: .underPageBackgroundColor))
@@ -372,11 +406,60 @@ private struct DemoEditor: View {
     }
 }
 
+private struct DemoPaper: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(Color(nsColor: .textBackgroundColor))
+            .clipShape(.rect(cornerRadius: MacLayout.columnGap))
+            .overlay {
+                RoundedRectangle(cornerRadius: MacLayout.columnGap).strokeBorder(.separator)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
 private struct DemoTextView: NSViewRepresentable {
     let scroll: NSScrollView
     let scale: DemoScale
-    func makeNSView(context: Context) -> NSScrollView { scroll }
-    func updateNSView(_ view: NSScrollView, context: Context) { view.magnification = scale.multiplier }
+    func makeNSView(context: Context) -> DemoTextViewport { DemoTextViewport(scroll: scroll) }
+    func updateNSView(_ view: DemoTextViewport, context: Context) {
+        view.magnification = scale.multiplier
+        view.needsLayout = true
+    }
+}
+
+private final class DemoTextViewport: NSView {
+    private let scroll: NSScrollView
+    var magnification: CGFloat = 1
+
+    init(scroll: NSScrollView) {
+        self.scroll = scroll
+        super.init(frame: .zero)
+        addSubview(scroll)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        super.layout()
+        scroll.frame = bounds
+        if scroll.magnification != magnification { scroll.magnification = magnification }
+        // The clip's zoomed bounds can change while AppKit keeps the old document size.
+        let viewport = scroll.contentView.bounds.size
+        guard viewport.width > 0, viewport.height > 0, let text = scroll.documentView as? NSTextView,
+              abs(text.frame.width - viewport.width) >= 1 || abs(text.minSize.height - viewport.height) >= 1
+        else { return }
+        text.minSize.height = viewport.height
+        text.setFrameSize(NSSize(width: viewport.width, height: text.frame.height))
+        if let layout = text.textLayoutManager {
+            layout.ensureLayout(for: layout.documentRange)
+            let documentHeight = (layout.usageBoundsForTextContainer.maxY + text.textContainerInset.height * 2).rounded(.up)
+            text.setFrameSize(NSSize(width: viewport.width, height: max(viewport.height, documentHeight)))
+        } else {
+            text.sizeToFit()
+        }
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
 }
 
 /// The tour: what to try, each step ticking when the picker does it.
@@ -467,6 +550,7 @@ private struct DemoConversation: View {
     @ObservedObject var document: DemoDocument
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let declaration: Demo
+    let stageTop: CGFloat
     private var text: (String) -> String { SettingsDeclaration.text }
     private var shown: Int {
         document.presenting ? max(1, document.exampleTurns) : declaration.conversation.count
@@ -474,38 +558,47 @@ private struct DemoConversation: View {
     private var width: CGFloat { DemoMetrics.pageWidth * document.scale.multiplier }
 
     var body: some View {
-        ScrollViewReader { transcript in
-            ScrollView {
-                VStack(alignment: .leading, spacing: MacLayout.windowInset) {
-                    Text(text(declaration.exampleLine)).foregroundStyle(settingsSupportingInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ForEach(Array(declaration.conversation.prefix(shown).enumerated()), id: \.offset) { index, turn in
-                        DemoTurnView(turn: turn).id(index)
-                    }
-                }
-                .frame(maxWidth: width, alignment: .leading)
-                .padding(MacLayout.formInset)
-                .frame(maxWidth: .infinity)
-            }
-            .onChange(of: document.exampleTurns) { _, count in
-                guard document.presenting, count > 1 else { return }
-                withAnimation(reduceMotion ? nil : .snappy) { transcript.scrollTo(count - 1, anchor: .bottom) }
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        VStack(spacing: 0) {
             if document.presenting {
-                HStack {
-                    Spacer(minLength: 0)
-                    Button(text(declaration.exampleContinue)) { document.exampleTurns = shown + 1 }
+                HStack(spacing: MacLayout.columnGap) {
+                    Text(text(declaration.example)).macTextStyle(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: MacLayout.spacing)
+                    Button { document.exampleTurns = shown + 1 } label: {
+                        Text(text(declaration.exampleContinue)).macTextStyle(.callout).fontWeight(.semibold)
+                    }
                     .controlSize(.large)
                     .buttonStyle(.bordered)
                     .disabled(shown >= declaration.conversation.count)
                 }
                 .frame(maxWidth: width)
                 .padding(.horizontal, MacLayout.formInset)
-                .padding(.vertical, MacLayout.spacing)
+                .padding(.top, stageTop)
+                .padding(.bottom, MacLayout.spacing)
                 .frame(maxWidth: .infinity)
-                .background(.bar)
+            }
+            ScrollViewReader { transcript in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: MacLayout.columnGap) {
+                        if !document.presenting {
+                            Text(text(declaration.exampleLine)).foregroundStyle(settingsSupportingInk)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        ForEach(Array(declaration.conversation.prefix(shown).enumerated()), id: \.offset) { index, turn in
+                            DemoTurnView(turn: turn).id(index)
+                        }
+                    }
+                    .frame(maxWidth: width, alignment: .leading)
+                    .padding(.horizontal, MacLayout.formInset)
+                    .padding(.top, document.presenting ? MacLayout.spacing : MacLayout.formInset)
+                    .padding(.bottom, MacLayout.formInset)
+                    .frame(maxWidth: .infinity)
+                }
+                .scrollIndicators(document.presenting ? .never : .automatic)
+                .onChange(of: document.exampleTurns) { _, count in
+                    guard document.presenting, count > 1 else { return }
+                    withAnimation(reduceMotion ? nil : .snappy) { transcript.scrollTo(count - 1, anchor: .bottom) }
+                }
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
@@ -527,22 +620,33 @@ private struct DemoTurnView: View {
                     .background(.fill.tertiary, in: .rect(cornerRadius: MacLayout.columnGap))
             }
         case .tool:
-            Label {
+            HStack(alignment: .firstTextBaseline, spacing: MacLayout.spacing) {
+                Image(systemName: toolSymbol)
+                    .foregroundStyle(settingsSupportingInk)
+                    .frame(width: MacLayout.iconWidth)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: MacLayout.tightSpacing / 2) {
-                    Text(verbatim: "ibis · \(turn.tool ?? "")").fontWeight(.medium)
+                    Text(verbatim: "ibis · \(turn.tool ?? "")").macTextStyle(.subheadline, monospaced: true)
+                        .fontWeight(.medium)
                     Text(words).foregroundStyle(settingsSupportingInk)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .macTextStyle(.subheadline, monospaced: true)
-            } icon: {
-                Image(systemName: "hammer").foregroundStyle(settingsSupportingInk)
             }
             .padding(.horizontal, MacLayout.columnGap)
             .padding(.vertical, MacLayout.spacing)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.background.secondary, in: .rect(cornerRadius: MacLayout.columnGap))
-            .overlay(RoundedRectangle(cornerRadius: MacLayout.columnGap).strokeBorder(.separator))
         case .assistant:
             Text(words).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var toolSymbol: String {
+        switch turn.tool {
+        case "search": "magnifyingglass"
+        case "cite": "quote.opening"
+        case "verify": "checkmark.seal"
+        default: "gearshape"
         }
     }
 }

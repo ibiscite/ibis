@@ -51,7 +51,10 @@ final class DemoTests: XCTestCase {
                 let editor = session.document.editor(for: tab)
                 let text = try XCTUnwrap(editor.documentView as? NSTextView)
                 let before = text.string
-                try await eventually { editor.magnification == session.document.scale.multiplier }
+                try await eventually {
+                    editor.magnification == session.document.scale.multiplier
+                        && abs(text.frame.width - editor.contentView.bounds.width) < 1
+                }
                 controller.summon()
                 let store = session.store
                 try await eventually { store.libraryReady && store.settled }
@@ -77,6 +80,36 @@ final class DemoTests: XCTestCase {
             XCTAssertEqual(session.document.selected, .latex)
             XCTAssertTrue(session.tour.done.isEmpty && session.sceneResults.isEmpty)
         }
+    }
+
+    @MainActor
+    func testPresentationEditorOnlyShowsTheScrollerForOverflow() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let session = try XCTUnwrap(DemoSession.start(binary: fixture.binary))
+        let controller = DemoWindow(session: session, shortcut: { nil }, replace: { _, _ in }, ended: {})
+        controller.showWindow(nil)
+        defer { controller.close() }
+        session.document.presenting = true
+        session.document.scale = .presentation
+
+        let tab = try XCTUnwrap(session.document.selectedTab)
+        let editor = session.document.editor(for: tab)
+        let text = try XCTUnwrap(editor.documentView as? NSTextView)
+        let scroller = try XCTUnwrap(editor.verticalScroller)
+        try await eventually { editor.magnification == 1.5 && scroller.isHidden }
+
+        let lines = String(repeating: "\nAn extra line in the demonstration manuscript.", count: 25)
+        text.insertText(lines, replacementRange: text.selectedRange())
+        try await eventually { !scroller.isHidden && editor.contentView.documentRect.height > editor.contentView.bounds.height }
+        text.scrollRangeToVisible(NSRange(location: text.string.utf16.count, length: 0))
+        XCTAssertGreaterThan(editor.contentView.bounds.origin.y, 0)
+
+        session.document.scale = .double
+        try await eventually { editor.magnification == 2 && !scroller.isHidden }
+        session.document.reset(tab)
+        try await eventually { scroller.isHidden && editor.contentView.bounds.origin.y == 0 }
     }
 
     @MainActor

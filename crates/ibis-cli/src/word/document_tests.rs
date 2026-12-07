@@ -17,6 +17,7 @@ struct Paper {
     /// Something changes the document after this many reads.
     meddle_after: Option<usize>,
     reads: usize,
+    unconfirmed_write: bool,
 }
 
 impl Paper {
@@ -91,6 +92,9 @@ impl Document for Paper {
     }
 
     fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<Vec<String>, Problem> {
+        if self.unconfirmed_write {
+            return Err(Problem::ChangeUnconfirmed);
+        }
         if let Some(prefs) = prefs {
             self.pieces = prefs.to_vec();
         }
@@ -144,6 +148,24 @@ fn cite(key: &str) -> Vec<FieldCite> {
         suffix: String::new(),
         suppress_author: false,
     }]
+}
+
+#[test]
+fn an_unconfirmed_word_change_does_not_remove_its_placeholder() {
+    let engine = engine();
+    let mut paper = Paper {
+        unconfirmed_write: true,
+        ..Paper::new()
+    };
+    let result = run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    );
+    assert_eq!(result, Err(Problem::ChangeUnconfirmed));
+    assert_eq!(paper.fields, [(PLACEHOLDER.to_owned(), String::new())]);
 }
 
 #[test]

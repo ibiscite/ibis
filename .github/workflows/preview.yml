@@ -279,9 +279,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           REF: ${{ github.ref }}
-        run: |
-          cargo fetch --locked
-          python3 scripts/sbom.py sbom "$TARGET" "$(node scripts/release-version.mjs expected "$REF")"
+        run: python3 scripts/sbom.py sbom "$TARGET" "$(node scripts/release-version.mjs expected "$REF")"
 
       - name: Keep the SBOMs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

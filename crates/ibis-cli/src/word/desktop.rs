@@ -21,12 +21,31 @@ fn unique() -> String {
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
-    use std::io::Write as _;
+    use ibis_sources::adapter::{ChildError, ChildLimits, run_bounded_child};
     use std::path::Path;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
+    use std::time::Duration;
 
     const US: char = '\u{1f}';
     const RS: char = '\u{1e}';
+    const SCRIPT_TIMEOUT: Duration = Duration::from_secs(30);
+    const SCRIPT_STDOUT: u64 = 64 * 1024 * 1024;
+    const SCRIPT_STDERR: u64 = 256 * 1024;
+
+    #[derive(Clone, Copy)]
+    enum ScriptKind {
+        Read,
+        Change,
+    }
+
+    impl ScriptKind {
+        fn timeout(self) -> Problem {
+            match self {
+                Self::Read => Problem::ReadTimedOut,
+                Self::Change => Problem::ChangeUnconfirmed,
+            }
+        }
+    }
 
     /// Word for Mac, through `osascript`; one call per step.
     pub(crate) struct Word {
@@ -48,19 +67,28 @@ mod mac {
         }
     }
 
-    fn osascript(source: &str, args: &[&str]) -> Result<String, Problem> {
-        let mut child = Command::new("/usr/bin/osascript")
-            .arg("-")
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|_| Problem::Word(None))?;
-        let mut input = child.stdin.take().ok_or(Problem::Word(None))?;
-        input.write_all(source.as_bytes()).map_err(|_| Problem::Word(None))?;
-        drop(input);
-        let output = child.wait_with_output().map_err(|_| Problem::Word(None))?;
+    fn osascript(source: &str, args: &[&str], kind: ScriptKind) -> Result<String, Problem> {
+        let mut command = Command::new("/usr/bin/osascript");
+        command.arg("-").args(args);
+        run_script(command, source, SCRIPT_TIMEOUT, kind)
+    }
+
+    fn run_script(command: Command, source: &str, timeout: Duration, kind: ScriptKind) -> Result<String, Problem> {
+        let output = run_bounded_child(
+            command,
+            source.as_bytes(),
+            ChildLimits {
+                time: timeout,
+                stdout: SCRIPT_STDOUT,
+                stderr: Some(SCRIPT_STDERR),
+                memory: None,
+            },
+            &|| false,
+        )
+        .map_err(|error| match (kind, error) {
+            (_, ChildError::TimedOut) | (ScriptKind::Change, _) => kind.timeout(),
+            (ScriptKind::Read, _) => Problem::Word(None),
+        })?;
         if output.status.success() {
             let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
             if text.ends_with('\n') {
@@ -68,11 +96,11 @@ mod mac {
             }
             return Ok(text);
         }
-        Err(problem(&String::from_utf8_lossy(&output.stderr)))
+        Err(problem(&String::from_utf8_lossy(&output.stderr), kind))
     }
 
     /// Why `osascript` failed, from the error number that ends its message.
-    fn problem(errors: &str) -> Problem {
+    fn problem(errors: &str, kind: ScriptKind) -> Problem {
         let code = errors
             .trim_end()
             .strip_suffix(')')
@@ -80,6 +108,7 @@ mod mac {
             .and_then(|(_, code)| code.parse::<i64>().ok());
         match code {
             Some(-600) => Problem::NoDocument,
+            Some(-1712) => kind.timeout(),
             Some(-1743) => Problem::Automation,
             code => Problem::Word(code),
         }
@@ -361,6 +390,7 @@ end run"#
                 flag(edit.code_only),
                 expected_path,
             ],
+            ScriptKind::Change,
         )?;
         Ok(answer == "written")
     }
@@ -370,7 +400,12 @@ end run"#
             let mut name = String::new();
             let mut pieces = Vec::new();
             let mut fields = Vec::new();
-            for record in osascript(&format!("{PLAIN}{BOUND_DOCUMENT}{READ}"), &[&self.expected_path])?.split(RS) {
+            let reply = osascript(
+                &format!("{PLAIN}{BOUND_DOCUMENT}{READ}"),
+                &[&self.expected_path],
+                ScriptKind::Read,
+            )?;
+            for record in reply.split(RS) {
                 let mut parts = record.split(US);
                 match parts.next() {
                     Some("D") => name = parts.next().unwrap_or_default().to_owned(),
@@ -407,6 +442,7 @@ end run"#
             osascript(
                 &format!("{BOUND_DOCUMENT}{PLACEHOLDER}"),
                 &[&name, code, if footnote { "1" } else { "0" }, &self.expected_path],
+                ScriptKind::Change,
             )
         }
 
@@ -415,6 +451,7 @@ end run"#
             osascript(
                 &format!("{BOUND_DOCUMENT}{REMOVE}"),
                 &[&name, id, code, &self.expected_path],
+                ScriptKind::Change,
             )
             .map(|_| ())
         }
@@ -426,7 +463,7 @@ end run"#
                 for (key, value) in prefs {
                     args.extend([key.as_str(), value.as_str()]);
                 }
-                osascript(&format!("{BOUND_DOCUMENT}{WRITE_PREFS}"), &args)?;
+                osascript(&format!("{BOUND_DOCUMENT}{WRITE_PREFS}"), &args, ScriptKind::Change)?;
             }
             let mut changed = Vec::new();
             for edit in edits {
@@ -446,10 +483,34 @@ end run"#
     #[test]
     fn a_refused_apple_event_names_the_automation_setting() {
         let refused = "execution error: Not authorized to send Apple events to Microsoft Word. (-1743)\n";
-        assert_eq!(problem(refused), Problem::Automation);
-        assert!(problem(refused).sentence().contains("Automation"));
-        assert_eq!(problem("execution error: No document. (-600)"), Problem::NoDocument);
-        assert_eq!(problem("execution error: (-50)"), Problem::Word(Some(-50)));
+        assert_eq!(problem(refused, ScriptKind::Change), Problem::Automation);
+        assert!(problem(refused, ScriptKind::Change).sentence().contains("Automation"));
+        assert_eq!(
+            problem("execution error: No document. (-600)", ScriptKind::Read),
+            Problem::NoDocument
+        );
+        assert_eq!(
+            problem("execution error: (-50)", ScriptKind::Read),
+            Problem::Word(Some(-50))
+        );
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_hung_word_script_returns_a_timeout() {
+        for (kind, expected) in [
+            (ScriptKind::Read, Problem::ReadTimedOut),
+            (ScriptKind::Change, Problem::ChangeUnconfirmed),
+        ] {
+            let mut command = Command::new("/bin/sleep");
+            command.arg("2");
+            let result = run_script(command, "", Duration::from_millis(100), kind);
+            assert_eq!(result, Err(expected.clone()));
+            assert_eq!(
+                problem("execution error: AppleEvent timed out. (-1712)", kind),
+                expected
+            );
+        }
     }
 }
 

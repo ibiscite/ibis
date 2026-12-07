@@ -31,6 +31,42 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
+    func testCopySucceedsWhenTheDeliveryReceiptCannotBeRead() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let witness = try DaemonSocket(DaemonEndpoint(binary: fixture.binary, configuration: fixture.configuration))
+        let stopped = fixture.root.appendingPathComponent("stopped")
+        let helper = fixture.root.appendingPathComponent("ibis-receipt-probe")
+        let script = """
+        #!/bin/sh
+        [ ! -e '\(stopped.path)' ] || exit 7
+        exec '\(fixture.binary.path)' "$@"
+        """
+        try script.write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        let client = fixture.client(binary: helper)
+        _ = try await client.open(fixture.opening)
+        let state = try await client.typed("north")
+        let preview = try XCTUnwrap(state.screen.preview)
+        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
+                                           intent: .copy, ticket: preview.ticket)
+        var writes = 0
+        let receipt = try await client.deliver(request) { grant in
+            XCTAssertEqual(grant.text, preview.text)
+            writes += 1
+            XCTAssertTrue(FileManager.default.createFile(atPath: stopped.path, contents: nil))
+            fixture.stop(signal: SIGKILL)
+            let deadline = ContinuousClock.now + .milliseconds(250)
+            while witness.peerIsOpen, ContinuousClock.now < deadline { usleep(1000) }
+            XCTAssertFalse(witness.peerIsOpen)
+            return 42
+        }
+        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(receipt?.effect, .copied(reason: nil))
+        XCTAssertEqual(receipt?.text, PickerWords.text(.copied))
+    }
+
+    @MainActor
     func testClosedPeerAfterWritingLeavesTheCitationCopied() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
