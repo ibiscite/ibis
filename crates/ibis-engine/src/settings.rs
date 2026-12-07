@@ -337,11 +337,14 @@ pub struct Defaults {
     pub remember_search: bool,
     pub preview_panel: bool,
 }
+
+const MACOS_MONOCHROME_MENU_BAR_DEFAULT: bool = true;
+
 pub const DEFAULTS: Defaults = Defaults {
     paste: true,
     online_actions: false,
     menu_bar: true,
-    monochrome_menu_bar: cfg!(target_os = "macos"),
+    monochrome_menu_bar: cfg!(target_os = "macos") && MACOS_MONOCHROME_MENU_BAR_DEFAULT,
     recent_citations: true,
     learn_search: true,
     small_surprises: true,

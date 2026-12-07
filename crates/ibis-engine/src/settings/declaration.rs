@@ -716,7 +716,7 @@ fn row(preference: Preference) -> Row {
             "settings-monochrome-menu-bar-line",
             &["settings-monochrome-menu-bar-words"] as &[_],
             Control::Toggle {
-                default: DEFAULTS.monochrome_menu_bar,
+                default: super::MACOS_MONOCHROME_MENU_BAR_DEFAULT,
             },
             None,
             Capability::ColourMenuBar,
