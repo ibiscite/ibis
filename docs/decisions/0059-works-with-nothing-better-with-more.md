@@ -87,4 +87,4 @@ comes from Better BibTeX where present.
 
 Zotero keeps its managed copies live. Editable Ibis citations are covered by
 [the Word client decision](0067-whatever-people-have.md#the-decision) and
-[the Google Docs trial](../../ROADMAP.md#m3-documents-by-the-standard).
+[the Google Docs trial](../roadmap.md#later-on-request).

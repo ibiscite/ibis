@@ -1630,25 +1630,21 @@ run `ibis archive-link URL --save` in the terminal. Use `add_reference` with a c
 
 ### MCP Bundle and Registry listing
 
-Every Nightly and release attaches `ibis-mcp-macOS.mcpb`, an
-[MCP Bundle](https://github.com/modelcontextprotocol/mcpb): the release's
-`ibis` command (one universal binary from the two macOS archives), its licence
-and notices, the icon and [the manifest](../plugins/ibis/mcpb/manifest.json)
-with the release version. Opening it in Claude Desktop installs
-`ibis mcp --app-libraries` without editing any configuration or putting `ibis`
-on PATH. It is checksummed and attested like every other release file, with
-the Apple silicon command line's SBOM.
+Numbered releases include an [MCP Bundle](https://github.com/modelcontextprotocol/mcpb)
+for each packaged platform. The Apple silicon bundle is `ibis-mcp-macOS.mcpb`.
+It includes the release’s `ibis` command, licence and notices, icon, and
+[manifest](../plugins/ibis/mcpb/manifest.json). Opening it in Claude Desktop
+sets up `ibis mcp --app-libraries` without a manual configuration edit.
 
-After a release is published, `preview.yml` lists it in the official MCP
-Registry as `io.github.ibiscite/ibis`: `node scripts/mcpb.mjs server VERSION DIR`
-writes `server.json` for the published bundles, with each one's SHA-256, which
-clients check before installing, and a pinned `mcp-publisher` logs in with the
-workflow's GitHub OIDC identity, so no token is stored. Only that job, in the
-`registry` environment, can ask for the identity; jobs that build or test
-never can. Nightlies are not listed. To build a bundle by hand from release archives:
+The [Release workflow](../.github/workflows/release.yml) verifies the published
+bundles and registers them as `io.github.ibiscite/ibis` using GitHub OIDC.
+Its generated `server.json` lists the SHA-256 of each bundle so clients can
+check their downloads. Nightly publishes the app and CLI.
+
+To build the Mac bundle from a numbered release’s CLI archive:
 
 ```sh
-node scripts/mcpb.mjs bundle ibis-mcp-macOS.mcpb VERSION ibis-macOS-*.tar.gz
+node scripts/mcpb.mjs bundle ibis-mcp-macOS.mcpb VERSION ibis-macOS-Apple-silicon.tar.gz
 ```
 
 Settings backup/restore instructions live in

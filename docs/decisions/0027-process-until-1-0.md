@@ -6,5 +6,5 @@ Before 1.0 the maintainer delegated engineering and routine merges so agents
 could work in parallel, keeping stable promotion as a personal decision.
 Before 1.0, break and rebuild correctly. Write no compatibility code, migrations or fallbacks for old formats or settings.
 See [authority](../../AGENTS.md),
-[development](../../GUIDE.md#develop), and [engineering principles](../../ROADMAP.md#how-we-build).
+[development](../../GUIDE.md#develop), and [engineering principles](../roadmap.md#how-we-build).
 The website demo stays functionally aligned with the released app.

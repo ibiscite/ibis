@@ -45,5 +45,5 @@ changed sources refuse before a delayed launch. IPC accepts native identities,
 never paths or arbitrary commands.
 
 Configurable editors/viewers, attachment menus and page-aware opening are
-[planned](../../ROADMAP.md#m5-depth-then-10). Printed citation
+[planned](../roadmap.md#m5-depth-then-10). Printed citation
 pages must never be assumed to be physical PDF indices.

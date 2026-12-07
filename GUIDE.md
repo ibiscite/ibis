@@ -13,14 +13,7 @@ Start a small branch from `origin/main` and open one pull request. A small
 fix needs only the PR. Title PRs in [Conventional Commits](https://www.conventionalcommits.org/)
 style (`feat:`, `fix:`, `docs:`, `chore:`); release notes are generated from them. Keep planned work in [TODO](TODO.md) and public bug
 reports in [GitHub Issues](https://github.com/ibiscite/ibis/issues).
-Enable auto-merge to squash the PR once **Quick check** passes. Use the
-project email in Git and include these trailers in agent commits and PR bodies.
-Use the actual assistant name when it differs.
-
-```text
-Assisted-by: Codex
-Signed-off-by: Diyanko Bhowmik <diyanko@ibiscite.org>
-```
+Enable squash auto-merge once **Checks** passes.
 
 - CLI: `cargo run -p ibis -- --help`.
 - Mac: `bash scripts/native-macos.sh build` or `bash scripts/native-macos.sh test`.
@@ -35,15 +28,25 @@ For a focused Rust test, run `cargo nextest run -p CRATE FILTER`.
 Use `node scripts/gen.mjs` after a shared contract change. Run the changed
 app or CLI against invented data. Fix the smallest reproducible failure
 and rerun it. Quick check runs on Linux. A PR that touches a native folder
-also builds that app on its own system.
+also builds that app on its own system. **Checks** requires all selected jobs
+to pass. Release also runs the longer test suite before publishing.
 
 ## Parallel lanes
 
 One agent on the Mac owns `native/macos`, one on the Predator owns
 `native/windows`, and one on Ubuntu owns `native/linux`. Each uses its
-own branch and checkout, tests locally, and lands small PRs through Quick
-check. Land a shared engine or contract change first in its own small PR,
-then each lane pulls main. GitHub is the only handoff between lanes.
+own branch and checkout, tests locally, and lands small PRs. Any lane can
+change the shared engine or contract in its own small PR. Land it first and
+have the lanes pull main. GitHub is the only handoff.
+
+Windows and Linux Nightlies wait until that app matches the Mac feature for
+feature. For each Windows or Linux change, capture the affected screens on
+all three systems and show them side by side in the PR. Before maintainer
+review, use an available reviewer such as Claude Haiku or Codex Terra to
+review every affected screen and layer. Fix findings and repeat until a
+review finds nothing new. Each PR names the root cause, fixes it at its
+owner (engine, contract or design tokens where applicable), and adds a test
+that would catch it coming back.
 
 ## Release
 

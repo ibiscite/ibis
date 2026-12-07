@@ -109,7 +109,7 @@ cutover](#tauri-maintenance-and-native-cutover) for the transition policy.
      Note styles, ibid. and legal citations are delegated to their compilers
      where they already solve them.
    - Formatted paste and copy are available in Word and Google Docs. The
-     [roadmap](../../ROADMAP.md#definition-of-done-for-10) defines editable
+     [roadmap](../roadmap.md#definition-of-done-for-10) defines editable
      citation requirements for 1.0.
    - Mendeley and Citavi arrive through their exports, which Ibis already
      reads.
@@ -165,7 +165,7 @@ Amended 2026-11-30.
   - Revoking paste is synchronous: the daemon tells shells to drop pending
     deliveries before it answers.
 
-See [the roadmap](../../ROADMAP.md#milestones) for the native rollout
+See [the roadmap](../roadmap.md#milestones) for the native rollout
 and [release checks](../../GUIDE.md#test) for evidence.
 
 The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).
