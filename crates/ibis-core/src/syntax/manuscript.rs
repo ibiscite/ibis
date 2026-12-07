@@ -19,9 +19,9 @@ pub fn scan(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Manuscript {
     let mut places = Places::new(text);
     let mut out = Manuscript::default();
     match kind {
-        TextKind::Markdown => {
+        TextKind::Markdown | TextKind::Quarto => {
             if let Some(masked) = mask_markdown(text, &mut work) {
-                markdown(&masked, &mut work, &mut places, &mut out);
+                markdown(kind, &masked, &mut work, &mut places, &mut out);
             }
         }
         TextKind::Latex => {
@@ -107,8 +107,7 @@ fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
 
 // ---- Markdown and Quarto ----
 
-/// Cross-reference prefixes of Quarto and pandoc-crossref: `@fig-map` is a
-/// figure, not a reference.
+/// Quarto reserves these prefixes for cross-references such as `@fig-map`.
 const CROSS_REFERENCES: [&str; 20] = [
     "fig", "tbl", "lst", "tip", "nte", "wrn", "imp", "cau", "thm", "lem", "cor", "prp", "cnj", "def", "exm", "exr",
     "sol", "rem", "eq", "sec",
@@ -231,13 +230,15 @@ fn inline(text: &str, bytes: &mut [u8], work: &mut Work<'_>) {
     }
 }
 
-fn markdown(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manuscript) {
+fn markdown(kind: TextKind, text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manuscript) {
     // Pandoc citations never cross a paragraph, so a damaged one stops only its own.
     for (start, block) in paragraphs(text) {
         for found in marker::read(block, work) {
             match found {
                 Found::Marker(mut found) => {
-                    found.cites.retain(|cite| !cross_reference(&cite.key));
+                    if kind == TextKind::Quarto {
+                        found.cites.retain(|cite| !cross_reference(&cite.key));
+                    }
                     if found.cites.is_empty() {
                         continue;
                     }
@@ -245,7 +246,7 @@ fn markdown(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut 
                         place: places.at(start + found.start),
                         narrative: found.narrative,
                         cites: found.cites,
-                        quote: quote_before(block, found.start, TextKind::Markdown),
+                        quote: quote_before(block, found.start, kind),
                     });
                 }
                 Found::Problem(problem) => out.problems.push(ScanFinding {

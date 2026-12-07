@@ -24,17 +24,17 @@ fn of(entries: &[(usize, usize, &[&str])]) -> Vec<(usize, usize, Vec<String>)> {
 }
 
 #[test]
-fn markdown_citations_are_read_outside_code_comments_and_front_matter() {
+fn quarto_citations_are_read_outside_code_comments_and_front_matter() {
     let text = "---\ntitle: \"Mail @nobody\"\nbibliography: refs.bib\n---\n\
 Lanterns guide ships [@vale2024, p. 12; -@fen2023].\n\
 Écrit par @okafor2031 [ch. 2], see @fig-map and [@sec-intro].\n\n\
 ```python\nprint(\"@inside\")\n```\n\
 Inline `@code` and <!-- @hidden\nstill --> text, mail me@example.org.\n";
     assert_eq!(
-        keys(TextKind::Markdown, text),
+        keys(TextKind::Quarto, text),
         of(&[(5, 22, &["vale2024", "fen2023"]), (6, 11, &["okafor2031"])])
     );
-    let read = scan(TextKind::Markdown, text, &|| false);
+    let read = scan(TextKind::Quarto, text, &|| false);
     assert!(read.complete());
     assert_eq!(read.citations[1].cites[0].locator.as_ref().unwrap().value, "2");
     assert!(read.citations[1].narrative);
@@ -129,7 +129,7 @@ fn a_pathological_text_is_read_in_part_and_says_so() {
 fn kinds_follow_the_extension() {
     for (name, kind) in [
         ("a.md", Some(TextKind::Markdown)),
-        ("a.QMD", Some(TextKind::Markdown)),
+        ("a.QMD", Some(TextKind::Quarto)),
         ("a.Rmd", Some(TextKind::Markdown)),
         ("a.tex", Some(TextKind::Latex)),
         ("a.typ", Some(TextKind::Typst)),
