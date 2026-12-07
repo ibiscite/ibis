@@ -2354,6 +2354,43 @@ app-failure-agent-apps = { ai-apps-failed }
 app-failure-connect-agent-app = { ai-apps-failed }
 app-failure-disconnect-agent-app = { ai-apps-failed }
 
+# Native macOS Library window.
+library-window-pdf = PDF
+library-window-search-unavailable = PDF Search Unavailable
+library-window-choose-searchable = Choose a searchable PDF in the sidebar.
+library-window-unreadable-pdfs = Ibis couldn’t read text from these PDFs.
+library-window-refine-search = Refine your search to see other matches.
+library-window-passages-unavailable = Passages Unavailable
+library-window-no-pdfs = No PDFs
+library-window-choose-pdf = Choose a PDF
+library-window-choose-pdf-hint = Select a PDF in the sidebar to search its text.
+library-window-find-passage = Find a Passage
+library-window-find-passage-hint = Search the selected PDF for words or a phrase.
+library-window-search-pdf-text = Search PDF Text
+library-window-quote-copied = Quote with citation copied.
+library-window-preview-shortened = Page preview shortened.
+library-window-select-passage = Select a Passage
+library-window-printed-page-field = Printed Page
+library-window-read-page-text = Read Page Text
+library-window-copy-quote = Copy Quote with Citation
+library-window-printed-page-unknown = Printed page unknown
+library-window-copy-quote-failed = Couldn’t copy the quote. Select the text to copy it.
+library-window-pdf-not-indexed = PDF text hasn’t been indexed
+library-window-no-local-pdf = No local PDF file
+library-window-pdf-text-unavailable = PDF text unavailable
+library-window-pdf-too-large = PDF too large to search
+library-window-pdf-missing = PDF file missing
+library-window-pdf-not-local = PDF can’t be read as a local file
+library-window-file-not-pdf = File isn’t a PDF
+library-window-pdf-damaged = PDF is damaged
+library-window-pdf-no-text = This PDF has no text to search; it may be a scan that needs OCR.
+library-window-pdf-timed-out = Reading PDF text timed out
+library-window-passage-changed = This PDF or passage has changed. Search again to find it.
+library-window-reference-changed = This reference has changed. Find it in the picker and open Library again.
+library-window-no-physical-page = Ibis couldn’t determine where this passage is in the PDF.
+library-window-printed-page = Printed page { $page }
+library-window-pdf-page = PDF page { $page }
+
 # Native macOS picker and menu bar.
 picker-native-app = Ibis
 picker-native-panel = Ibis, citation picker

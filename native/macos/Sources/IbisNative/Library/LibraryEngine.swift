@@ -30,20 +30,22 @@ enum LibraryAttachmentText: String, Hashable, Sendable {
 
     var canSearch: Bool { self == .available }
 
-    var unavailableReason: LocalizedStringResource? {
+    var unavailableReason: String? {
+        let word: PickerWord
         switch self {
-        case .available: nil
-        case .notIndexed: "PDF text hasn’t been indexed"
-        case .noFile: "No local PDF file"
-        case .notYet, .unknown: "PDF text unavailable"
-        case .tooLarge: "PDF too large to search"
-        case .missing: "PDF file missing"
-        case .notLocal: "PDF can’t be read as a local file"
-        case .notPdf: "File isn’t a PDF"
-        case .damaged: "PDF is damaged"
-        case .noText: "This PDF has no text to search; it may be a scan that needs OCR."
-        case .timedOut: "Reading PDF text timed out"
+        case .available: return nil
+        case .notIndexed: word = .libraryPdfNotIndexed
+        case .noFile: word = .libraryNoLocalPdf
+        case .notYet, .unknown: word = .libraryPdfTextUnavailable
+        case .tooLarge: word = .libraryPdfTooLarge
+        case .missing: word = .libraryPdfMissing
+        case .notLocal: word = .libraryPdfNotLocal
+        case .notPdf: word = .libraryFileNotPdf
+        case .damaged: word = .libraryPdfDamaged
+        case .noText: word = .libraryPdfNoText
+        case .timedOut: word = .libraryPdfTimedOut
         }
+        return PickerWords.text(word)
     }
 }
 
@@ -98,9 +100,9 @@ enum LibraryEvidenceError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .changed: "This PDF or passage has changed. Search again to find it."
-        case .referenceChanged: "This reference has changed. Find it in the picker and open Library again."
-        case .noPhysicalPage: "Ibis couldn’t determine where this passage is in the PDF."
+        case .changed: PickerWords.text(.libraryPassageChanged)
+        case .referenceChanged: PickerWords.text(.libraryReferenceChanged)
+        case .noPhysicalPage: PickerWords.text(.libraryNoPhysicalPage)
         }
     }
 }

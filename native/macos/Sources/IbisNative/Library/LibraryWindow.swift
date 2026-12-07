@@ -33,7 +33,7 @@ final class LibraryWindow: NSWindowController, NSWindowDelegate {
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         window.contentViewController = content
-        window.title = PickerWords.text(.library)
+        window.title = selection.source.title
         window.minSize = NSSize(width: 640, height: 380)
         window.setContentSize(NSSize(width: 920, height: 560))
         window.isReleasedWhenClosed = false
