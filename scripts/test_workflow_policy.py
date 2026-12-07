@@ -137,16 +137,18 @@ class CiResultTest(unittest.TestCase):
     def test_only_lost_runners_on_main_are_retried(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/retry-lost-runners.yml").read_text(encoding="utf-8"))
         events = workflow.get("on", workflow.get(True))
-        self.assertEqual(events, {"workflow_run": {"workflows": ["CI", "Nightly qualification"], "types": ["completed"], "branches": ["main"]}})
+        self.assertEqual(events, {"workflow_run": {"workflows": ["CI", "Nightly qualification", "Preview builds"], "types": ["completed"], "branches": ["main"]}})
         self.assertEqual(workflow["permissions"], {})
         job = workflow["jobs"]["retry"]
         self.assertIn("github.event.workflow_run.run_attempt == 1", job["if"])
         self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", job["if"])
+        self.assertIn("github.event.workflow_run.head_branch == 'main'", job["if"])
+        self.assertIn("github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'", job["if"])
         run = job["steps"][-1]["run"]
         self.assertIn("bash scripts/ci-lost-runner.sh", run)
-        # Lost jobs conclude cancelled; rerun them by id rather than as "failed".
         self.assertIn('gh run rerun --job "${lost[0]}"', run)
-        self.assertNotIn("--failed", run)
+        self.assertIn('if [ "$WORKFLOW_PATH" = .github/workflows/preview.yml ]; then', run)
+        self.assertIn('gh run rerun "$RUN_ID" --repo "$REPO" --failed', run)
 
     def test_release_advisories_gate_publication(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
@@ -162,6 +164,8 @@ class CiResultTest(unittest.TestCase):
         jobs = workflow["jobs"]
         for target in MAC_TARGETS:
             verify = jobs[f"verify-{target}"]
+            signer = f"needs.sign-{target}.result"
+            self.assertIn(f"{signer} == 'success' || {signer} == 'skipped'", verify["if"])
             self.assertTrue(any("--self-test" in step.get("run", "") for step in verify["steps"]))
             self.assertNotIn("continue-on-error", str(verify))
             for name in ("install", "publish", "nightly"):

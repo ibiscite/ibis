@@ -19,7 +19,10 @@ printf "%s\\n" "$*" >> "$CALLS"
 case "$*" in
   "issue list"*) echo "$ISSUE";;
   *"/attempts/"*) printf "%b" "$JOBS";;
-  *"/annotations"*) printf "%b" "$ANNOTATIONS";;
+  *"/annotations"*)
+    id=$(printf "%s" "$*" | cut -d / -f 5)
+    fixture="$(dirname "$CALLS")/annotations-$id"
+    if [ -f "$fixture" ]; then cat "$fixture"; else printf "%b" "$ANNOTATIONS"; fi;;
   *"/compare/"*) echo "$COMPARE";;
 esac
 while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$BODY"; fi; shift; done
@@ -114,4 +117,33 @@ test("only a run whose every failure lost its runner is retried, naming the lost
   const asked = run(dir, "./ci-lost-runner.sh", { REPO: "example/ibis", RUN_ID: "7", ATTEMPT: "1", JOBS: "11 Fuzz\\n", ANNOTATIONS: notAcquired }).calls;
   assert.match(asked, /repos\/example\/ibis\/actions\/runs\/7\/attempts\/1\/jobs/);
   assert.match(asked, /--paginate repos\/example\/ibis\/check-runs\/11\/annotations\?per_page=100/);
+});
+
+test("Nightly runner recovery recognizes an SBOM gate blocked by its own lost signer", { skip }, (t) => {
+  const dir = stub(t), intel = "macOS (Intel)", arm = "macOS (Apple silicon)";
+  const abandoned = "The job was not acquired by Runner of type hosted even after multiple attempts\n";
+  const downstream = "macOS signing ended with abandoned; its packages get no SBOM attestation.\n";
+  const stepFailed = "Process completed with exit code 1.\n";
+  const annotations = (id, message) => writeFileSync(join(dir, "annotations-" + id), message);
+  const verdict = (jobs, env = {}) => {
+    const result = run(dir, "./ci-lost-runner.sh", { REPO: "example/ibis", RUN_ID: "7", ATTEMPT: "1",
+      WORKFLOW_PATH: ".github/workflows/preview.yml", JOBS: jobs.join("\\n") + "\\n", ...env });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  annotations(11, abandoned);
+  annotations(12, abandoned);
+  annotations(13, downstream + stepFailed);
+  annotations(14, downstream + stepFailed);
+  const failures = [`13 Attest SBOMs (${intel})`, `11 Sign (${intel})`, `12 Sign (${arm})`, `14 Attest SBOMs (${arm})`];
+  assert.equal(verdict(failures), "retry 11 12");
+  assert.equal(verdict(failures, { WORKFLOW_PATH: ".github/workflows/ci.yml" }), "keep");
+  assert.equal(verdict(failures.filter(job => !job.startsWith("12 "))), "keep");
+  annotations(12, stepFailed);
+  assert.equal(verdict(failures), "keep");
+  annotations(12, "The self-hosted runner lost communication with the server.\n");
+  assert.equal(verdict(failures.filter(job => !job.startsWith("14 "))), "keep");
+  annotations(12, abandoned);
+  annotations(14, stepFailed);
+  assert.equal(verdict(failures), "keep");
 });

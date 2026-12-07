@@ -1,13 +1,11 @@
 name: Retry lost runners
 
 # A job GitHub never started, or whose runner it lost, says nothing about the
-# code. When that is the only failure in a first attempt of CI or Nightly
-# qualification on main (scripts/ci-lost-runner.sh), the lost job and the jobs
-# that need it, its result among them, run once more; several lost jobs rerun
-# the whole run, since a run takes one rerun at a time. Any other failure stands.
+# code. Retry a first attempt of CI, Nightly qualification, or Preview on main
+# when runner loss is the only cause. Preview retries keep successful packages.
 on:
   workflow_run:
-    workflows: [CI, Nightly qualification]
+    workflows: [CI, Nightly qualification, Preview builds]
     types: [completed]
     branches: [main]
 
@@ -21,6 +19,11 @@ jobs:
       && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
       && github.event.workflow_run.event != 'pull_request'
       && github.event.workflow_run.head_repository.full_name == github.repository
+      && (github.event.workflow_run.path == '.github/workflows/ci.yml'
+          || github.event.workflow_run.path == '.github/workflows/nightly.yml'
+          || (github.event.workflow_run.path == '.github/workflows/preview.yml'
+              && github.event.workflow_run.head_branch == 'main'
+              && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -40,6 +43,7 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
+          WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
           ATTEMPT: '1'
         run: |
           read -r verdict jobs <<< "$(bash scripts/ci-lost-runner.sh)"
@@ -48,7 +52,11 @@ jobs:
             gh run rerun --job "${lost[0]}" --repo "$REPO"
             echo "Reran the lost job ${lost[0]} of $RUN_URL and the jobs that need it." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$verdict" = retry ]; then
-            gh run rerun "$RUN_ID" --repo "$REPO"
+            if [ "$WORKFLOW_PATH" = .github/workflows/preview.yml ]; then
+              gh run rerun "$RUN_ID" --repo "$REPO" --failed
+            else
+              gh run rerun "$RUN_ID" --repo "$REPO"
+            fi
             echo "Reran $RUN_URL: ${#lost[@]} jobs lost their runners." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Kept $RUN_URL as it is: a job ran and failed, or nothing was lost." >> "$GITHUB_STEP_SUMMARY"

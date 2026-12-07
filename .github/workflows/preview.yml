@@ -450,9 +450,11 @@ jobs:
     # the environment until configured: GitHub would otherwise create it.
     # Every job after build names its needs: a skipped ancestor (the nightly
     # commit choice on a tag) would otherwise skip it silently.
-    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.MACOS_SIGNING_LEAF != '' && needs.build-macos-intel.result == 'success' }}
+    if: >-
+      ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+      && vars.MACOS_SIGNING_LEAF != '' && needs.build-macos-intel.result == 'success'
+      && needs.attest-builds.result == 'success' }}
     name: Sign (${{ matrix.name }})
-    # A failed attest-builds fails signing's provenance check, never skips it.
     needs: [build-macos-intel, attest-builds]
     # Signing uses system tools and works on the minimum supported macOS.
     runs-on: &macos-signing macos-26
@@ -543,7 +545,10 @@ jobs:
           overwrite: true
 
   sign-apple-silicon:
-    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.MACOS_SIGNING_LEAF != '' && needs.build-apple-silicon.result == 'success' }}
+    if: >-
+      ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+      && vars.MACOS_SIGNING_LEAF != '' && needs.build-apple-silicon.result == 'success'
+      && needs.attest-builds.result == 'success' }}
     name: Sign (${{ matrix.name }})
     needs: [build-apple-silicon, attest-builds]
     runs-on: *macos-signing
@@ -567,8 +572,12 @@ jobs:
   # started. Each target verifies after its own build and any signing decision.
   verify-macos-intel:
     name: Verify packages (${{ matrix.name }})
-    needs: [build-macos-intel, sign-macos-intel]
-    if: ${{ !cancelled() && needs.build-macos-intel.result == 'success' }}
+    needs: [build-macos-intel, sign-macos-intel, attest-builds]
+    # The SBOM job reports a signing failure without queuing another Mac runner.
+    if: >-
+      ${{ !cancelled() && needs.build-macos-intel.result == 'success'
+      && needs.attest-builds.result == 'success'
+      && (needs.sign-macos-intel.result == 'success' || needs.sign-macos-intel.result == 'skipped') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -576,17 +585,7 @@ jobs:
         include:
           - { name: macOS (Intel), os: *macos, target: x86_64-apple-darwin }
     defaults: *bash-defaults
-    env:
-      SIGNING: ${{ needs.sign-macos-intel.result }}
     steps: &verify-steps
-      # A signing failure leaves unsigned macOS packages, which must not pass.
-      - name: Require the signed macOS packages
-        run: |
-          if [ "$SIGNING" != success ] && [ "$SIGNING" != skipped ]; then
-            echo "::error::macOS signing ended with $SIGNING; its packages are not verified."
-            exit 1
-          fi
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -630,8 +629,11 @@ jobs:
 
   verify-apple-silicon:
     name: Verify packages (${{ matrix.name }})
-    needs: [build-apple-silicon, sign-apple-silicon]
-    if: ${{ !cancelled() && needs.build-apple-silicon.result == 'success' }}
+    needs: [build-apple-silicon, sign-apple-silicon, attest-builds]
+    if: >-
+      ${{ !cancelled() && needs.build-apple-silicon.result == 'success'
+      && needs.attest-builds.result == 'success'
+      && (needs.sign-apple-silicon.result == 'success' || needs.sign-apple-silicon.result == 'skipped') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -639,8 +641,6 @@ jobs:
         include:
           - { name: macOS (Apple silicon), os: *macos, target: aarch64-apple-darwin }
     defaults: *bash-defaults
-    env:
-      SIGNING: ${{ needs.sign-apple-silicon.result }}
     steps: *verify-steps
 
   # Attests each package's provenance and binds it to its SBOM with a GitHub
@@ -649,8 +649,10 @@ jobs:
   # secret and builds nothing.
   sbom:
     name: Attest SBOMs (${{ matrix.name }})
-    needs: [build-macos-intel, build-apple-silicon, sign-macos-intel, sign-apple-silicon]
-    if: ${{ !cancelled() && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success' }}
+    needs: [build-macos-intel, build-apple-silicon, sign-macos-intel, sign-apple-silicon, attest-builds]
+    if: >-
+      ${{ !cancelled() && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
+      && needs.attest-builds.result == 'success' }}
     runs-on: *linux
     timeout-minutes: 10
     permissions: *attest-permissions
