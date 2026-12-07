@@ -65,6 +65,11 @@ function endpoint() {
         edits.push({ id: field.id, expect: field.code, code: field.code, text, paragraphs: [[{ text }]] });
       }
     }
+    if (story.mode === "styled-focus") {
+      const field = story.fields[1];
+      const text = "An invented italic note.";
+      edits.push({ id: field.id, expect: field.code, code: field.code, text, paragraphs: [[{ text, italic: true }]] });
+    }
     save();
     const prefs = story.mode === "copy-at-prefs" ? "Invented preferences" : null;
     console.log(JSON.stringify({ ok: true, data: { outcome: "refreshed", edits, kept: [], prefs } }));
@@ -105,6 +110,17 @@ function endpoint() {
         return;
       }
       if (!switched) field.text = args[5];
+      if (story.mode === "styled-focus") {
+        assert.match(args[6], /^0:\d+:i$/);
+        // Word switches to the copy just as the font event is dispatched.
+        if (input.includes("set italic of font object of selection to true")) {
+          story.copyWrites = 1;
+        } else {
+          assert.match(input, /set range \(result range of field 1 of text object of footnote 1 of d\)/);
+          assert.match(input, /set italic of font object of styledRange to true/);
+          story.styledTarget = original;
+        }
+      }
     }
     save();
     console.log("written");
@@ -170,6 +186,7 @@ function endpoint() {
   });
   save();
   if (story.mode === "event-error") process.exit(1);
+  if (story.mode === "import-timeout") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
   console.log("inserted");
 }
 
@@ -191,6 +208,8 @@ const scenarios = [
   ["a write failure after insertion tells the reader to refresh", "partial-error", false, "Word inserted the field."],
   ["a live selection is collapsed before Word can replace it", "selection-preserved", false, ""],
   ["Word refusing to collapse its selection prevents import", "selection-refuses-collapse", false, "The document or selection changed while Ibis worked."],
+  ["styling a footnote cannot format a newly active copy", "styled-focus", false, ""],
+  ["a timed-out import reports that Word may have inserted the field", "import-timeout", false, "Word did not respond in time. Word may have inserted the field."],
 ];
 
 for (const [name, mode, note, error] of scenarios) {
@@ -211,22 +230,42 @@ import { readFileSync, writeFileSync } from "node:fs";
 (${endpoint.toString()})();
 `, { mode: 0o700 });
     const command = mode.startsWith("bibliography") ? ["bibliography"] : ["insert", "--key", "invented-lantern"];
-    const run = spawnSync(process.execPath, [fileURLToPath(new URL("./mac.mjs", import.meta.url)), ...command], {
+    const nodeArgs = [];
+    if (mode === "import-timeout") {
+      const preload = join(folder, "short-deadline.mjs");
+      // Shorten the production deadline for this one slow endpoint without
+      // making a missing timeout in the adapter pass.
+      writeFileSync(preload, `
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+const original = childProcess.execFileSync;
+childProcess.execFileSync = (command, args, options) => {
+  if (command === "osascript" && options.input.includes("insert file at") && options.timeout > 0) {
+    options = { ...options, timeout: 750 };
+  }
+  return original(command, args, options);
+};
+syncBuiltinESMExports();
+`);
+      nodeArgs.push("--import", preload);
+    }
+    nodeArgs.push(fileURLToPath(new URL("./mac.mjs", import.meta.url)), ...command);
+    const run = spawnSync(process.execPath, nodeArgs, {
       encoding: "utf8",
       timeout: 15_000,
       env: { ...process.env, PATH: `${folder}:${dirname(process.execPath)}:${process.env.PATH}`, IBIS: word, IBIS_TEST_STATE: state },
     });
     assert.equal(run.status, error ? 1 : 0, run.stderr);
     if (error) assert.ok(run.stderr.includes(error), run.stderr);
-    else assert.deepEqual(JSON.parse(run.stdout), { written: 1, changed: [], kept: [] });
+    else assert.deepEqual(JSON.parse(run.stdout), { written: mode === "styled-focus" ? 2 : 1, changed: [], kept: [] });
     const after = JSON.parse(readFileSync(state, "utf8"));
     const partial = mode.startsWith("partial-");
     const copy = mode.startsWith("copy-");
-    const attempted = !error || ["event-error", "unconfirmed"].includes(mode) || partial || copy;
+    const attempted = !error || ["event-error", "unconfirmed", "import-timeout"].includes(mode) || partial || copy;
     assert.equal(after.inserts, Number(attempted));
     assert.deepEqual(after.fields.slice(-2).map(({ code, text }) => [code, text]), [
       [old.code, partial ? "Invented refreshed field 1." : mode === "stale-text" ? "An invented coauthor change." : old.text],
-      [ref.code, partial ? "An invented coauthor note edit." : ref.text],
+      [ref.code, partial ? "An invented coauthor note edit." : mode === "styled-focus" ? "An invented italic note." : ref.text],
     ]);
     if (mode === "unconfirmed") assert.equal(after.fields[0].text, "An invented edit after import.");
     if (selected) assert.equal(after.selectedText, "An invented sentence.");
@@ -240,6 +279,10 @@ import { readFileSync, writeFileSync } from "node:fs";
       else assert.deepEqual(after.writeAttempts, [{
         target: "Invented volume:Original:Invented document", preferences: mode === "copy-at-prefs",
       }]);
+    }
+    if (mode === "styled-focus") {
+      assert.equal(after.copyWrites, undefined);
+      assert.equal(after.styledTarget, "Invented volume:Original:Invented document");
     }
     if (!attempted) assert.equal(after.fields.length, 2);
   });

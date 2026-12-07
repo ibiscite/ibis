@@ -23,6 +23,7 @@ import { checkUnchanged, desktop, desktopSnapshot, documentIdentity, editText } 
 
 const US = "\u001f";
 const RS = "\u001e";
+const WORD_TIMEOUT_MS = 30_000;
 const placement = Symbol();
 const REFRESH_DOCUMENT = "Check the original Word document, resolve any edits, then run refresh with the same style and library options.";
 const UNCONFIRMED_INSERT = `Word may have inserted the field. ${REFRESH_DOCUMENT}`;
@@ -31,9 +32,14 @@ const UNCONFIRMED_INSERT = `Word may have inserted the field. ${REFRESH_DOCUMENT
 // failure names Word's error number only: its message can quote the document.
 function osascript(source, args = []) {
   try {
-    return execFileSync("osascript", ["-", ...args], { input: source, encoding: "utf8", maxBuffer: 64 << 20, stdio: ["pipe", "pipe", "pipe"] })
+    // This deadline terminates only osascript. Word may still finish an event it received.
+    return execFileSync("osascript", ["-", ...args], {
+      input: source, encoding: "utf8", maxBuffer: 64 << 20, stdio: ["pipe", "pipe", "pipe"],
+      timeout: WORD_TIMEOUT_MS, killSignal: "SIGKILL",
+    })
       .replace(/\n$/, "");
   } catch (failure) {
+    if (failure.code === "ETIMEDOUT") throw new Error("Word did not respond in time.");
     const code = /\((-?\d+)\)\s*$/.exec(String(failure.stderr ?? ""))?.[1];
     throw new Error(`Word did not do it${code ? ` (error ${code})` : ""}.`);
   }
@@ -142,21 +148,6 @@ export function read(capturePlacement = false) {
   return snapshot;
 }
 
-// Formatting moves the selection into the field; the caret goes back to
-// just after the citation in the text, after its note reference for a note,
-// as Zotero leaves it.
-function caretAfter(id) {
-  const note = /^([ne])(\d+)\./.exec(id);
-  if (!note) return `
-      select (result range of ${fieldRef(id)})
-      set selection start of selection to (selection end of selection)
-    end if`;
-  return `
-      set q to end of content of note reference of ${note[1] === "n" ? "footnote" : "endnote"} ${note[2]} of d
-      select (create range d start q end q)
-    end if`;
-}
-
 const MATCH_DOCUMENT = `
 on matchesDocument(d, docIdentity)
   considering case, diacriticals, hyphens, punctuation and white space
@@ -207,20 +198,22 @@ on run argv
     repeat with s in spanList
       if (length of s) > 0 then
         set {a, b, flags} to text items of (contents of s)
-        -- Word keeps no reference to a part of a field's result, but the
-        -- selection can cover one in any story, footnotes included.
-        select (result range of ${ref})
-        set selection start of selection to base + a
-        set selection end of selection to base + b
-        if flags contains "i" then set italic of font object of selection to true
-        if flags contains "b" then set bold of font object of selection to true
-        if flags contains "c" then set small caps of font object of selection to true
-        if flags contains "u" then set underline of font object of selection to underline single
-        if flags contains "p" then set superscript of font object of selection to true
-        if flags contains "s" then set subscript of font object of selection to true
+        set spanStart to base + a
+        set spanEnd to base + b
+        -- The offsets belong to the field's story, including in a note.
+        set styledRange to set range (result range of ${ref}) start spanStart end spanEnd
+        if styledRange is missing value then return "changed"
+        if start of content of styledRange is not spanStart or end of content of styledRange is not spanEnd then return "changed"
+        if not (in range styledRange text range (result range of ${ref})) then return "changed"
+        if not my matchesDocument(d, docIdentity) then return "other-document"
+        if flags contains "i" then set italic of font object of styledRange to true
+        if flags contains "b" then set bold of font object of styledRange to true
+        if flags contains "c" then set small caps of font object of styledRange to true
+        if flags contains "u" then set underline of font object of styledRange to underline single
+        if flags contains "p" then set superscript of font object of styledRange to true
+        if flags contains "s" then set subscript of font object of styledRange to true
       end if
     end repeat
-    if spans is not "" then ${caretAfter(edit.id)}
   end tell
   return "written"
 end run`;
