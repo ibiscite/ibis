@@ -3,12 +3,12 @@
   "sources": {
     "zotero": {
       "repo": "zotero/zotero",
-      "commit": "d569d42f59f14cc22d3d89367a4b528222a5b254"
+      "commit": "18bb4a88b4ebbd2a992f78b0973e467dbb4b3fd9"
     },
     "styles": {
       "repo": "citation-style-language/styles",
-      "tag": "v1.0.34",
-      "commit": "2af1e5307375f5471e6c20a4050af5f5e41aacf2"
+      "tag": "v1.0.43",
+      "commit": "ef770a9fc8570bbb02a139fe59f8493116e2e6b6"
     },
     "locales": {
       "repo": "citation-style-language/locales",
@@ -22,7 +22,7 @@
       "path": "chrome/content/zotero/xpcom/citeproc.js",
       "out": "citeproc.mjs",
       "module": true,
-      "sha256": "f4c82cd815c7229e3a2e4e80673f19aa6a27e2d5017bf1b0234b1e3beaf70946"
+      "sha256": "268784772d9a3252206f9a175d0629cc2c8caa5fb912e9cc63a7a1979e48bfdf"
     }
   ],
   "curated": [
