@@ -310,6 +310,7 @@ main[tabindex="-1"]:focus, [data-result]:focus { outline: none; }
   .rows .arrow { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 }
 @media (max-width: 23.99rem) {
+  .index-note { max-inline-size: calc(100% - 2 * var(--website-pad) - var(--logo-width)); text-align: end; }
   .index nav { padding-inline: var(--space-2); }
   .index ul { justify-content: space-between; }
   .index nav .key { font-size: .75rem; }

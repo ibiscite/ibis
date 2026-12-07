@@ -576,7 +576,10 @@ async function checkCitationPills(page) {
   assert.equal(await pager.innerText(), original, "reduced motion never cycles");
   assert.equal(await pager.evaluate(node => node.getAnimations().length), 0, "reduced motion never transitions");
   await page.mouse.move(0, 0);
-  await page.locator("h1").click();
+  await page.evaluate(async () => {
+    scrollTo({ top: 0, behavior: "instant" });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
 }
 const searchGeometry = node => {
   const css = getComputedStyle(node), box = node.getBoundingClientRect(), rtl = css.direction === "rtl";
