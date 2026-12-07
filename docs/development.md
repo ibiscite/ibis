@@ -15,7 +15,7 @@ script-check tools on Ubuntu.
 2. **Claim.** Use `bash scripts/land.sh start NAME N` for one branch from `origin/main`, one worktree with its own Cargo target and one draft PR with `Closes #N`. Keep an agent-assigned branch name and open its draft directly where needed.
 3. **Build** inside the issue's paths. A recoverable red required check, conflict or shared-file blocker in your area comes before opening another dependent draft.
 4. **When blocked,** add one `Blocked:` line to the PR body naming the failing check or the wait (the maintainer, a machine or a dependency). Nothing else needs recording on each push.
-5. **Finish.** Run `bash scripts/land.sh end NAME` after merge or `bash scripts/land.sh end --merged` for clean merged sessions. Link superseded PRs to their replacements. Put findings and follow-ups as one line each on the running list in #2474.
+5. **Finish.** Run `bash scripts/land.sh end NAME` after merge or `bash scripts/land.sh end --merged` for clean merged sessions. Link superseded PRs to their replacements. Record remaining work on its owning issue.
 
 ## Working in parallel
 
@@ -56,7 +56,9 @@ order.
 - While working, run [focused checks](testing.md#local-commands) for what you changed. On the shared Mac that means Swift and focused Rust (`cargo check -p CRATE`, one test filter) only; heavy suites run on Ubuntu (`bash scripts/check.sh` runs CI's selection there) or on hosted CI.
 - Related changes go in one pull request. Commit and push in batches. `bash scripts/land.sh` runs only cheap checks, pushes and arms auto-merge.
 - Hosted CI and the merge queue gate every merge. Nobody waits on CI: start independent work from `origin/main` or dependent work from the branch head. Never sleep or poll for CI.
-- Reproduce hosted failures on the affected platform. After three failing rounds, land the verified part and record the remainder in one line on the issue.
+- Reproduce a failure on the affected platform with the smallest failing check. For a slowdown, measure the slow phase before changing it. Rerun the same check after the fix.
+- Prove visible changes through the built CLI or app using invented data. Link the result, screenshots or run from the PR. Say which environments you exercised.
+- When simplifying, check callers before deleting a path. Consolidate behavior in its existing owner and remove stale tests and instructions in the same PR.
 
 ## One command per job
 
@@ -80,8 +82,6 @@ order.
 | Remove the session after its PR merges | `bash scripts/land.sh end NAME` |
 | Remove clean, merged sessions together | `bash scripts/land.sh end --merged` |
 
-Use the [repo skills](../.agents/skills/) for verification, review, audit and diagnosis. Git for Windows needs `core.symlinks=true` for Claude Code's skill links.
-
 ## Where work runs
 
 - Cloud sessions cover engine, CLI and GTK Rust. Use one target per worktree, `CARGO_INCREMENTAL=0` and remove merged worktrees. Compare root and Pandoc-sensitive failures with main's CI. Use a maintainer machine for downloads unavailable in cloud.
@@ -99,7 +99,7 @@ Public text states the result plainly and leaves out the conversation and mainta
 ## Landing pitfalls
 
 - Refresh a branch by merging `origin/main` only to resolve a conflict or fix a real integration failure. The merge queue tests the combined tree.
-- Risky changes (signing, publishing, the updater, paste and delivery, permissions, diagnostics privacy) get one independent model review before auto-merge is armed. Fix every P1 and P2. It is a habit, not a CI gate. Sol reviews major work only, with one fix round.
+- Review the final diff once for correctness, duplicate behavior, and stale docs. Signing, publishing, updates, paste and delivery, permissions, and diagnostics privacy require one independent review before auto-merge. Fix data loss, incorrect results, privacy leaks, and user-facing regressions before landing.
 - Cargo and Claude Code read configuration above nested worktrees. Test changes to `.cargo/config.toml` or `CLAUDE.md` in a checkout outside the primary one. Repository scans use `git ls-files` or respect `.gitignore`.
 
 ## Working with the maintainer
@@ -107,15 +107,7 @@ Public text states the result plainly and leaves out the conversation and mainta
 - Follow [AGENTS.md](../AGENTS.md#trust-and-authority) for decisions reserved for the maintainer. Record approved decisions and answers in the affected file that day and link it from the tracking issue.
 - Explain visible changes in the same PR. Update affected user docs and website copy, [compatibility](compatibility.md) for platform, app, setup or limit changes, [website status](../website/content/status.json) for availability, and [design docs](design/) for approved shared conventions. Put implementation details and fixes that restore documented behaviour in code and tests.
 - Show the running app or mockups for look and feel. Provide one command that sets up and automates hands-on checks and asks only for observations that need a person. Keep updates short and lead with the result or question.
-- Routine review is one pass. Fix its P1 and P2 findings. Model-review findings never enter the Backlog on their own.
 - A lesson becomes a type, a check or a one-line rule here or in AGENTS.md, not a decision record. Decision records are only for product or architecture choices that are expensive to reverse.
-
-### Council brief for major direction or architecture
-
-1. Fix known defects first.
-2. Give two independent reviewers from different providers the same baseline and question, with different lenses.
-3. Reconcile disagreements against code or a small experiment.
-4. Record the decision once.
 
 ## Release checks
 
