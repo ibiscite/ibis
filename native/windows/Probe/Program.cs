@@ -37,11 +37,11 @@ async Task CheckLibraryWarning()
             """);
 
         using var engine = new PickerEngine(cli, useDaemon: false);
-        var opened = await engine.OpenAsync(file, CancellationToken.None);
+        var opened = await engine.OpenAsync(file, CancellationToken.None,
+            presentation: new PickerPresentation(Copy: CopyReason.CopyOnly, PasteReady: false));
         if (opened.Libraries.FirstOrDefault()?.Condition != PickerLibraryCondition.Ready)
             throw new InvalidOperationException("The library with a damaged entry did not open.");
 
-        await engine.SetCopyPresentationAsync(CopyReason.CopyOnly, CancellationToken.None);
         var state = await engine.ActAsync(new PickerIntentType("lantern"), CancellationToken.None);
         if (state.Rows.Length != 1 || state.Screen.Preview is null || !state.Screen.Action(PickerActionId.Copy).Enabled ||
             state.Screen.Notice is not { Kind: PickerNoticeKind.Problem, Text: "1 entry to check" })
