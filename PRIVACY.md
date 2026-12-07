@@ -251,8 +251,10 @@ their owners. These steps leave library files and Zotero data intact.
 
 ## The website
 
-ibiscite.org is served by Cloudflare. Cloudflare counts visits from its own
-request records and shows the project only totals: page views, visits,
-countries and referring sites. The website has no analytics script, cookies
-or trackers, and the project never sees who you are. GitHub likewise shows
-the project only download totals for releases.
+ibiscite.org is served by Cloudflare. Requests to the website include your IP
+address and standard request information, which Cloudflare uses to serve and
+protect the site. Its dashboard can show the project IP addresses as well as
+aggregate visits, page views, countries and referring sites. The website uses
+no analytics script, analytics cookies or cross-site tracking. Visit counts are
+approximate and can include bots. GitHub provides release download totals;
+those counts are not a count of individual people.
