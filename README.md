@@ -117,13 +117,14 @@ Set up Ibis for me: https://ibiscite.org/setup
 
 ## Help and feedback
 
-Use [GitHub issues](https://github.com/ibiscite/ibis/issues/new/choose),
-[Discussions](https://github.com/ibiscite/ibis/discussions) or
-[diyanko@ibiscite.org](mailto:diyanko@ibiscite.org). Public reports need
-invented examples; omit private library records and document text.
+Bug reports and feature requests are welcome through the [GitHub issue forms](https://github.com/ibiscite/ibis/issues/new/choose).
+The maintainer triages reports. Use invented examples and omit private library records and document text.
+For questions, use [Discussions](https://github.com/ibiscite/ibis/discussions) or
+email [diyanko@ibiscite.org](mailto:diyanko@ibiscite.org).
+Report vulnerabilities through the [private channels in the security policy](SECURITY.md).
 
-Ibis is a solo project: the maintainer and their AI agents write it, and pull
-requests from others are not accepted ([0075](docs/decisions/0075-solo-project.md)).
+Ibis is a solo project. The maintainer and their AI agents write it.
+Outside pull requests and code contributions are not accepted. See the [contribution policy](CONTRIBUTING.md).
 Future work lives in [ROADMAP.md](ROADMAP.md).
 
 ## License

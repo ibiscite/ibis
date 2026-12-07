@@ -265,6 +265,57 @@ fn the_office_child_refuses_invalid_xml_output_without_returning_a_copy() {
 }
 
 #[test]
+fn office_scan_reads_aliased_namespaces_and_the_writer_refuses_them() {
+    let source = docx(concat!(
+        r#"<w:p><w:r><w:t xml:space="preserve">See </w:t><w:t>[@vale</w:t></w:r>"#,
+        r#"<w:r><w:t>2024]</w:t></w:r></w:p>"#,
+    ));
+    let types = part(&source, "[Content_Types].xml");
+    let rels = part(&source, "_rels/.rels");
+    let word = part(&source, "word/document.xml")
+        .replace("xmlns:w=", "xmlns:word=")
+        .replace("<w:", "<word:")
+        .replace("</w:", "</word:")
+        .replace(" w:", " word:");
+    let word_archive = |xml: &str| {
+        archive(&[
+            ("[Content_Types].xml", types.as_bytes()),
+            ("_rels/.rels", rels.as_bytes()),
+            ("word/document.xml", xml.as_bytes()),
+        ])
+    };
+    let strict = word.replace(
+        "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+        "http://purl.oclc.org/ooxml/wordprocessingml/main",
+    );
+    let source = odt(r#"<text:p>See<text:s text:c="2"/>[@vale<text:span>2024]</text:span></text:p>"#);
+    let manifest = part(&source, "META-INF/manifest.xml");
+    let content = part(&source, "content.xml")
+        .replace("xmlns:text=", "xmlns:t=")
+        .replace("<text:", "<t:")
+        .replace("</text:", "</t:")
+        .replace(" text:", " t:");
+    let opendocument = archive(&[
+        ("mimetype", b"application/vnd.oasis.opendocument.text"),
+        ("META-INF/manifest.xml", manifest.as_bytes()),
+        ("content.xml", content.as_bytes()),
+    ]);
+
+    for (document, column) in [(word_archive(&word), 5), (word_archive(&strict), 5), (opendocument, 6)] {
+        let scanned = scan(&document).unwrap();
+        assert_eq!(scanned.citations.len(), 1);
+        let citation = &scanned.citations[0];
+        assert_eq!(citation.place.paragraph, 1);
+        assert_eq!(citation.place.column, column);
+        assert_eq!(citation.cites[0].key, "vale2024");
+        assert!(matches!(
+            write(&document, &[vec![run("(Vale, 2024)")]], &[entry("Lanterns")], true),
+            Err(Refusal::Unsupported)
+        ));
+    }
+}
+
+#[test]
 fn a_word_marker_split_across_runs_becomes_one_citation_in_its_run_formatting() {
     // Word splits "[@vale2024, p. 12]" where formatting or editing changed.
     let original = docx(concat!(

@@ -16,8 +16,10 @@ pub const MAX_QUOTE_CHARS: usize = 1000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum TextKind {
-    /// Markdown, Quarto and R Markdown: Pandoc's `[@key, p. 4]` and `@key`.
+    /// Markdown and R Markdown with Pandoc citation markers.
     Markdown,
+    /// Quarto citations and document cross-references.
+    Quarto,
     /// LaTeX with BibTeX, natbib or BibLaTeX commands.
     Latex,
     /// Typst's `@key` and `#cite(<key>)`.
@@ -25,11 +27,19 @@ pub enum TextKind {
 }
 
 impl TextKind {
+    pub const ALL: [Self; 4] = [Self::Markdown, Self::Quarto, Self::Latex, Self::Typst];
+
+    /// The name used by clients that send manuscript text.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(name)).ok()
+    }
+
     /// The kind a file's extension names.
     pub fn of(path: &Path) -> Option<Self> {
         let extension = path.extension()?.to_str()?.to_ascii_lowercase();
         Some(match extension.as_str() {
-            "md" | "markdown" | "qmd" | "rmd" => Self::Markdown,
+            "md" | "markdown" | "rmd" => Self::Markdown,
+            "qmd" => Self::Quarto,
             "tex" | "ltx" => Self::Latex,
             "typ" => Self::Typst,
             _ => return None,

@@ -1846,9 +1846,10 @@
       ],
       "properties": {
         "kind": {
-          "description": "For text: markdown for Markdown, Quarto and R Markdown; latex for BibTeX, natbib or BibLaTeX commands; typst.",
+          "description": "Use markdown for Markdown or R Markdown, quarto for Quarto, latex for LaTeX, or typst for Typst.",
           "enum": [
             "markdown",
+            "quarto",
             "latex",
             "typst"
           ],

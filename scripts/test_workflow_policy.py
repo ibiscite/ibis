@@ -106,6 +106,9 @@ class CiResultTest(unittest.TestCase):
     def test_dependency_rules_and_identities_remain_in_confirmation(self):
         jobs = self.workflow["jobs"]
         self.assertEqual(jobs["dependencies"]["name"], "Dependency policy and commit identities")
+        self.assertEqual(jobs["dependencies"].get("permissions", self.workflow["permissions"]), {"contents": "read"})
+        events = self.workflow.get("on", self.workflow.get(True))
+        self.assertIn({"cron": "43 5 * * 1"}, events["schedule"])
         steps = jobs["dependencies"]["steps"]
         policy = [step for step in steps if step.get("with", {}).get("command") == "check licenses bans sources"]
         self.assertCountEqual([step["with"].get("manifest-path", "Cargo.toml") for step in policy],
@@ -119,23 +122,17 @@ class CiResultTest(unittest.TestCase):
         for step in advisories:
             self.assertIs(step["continue-on-error"], True)
         self.assertLess(sum(step["timeout-minutes"] for step in advisories), jobs["dependencies"]["timeout-minutes"])
+        decision = next(step for step in steps if step.get("id") == "advisory_policy")
+        self.assertEqual(decision["env"]["SCHEDULE"], "${{ github.event.schedule }}")
         reporter = next(step for step in steps if step.get("run") == "bash scripts/ci-advisories.sh report")
         self.assertEqual(reporter["if"], "${{ !cancelled() && (steps.advisories.outcome == 'failure' || steps.linux_advisories.outcome == 'failure') }}")
         self.assertEqual(reporter["env"]["BLOCKING"], "${{ steps.advisory_policy.outputs.blocking }}")
+        self.assertNotIn("GH_TOKEN", reporter["env"])
         self.assertFalse(reporter.get("continue-on-error", False))
         identity = next(step for step in steps if step.get("name") == "Public commit identities")
         self.assertEqual(identity["run"], "bash scripts/check.sh identities")
         # The queue checks the commits main will hold, as a push to main does.
         self.assertNotIn("if", identity)
-
-    def test_weekly_advisory_run_reuses_the_dependency_job(self):
-        events = self.workflow.get("on", self.workflow.get(True))
-        self.assertIn({"cron": "43 5 * * 1"}, events["schedule"])
-        jobs = self.workflow["jobs"]
-        self.assertIn("dependencies", jobs["result"]["needs"])
-        self.assertEqual(jobs["dependencies"]["permissions"], {"contents": "read", "issues": "write"})
-        reporter = next(step for step in jobs["dependencies"]["steps"] if step.get("name") == "Report advisory failure")
-        self.assertEqual(reporter["env"]["SCHEDULE"], "${{ github.event.schedule }}")
 
     def test_only_lost_runners_on_main_are_retried(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/retry-lost-runners.yml").read_text(encoding="utf-8"))

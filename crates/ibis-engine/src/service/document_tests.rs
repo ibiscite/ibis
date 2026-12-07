@@ -83,6 +83,21 @@ fn problems(read: &Read) -> Vec<(usize, Option<&str>, Problem)> {
 }
 
 #[test]
+fn only_quarto_treats_figure_prefixes_as_cross_references() {
+    let fixture = Fixture::new("@book{fig-coast, title={Invented Coast}, author={Vale, Ada}, year={2024}}\n");
+    for extension in ["md", "Rmd", "qmd"] {
+        let draft = fixture.file(&format!("coast.{extension}"), "See [@fig-coast; @unlisted].\n");
+        let read = read(fixture.check(&draft, None));
+        let expected_keys = if extension == "qmd" { 1 } else { 2 };
+        assert_eq!(
+            (read.kind, read.citations, read.keys),
+            (ManuscriptKind::Markdown, 1, expected_keys)
+        );
+        assert_eq!(problems(&read), [(1, Some("unlisted"), Problem::Missing)]);
+    }
+}
+
+#[test]
 fn a_check_names_every_citation_that_cannot_be_built() {
     let fixture = Fixture::new(LIBRARY);
     let draft = fixture.file(

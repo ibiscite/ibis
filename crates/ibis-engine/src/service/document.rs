@@ -135,7 +135,7 @@ pub enum ManuscriptKind {
 impl From<TextKind> for ManuscriptKind {
     fn from(kind: TextKind) -> Self {
         match kind {
-            TextKind::Markdown => Self::Markdown,
+            TextKind::Markdown | TextKind::Quarto => Self::Markdown,
             TextKind::Latex => Self::Latex,
             TextKind::Typst => Self::Typst,
         }

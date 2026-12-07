@@ -54,12 +54,12 @@ Every document file is parsed only in a child (0056), whatever its format:
 - The parent reads the file once under the local-file rules (a regular local
   file, never a link; at most 16 MiB of text or 64 MiB of office file) and
   gives the child those bytes.
-- Text formats: Markdown, Quarto and R Markdown (Pandoc markers; fenced and
-  inline code, comments and front matter skipped; Quarto and pandoc-crossref
-  cross-references such as `@fig-map` are not citations), LaTeX (the citation
-  commands of BibTeX, natbib and BibLaTeX; `%` comments and verbatim skipped),
-  Typst (`@key` and `#cite(<key>)`; labels the document defines are not
-  citations). Office documents read Pandoc markers, as #1991 did.
+- Markdown, Quarto and R Markdown use Pandoc markers. The reader skips fenced
+  and inline code, comments and front matter. Quarto files also skip
+  cross-references such as `@fig-map`. LaTeX reads the citation commands of
+  BibTeX, natbib and BibLaTeX and skips `%` comments and verbatim. Typst reads
+  `@key` and `#cite(<key>)` and skips labels the document defines. Office
+  documents read Pandoc markers, as #1991 did.
 - One work allowance covers the whole text inside the child too, so a text
   read only in part is reported as such and never passes a check.
 

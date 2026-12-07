@@ -1,11 +1,12 @@
 name: Bug report
 description: Something in Ibis does not work as expected.
-labels: [type:bug]
+labels: ["type:bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        This page is public. Please share only invented examples. Do not include real library records, document text, clipboard contents, file paths or screenshots of private work. Report security problems privately (see SECURITY.md).
+        This page is public. Please share only invented examples. Do not include real library records, document text, clipboard contents, file paths or screenshots of private work.
+        [Report vulnerabilities privately](https://github.com/ibiscite/ibis/security/advisories/new).
   - type: textarea
     id: what
     attributes:
