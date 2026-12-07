@@ -130,8 +130,10 @@ client IP addresses as well as aggregate statistics.
    longer text, centre it, and restore natural sizing on return or pointer leave.
 7. Show real Ibis output only, with Copy on every command. Label nightly
    features as nightly.
-8. A PR that changes the app's picker updates the demo in the same PR, using
-   the shared app tokens scoped by the build and `demo.css`.
+8. Label the interactive picker as a browser demo. Update the demo when its
+   illustrated workflow changes, using the shared app tokens scoped by the
+   build and `demo.css`. Label native screenshots with the OS and release
+   channel. Use the demonstrated build and an invented library.
 9. Keep controls visually slim on touch screens; invisible hit areas provide
    their full tap height. Native selects receive pointer activation directly;
    hit-area overlays belong to buttons, never their labels. At phone width all

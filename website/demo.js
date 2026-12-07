@@ -11,8 +11,6 @@ function icon(kind, className = "", size = "control") {
   return svg;
 }
 export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
-  // The hosted demo has no native updater; like an app build without an
-  // update key, it omits the update controls offered in the app's More menu.
   const figure = document.querySelector("[data-picker]"), result = document.querySelector("[data-result]");
   if (!figure || !result) return;
   const words = (name, values = {}) => figure.dataset[name].replaceAll(/\{(\w+)\}/g, (_, key) => values[key]);
@@ -71,8 +69,7 @@ export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
   const citation = el("div", { className: "picker-citation" }, beak, output, closingBeak);
   const shelf = el("div", { className: "picker-shelf" }, citation, status);
   const headingLabel = el("span"), heading = el("p", { className: "picker-meta" }, headingLabel, count);
-  const more = el("span", { className: "picker-static-control picker-more" }, el("span", { className: "picker-action-label", textContent: words("more") }), keyCaps("CmdOrCtrl+K"));
-  const actions = el("div", { className: "picker-actions" }, add, copy, more);
+  const actions = el("div", { className: "picker-actions" }, add, copy);
   actions.setAttribute("role", "group"); actions.setAttribute("aria-label", words("actionsLabel"));
   const panel = el("div", { className: "picker-panel" }, el("div", { className: "picker-search" },
     el("div", { className: "picker-field" }, mark, input), el("div", { className: "picker-controls" }, format)),
@@ -100,7 +97,7 @@ export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
     const item = el("li", {}, row); item.setAttribute("role", "none"); list.append(item);
     return [ref.key, { row, item, tile, ref }];
   }));
-  function render() {
+  function render(landed = false) {
     const found = model.found(); state.selected = Math.max(0, Math.min(state.selected, found.length - 1));
     const current = found[state.selected], value = model.output();
     input.value = state.query; panel.hidden = !state.open; reopen.hidden = state.open;
@@ -129,7 +126,7 @@ export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
     shelf.hidden = !value;
     copy.disabled = !value; actionLabel(copy, words(state.added.length > 1 ? "copyMany" : "copyOne", { count: state.added.length, format: formats[state.format] }), "copy");
     add.disabled = !current; actionLabel(add, words(current && state.added.includes(current.key) ? "remove" : "add"), "add");
-    const pasted = state.pasted ? [" ", el("code", { className: "key", textContent: state.pasted })] : [];
+    const pasted = state.pasted ? [" ", el("code", { className: landed ? "key landed" : "key", textContent: state.pasted })] : [];
     const waiting = state.copied && state.copied !== state.pasted ? [" ", paste] : [];
     const blank = !state.copied ? [" ", el("span", { className: "paste-gap", ariaHidden: "true", textContent: "\u00a0" })] : [];
     result.replaceChildren(sentence, ...pasted, ...waiting, ...blank, ".");
@@ -138,14 +135,19 @@ export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
     if (!model.copy()) return;
     render(); onCopy(); if (paste.isConnected) paste.focus();
   }
-  function performPaste() { model.paste(); render(); onPaste(); result.focus({ preventScroll: true }); }
+  function performPaste() {
+    model.paste();
+    render(true);
+    onPaste();
+    result.focus({ preventScroll: true });
+  }
   input.addEventListener("input", () => { model.setQuery(input.value); render(); list.scrollTop = 0; });
   clearEmpty.addEventListener("click", () => { model.setQuery(""); render(); list.scrollTop = 0; input.focus(); });
   select.addEventListener("change", () => { state.format = select.value; render(); });
   copy.addEventListener("click", performCopy);
   add.addEventListener("click", () => { const ref = model.found()[state.selected]; if (ref) model.add(ref.key); render(); });
   paste.addEventListener("click", performPaste);
-  figure.closest("ol").addEventListener("keydown", event => {
+  section.addEventListener("keydown", event => {
     if (!event.isComposing && event.keyCode !== 229 && matchesAccelerator(event, "CmdOrCtrl+V", mac) && state.copied && state.copied !== state.pasted && event.target !== input) { event.preventDefault(); performPaste(); }
   });
   reopen.addEventListener("click", () => { state.open = true; render(); input.focus(); });

@@ -1,151 +1,58 @@
 {
   "current": [
     {
-      "text": "Your reference library",
-      "note": "Zotero open or closed, with saved profile search while sharing is off. Also BibTeX, BibLaTeX, CSL-JSON, RIS and CSV files."
+      "text": "Find a reference",
+      "note": "Search Zotero or a BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file. Ibis reads from your library without changing it."
     },
     {
-      "text": "Citation keys",
-      "note": "For Pandoc, LaTeX, Typst and other writing tools"
+      "text": "Cite in the format you write in",
+      "note": "Copy a citation key for Pandoc, LaTeX or Typst, or a formatted citation in a CSL style such as APA or Chicago. Ibis remembers formats by app. On Mac and Windows it can also remember formats by website."
     },
     {
-      "text": "Formatted citations",
-      "note": "Citations and reference entries with the official CSL styles"
+      "text": "Build a precise citation",
+      "note": "Combine references, add a page or chapter, and choose a narrative or author-omitted form. Add words such as “see” before a reference."
     },
     {
-      "text": "Several references together",
-      "note": "Combine references, add a page, chapter or timestamp, and use narrative or author-omitted forms"
+      "text": "Collect the references you cite",
+      "note": "Copy or save a bibliography of the references cited since opening Ibis. Projects can keep their own format and check keys against their own BibTeX file."
     },
     {
-      "text": "Prefix, suffix and Keep My Order",
-      "note": "“see” before a reference, “emphasis added” after it; type “see” and a page straight into the search"
+      "text": "Work from the terminal",
+      "note": "Use the ibis command to search a folder of PDFs or an EndNote export, or share a reading list with BibTeX and optional PDFs."
     },
     {
-      "text": "A format for each app",
-      "note": "Remembered formats, Change Last Citation and selected text as search"
-    },
-    {
-      "text": "A format for each website",
-      "note": "New in 0.3.13: in a browser on macOS or Windows, each site keeps its own format when Ibis can read the site’s name"
-    },
-    {
-      "text": "Projects",
-      "note": "A project keeps its own format and can check its keys against the project’s own .bib"
-    },
-    {
-      "text": "Cited Since Opening",
-      "note": "Copy or save the references you cited as a bibliography, with the style’s hanging indent and spacing as Zotero copies them"
-    },
-    {
-      "text": "Zotero document markers for LibreOffice",
-      "note": "Markers for the Zotero RTF/ODF Scan add-on, for references from Zotero"
-    },
-    {
-      "text": "A live Appearance picture in Settings",
-      "note": "See your accent and theme as you change them"
-    },
-    {
-      "text": "The app in German and Arabic",
-      "note": "New in 0.3.13, beside English: Arabic mirrors the window, and citations keep their style’s language. The nightly is English only until its wording is final."
-    },
-    {
-      "text": "Your PDFs, for AI apps",
-      "note": "AI apps can read and search a reference’s PDF text, only in the libraries you allow in Settings"
-    },
-    {
-      "text": "A folder of PDFs as a library",
-      "note": "New in 0.3.13, with the ibis command: each PDF’s own details are kept in a .bib inside the folder."
-    },
-    {
-      "text": "EndNote 21",
-      "note": "New in 0.3.13, with the ibis command: an open library on macOS, or an XML export on any system"
-    },
-    {
-      "text": "A pack of references to send",
-      "note": "New in 0.3.13, with the ibis command: a reading list, a .bib file and, if you like, the PDFs"
+      "text": "Give an AI assistant access to chosen libraries",
+      "note": "The local MCP server lets an assistant search references and format citations. Reading PDF text is a separate setting for each library."
     }
   ],
   "nightly": [
     {
-      "text": "Nightly is Mac only for now",
-      "note": "Windows and Linux users can install Ibis 0.3.13 until native Nightlies are available."
+      "text": "A native picker on macOS",
+      "note": "Search and cite from the keyboard, or practise with sample references before choosing your own library."
     },
     {
-      "text": "Automatic updates for Mac Nightly",
-      "note": "Ibis downloads verified updates in the background, with no switch. An update installs by itself while you are not using Ibis, or at once: close the picker and choose Restart to Update from the menu bar."
-    },
-    {
-      "text": "A native picker for macOS",
-      "note": "Ibis Nightly installs alongside the numbered preview on macOS 26 and 27. It can reuse Zotero libraries chosen in the previous Nightly."
-    },
-    {
-      "text": "Try a citation in the native Mac picker",
-      "note": "With no detected library, open the picker and press Return to try sample references. Type “lantern” and press Return to confirm the citation inside Ibis. Use Your Own Library opens the chooser."
-    },
-    {
-      "text": "Dates line up in the native Mac picker",
-      "note": "Years and “No date” stay in view beside long bylines, including when you hold Command to number the results."
-    },
-    {
-      "text": "The Mac picker remembers its place on each display",
-      "note": "Drag the picker where you want it. Hold the bird or choose Reset Picker Position from the Ibis menu bar menu to restore its default spot on that display."
-    },
-    {
-      "text": "Obsidian cites the reference you selected",
-      "note": "If the reference changes between search and insertion, the Ibis plugin leaves the note alone and asks you to search again"
-    },
-    {
-      "text": "Check a manuscript before it builds",
-      "note": "With the ibis command: keys no library holds, records that changed since the project’s reference set, and quotations not on the cited page"
-    },
-    {
-      "text": "Keep a folder’s existing bibliography",
-      "note": "When saving a folder of PDFs as a library for the first time, the ibis command leaves a bibliography created during the save in place."
+      "text": "Background updates",
+      "note": "Mac Nightly downloads verified updates and can install them while Ibis is idle. It installs alongside the numbered preview as a separate app."
     }
   ],
   "planned": [
     {
-      "text": "Install from the Microsoft Store on Windows 11, without a download warning."
+      "text": "Qualify the Mac workflows first",
+      "note": "Finish installed checks for citing, updates, accessibility, document citations and PDF passages."
     },
     {
-      "text": "Complete citation forms, with real style previews."
+      "text": "Bring the workflows to WinUI and GTK",
+      "note": "Windows uses WinUI 3 and Linux uses GTK with libadwaita. Windows qualification targets Windows 10 22H2 and the latest Windows 11. Linux qualification targets Ubuntu 26.04 LTS."
     },
     {
-      "text": "Find and cite PDF passages in the native Mac Library",
-      "note": "In the development build, choose Actions › Library for a reference from a library file. Matches appear under their source. Read a matching page’s text or cite its printed page in APA."
-    },
-    {
-      "text": "A built-in PDF viewer in the native Mac Library",
-      "note": "Open the PDF at the matching page and cite its printed page number."
-    },
-    {
-      "text": "A session reference list in the native Mac picker",
-      "note": "Copy the references you cited in the current app since opening Ibis, in your chosen style."
-    },
-    {
-      "text": "A native picker for Windows",
-      "note": "The resizable WinUI 3 development build searches a sample library, changes citation format, and copies the checked citation with Return or the Copy citation button. Settings chooses and reopens a library, saves the search field symbol, and can reconnect to the bundled engine."
-    },
-    {
-      "text": "A native picker for Linux",
-      "note": "The GTK development build supports search and copying citations."
-    },
-    {
-      "text": "Search Zotero highlights and notes, with the page they came from."
-    },
-    {
-      "text": "Pasting on Linux desktops."
+      "text": "Editor and AI integrations",
+      "note": "Editable document citations, editor-triggered picker sessions, and easier connections to AI apps are in development."
     }
   ],
   "notYet": [
     {
-      "text": "No live Zotero fields in Word or automatic bibliography updates there."
-    },
-    {
-      "text": "No ibid. or automatic numbering across a document."
-    },
-    {
-      "text": "No searching inside PDFs from the picker."
+      "text": "Document-wide citation numbering and ibid.",
+      "note": "An individual citation does not have the context of the whole document. Use your writing tool’s bibliography workflow for these styles."
     }
   ]
 }

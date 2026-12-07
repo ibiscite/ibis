@@ -86,7 +86,7 @@ test("Get keeps every platform visible without adding platform toggles", () => {
   }
 });
 
-test("the home key strip uses platform text from its template", async () => {
+test("the home shortcut uses platform text from its template", async () => {
   const html = await content(await readFile(new URL("../website/pages/home.html", import.meta.url), "utf8"));
   const cap = html.match(/<kbd\b[^>]*data-shortcut-other="([^"]+)"[^>]*>([^<]+)<\/kbd>/);
   for (const [platform, expected] of [["MacIntel", cap[2]], ["Win32", cap[1]], ["Linux", cap[1]]]) {
@@ -508,7 +508,7 @@ async function checkCitationPills(page) {
   await page.mouse.move(0, 0);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.evaluate(() => {
-    const pills = [...document.querySelectorAll("main .key:not(code), .index nav .key")].filter(node => node.getClientRects().length);
+    const pills = [...document.querySelectorAll("main .key:not(code, button), .index nav .key")].filter(node => node.getClientRects().length);
     const geometry = node => {
       const range = document.createRange(); range.selectNodeContents(node);
       const text = range.getBoundingClientRect(), box = node.getBoundingClientRect(), css = getComputedStyle(node);
@@ -633,6 +633,9 @@ test("drafts keep their size through auto-play, manual queries and app changes; 
         assert.ok(await page.locator(".gloss li").count());
         await page.clock.runFor(600);
         assert.equal(await output.textContent(), citation); await stable();
+        await output.evaluate(async node => {
+          await Promise.all(node.getAnimations().map(animation => animation.finished));
+        });
         await page.clock.runFor(600); await stable();
         assert.equal(await output.evaluate(node => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)", "the insertion tint ends");
         await page.clock.runFor(1900); await stable();
@@ -675,8 +678,8 @@ test("all routes fit the requested viewports in both themes and directions; visi
   const csp = headers.match(/^  Content-Security-Policy: (.+)$/m)[1];
   await mkdir(screenshots, { recursive: true });
   try {
-    for (const [width, height] of [[1100, 600], [1270, 800], [375, 812]]) for (const colorScheme of ["light", "dark"]) for (const direction of ["ltr", "rtl"]) {
-      const page = await browser.newPage({ viewport: { width, height }, colorScheme, reducedMotion: "reduce", hasTouch: width === 375, isMobile: width === 375 });
+    for (const [width, height] of [[1100, 600], [1270, 800], [375, 812], [320, 680]]) for (const colorScheme of ["light", "dark"]) for (const direction of ["ltr", "rtl"]) {
+      const page = await browser.newPage({ viewport: { width, height }, colorScheme, reducedMotion: "reduce", hasTouch: width <= 375, isMobile: width <= 375 });
       const errors = []; page.on("pageerror", error => errors.push(error.message));
       page.on("console", message => { if (message.type() === "error" && /Content Security Policy/i.test(message.text())) errors.push(message.text()); });
       await page.addInitScript(direction => {
@@ -719,7 +722,7 @@ test("all routes fit the requested viewports in both themes and directions; visi
           const chip = node.getBoundingClientRect(), bar = node.closest("ul").getBoundingClientRect();
           return chip.left >= bar.left - 1 && chip.right <= bar.right + 1;
         }), true, `${path} current key is in view`);
-        if (width === 375) {
+        if (width <= 375) {
           assert.equal(await page.locator(".index nav .key").count(), 6);
           assert.equal(await page.locator(".index nav ul").evaluate(node => node.scrollWidth <= node.clientWidth + 1), true, "six keys fit without scrolling");
         }
@@ -739,7 +742,7 @@ test("all routes fit the requested viewports in both themes and directions; visi
         await page.keyboard.press("Escape");
         assert.equal(await page.getByRole("dialog").isVisible(), false);
         // Every device keeps the button (a tablet may have a keyboard); only a fine pointer shows the ? cap.
-        const helpButton = page.getByRole("button", { name: width === 375 ? "Keyboard shortcuts" : "Keyboard shortcuts ?", exact: true });
+        const helpButton = page.getByRole("button", { name: width <= 375 ? "Keyboard shortcuts" : "Keyboard shortcuts ?", exact: true });
         await helpButton.click(); await page.keyboard.press("Escape");
         assert.equal(await helpButton.evaluate(node => node === document.activeElement), true, "Escape returns focus to the help button");
         if (missing) {
@@ -851,24 +854,24 @@ test("all routes fit the requested viewports in both themes and directions; visi
             return rect.top >= foot.top && rect.bottom <= foot.bottom && rect.left >= foot.left && rect.right <= foot.right;
           });
         }), true, "all footer columns fit one row");
-        assert.equal(await page.locator(".picker-more").count(), 1);
         const format = page.getByRole("combobox", { name: "Copy format", exact: true });
-        if (width === 375) await format.tap(); else await format.click();
+        if (width <= 375) await format.tap(); else await format.click();
         assert.equal(await format.evaluate(node => node.matches(":open")), true, "mouse or touch opens the native format menu");
-        await page.keyboard.press("End"); await page.keyboard.press("Enter");
-        assert.equal(await format.inputValue(), "keys");
+        // Native popup navigation differs by system. Verify it opens, then
+        // drive the change event without relying on OS-specific menu keys.
+        await page.keyboard.press("Escape");
+        await format.selectOption("keys");
         assert.equal(await page.locator(".picker-shelf code").innerText(), "vale2024lanterns");
         assert.equal(await page.getByRole("button", { name: "Copy as Keys only", exact: true }).isVisible(), true);
         await format.focus(); await page.keyboard.press("Space");
         assert.equal(await format.evaluate(node => node.matches(":open")), true, "keyboard opens the native menu");
-        await page.keyboard.press("Home"); await page.keyboard.press("Enter");
-        assert.equal(await format.inputValue(), "pandoc");
+        await page.keyboard.press("Escape");
+        await format.selectOption("pandoc");
         await query.focus();
         assert.equal(await query.evaluate(node => getComputedStyle(node).outlineStyle !== "none" && parseFloat(getComputedStyle(node).outlineWidth) > 0), true, "demo search has a visible keyboard focus ring");
         await query.press("Tab");
         assert.equal(await format.evaluate(node => node === document.activeElement), true, "Tab moves from empty search to the format selector");
-        if (width === 375) {
-          assert.equal(await page.locator(".picker-more").innerText(), "More");
+        if (width <= 375) {
           assert.equal(await page.locator(".picker-primary .picker-action-label").isVisible(), true);
           assert.equal(await page.locator(".picker-primary .key-caps").isVisible(), false);
           assert.equal(await page.locator("[data-picker] select").evaluate(node => node.getBoundingClientRect().height < 44), true, "format control stays slim");
@@ -884,7 +887,7 @@ test("all routes fit the requested viewports in both themes and directions; visi
         assert.equal(await page.locator(".picker-shelf code").innerText(), "[@fen2023clouds]", "arrow keys choose the next reference");
         for (const name of ["Add A field guide to clockwork clouds to citation", "Add Mapping the quiet islands of an invented sea to citation"]) {
           const tile = page.getByRole("button", { name, exact: true });
-          if (width === 375) await tile.tap(); else await tile.click();
+          if (width <= 375) await tile.tap(); else await tile.click();
         }
         assert.equal(await page.locator(".picker-shelf code").innerText(), "[@fen2023clouds; @reed2025maps]", "tiles combine references in citation order");
         for (const name of ["Remove A field guide to clockwork clouds from citation", "Remove Mapping the quiet islands of an invented sea from citation"]) {

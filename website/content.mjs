@@ -8,7 +8,7 @@ export const escape = value => value.replaceAll("&", "&amp;").replaceAll("<", "&
 export const pages = [
   { path: "/", file: "home", label: "Home", title: "{{headline}}", description: "A small, free citation picker for researchers and students on Mac, Windows and Linux." },
   { path: "/get/", file: "get", label: "Get", title: "Get Ibis", description: "Download Ibis for Mac, Windows or Linux and choose your reference library." },
-  { path: "/features/", file: "features", label: "Features", title: "Features", description: "What Ibis does in the current release, what is in the nightly and what is planned." },
+  { path: "/features/", file: "features", label: "Features", title: "Features", description: "Citation workflows in the numbered preview and Mac Nightly, with the roadmap for native Windows and Linux." },
   { path: "/cli/", file: "cli", label: "Command line", title: "Command line and AI agents", description: "Real Ibis command line examples and read-only citation tools for AI agents." },
 ];
 // The sidebar: pages, and the home page's own sections.
@@ -33,8 +33,11 @@ export async function content(html, page = pages[0], input = new URL(".", import
   const headline = JSON.parse(await text("../brand/settings.json")).words.tagline;
   const version = JSON.parse(await text("../.release-please-manifest.json"))["."];
   const status = JSON.parse(await read("content/status.json"));
-  const headings = { current: "In the current release", nightly: "In the nightly", planned: "Planned", notYet: "Not yet" };
-  const lists = Object.entries(headings).map(([key, title]) => `<section id="${key}" class="row" aria-labelledby="${key}-h"><p class="margin"><span class="key">@${key.toLowerCase()}</span></p><div class="text"><h2 id="${key}-h">${title}</h2><ul class="roadmap" data-status="${key}">${status[key].map(item => `<li><div><strong>${escape(item.text)}</strong>${item.note ? `<span>${escape(item.note)}</span>` : ""}</div></li>`).join("")}</ul></div></section>`).join("\n");
+  const lists = Object.fromEntries(Object.entries(status).map(([key, items]) => [
+    `status-${key}`,
+    `<ul class="roadmap" data-status="${key}">${items.map(({ text, note }) =>
+      `<li><strong>${escape(text)}</strong>${note ? `<span>${escape(note)}</span>` : ""}</li>`).join("")}</ul>`,
+  ]));
   const apps = JSON.parse(await read("content/writing-apps.json"));
   // Invisible variants share a grid cell with the live draft, reserving the largest
   // sentence and explanation at the current width, including before scripts load.
@@ -48,7 +51,7 @@ export async function content(html, page = pages[0], input = new URL(".", import
     "next-page": page === notFound ? "" : `<nav class="row next-page" aria-label="Next page"><div class="text"><a href="${next.href}"><span class="next-label">Next</span><span class="next-name">${escape(next.label)} <span class="key">@${next.key}</span></span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></a></div></nav>`,
     robots: page === notFound ? '<meta name="robots" content="noindex">' : "",
     navigation: sections.map(item => { const href = page.path === "/" && item.href.startsWith("/#") ? item.href.slice(1) : item.href; return `<li${item.group ? ' class="group"' : ""}><a href="${href}"${page.path === item.href ? ' aria-current="page"' : ""}><span class="label">${escape(item.label)}</span> <span class="key">@${item.key}</span></a></li>`; }).join(""),
-    page: page.file ?? "missing", status: lists, terminal: transcripts(await read("content/terminal.txt")), "writing-apps": writing,
+    page: page.file ?? "missing", ...lists, terminal: transcripts(await read("content/terminal.txt")), "writing-apps": writing,
     "agent-any-prompt": codeBlock("Set up Ibis for me: https://ibiscite.org/setup"),
     "agent-claude-command": codeBlock("claude mcp add --scope user ibis -- ibis mcp --app-libraries"),
     "agent-codex-command": codeBlock("codex mcp add ibis -- ibis mcp --app-libraries"),

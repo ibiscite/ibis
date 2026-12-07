@@ -2,32 +2,28 @@
   <meta itemprop="name" content="Ibis"><meta itemprop="applicationCategory" content="ReferenceApplication"><meta itemprop="operatingSystem" content="Windows, macOS, Linux"><meta itemprop="isAccessibleForFree" content="true">
   <div class="row intro"><div class="text">
     <h1>{{headline}}</h1>
-    <p class="lede">For the moment between an idea and its source.</p>
-    <p class="key-strip"><kbd data-accelerator="{{picker-shortcut}}" data-shortcut-other="{{shortcut-other}}">{{shortcut-mac}}</kbd> <span aria-hidden="true">→</span> <span>type a few words</span> <span aria-hidden="true">→</span> <kbd data-accelerator="Enter">↵</kbd></p>
-    <p>Ibis is a small, free app for researchers, students and anyone who writes with references. It finds a reference in Zotero or a library file, such as BibTeX, RIS or CSV, and takes it to the place you write, on Windows, macOS and Linux.</p>
-    <p class="actions"><a class="button" href="/get/" data-get data-mac="Get Ibis for Mac" data-windows="Get Ibis for Windows" data-linux="Get Ibis for Linux">Get the early preview</a> <a href="#try">or try it right here <span class="key">@try</span></a></p>
-    <p class="small" data-download-privacy>No account, no uploads, no telemetry; sources read without changes. <a href="https://github.com/ibiscite/ibis/blob/main/PRIVACY.md">Privacy</a></p>
+    <p class="lede">Find a reference in Zotero or a library file, then cite it without leaving the app where you write.</p>
+    <p class="actions"><a class="button" href="/get/" data-get data-mac="Get Ibis for Mac" data-windows="Get Ibis for Windows" data-linux="Get Ibis for Linux">Get the early preview</a> <a href="#try">Try the demo <span class="key">@try</span></a></p>
   </div></div>
 
-  <section id="try" class="row" aria-labelledby="try-h" data-flow="copy">
-    <p class="margin"><span class="key">@try</span></p>
-    <div class="text"><h2 id="try-h">From your library to your sentence</h2></div>
-    <ol class="journey">
-      <li><p class="action">You need a source.</p><p class="draft">Lantern gardens follow the rhythm of imaginary <span class="draft-end">cities<span class="caret" aria-hidden="true"></span></span></p></li>
-      <li><div><p class="action">Press your Ibis shortcut, type “lantern” and choose with the arrow keys. Press Enter to copy the key, then paste into the sentence below.</p></div>
+  <section id="try" class="row" aria-labelledby="try-h">
+    <div class="text">
+      <h2 id="try-h">Try a citation</h2>
+      <p class="small">Search <strong>lantern</strong>, choose a format, then copy and paste.</p>
+      <div class="demo-stage">
         <figure class="picker" data-picker
-          data-search-placeholder="Search references" data-search-label="Search the made-up library" data-clear="Clear search" data-format-label="Copy format"
+          data-search-placeholder="Search library" data-search-label="Search the made-up library" data-clear="Clear search" data-format-label="Copy format"
           data-heading-empty="Recently added" data-heading-query="Best matches" data-count-one="{count} result" data-count-many="{count} results"
-          data-copy-one="Copy as {format}" data-copy-many="Copy {count} as {format}" data-add="Add" data-remove="Remove" data-more="More"
+          data-copy-one="Copy as {format}" data-copy-many="Copy {count} as {format}" data-add="Add" data-remove="Remove"
           data-add-named="Add {title} to citation" data-remove-named="Remove {title} from citation"
           data-row="{title}, {authors}, {year}, {where}, {key}" data-row-added="{title}, {authors}, {year}, {where}, {key}, added to citation"
           data-copied="Copied" data-announce-copied="Copied {citation}" data-announce-pasted="Pasted {citation}"
           data-paste="Paste" data-paste-label="Paste the copied citation into the sentence" data-reopen="Open the picker again" data-actions-label="Keys"
           data-library-name="Sample references" data-library="Sample references · {count}" data-no-matches="No matching references" data-search-help="Try a surname, year or fewer words."
           data-legend-copy="copy" data-legend-add="add" data-legend-move="choose" data-legend-escape="step back">
-          <figcaption>Made-up references. Nothing leaves this page.</figcaption>
+          <figcaption>Browser demo · Invented references</figcaption>
           <div class="picker-panel" data-app-tokens data-platform="macos">
-            <div class="picker-search"><div class="picker-field"><span class="picker-mark" aria-hidden="true"><img class="logo-light" src="assets/ibis-mark.svg" alt="" width="24" height="24"><img class="logo-dark" src="assets/ibis-mark-on-dark.svg" alt="" width="24" height="24"></span><span class="picker-query">Search references</span></div><div class="picker-controls"><span class="picker-format picker-static-control">Pandoc⌄</span></div></div>
+            <div class="picker-search"><div class="picker-field"><span class="picker-mark" aria-hidden="true"><img class="logo-light" src="assets/ibis-mark.svg" alt="" width="24" height="24"><img class="logo-dark" src="assets/ibis-mark-on-dark.svg" alt="" width="24" height="24"></span><span class="picker-query">Search library</span></div><div class="picker-controls"><span class="picker-format picker-static-control">Pandoc⌄</span></div></div>
             <div class="picker-middle"><p class="picker-meta"><span>Recently added</span><span>3 results</span></p>
               <ul class="picker-results"><li><div class="pick is-selected" title="Vale · 2024 · Journal of Invented Landscapes">
                 <span class="tile" aria-hidden="true">{{picker-icon-plus}}</span>
@@ -41,39 +37,32 @@
               </div></li></ul>
             </div>
             <div class="picker-shelf" data-copied><div class="picker-citation"><span class="picker-beak" aria-hidden="true"></span><code dir="ltr" title="[@vale2024lanterns]">[@vale2024lanterns]</code><span class="picker-beak picker-beak-end" aria-hidden="true"></span></div><span class="picker-status" aria-hidden="true">{{picker-icon-check}}<span>Copied</span></span></div>
-            <div class="picker-foot"><span class="picker-library" title="Sample references · 3"><span>Sample references</span></span><div class="picker-actions"><span class="picker-static-control picker-primary"><span class="picker-action-label">Copy as Pandoc</span><span class="key-caps" aria-hidden="true"><span class="key-cap"><kbd data-single data-label="↵" data-accelerator="Enter">↵</kbd></span></span></span><span class="picker-static-control picker-more"><span class="picker-action-label">More</span><span class="key-caps" aria-hidden="true"><kbd>⌘K</kbd></span></span></div></div>
+            <div class="picker-foot"><span class="picker-library" title="Sample references · 3"><span>Sample references</span></span><div class="picker-actions"><span class="picker-static-control picker-primary"><span class="picker-action-label">Copy as Pandoc</span><span class="key-caps" aria-hidden="true"><span class="key-cap"><kbd data-single data-label="↵" data-accelerator="Enter">↵</kbd></span></span></span></div></div>
           </div>
-        </figure></li>
-      <li><p class="action flow-copy">You paste it. Pandoc, LaTeX or Typst builds the reference list.</p>
-        <p class="draft" data-result>Lantern gardens follow the rhythm of imaginary cities <code class="key">[@vale2024lanterns]</code>.</p></li>
-    </ol>
-    <div class="text after"><p class="small">Ibis finds and copies the key; it does not generate your document’s bibliography. It also copies formatted citations in APA, Chicago, Harvard and MLA, and IEEE reference entries.</p><p class="small">If the native picker refuses a citation after a library file edit, reload the library or restart Ibis and choose the reference again.</p><p class="small">Search Hangul author names by their romanised reading without hyphens, such as <code>namu hana</code> for 나무 하나.</p></div>
+        </figure>
+        <div class="demo-draft">
+          <p class="small">Your draft</p>
+          <p class="draft" data-result>Lantern gardens follow the rhythm of imaginary cities <code class="key">[@vale2024lanterns]</code>.</p>
+        </div>
+      </div>
+      <p class="small demo-note">In the desktop app, summon Ibis with <kbd data-accelerator="{{picker-shortcut}}" data-shortcut-other="{{shortcut-other}}">{{shortcut-mac}}</kbd>. The browser demo uses its own draft and sample library.</p>
+    </div>
   </section>
 
   <section id="where" class="row" aria-labelledby="where-h">
-    <p class="margin"><span class="key">@where</span></p>
-    <div class="text"><h2 id="where-h">Same shortcut, the right citation for each app</h2>
-      <p class="lede">Ibis reads where you are writing and gives that app what it expects.</p>
-      <p class="small">Pick where you write to see what Enter puts there for page 12 of the lantern gardens paper.</p>
+    <div class="text"><h2 id="where-h">One reference, different formats</h2>
+      <p>Pick a writing tool to see a citation for page 12 of the same paper.</p>
       <div data-where>{{writing-apps}}</div>
-      <p class="small">On Mac, select a few words in a writing app that supports paste and open Ibis to search for them. Start typing to replace that search.</p>
-      <p class="small">In Mac Settings, press ⌘F and search for Library. Return focuses the library action, Space opens the chooser, and Escape returns you to the action.</p>
-      <p class="small">After your third citation, the native Mac picker can offer <strong>Open at login</strong> in its notice line. You can also change it in Ibis Settings under <strong>General</strong>.</p>
-      <p class="small">The native Mac picker keeps search, format and delivery visible on short displays, including with Larger text. The arrow keys bring each selected result fully into view. Press ⌘Y for Peek, which follows the picker’s text size and shows the venue and year when available.</p>
-      <p class="small">Enter pastes into the app you came from on macOS and Windows. On Linux, and wherever pasting isn’t safe, Ibis copies instead and says why. The native picker enables delivery when there’s a citation ready, and names the file when it needs you to find or replace a library.</p>
-      <p class="small">The <a href="https://github.com/ibiscite/ibis/blob/main/native/windows/README.md">WinUI 3 development picker</a> opens as a popup on Windows. Press Ctrl+Shift+Y or choose Open Ibis from its notification-area menu to reopen it. When a citation is ready, the picker shows a localized reason for copying. If the selected citation form is unsupported, the picker shows the reason and disables copying. Press Return to copy a ready citation. Switch back to your document and press Ctrl+V to paste. Escape clears Search, then dismisses the popup when Search is empty.</p>
-      <p class="small">The <a href="https://github.com/ibiscite/ibis/blob/main/native/linux/README.md">GTK 4 development build for Linux</a> can search a BibTeX file, choose the citation format for the selected reference, and preview and copy the citation as plain text. Short result lists keep the preview and Copy Citation close to the results.</p>
-      <p class="small">In the <a href="https://github.com/ibiscite/ibis/blob/main/native/linux/deb/README.md#local-nightly-candidate">native GTK Nightly candidate</a>, open Settings and choose Library to change the saved BibTeX file. Ibis checks the new file before saving it.</p></div>
+      <p class="small">On macOS and Windows, Ibis can paste into the app you came from. On Linux, Ibis copies the citation for you to paste. <a href="/features/">See the workflows and platforms</a>.</p>
+    </div>
   </section>
 
   <section id="why" class="row" aria-labelledby="why-h">
     <p class="margin"><span class="key">@why</span></p>
     <div class="text"><h2 id="why-h">A reference within reach</h2>
       <blockquote class="pull"><img src="assets/ibis-quote-beak.svg" alt="" width="22" height="19"><p class="lede">Write in any app you like, and bring your references with you.</p></blockquote>
-      <p>I wanted the freedom to write wherever I want: an editor, a notes app or a plain text file. I just wanted my references one direct shortcut away, without depending on multiple apps, and something that works everywhere: Windows, macOS and Linux, because I move between all three.</p>
-      <p>Ibis is still early. I’m trying to make it very fast, easy to set up and easy to fit to the way you write, and I’d like your help shaping it.</p>
-      <p>Where do you write? How do you keep your references? What pulls you out of the flow? A workflow or a missing piece is enough to shape what gets built.</p>
       <p class="signature">— <a class="key" href="https://github.com/diyanko">@diyanko</a></p>
+      <p>Ibis works with the library you already have. It reads your references locally without changing them, and needs no account. <a href="https://github.com/ibiscite/ibis/blob/main/PRIVACY.md">Privacy</a>.</p>
       <ul class="rows"><li><a href="https://github.com/ibiscite/ibis/discussions"><strong>Share what you need</strong><span>Ideas, workflows and questions</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></a></li>
         <li><a href="https://github.com/ibiscite/ibis/issues/new/choose"><strong>Report a problem</strong><span>Something broke or confused you</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></a></li></ul>
     </div>

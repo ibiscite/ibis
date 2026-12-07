@@ -39,7 +39,7 @@ test("four pages share the shell, section navigation and appearance controls", a
   }
 });
 
-test("home offers a download, working picker illustration, four writing apps and a short letter", async () => {
+test("home offers a download, working picker illustration, four writing apps and a short project note", async () => {
   const html = await page("");
   const brand = JSON.parse(await readFile(new URL("../brand/settings.json", import.meta.url), "utf8"));
   assert.ok(html.includes(`<h1>${brand.words.tagline}</h1>`));
@@ -52,8 +52,7 @@ test("home offers a download, working picker illustration, four writing apps and
   assert.deepEqual([...picker.matchAll(/<strong>([^<]+)<\/strong>/g)].map(m => m[1]),
     ["Lantern gardens and the rhythm of imaginary cities", "A field guide to clockwork clouds", "Mapping the quiet islands of an invented sea"]);
   assert.match(picker, /Recently added/);
-  assert.match(picker, /Made-up references\. Nothing leaves this page\./);
-  assert.match(picker, /More/);
+  assert.match(picker, /Browser demo · Invented references/);
   const apps = JSON.parse(await read("content/writing-apps.json"));
   const tabs = [...html.matchAll(/<button\b[^>]*role="tab"[^>]*>([^<]+)<\/button>/g)];
   assert.deepEqual(tabs.map(m => m[1]), apps.map(app => `@${app.id}`));
@@ -62,15 +61,11 @@ test("home offers a download, working picker illustration, four writing apps and
     assert.equal(text(tabs[i][0].match(/data-output="([^"]+)"/)[1]), app.output);
     assert.equal(text(tabs[i][0].match(/data-explain="([^"]+)"/)[1]), `${app.name}: ${app.note}`);
   }
-  assert.match(html, /Enter pastes into the app you came from on macOS and Windows/);
-  assert.match(html, /On Linux, and wherever pasting isn’t safe, Ibis copies instead and says why/);
+  assert.match(html, /On macOS and Windows, Ibis can paste into the app you came from\. On Linux, Ibis copies the citation for you to paste/);
   assert.match(html, /id="why"/);
   assert.match(html, /github.com\/diyanko/);
   assert.match(html, /ibiscite\/ibis\/discussions/);
-  const strip = html.match(/<p class="key-strip">([\s\S]*?)<\/p>/)[1];
-  assert.deepEqual([...strip.matchAll(/<kbd\b[^>]*>([^<]+)<\/kbd>/g)].map(m => m[1]), ["⇧⌘Y", "↵"]);
-  assert.match(strip, /<span>type a few words<\/span>/);
-  assert.match(strip, /data-shortcut-other="Ctrl\+Shift\+Y"/);
+  assert.match(html, /data-shortcut-other="Ctrl\+Shift\+Y">⇧⌘Y<\/kbd>/);
   assert.ok(html.indexOf('class="signature"') < html.indexOf('<ul class="rows">'));
   assert.doesNotMatch(html, /preview-note|fn-mark|data-practice-task/);
   assert.doesNotMatch(html.match(/<section id="try"[\s\S]*?<\/section>/)[0], /A citation key is/);
@@ -89,7 +84,7 @@ test("Get shows every download, installation notes and shared setup steps withou
   const html = await page("get/");
   assert.match(html, /Free for Mac, Windows and Linux\./);
   assert.doesNotMatch(html, /data-download-privacy/);
-  const platforms = [...html.matchAll(/<div class="platform" data-os="(mac|windows|linux)">[\s\S]*?<\/div>/g)];
+  const platforms = [...html.matchAll(/<div class="platform" id="(mac|windows|linux)">[\s\S]*?<\/div>/g)];
   assert.deepEqual(platforms.map(m => m[1]), ["mac", "windows", "linux"]);
   for (const [section] of platforms) {
     assert.equal((section.match(/<ol class="install">([\s\S]*?)<\/ol>/)[1].match(/<li>/g) || []).length, 2);
@@ -99,7 +94,7 @@ test("Get shows every download, installation notes and shared setup steps withou
     ["Ibis-macOS-Apple-silicon.dmg", "Ibis-macOS-Intel.dmg"]);
   assert.deepEqual([...html.matchAll(/releases\/download\/v0\.3\.13\/([^"/]+)/g)].map(m => m[1]),
     ["Ibis-Windows-setup.exe", "Ibis-Linux.AppImage", "Ibis-Linux.deb"]);
-  assert.ok(platforms.slice(1).every(([section]) => section.includes("Use Ibis 0.3.13 until")));
+  assert.ok(platforms.slice(1).every(([section]) => section.includes("Download the numbered preview, Ibis 0.3.13.")));
   const setup = html.match(/<ol class="setup">([\s\S]*?)<\/ol>/)[1];
   assert.deepEqual([...setup.matchAll(/<h3>([^<]+)<\/h3>/g)].map(m => m[1]), ["Choose your library", "Press your shortcut"]);
   assert.match(setup, /Zotero/);
@@ -110,26 +105,27 @@ test("Get shows every download, installation notes and shared setup steps withou
   const windows = platforms[1][0];
   assert.doesNotMatch(windows.match(/<ol class="install">([\s\S]*?)<\/ol>/)[1], /Smart App Control|work computer/);
   assert.match(windows, /<p class="small">[^<]*Smart App Control[^<]*work computer[^<]*<a href="https:\/\/github.com\/ibiscite\/ibis\/blob\/main\/docs\/compatibility.md/);
-  assert.match(html, /releases\/latest">Release notes/);
+  assert.match(html, /releases\/latest">Numbered release notes/);
   assert.equal((html.match(/releases\/tag\/nightly/g) || []).length, 1);
   assert.doesNotMatch(html, /<details\b|<summary\b/);
 });
 
 // The latest published release (gh release list), not version.txt, which runs ahead of it.
-test("Features renders all four status lists from one source and credits features new in 0.3.13", async () => {
+test("Features separates published workflows, Mac Nightly, roadmap and citation limits", async () => {
   const html = await page("features/");
   const status = JSON.parse(await read("content/status.json"));
   const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)[1];
   assert.deepEqual([...main.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map(m => m[1]),
-    ["In the current release", "In the nightly", "Planned", "Not yet"]);
+    ["Numbered preview", "Mac Nightly", "Roadmap", "Citation limits"]);
   const lists = [...html.matchAll(/<ul class="roadmap" data-status="([^"]+)">([\s\S]*?)<\/ul>/g)];
   assert.deepEqual(lists.map(m => m[1]), Object.keys(status));
   for (const [, key, list] of lists) assert.deepEqual([...list.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(m => text(m[1])),
     status[key].map(item => item.text + (item.note ?? "")));
-  assert.match(html, /Prefix, suffix and Keep My Order/);
-  assert.match(html, /New in 0\.3\.13/);
-  assert.match(html, /blob\/main\/ROADMAP.md/);
-  assert.ok(html.indexOf("Plans can change") < html.indexOf('id="current"'));
+  const nightly = main.match(/<section id="nightly"[\s\S]*?<\/section>/)[0];
+  const roadmap = main.match(/<section id="planned"[\s\S]*?<\/section>/)[0];
+  assert.match(nightly, /Download Mac Nightly/);
+  assert.match(roadmap, /Windows 10 22H2/);
+  assert.match(roadmap, /blob\/main\/ROADMAP.md/);
 });
 
 test("CLI prints the captured transcript verbatim, explains stdout and offers installation", async () => {
@@ -195,7 +191,7 @@ test("assistant chips offer exactly one action, starting with a copyable setup p
       assert.deepEqual(config.args, ["mcp", "--app-libraries"]);
       assert.equal(text(links[0][2]).trim(), app === "cursor" ? "Add to Cursor" : "Add to VS Code");
     }
-    if (app === "chatgpt") assert.equal(text(sentences[0][1]), "ChatGPT desktop shares Codex’s settings: run codex mcp add ibis -- ibis mcp --app-libraries, or ibis agents setup --client codex. Not available in ChatGPT on the web.");
+    if (app === "chatgpt") assert.equal(text(sentences[0][1]), "For local MCP setup, follow the ChatGPT desktop section in the setup guide below.");
     const anchor = tab.match(/data-guide="([^"]*)"/)[1];
     assert.equal(anchor === "", app === "any");
     if (anchor) assert.ok(anchors(guide).has(anchor.slice(1)), `${app} guide anchor resolves offline`);

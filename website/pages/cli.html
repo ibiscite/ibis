@@ -1,24 +1,23 @@
 <div class="row intro"><div class="text">
   <h1>Command line</h1>
-  <p class="lede">Everything the picker does, the <code>ibis</code> command does too, from the same engine.</p>
-  <p class="small">The examples run against <a href="https://github.com/ibiscite/ibis/blob/main/fixtures/website/sample.bib">sample.bib</a>, three invented references, and show exactly what Ibis prints.</p>
+  <p class="lede">Search and format citations with the <code>ibis</code> command. Use the same local engine in scripts or connect it to an AI assistant.</p>
+  <ul class="section-links" aria-label="On this page">
+    <li><a href="#terminal">Terminal examples</a></li>
+    <li><a href="#agents">AI assistant setup</a></li>
+    <li><a href="#install">Install</a></li>
+  </ul>
 </div></div>
 <section id="terminal" class="row" aria-labelledby="terminal-h">
   <p class="margin"><span class="key">@terminal</span></p>
   <div class="text"><h2 id="terminal-h">Search and cite from a terminal</h2>
-    <p>The command line and your connected AI apps share a local engine, so repeated searches can reuse an open library.</p>
+    <p>These commands use <a href="https://github.com/ibiscite/ibis/blob/main/fixtures/website/sample.bib">sample.bib</a>, a file of three invented references.</p>
     {{terminal}}
-    <p class="small">Ibis includes access dates from RIS libraries when the citation style calls for them.</p>
-    <p class="small">The Linux and Windows pickers show journal volume and issue when available. For web pages they show the publication date, or label the access date “read” when the publication date is missing.</p>
-    <p class="small">Use <code>ibis share</code> to send up to 1,000 references as a reading list in HTML and Markdown, with BibTeX and RIS import files and optional PDFs.</p>
-    <p class="small">On Mac, run <code>ibis toggle</code> to show or hide the native picker. The command waits for the app to handle the request.</p>
     <p class="small">Ibis prints to standard output and errors to standard error; it never copies by itself. Pipe it to <code>pbcopy</code>, <code>clip</code> or <code>wl-copy</code> to copy.</p></div>
 </section>
 <section id="shorthand" class="row" aria-labelledby="shorthand-h" data-shorthand data-references='[{"key":"vale2024lanterns","label":"Vale 2024","words":"vale lantern lanterns gardens"},{"key":"fen2023clouds","label":"Fen 2023","words":"fen clouds clockwork"},{"key":"reed2025maps","label":"Reed and Vale 2025","words":"reed maps islands"}]'>
   <p class="margin"><span class="key">@shorthand</span></p>
   <div class="text"><h2 id="shorthand-h">Type it the fast way</h2>
     <p>In the picker, put the details right in the search: a word before the reference, the reference, then a page.</p>
-    <p class="small">In the Mac picker, Undo restores a removed reference in its original place and keeps later edits to other references.</p>
     <figure class="picker shorthand-picker"><div class="picker-panel" data-app-tokens data-platform="macos"><div class="picker-search"><div class="picker-field"><span class="picker-mark" aria-hidden="true"><img class="logo-light" src="/assets/ibis-mark.svg" alt="" width="24" height="24"><img class="logo-dark" src="/assets/ibis-mark-on-dark.svg" alt="" width="24" height="24"></span><input type="search" value="see vale 417" placeholder="Try see vale 417" aria-label="Search, as you would in the picker" spellcheck="false" autocomplete="off" data-shorthand-input></div></div></div></figure>
     <ol class="gloss" data-shorthand-parts aria-live="polite" data-before="before" data-empty="No match in the sample references. Try vale, fen or reed."></ol>
     <div class="draft-stack">
@@ -63,7 +62,7 @@
           <p class="actions"><a href="vscode:mcp/install?%7B%22name%22%3A%22ibis%22%2C%22type%22%3A%22stdio%22%2C%22command%22%3A%22ibis%22%2C%22args%22%3A%5B%22mcp%22%2C%22--app-libraries%22%5D%7D">Add to VS <span class="outbound-end">Code<span class="outbound" aria-hidden="true"></span></span></a></p>
         </div>
         <div id="agent-chatgpt-panel" role="tabpanel" aria-labelledby="agent-chatgpt" aria-hidden="true" tabindex="0" inert>
-          <p>ChatGPT desktop shares Codex’s settings: run <code>codex mcp add ibis -- ibis mcp --app-libraries</code>, or <code>ibis agents setup --client codex</code>. Not available in ChatGPT on the web.</p>
+          <p>For local MCP setup, follow the ChatGPT desktop section in the setup guide below.</p>
         </div>
       </div>
       <p class="small"><a href="/cli/#install">Install ibis <span class="outbound-end">first<span class="outbound" aria-hidden="true"></span></span></a> · <a href="https://github.com/ibiscite/ibis/blob/main/docs/agents.md" data-agent-guide>Setup guide</a></p>

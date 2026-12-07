@@ -15,8 +15,7 @@
 .picker-mark .logo-dark { display: none; }
 .picker input, .picker-query { flex: 1; min-width: 0; width: 0; border: 0; padding: 0; background: transparent; color: var(--text); font: var(--type-search-size)/var(--type-search-line) var(--font); letter-spacing: -.025em; }
 .picker input::placeholder { color: var(--text-secondary); opacity: 1; }
-/* The static query wraps inside its reserved column at large text sizes. */
-.picker-query { overflow-wrap: anywhere; }
+.picker-query { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker input:focus-visible { outline-offset: var(--ring-offset); }
 .picker select, .picker button, .picker-static-control, .draft button { min-height: var(--control-h); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--r-control); background: var(--fill-control); color: var(--text); font: var(--type-body-size)/var(--type-body-line) var(--font); cursor: pointer; box-shadow: inset 0 0 0 var(--border-width) var(--stroke-field); }
 .picker-static-control { display: inline-flex; align-items: center; gap: var(--space-2); cursor: default; }
@@ -63,17 +62,15 @@
 .picker-dot { flex: none; margin-inline-start: calc((var(--tile) - var(--status-dot)) / 2); width: var(--status-dot); height: var(--status-dot); border-radius: var(--r-full); background: var(--status-ok); }
 /* As the app's footer: small quiet actions, only the primary filled. */
 .picker .picker-actions button, .picker .picker-actions .picker-static-control { min-height: var(--control-small-h); padding-block: 0; background: transparent; box-shadow: none; }
-.picker .picker-actions .picker-more { color: var(--text-secondary); }
 .picker .picker-actions :is(button, .picker-static-control):has(kbd) { padding-inline-end: var(--key-gap); }
-.picker .picker-actions button:hover { background: var(--fill-control-hover); }
 .picker .picker-primary, .picker .picker-actions .picker-primary { background: var(--accent); color: var(--text-on-accent); }
 .picker-actions kbd[data-single] { padding-inline: 0; }
 .picker-actions kbd[data-label="↵"] { line-height: calc(var(--key) - 2 * var(--border-width) + .2em); }
 .picker-primary kbd { background: color-mix(in srgb, var(--text-on-accent) 22%, transparent); border-color: transparent; color: inherit; box-shadow: none; border-radius: var(--r-small); }
-.picker-actions kbd.pressed, .key-strip kbd.pressed { background: var(--fill-control-pressed); }
+.picker-actions kbd.pressed { background: var(--fill-control-pressed); }
 .picker-primary kbd.pressed { background: var(--on-fill-p); }
 .picker-shelf .picker-status { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); height: var(--control-small-h); padding-inline: var(--space-2); border-radius: var(--r-full); background: color-mix(in srgb, var(--status-ok) 14%, transparent); color: var(--text); font: var(--strong) var(--type-label-size)/var(--type-label-line) var(--font); white-space: nowrap; }
-.demo-hint { display: block; margin-top: var(--space-2); color: var(--text-secondary); font: var(--type-body-size)/1.5 var(--font); }
+.demo-hint { display: block; margin: var(--space-3) 0 0; color: var(--text-secondary); font: var(--type-body-size)/1.5 var(--font); }
 .demo-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .picker-empty { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: center; justify-items: center; text-align: center; padding: 2rem 1rem; color: var(--text-secondary); font-size: var(--type-body-size); }
 .picker-empty strong { color: var(--text); font-size: var(--type-title-size); }
