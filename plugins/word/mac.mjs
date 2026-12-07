@@ -15,6 +15,7 @@
 // `ibis options` name the library, as for any `ibis` command (`--file refs.bib`).
 // IBIS names the `ibis` command; the default is `ibis` on the PATH.
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { desktop, desktopSnapshot } from "./client.mjs";
 
@@ -216,7 +217,7 @@ function write(name, prefs, edits) {
 // Zotero finds it.
 const PLACEHOLDER = `
 on run argv
-  set {docName, code, inNote} to argv
+  set {docName, code, inNote, marker} to argv
   tell application "Microsoft Word"
     set d to document docName
     if inNote is "1" then
@@ -227,6 +228,7 @@ on run argv
       make new field at text object of newNote with properties {field type:field print date}
       set j to entry_index of newNote
       set content of field code of field 1 of text object of footnote j of d to code
+      set content of result range of field 1 of text object of footnote j of d to marker
       return "n" & j & ".1"
     end if
     -- At the end of the selection, never over it.
@@ -242,6 +244,7 @@ on run argv
       if (start of content of field code of field k of fieldZone) >= p then
         set i to entry_index of (field k of fieldZone)
         set content of field code of field i of d to code
+        set content of result range of field i of d to marker
         return "b" & i
       end if
     end repeat
@@ -249,38 +252,39 @@ on run argv
   end tell
 end run`;
 
-// Only the placeholder, still empty, goes: a field or note that moved into
-// its place, or that someone wrote in meanwhile, stays.
+// Field numbers can change while the engine works. Clean up only at the
+// original number and only while the code and temporary result still match.
 const REMOVE = `
 on run argv
-  set {docName, which, code} to argv
-  tell application "Microsoft Word"
-    set d to document docName
-    if which starts with "b" then
-      set i to (text 2 thru -1 of which) as integer
-      if i > (count of fields of d) then return
-      if content of field code of field i of d is code then delete field i of d
-    else
-      set AppleScript's text item delimiters to "."
-      set j to (text 2 thru -1 of (text item 1 of which)) as integer
-      if j > (count of footnotes of d) then return
-      set holder to text object of footnote j of d
-      if (count of fields of holder) is not 1 then return
-      if content of field code of field 1 of holder is not code then return
-      set noteText to content of holder
-      set shown to content of result range of field 1 of holder
-      if noteText is missing value then set noteText to ""
-      if shown is missing value then set shown to ""
-      if noteText is shown then delete footnote j of d
-    end if
-  end tell
+  set {docName, which, code, marker} to argv
+  considering case, diacriticals, hyphens, punctuation and white space
+    tell application "Microsoft Word"
+      set d to document docName
+      if which starts with "b" then
+        set i to (text 2 thru -1 of which) as integer
+        if i > (count of fields of d) then return
+        if content of field code of field i of d is not code then return
+        if content of result range of field i of d is marker then delete field i of d
+      else
+        set AppleScript's text item delimiters to "."
+        set j to (text 2 thru -1 of (text item 1 of which)) as integer
+        if j > (count of footnotes of d) then return
+        set holder to text object of footnote j of d
+        if (count of fields of holder) is not 1 then return
+        if content of field code of field 1 of holder is not code then return
+        if content of result range of field 1 of holder is not marker then return
+        if content of holder is marker then delete footnote j of d
+      end if
+    end tell
+  end considering
 end run`;
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const marker = randomUUID();
   await desktop({
     read,
-    placeholder: (name, code, footnote) => osascript(PLACEHOLDER, [name, code, footnote ? "1" : "0"]),
+    placeholder: (name, code, footnote) => osascript(PLACEHOLDER, [name, code, footnote ? "1" : "0", marker]),
     write,
-    remove: (name, id, code) => osascript(REMOVE, [name, id, code]),
+    remove: (name, id, code) => osascript(REMOVE, [name, id, code, marker]),
   });
 }
