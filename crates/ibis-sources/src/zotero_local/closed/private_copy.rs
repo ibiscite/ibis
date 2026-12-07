@@ -2,6 +2,7 @@
 use super::{ClosedError, ClosedSnapshot, ClosedWarning, CommittedCopy, Control, FileLease, database, keys, platform};
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::{create_numbered, create_private, sync_directory};
+use ibis_os::checked_file::resident;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, Metadata};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -584,7 +585,7 @@ impl Sources {
                 Ok(m)
                     if m.is_file()
                         && !m.file_type().is_symlink()
-                        && platform::resident(&m)
+                        && resident(&m)
                         && (i < BBT || m.len() <= MAX_BBT_FILE) =>
                 {
                     Source::open(&path, &m).map(Some)

@@ -7,6 +7,7 @@
 //! The Rust API may change in any release before 1.0.
 
 pub mod atomic_file;
+pub mod checked_file;
 pub mod file_io;
 pub mod panic_guard;
 pub mod sync;

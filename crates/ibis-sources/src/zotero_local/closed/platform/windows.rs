@@ -1,5 +1,6 @@
 //! Win32 source-locality, process and free-space checks. Cache files use core's creator.
 use super::{ClosedError, Control, windows_drive_path};
+use ibis_os::checked_file::resident_windows_attributes;
 use std::mem::size_of;
 use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
 use std::path::Path;
@@ -12,7 +13,6 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
-const NONLOCAL: u32 = 0x0044_1400;
 const PATH_CAPACITY: usize = 32_768;
 
 struct Handle(HANDLE);
@@ -67,7 +67,7 @@ fn attributes(path: &[u16], control: &Control) -> Result<u32, ClosedError> {
     control.check()?;
     // SAFETY: all callers provide a live, NUL-terminated UTF-16 path.
     let attributes = unsafe { GetFileAttributesW(path.as_ptr()) };
-    if attributes == INVALID_FILE_ATTRIBUTES || attributes & NONLOCAL != 0 {
+    if attributes == INVALID_FILE_ATTRIBUTES || !resident_windows_attributes(attributes) {
         return Err(ClosedError::UnsafeSource);
     }
     Ok(attributes)

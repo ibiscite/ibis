@@ -8,6 +8,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use super::{ClosedError, Control};
+use ibis_os::checked_file::resident;
 
 // SAFETY: one libc call that fills a buffer this module owns.
 #[cfg(target_os = "macos")]
@@ -254,7 +255,7 @@ fn walk(
                 ClosedError::UnsafeSource
             }
         })?;
-        if !super::resident(&seen) {
+        if !resident(&seen) {
             return Err(ClosedError::UnsafeSource);
         }
         if seen.file_type().is_symlink() {
