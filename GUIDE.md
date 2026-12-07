@@ -30,6 +30,10 @@ Run the changed path with invented data and rerun the smallest failing case. Qui
 also builds that app on its own system. **Checks** requires all selected jobs
 to pass. Release also runs the longer test suite before publishing.
 
+Shared engine changes run the three desktop jobs alongside Quick check.
+The Linux job also checks Welcome, citation paste and copy on X11.
+These checks complement the installed first-citation run on each desktop.
+
 ## Parallel lanes
 
 One agent on the Mac owns `native/macos`, one on the Predator owns

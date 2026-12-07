@@ -1,4 +1,5 @@
 """Drive the GTK picker over X11 and read its accessible state and clipboard."""
+import argparse
 import os
 from pathlib import Path
 import re
@@ -531,8 +532,7 @@ def x11_paste(binary):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-paste-") as profile:
         environment = isolated_environment(profile)
         library = ROOT / "fixtures/formatted/citation-review.bib"
-        expected = output(binary.with_name("ibis"), "cite", "Example2026", "--file", str(library),
-                          "--style", "apa", env=environment)
+        expected = "(Taylor, 2026)"
         # Open Settings against a disposable engine profile to opt in.
         with (
             subprocess.Popen([sys.executable, __file__, "--editor"], env=environment) as writer,
@@ -631,7 +631,12 @@ if __name__ == "__main__":
         raise SystemExit(editor())
     if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         raise SystemExit("Run under xvfb-run and dbus-run-session.")
-    build = Path(sys.argv[1]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--first-citation", action="store_true",
+                        help="run Welcome, sample practice, and plain-editor delivery")
+    args = parser.parse_args()
+    build = args.binary.resolve()
     with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
         try:
             wait(lambda: "window id #" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "Openbox did not start")
@@ -639,21 +644,23 @@ if __name__ == "__main__":
                 ["xclip", "-selection", "clipboard", "-in"], input="clipboard sentinel", text=True, check=True,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
             )
-            exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
-            exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
-            exercise(
-                build, "website/sample.bib",
-                lambda frame, citation, reopen: format_once(
-                    frame, citation, reopen, say("picker-search-label"), say("picker-key-formats"), say("output-name-pandoc-bare"),
-                ),
-                "Escape",
-            )
-            exercise(build, "website/sample.bib", details_and_headings, "app.quit")
-            resume_draft(build)
+            if not args.first_citation:
+                exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
+                exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
+                exercise(
+                    build, "website/sample.bib",
+                    lambda frame, citation, reopen: format_once(
+                        frame, citation, reopen, say("picker-search-label"), say("picker-key-formats"), say("output-name-pandoc-bare"),
+                    ),
+                    "Escape",
+                )
+                exercise(build, "website/sample.bib", details_and_headings, "app.quit")
+                resume_draft(build)
             first_run(build)
             first_run(build, zotero=True)
             x11_paste(build)
-            print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
+            if not args.first_citation:
+                print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
         finally:
             wm.terminate()
             wm.wait(timeout=5)
