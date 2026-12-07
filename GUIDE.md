@@ -10,7 +10,8 @@ tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev`.
 ## Develop
 
 Start a small branch from `origin/main` and open one pull request. A small
-fix needs only the PR. Keep planned work in [TODO](TODO.md) and public bug
+fix needs only the PR. Title PRs in [Conventional Commits](https://www.conventionalcommits.org/)
+style (`feat:`, `fix:`, `docs:`, `chore:`); release notes are generated from them. Keep planned work in [TODO](TODO.md) and public bug
 reports in [GitHub Issues](https://github.com/ibiscite/ibis/issues).
 Enable squash auto-merge once **Checks** passes.
 
@@ -61,7 +62,8 @@ Download the disk image from the workflow's release link. Compare its
 SHA-256 with the accompanying `SHA256SUMS-*.txt`. Run
 `gh attestation verify FILE --repo ibiscite/ibis --source-ref refs/heads/main`
 to check its provenance. See [first run](docs/first-run.md) for opening and updating.
-Keep signing keys private. Ask before changing secrets or removing releases
+Versions follow [SemVer](https://semver.org/). Dependabot sends security
+updates only. Keep signing keys private. Ask before changing secrets or removing releases
 or tags. Use the **CodeQL** and **Nix** workflows by hand when needed.
 
 ## Connect assistants
