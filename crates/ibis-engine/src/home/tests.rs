@@ -145,6 +145,7 @@ fn check_exports_and_packs_the_references_a_document_cites() {
     assert!(fs::read(&destination).unwrap().starts_with(b"PK"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_running_document_check_can_be_cancelled() {
     use std::os::unix::fs::PermissionsExt;

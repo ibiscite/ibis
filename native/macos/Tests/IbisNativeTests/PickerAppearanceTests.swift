@@ -219,7 +219,8 @@ final class PickerAppearanceTests: XCTestCase {
         // The references take the results' place, so only the top edge holds.
         XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5, "Opening the citation's references")
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
-        try await eventually {
+        try await eventually(details: "Escape closes the citation shelf and restores search",
+                             observed: "\(panel.keyboardSnapshot), shelf \(store.citationDetailsOpen), format \(store.anchors[.format] != nil), height \(panel.frame.height) vs \(height)") {
             !store.citationDetailsOpen && panel.searchField?.hasFocus == true && store.anchors[.format] != nil
                 && abs(panel.frame.height - height) <= 0.5
         }

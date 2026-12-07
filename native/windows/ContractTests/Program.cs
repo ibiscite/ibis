@@ -32,12 +32,14 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
     [EngineMethods.PickerDeliveryReceipt.Name] = turn => Decode(EngineMethods.PickerDeliveryReceipt, turn),
+    [EngineMethods.BibRun.Name] = turn => Decode(EngineMethods.BibRun, turn),
     [EngineMethods.PickerProjectUndo.Name] = turn => Decode(EngineMethods.PickerProjectUndo, turn),
     [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
     [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
     [EngineMethods.SettingsAi.Name] = turn => Decode(EngineMethods.SettingsAi, turn),
     [EngineMethods.SettingsAiChange.Name] = turn => Decode(EngineMethods.SettingsAiChange, turn),
     [EngineMethods.SystemAction.Name] = turn => Decode(EngineMethods.SystemAction, turn),
+    [EngineMethods.SystemReferenceChange.Name] = turn => Decode(EngineMethods.SystemReferenceChange, turn),
     [EngineMethods.SystemSpotlightChange.Name] = turn => Decode(EngineMethods.SystemSpotlightChange, turn),
     [EngineMethods.SettingsSearch.Name] = turn => Decode(EngineMethods.SettingsSearch, turn),
     [EngineMethods.SettingsFile.Name] = turn => Decode(EngineMethods.SettingsFile, turn),
@@ -49,7 +51,6 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.WelcomeLookup.Name] = turn => Decode(EngineMethods.WelcomeLookup, turn),
     [EngineMethods.DiagnosticsReport.Name] = turn => Decode(EngineMethods.DiagnosticsReport, turn),
     [EngineMethods.HomeModel.Name] = turn => Decode(EngineMethods.HomeModel, turn),
-    [EngineMethods.HomePending.Name] = turn => Decode(EngineMethods.HomePending, turn),
     [EngineMethods.HomeStart.Name] = turn => Decode(EngineMethods.HomeStart, turn),
     [EngineMethods.HomePoll.Name] = turn => Decode(EngineMethods.HomePoll, turn),
     [EngineMethods.HomeCancel.Name] = turn => Decode(EngineMethods.HomeCancel, turn),
@@ -102,6 +103,13 @@ var turnsByName = turns.ToDictionary(turn => turn.Name);
 var lanternPreview = RecordedPreview("picker-act.json turn 0");
 var bridgePreview = RecordedPreview("picker-act.type-more.json turn 0");
 var afterDeliveryPreview = RecordedPreview("picker-deliver.json turn 1");
+var projectPreview = RecordedPreview("picker-open.project-append.json turn 1");
+var projectDeliveryTurn = turnsByName["picker-open.project-append.json turn 2"];
+var projectAppend = PickerEngine.Reply(EngineMethods.PickerDeliver, projectDeliveryTurn.Id, projectDeliveryTurn.Frame).ProjectAppend
+    ?? throw new InvalidDataException("Expected the project delivery to return an undo token.");
+
+byte[] UndoProjectAppend(long id) =>
+    Request(EngineMethods.PickerProjectUndo, id, new ProjectUndoRequest(Language.EnUS, projectAppend.Project, projectAppend.Token));
 
 byte[] ChangeAi(long id, JsonObject sent, SettingsAiOperation operation) =>
     Request(EngineMethods.SettingsAiChange, id,
@@ -111,14 +119,15 @@ byte[] ChangeAi(long id, JsonObject sent, SettingsAiOperation operation) =>
 // Library paths are the run's own, taken from the frame.
 var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
 {
+    ["bib-run.json turn 0"] = (id, sent) => Request(EngineMethods.BibRun, id,
+        new BibRequestFix(Path: (string)sent["path"]!, Sort: true)),
     ["home-model.document.json turn 0"] = (id, _) => Request(EngineMethods.HomeModel, id, new HomeReadRequest(Language.EnUS)),
-    ["home-model.document.json turn 1"] = (id, _) => Request(EngineMethods.HomePending, id, new HomeReadRequest(Language.EnUS)),
-    ["home-model.document.json turn 2"] = (id, sent) => Request(EngineMethods.HomeStart, id,
+    ["home-model.document.json turn 1"] = (id, sent) => Request(EngineMethods.HomeStart, id,
         new HomeStartRequest(Language: Language.EnUS, LibraryFile: (string)sent["library_file"]!,
             Work: new HomeWorkCheckDocument((string)sent["work"]!["path"]!))),
-    ["home-model.document.json turn 3"] = (id, sent) => Request(EngineMethods.HomePoll, id, new HomeJobRequest((ulong)sent["id"]!)),
-    ["home-model.document.json turn 4"] = (id, sent) => Request(EngineMethods.HomeCancel, id, new HomeJobRequest((ulong)sent["id"]!)),
-    ["home-model.document.json turn 5"] = (id, _) => Request(EngineMethods.HomePoll, id, new HomeJobRequest(0)),
+    ["home-model.document.json turn 2"] = (id, sent) => Request(EngineMethods.HomePoll, id, new HomeJobRequest((ulong)sent["id"]!)),
+    ["home-model.document.json turn 3"] = (id, sent) => Request(EngineMethods.HomeCancel, id, new HomeJobRequest((ulong)sent["id"]!)),
+    ["home-model.document.json turn 4"] = (id, _) => Request(EngineMethods.HomePoll, id, new HomeJobRequest(0)),
     ["diagnostics-report.json turn 0"] = (id, _) => Request(EngineMethods.DiagnosticsReport, id, new DiagnosticsRequest(
         new ShellFacts(AppBuild: "1.1-invented", AppVersion: "0.0.1-invented", OsVersion: "26.1", System: ShellSystem.Macos,
             Deliveries: [new DeliveryFact("com.example.writer", DeliveryOutcome.Pasted, AppVersion: "14.2"),
@@ -164,6 +173,14 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: "unknown")),
     ["picker-open.json turn 0"] = (id, _) => Request(EngineMethods.PickerOpen, id,
         new PickerOpenRequest(Language: Language.EnUS, App: "com.example.writer")),
+    ["picker-open.project-append.json turn 0"] = (id, sent) => Request(EngineMethods.PickerOpen, id,
+        new PickerOpenRequest(Language: Language.EnUS, App: "com.invented.writer", File: (string)sent["file"]!)),
+    ["picker-open.project-append.json turn 1"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
+    ["picker-open.project-append.json turn 2"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
+        ContentHash: projectPreview.ContentHash, Delivery: "0123456789abcdef0123456789abcdef",
+        Intent: new DeliveryIntentCopy(), Ticket: projectPreview.Ticket)),
+    ["picker-open.project-append.json turn 3"] = (id, _) => UndoProjectAppend(id),
+    ["picker-open.project-append.json turn 4"] = (id, _) => UndoProjectAppend(id),
     ["picker-editor-wait.json turn 0"] = (id, sent) => Request(EngineMethods.PickerEditorWait, id,
         new PickerEditorWaitRequest((ulong)sent["after"]!)),
     ["picker-practice.complete.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
@@ -197,6 +214,12 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
     ["settings-ai.connections.json turn 3"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Remove),
     ["system-action.json turn 0"] = (id, _) => Request(EngineMethods.SystemAction, id,
         new SystemActionRequest(new SystemActionSearch("lantern"), Language.EnUS)),
+    ["system-action.ai-additions.json turn 0"] = (id, _) => Request(EngineMethods.SystemAction, id,
+        new SystemActionRequest(new SystemActionAiAdditions(), Language.EnUS)),
+    ["system-action.verify-citations.json turn 0"] = (id, _) => Request(EngineMethods.SystemAction, id,
+        new SystemActionRequest(new SystemActionVerifyCitations("Read [@lantern] and [@missing]."), Language.EnUS)),
+    ["system-reference-change.json turn 0"] = (id, _) => Request(EngineMethods.SystemReferenceChange, id,
+        new SystemReferenceChangeReviewAiAddition(new AiAdditionDecisionKeepAll())),
     ["system-spotlight-change.json turn 0"] = (id, sent) => Request(EngineMethods.SystemSpotlightChange, id,
         new SpotlightChangeRequest(true, (string)sent["library"]!)),
     ["settings-file.json turn 0"] = (id, _) => Request(EngineMethods.SettingsFile, id, new SettingsFileRequest()),

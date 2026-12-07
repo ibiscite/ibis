@@ -1,4 +1,4 @@
-//! The Ibis window, for jobs that take minutes: This Document, Cited, Inbox and Share in an
+//! The Ibis window, for jobs that take minutes: This Document, Cited, Added by AI and Share in an
 //! AdwNavigationSplitView, as GNOME Settings lays out its pages. The engine owns the sections, their words
 //! and every job; this window draws them and runs each job on its own engine connection, as the Mac does.
 //! Ctrl+1 to 4 pick a section; dropping a document on the window opens This Document.
@@ -9,8 +9,9 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::home::{
     HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeModel, HomePackSource,
-    HomeProposal, HomeReference, HomeReport, HomeResult, HomeSection, HomeWork,
+    HomeReference, HomeReport, HomeResult, HomeSection, HomeWork,
 };
+use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
 use std::cell::{Cell, RefCell};
 use std::io;
 use std::rc::Rc;
@@ -21,7 +22,6 @@ pub struct Hooks {
     pub open_picker: Box<dyn Fn()>,
     pub look_up_reference: Box<dyn Fn(String, Option<String>)>,
     pub use_library: Box<dyn Fn(String)>,
-    pub inbox_changed: Box<dyn Fn()>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,7 +32,7 @@ enum ShareSource {
 }
 
 const SECTIONS: [HomeSection; 4] =
-    [HomeSection::ThisDocument, HomeSection::Cited, HomeSection::Inbox, HomeSection::Share];
+    [HomeSection::ThisDocument, HomeSection::Cited, HomeSection::AddedByAi, HomeSection::Share];
 
 fn slot(section: HomeSection) -> usize {
     SECTIONS.iter().position(|known| *known == section).unwrap_or(0)
@@ -42,7 +42,7 @@ fn icon(section: HomeSection) -> &'static str {
     match section {
         HomeSection::ThisDocument => "x-office-document-symbolic",
         HomeSection::Cited => "document-open-recent-symbolic",
-        HomeSection::Inbox => "mail-unread-symbolic",
+        HomeSection::AddedByAi => "applications-science-symbolic",
         HomeSection::Share => "send-to-symbolic",
     }
 }
@@ -61,16 +61,14 @@ struct Home {
     page: gtk::Box,
     /// Kept across redraws so typing is never lost.
     input: gtk::TextView,
-    edit: gtk::TextView,
     hooks: Hooks,
     model: RefCell<Option<HomeModel>>,
     section: Cell<HomeSection>,
     document: RefCell<Option<HomeDocument>>,
     groups: RefCell<Vec<HomeCitedGroup>>,
-    proposals: RefCell<Vec<HomeProposal>>,
-    proposal: RefCell<Option<HomeProposal>>,
+    ai_additions: RefCell<Option<AiAdditionState>>,
+    ai_offset: Cell<usize>,
     reports: RefCell<[Option<HomeReport>; 4]>,
-    undoable_proposal: RefCell<Option<String>>,
     messages: RefCell<[Option<String>; 4]>,
     job: RefCell<Option<HomeJobState>>,
     busy: Cell<bool>,
@@ -83,7 +81,6 @@ struct Home {
     pending_document: RefCell<Option<String>>,
     paste_open: Cell<bool>,
     input_blank: Cell<bool>,
-    editing: Cell<bool>,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
     /// Bumped when the window closes, so a late answer from its old connection is dropped.
@@ -201,16 +198,14 @@ impl IbisWindow {
             cancel,
             page,
             input: editor(),
-            edit: editor(),
             hooks,
             model: RefCell::default(),
             section: Cell::new(HomeSection::ThisDocument),
             document: RefCell::default(),
             groups: RefCell::default(),
-            proposals: RefCell::default(),
-            proposal: RefCell::default(),
+            ai_additions: RefCell::default(),
+            ai_offset: Cell::new(0),
             reports: RefCell::default(),
-            undoable_proposal: RefCell::default(),
             messages: RefCell::default(),
             job: RefCell::default(),
             busy: Cell::new(false),
@@ -223,7 +218,6 @@ impl IbisWindow {
             pending_document: RefCell::default(),
             paste_open: Cell::new(false),
             input_blank: Cell::new(true),
-            editing: Cell::new(false),
             process: RefCell::default(),
             stream: Cell::new(None),
             generation: Cell::new(0),
@@ -244,7 +238,7 @@ impl IbisWindow {
         home.window.present();
         if home.model.borrow().is_none() {
             home.load();
-        } else if let Some(section) = section {
+        } else if let Some(section) = section.filter(|section| home.section.get() != *section) {
             home.select(section);
         } else if !home.busy.get() {
             home.refresh();
@@ -496,10 +490,43 @@ impl Home {
 
     fn refresh(self: &Rc<Self>) {
         match self.section.get() {
-            HomeSection::Cited => self.run(HomeWork::Cited {}, false),
-            HomeSection::Inbox => self.run(HomeWork::Inbox {}, false),
+            HomeSection::Cited => self.run(HomeWork::Cited {}),
+            HomeSection::AddedByAi => self.read_ai_additions(self.ai_offset.get(), None),
             HomeSection::ThisDocument | HomeSection::Share => {}
         }
+    }
+
+    fn read_ai_additions(self: &Rc<Self>, offset: usize, change: Option<SystemReferenceChange>) {
+        if self.busy.replace(true) {
+            return;
+        }
+        let destination = HomeSection::AddedByAi;
+        self.messages.borrow_mut()[slot(destination)] = None;
+        if change.is_some() {
+            self.ai_additions.take();
+        }
+        self.render();
+        let home = self.clone();
+        glib::spawn_future_local(async move {
+            let result = home
+                .call(move |stream| {
+                    if let Some(change) = change {
+                        stream.change_reference(&change)?;
+                    }
+                    stream.ai_additions(offset)
+                })
+                .await;
+            match result {
+                Ok(state) => {
+                    crate::tray::set_ai_additions(&state);
+                    home.ai_additions.replace(Some(state));
+                    home.ai_offset.set(offset);
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
+                Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
+            };
+            home.end(destination);
+        });
     }
 
     fn open(self: &Rc<Self>, path: String) {
@@ -508,7 +535,7 @@ impl Home {
         } else {
             self.section.set(HomeSection::ThisDocument);
             self.sidebar.select_row(self.sidebar.row_at_index(0).as_ref());
-            self.run(HomeWork::ChooseDocument { path }, false);
+            self.run(HomeWork::ChooseDocument { path });
         }
     }
 
@@ -555,7 +582,7 @@ impl Home {
                 return;
             };
             if sharing {
-                home.run(HomeWork::ChooseDocument { path }, false);
+                home.run(HomeWork::ChooseDocument { path });
             } else {
                 home.open(path);
             }
@@ -572,7 +599,7 @@ impl Home {
             if let Some(path) =
                 chosen.ok().and_then(|file| file.path()).and_then(|path| path.into_os_string().into_string().ok())
             {
-                home.run(work(path), false);
+                home.run(work(path));
             }
         });
     }
@@ -654,7 +681,7 @@ impl Home {
                 });
             }
         } else {
-            self.run(HomeWork::Share { source, pdfs, destination: None, style: None, folder: false }, false);
+            self.run(HomeWork::Share { source, pdfs, destination: None, style: None, folder: false });
         }
     }
 
@@ -671,7 +698,7 @@ impl Home {
         self.messages.borrow_mut()[slot(HomeSection::Share)] = None;
     }
 
-    fn run(self: &Rc<Self>, work: HomeWork, refresh_inbox: bool) {
+    fn run(self: &Rc<Self>, work: HomeWork) {
         if self.busy.get() || self.model.borrow().is_none() {
             return;
         }
@@ -696,7 +723,7 @@ impl Home {
                 answer = home.call(move |stream| stream.home_job(id, cancel)).await;
             }
             match answer {
-                Ok(state) => home.complete(state, work, destination, refresh_inbox),
+                Ok(state) => home.complete(state, work, destination),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => {
                     home.messages.borrow_mut()[slot(destination)] = Some(problem(&error));
@@ -706,7 +733,7 @@ impl Home {
         });
     }
 
-    fn complete(self: &Rc<Self>, answer: HomeJobState, work: HomeWork, destination: HomeSection, refresh_inbox: bool) {
+    fn complete(self: &Rc<Self>, answer: HomeJobState, work: HomeWork, destination: HomeSection) {
         let Some(result) = answer.result else {
             self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
             self.end(destination);
@@ -728,19 +755,7 @@ impl Home {
                     }
                     _ => false,
                 };
-                if refresh_inbox {
-                    if let Some(proposal) = self.proposal.take() {
-                        self.proposals.borrow_mut().retain(|known| known.id != proposal.id);
-                    }
-                    self.editing.set(false);
-                    if matches!(work, HomeWork::UndoProposal { .. }) {
-                        self.undoable_proposal.take();
-                    } else if let Some(id) = report.undo_proposal {
-                        self.undoable_proposal.replace(Some(id));
-                    }
-                    say(report.message);
-                    (self.hooks.inbox_changed)();
-                } else if !stale {
+                if !stale {
                     self.reports.borrow_mut()[slot(destination)] = Some(report);
                 }
             }
@@ -749,16 +764,6 @@ impl Home {
                     say(message);
                 }
                 self.groups.replace(groups);
-            }
-            HomeResult::Inbox { proposals, message } => {
-                if proposals.is_empty() && self.messages.borrow()[slot(destination)].is_none() {
-                    say(message);
-                }
-                self.proposals.replace(proposals);
-            }
-            HomeResult::Proposal { proposal } => {
-                self.editing.set(false);
-                self.proposal.replace(Some(proposal));
             }
             HomeResult::Copied { text, html, rtf, message } => {
                 // GNOME lets only the focused app set the clipboard; this window is in front.
@@ -809,19 +814,17 @@ impl Home {
     /// Draw the section from the window's state.
     fn render(self: &Rc<Self>) {
         let had_focus = GtkWindowExt::focus(&self.window).is_some_and(|focus| focus.is_ancestor(&self.page));
-        for kept in [&self.input, &self.edit] {
-            if let Some(frame) = kept.parent()
-                && let Some(holder) = frame.parent().and_downcast::<gtk::Box>()
-            {
-                holder.remove(&frame);
-            }
+        if let Some(frame) = self.input.parent()
+            && let Some(holder) = frame.parent().and_downcast::<gtk::Box>()
+        {
+            holder.remove(&frame);
         }
         while let Some(child) = self.page.first_child() {
             self.page.remove(&child);
         }
         self.show_busy();
         let section = self.section.get();
-        self.refresh.set_visible(matches!(section, HomeSection::Cited | HomeSection::Inbox));
+        self.refresh.set_visible(matches!(section, HomeSection::Cited | HomeSection::AddedByAi));
         self.choose.set_visible(self.model.borrow().is_some());
         let model = self.model.borrow();
         let Some(model) = model.as_ref() else {
@@ -852,7 +855,7 @@ impl Home {
         match section {
             HomeSection::ThisDocument => self.document_section(model, &actions),
             HomeSection::Cited => self.cited_section(model, &actions),
-            HomeSection::Inbox => self.inbox_section(model),
+            HomeSection::AddedByAi => self.additions_section(),
             HomeSection::Share => self.share_section(model),
         }
         if let Some(report) = &self.reports.borrow()[slot(section)] {
@@ -915,7 +918,7 @@ impl Home {
             let check = button(&words.check_document, true);
             self.on_click(&check, |home| {
                 if let Some(path) = home.document.borrow().as_ref().map(|document| document.path.clone()) {
-                    home.run(HomeWork::CheckDocument { path }, false);
+                    home.run(HomeWork::CheckDocument { path });
                 }
             });
             line.append(&check);
@@ -1001,7 +1004,7 @@ impl Home {
                 let (item, app) = (reference.item.clone(), group.app.clone());
                 self.on_click(&copy, move |home| {
                     if !home.busy.get() {
-                        home.run(HomeWork::CopyCitation { items: vec![item.clone()], app: app.clone() }, false);
+                        home.run(HomeWork::CopyCitation { items: vec![item.clone()], app: app.clone() });
                     }
                 });
                 row.add_suffix(&copy);
@@ -1021,7 +1024,7 @@ impl Home {
                 row.add_suffix(&more);
                 let item = reference.item.clone();
                 self.action(actions, &format!("{name}-open"), move |home| {
-                    home.run(HomeWork::OpenReference { item: item.clone() }, false);
+                    home.run(HomeWork::OpenReference { item: item.clone() });
                 });
                 let item = reference.item.clone();
                 self.export_actions(actions, &name, move |home, format| {
@@ -1033,141 +1036,69 @@ impl Home {
         }
     }
 
-    fn inbox_section(self: &Rc<Self>, model: &HomeModel) {
-        let words = &model.words;
-        if let Some(id) = self.undoable_proposal.borrow().clone() {
-            let undo = gtk::Button::with_label(&word("picker-undo"));
-            let home = Rc::downgrade(self);
-            undo.connect_clicked(move |_| {
-                if let Some(home) = home.upgrade() {
-                    home.run(HomeWork::UndoProposal { id: id.clone() }, true);
-                }
-            });
-            self.page.append(&undo);
-        }
-        let proposals = self.proposals.borrow();
-        if proposals.is_empty() {
-            return;
-        }
-        let group = adw::PreferencesGroup::new();
-        let open = self.proposal.borrow().clone();
-        for row in proposals.iter() {
-            let shown = adw::ExpanderRow::builder()
-                .title(&row.title)
-                .subtitle(&row.source)
-                .expanded(open.as_ref().is_some_and(|proposal| proposal.id == row.id))
-                .build();
-            if let Some(proposal) = open.as_ref().filter(|proposal| proposal.id == row.id) {
-                shown.add_row(&self.proposal_view(words, proposal));
-            }
-            let (home, id) = (Rc::downgrade(self), row.id.clone());
-            shown.connect_expanded_notify(move |shown| {
-                let Some(home) = home.upgrade() else {
-                    return;
-                };
-                let current = home.proposal.borrow().as_ref().is_some_and(|proposal| proposal.id == id);
-                if shown.is_expanded() && !current {
-                    home.proposal.take();
-                    home.run(HomeWork::Proposal { id: id.clone() }, false);
-                } else if !shown.is_expanded() && current {
-                    home.proposal.take();
-                    home.editing.set(false);
-                    home.render();
-                }
-            });
-            group.add(&shown);
-        }
-        self.page.append(&group);
-    }
-
-    fn proposal_view(self: &Rc<Self>, words: &ibis_core::contract::home::HomeWords, proposal: &HomeProposal) -> gtk::Box {
-        let view = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(12)
-            .margin_top(12)
-            .margin_bottom(12)
-            .margin_start(12)
-            .margin_end(12)
-            .build();
-        if let Some(refusal) = &proposal.refusal {
-            view.append(&dim(refusal));
-        }
-        let sides = gtk::Box::builder().spacing(12).homogeneous(true).build();
-        let entry = |title: &str, text: &str| {
-            let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
-            side.append(&gtk::Label::builder().label(title).xalign(0.0).css_classes(["heading"]).build());
-            let shown = label(text);
-            shown.add_css_class("monospace");
-            side.append(&shown);
-            side
-        };
-        if let Some(before) = &proposal.before {
-            sides.append(&entry(&words.before, before));
-        }
-        if let Some(after) = &proposal.after {
-            if self.editing.get() {
-                let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
-                side.append(&gtk::Label::builder().label(&words.after).xalign(0.0).css_classes(["heading"]).build());
-                self.edit.update_property(&[gtk::accessible::Property::Label(&words.after)]);
-                side.append(&framed(&self.edit, 180));
-                sides.append(&side);
-            } else {
-                sides.append(&entry(&words.after, after));
-            }
-        }
-        view.append(&sides);
-        let line = buttons();
-        if proposal.reviewed.is_some() {
-            if self.editing.get() {
-                let confirm = button(&words.confirm_edit, true);
-                self.on_click(&confirm, |home| {
-                    let edited = Self::text(&home.edit);
-                    home.approve(Some(edited));
-                });
-                line.append(&confirm);
-                let cancel = button(&words.cancel, false);
-                self.on_click(&cancel, |home| {
-                    home.editing.set(false);
-                    home.render();
-                });
-                line.append(&cancel);
-            } else {
-                let approve = button(&words.approve, true);
-                self.on_click(&approve, |home| home.approve(None));
-                line.append(&approve);
-                let edit = button(&words.edit, false);
-                let after = proposal.after.clone().unwrap_or_default();
-                self.on_click(&edit, move |home| {
-                    home.edit.buffer().set_text(&after);
-                    home.editing.set(true);
-                    home.render();
-                    home.edit.grab_focus();
-                });
-                line.append(&edit);
-            }
-        }
-        let reject = button(&words.reject, false);
-        reject.add_css_class("destructive-action");
-        self.on_click(&reject, |home| {
-            if let Some(id) = home.proposal.borrow().as_ref().map(|proposal| proposal.id.clone()) {
-                home.run(HomeWork::Reject { id }, true);
-            }
+    fn addition_button(self: &Rc<Self>, label: &str, decide: impl Fn() -> AiAdditionDecision + 'static) -> gtk::Button {
+        let button = button(&word(label), false);
+        button.set_valign(gtk::Align::Center);
+        self.on_click(&button, move |home| {
+            let change = SystemReferenceChange::ReviewAiAddition { decision: decide() };
+            home.read_ai_additions(home.ai_offset.get(), Some(change));
         });
-        line.append(&reject);
-        view.append(&line);
-        view
+        button
     }
 
-    fn approve(self: &Rc<Self>, edited: Option<String>) {
-        let Some((id, reviewed)) = self
-            .proposal
-            .borrow()
-            .as_ref()
-            .and_then(|proposal| Some((proposal.id.clone(), proposal.reviewed.clone()?)))
-        else {
-            return;
-        };
-        self.run(HomeWork::Approve { id, reviewed, edited }, true);
+    fn additions_section(self: &Rc<Self>) {
+        let state = self.ai_additions.borrow();
+        let Some(state) = state.as_ref() else { return };
+        self.page.append(&label(&state.label));
+        if let Some(request) = &state.confirmation {
+            self.page.append(&label(&request.title));
+            self.page.append(&label(&request.explanation));
+            let line = buttons();
+            let id = request.id.clone();
+            line.append(&self.addition_button("ai-add-confirm-yes", move || AiAdditionDecision::Add { id: id.clone() }));
+            let id = request.id.clone();
+            line.append(&self.addition_button("ai-add-confirm-no", move || AiAdditionDecision::DontAdd { id: id.clone() }));
+            self.page.append(&line);
+        }
+        if !state.unreviewed.is_empty() {
+            let keep_all = self.addition_button("ai-add-keep-all", || AiAdditionDecision::KeepAll {});
+            keep_all.set_halign(gtk::Align::Start);
+            self.page.append(&keep_all);
+            let group = adw::PreferencesGroup::new();
+            for entry in &state.unreviewed {
+                let row = adw::ActionRow::builder()
+                    .title(&entry.title)
+                    .subtitle(format!("{} · {}", entry.app, entry.library))
+                    .use_markup(false)
+                    .build();
+                let id = entry.id.clone();
+                row.add_suffix(&self.addition_button("ai-add-keep", move || AiAdditionDecision::Keep { id: id.clone() }));
+                let id = entry.id.clone();
+                let remove = self.addition_button("ai-add-remove", move || AiAdditionDecision::Remove { id: id.clone() });
+                remove.add_css_class("destructive-action");
+                row.add_suffix(&remove);
+                group.add(&row);
+            }
+            self.page.append(&group);
+        }
+        let line = buttons();
+        for (offset, text) in [(state.previous, "ai-add-review-previous"), (state.next, "ai-add-review-next")] {
+            if let Some(offset) = offset {
+                let page = button(&word(text), false);
+                self.on_click(&page, move |home| home.read_ai_additions(offset, None));
+                line.append(&page);
+            }
+        }
+        if state.authorize_zotero {
+            let authorize = button(&word("ai-add-zotero-authorize"), false);
+            self.on_click(&authorize, |home| {
+                home.read_ai_additions(home.ai_offset.get(), Some(SystemReferenceChange::AuthorizeZoteroAdds {}));
+            });
+            line.append(&authorize);
+        }
+        if line.first_child().is_some() {
+            self.page.append(&line);
+        }
     }
 
     fn share_section(self: &Rc<Self>, model: &HomeModel) {

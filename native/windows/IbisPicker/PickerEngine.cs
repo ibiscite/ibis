@@ -245,33 +245,37 @@ internal sealed class PickerEngine : IDisposable
     {
         using var response = JsonDocument.Parse(frame);
         var result = ReplyResult(response.RootElement, id);
-        return (typeof(TReply) == typeof(SettingsDetailResult) ? ReadDetail(result, method.Reply) : result.Deserialize(method.Reply))
+        bool isBibResult = typeof(TReply) == typeof(BibResult);
+        return (isBibResult || typeof(TReply) == typeof(SettingsDetailResult)
+            ? ReadDiscriminated(result, method.Reply, isBibResult)
+            : result.Deserialize(method.Reply))
             ?? throw new IOException("Ibis engine returned an empty picker result.");
     }
 
     // .NET 8 requires a polymorphic discriminator first. The engine orders JSON object
-    // keys alphabetically, and detail rows contain both controls and nested Settings edits.
-    private static T? ReadDetail<T>(JsonElement result, JsonTypeInfo<T> type)
+    // keys alphabetically. Bibliography replies use outcome, and detail rows contain
+    // controls tagged with kind and nested Settings edits tagged with operation.
+    private static T? ReadDiscriminated<T>(JsonElement result, JsonTypeInfo<T> type, bool isBibResult)
     {
         var bytes = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(bytes))
-            WriteDetail(writer, result);
+            WriteDiscriminated(writer, result, isBibResult);
         return JsonSerializer.Deserialize(bytes.WrittenSpan, type);
     }
 
-    private static void WriteDetail(Utf8JsonWriter writer, JsonElement value)
+    private static void WriteDiscriminated(Utf8JsonWriter writer, JsonElement value, bool isBibResult)
     {
         if (value.ValueKind == JsonValueKind.Array)
         {
             writer.WriteStartArray();
             foreach (var item in value.EnumerateArray())
-                WriteDetail(writer, item);
+                WriteDiscriminated(writer, item, isBibResult);
             writer.WriteEndArray();
         }
         else if (value.ValueKind == JsonValueKind.Object)
         {
             writer.WriteStartObject();
-            string tag = value.TryGetProperty("kind", out _) ? "kind" : "operation";
+            string tag = isBibResult ? "outcome" : value.TryGetProperty("kind", out _) ? "kind" : "operation";
             if (value.TryGetProperty(tag, out var discriminator))
             {
                 writer.WritePropertyName(tag);
@@ -282,7 +286,7 @@ internal sealed class PickerEngine : IDisposable
                 if (property.NameEquals(tag))
                     continue;
                 writer.WritePropertyName(property.Name);
-                WriteDetail(writer, property.Value);
+                WriteDiscriminated(writer, property.Value, isBibResult);
             }
             writer.WriteEndObject();
         }

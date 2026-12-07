@@ -58,7 +58,12 @@ struct PickerCitationShelf: View {
         .disabled(!store.canOpenCitationDetails)
         .pointerStyle(store.canOpenCitationDetails ? .link : .default)
         .allowsWindowActivationEvents()
-        .pickerKeyboardFocus(enabled: store.canOpenCitationDetails, activate: toggleDetails)
+        .pickerKeyboardFocus(enabled: store.canOpenCitationDetails) {
+            // The focused shelf is replaced when it opens. Let SwiftUI finish sending the key first.
+            DispatchQueue.main.async {
+                if store.panel?.pickerIsOpen == true, store.canOpenCitationDetails { toggleDetails() }
+            }
+        }
         .focused(focus, equals: .citation)
         .accessibilityLabel(title)
         .accessibilityValue([preview?.text, store.screen?.chosenLabel].compactMap { $0 }.joined(separator: ", "))
@@ -208,7 +213,10 @@ struct PickerCitationDetails: View {
         guard press.modifiers.isEmpty else { return .ignored }
         switch press.key {
         case .return, .space:
-            store.edit(item)
+            // Starting the editor replaces the focused reference list's responder.
+            DispatchQueue.main.async {
+                if store.citationDetailsOpen, store.editing == nil { store.edit(item) }
+            }
         case .delete, .deleteForward:
             guard store.isAdded(item) else { return .ignored }
             remove(item)

@@ -3,7 +3,7 @@
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::home::{
-    HomeJobRequest, HomeJobState, HomeModel, HomePending, HomeReadRequest, HomeStartRequest, HomeWork,
+    HomeJobRequest, HomeJobState, HomeModel, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
     DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
@@ -17,6 +17,9 @@ use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest,
     SettingsBackupRequest, SettingsBackupResult, SettingsDetailRequest, SettingsFile, SettingsFileRequest,
     SettingsReadRequest, SettingsResult, ZoteroPresence,
+};
+use ibis_core::contract::system_actions::{
+    AiAdditionState, SystemAction, SystemActionRequest, SystemActionResult, SystemReferenceChange,
 };
 use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
@@ -111,8 +114,7 @@ pub enum Turn {
         app: Option<crate::desktop_focus::App>,
     },
     ReadSettings,
-    /// The proposals waiting in the Ibis window's Inbox.
-    ReadPending,
+    ReadAiAdditions,
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     SetKey(PickerActionId, Option<String>),
@@ -157,7 +159,7 @@ pub enum Reply {
     /// The diagnostics report as plain text: codes and counts, never library data.
     Diagnostics(String),
     Practice(Box<PickerPracticeResult>),
-    Pending(HomePending),
+    AiAdditions(Box<AiAdditionState>),
 }
 
 pub type Row = PickerRow;
@@ -216,7 +218,7 @@ impl Stream {
                 self.open(editor, file, reload, summoned, paste_ready)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
             }
-            Turn::ReadPending => self.home_pending().map(Reply::Pending),
+            Turn::ReadAiAdditions => self.ai_additions(0).map(Box::new).map(Reply::AiAdditions),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
                 .map(Box::new)
@@ -341,6 +343,7 @@ impl Stream {
                 target_name: self.app.as_ref().and_then(|app| app.name.clone()),
                 zotero_presence: self.zotero,
                 has_previous_zotero: self.previous_zotero,
+                bound_word_document: false,
             }),
             reload,
             resume: true,
@@ -363,9 +366,20 @@ impl Stream {
         self.call::<shell_methods::HomeModel>(&HomeReadRequest { language: catalogue::language() })
     }
 
-    /// The proposals waiting for approval, and whether citation history is on.
-    pub fn home_pending(&mut self) -> io::Result<HomePending> {
-        self.call::<shell_methods::HomePending>(&HomeReadRequest { language: catalogue::language() })
+    pub fn ai_additions(&mut self, offset: usize) -> io::Result<AiAdditionState> {
+        let reply = self.call::<shell_methods::SystemAction>(&SystemActionRequest {
+            action: SystemAction::AiAdditions { offset },
+            file: None,
+            language: catalogue::language(),
+        })?;
+        match reply {
+            SystemActionResult::AiAdditions { state } => Ok(state),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+
+    pub fn change_reference(&mut self, change: &SystemReferenceChange) -> io::Result<()> {
+        self.call::<shell_methods::SystemReferenceChange>(change).map(|_| ())
     }
 
     /// Start an Ibis window job on this connection.
@@ -519,6 +533,7 @@ mod tests {
         use ibis_core::contract::settings::{
             SettingsBackupResult, SettingsCatalogueResult, SettingsLicencesResult, WelcomeLookupResult,
         };
+        use ibis_core::contract::system_actions::SystemReferenceChanged;
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shell-replies");
         let files = std::fs::read_dir(&folder)
             .unwrap_or_else(|error| panic!("no captured shell replies in {}: {error}", folder.display()));
@@ -569,6 +584,8 @@ mod tests {
                 "diagnostics/report" => decode::<DiagnosticsReport>(reply.clone(), *id).map(drop),
                 "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
+                "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),
+                "system/reference-change" => decode::<SystemReferenceChanged>(reply.clone(), *id).map(drop),
                 _ => continue,
             };
             match decoded {

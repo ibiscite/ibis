@@ -414,7 +414,7 @@ fn answer_here(engine: &Engine, intent: &Intent, cancel: &Cancellation) -> Resul
 
 pub(super) enum Backend<'a> {
     Local(&'a Engine),
-    Remote(Mutex<Remote>),
+    Remote(Box<Mutex<Remote>>),
 }
 
 pub(super) struct Remote {
@@ -524,13 +524,13 @@ fn request<T: DeserializeOwned>(
 impl<'a> Backend<'a> {
     pub fn new(engine: &'a Engine, daemon: bool) -> Self {
         if daemon && let Ok(connection) = daemon::Endpoint::client() {
-            return Self::Remote(Mutex::new(Remote {
+            return Self::Remote(Box::new(Mutex::new(Remote {
                 connection: Some(connection),
                 setup: Vec::new(),
                 here: Some(Box::new(engine.clone())),
                 lost: false,
                 own: false,
-            }));
+            })));
         }
         Self::Local(engine)
     }

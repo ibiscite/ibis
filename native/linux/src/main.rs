@@ -125,13 +125,13 @@ struct PickerApplication {
 impl PickerApplication {
     fn start(self: &Rc<Self>, app: &adw::Application) {
         icons::register();
-        // The tray's Inbox count, read every 15 seconds as the Mac's status menu does.
+        // Refresh the AI additions in the tray while the picker is put away.
         let state = Rc::downgrade(self);
         glib::timeout_add_seconds_local(15, move || {
             let Some(state) = state.upgrade() else {
                 return glib::ControlFlow::Break;
             };
-            state.read_pending();
+            state.read_ai_additions();
             glib::ControlFlow::Continue
         });
         self.wait_for_editors(app);
@@ -175,8 +175,8 @@ impl PickerApplication {
                     }
                     tray::Action::About => app.activate_action("about", None),
                     tray::Action::IbisWindow => app.activate_action("ibis-window", None),
-                    tray::Action::Inbox => {
-                        state.show_ibis_window(&app, Vec::new(), Some(HomeSection::Inbox));
+                    tray::Action::ReviewAiAdditions => {
+                        state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
                     }
                     tray::Action::CopyDiagnostics => app.activate_action("copy-diagnostics", None),
                     tray::Action::Quit => app.activate_action("quit", None),
@@ -562,13 +562,13 @@ impl PickerApplication {
         window.present(draft, references, section);
     }
 
-    fn read_pending(&self) {
+    fn read_ai_additions(&self) {
         // Only while the picker is put away, so the read never sits between a key and its turn.
         if let Some(window) = self.window.borrow().as_ref()
             && !window.window.is_visible()
-            && !window.picker.pending.borrow().iter().any(|input| matches!(input, Input::ReadPending))
+            && !window.picker.pending.borrow().iter().any(|input| matches!(input, Input::ReadAiAdditions))
         {
-            window.picker.enqueue(Input::ReadPending);
+            window.picker.enqueue(Input::ReadAiAdditions);
         }
     }
 
@@ -596,11 +596,6 @@ impl PickerApplication {
                     && let Some(window) = state.window.borrow().as_ref()
                 {
                     window.picker.choose_source(path);
-                }
-            }),
-            inbox_changed: Box::new(move || {
-                if let Some(state) = state.upgrade() {
-                    state.read_pending();
                 }
             }),
         }
@@ -778,7 +773,7 @@ enum Input {
     Open(Option<u64>),
     Reload,
     ReadSettings,
-    ReadPending,
+    ReadAiAdditions,
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     SetKey(PickerActionId, Option<String>),
@@ -1987,7 +1982,7 @@ impl Picker {
                 Input::Open(_)
                     | Input::Reload
                     | Input::ReadSettings
-                    | Input::ReadPending
+                    | Input::ReadAiAdditions
                     | Input::UseFormat(_)
                     | Input::ChangeFormat(_)
                     | Input::ChooseLibrary(_)
@@ -2058,7 +2053,7 @@ impl Picker {
                     app: self.delivery.focus.app(),
                 },
                 Input::ReadSettings => Turn::ReadSettings,
-                Input::ReadPending => Turn::ReadPending,
+                Input::ReadAiAdditions => Turn::ReadAiAdditions,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
@@ -2153,6 +2148,7 @@ impl Picker {
                     Turn::Peek(PickerPeekRequest {
                         revision: self.revision.get(),
                         item,
+                        include_pdf: None,
                     })
                 }
                 Input::Diagnostics(shortcut) => Turn::Diagnostics(shell_facts(shortcut)),
@@ -2227,7 +2223,7 @@ impl Picker {
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_) | Turn::ChooseZotero);
         let sets_query = matches!(turn, Turn::RunPalette(_) | Turn::Edit(_));
         let reading_settings = matches!(turn, Turn::ReadSettings | Turn::Discover);
-        let reading_pending = matches!(turn, Turn::ReadPending);
+        let reading_ai_additions = matches!(turn, Turn::ReadAiAdditions);
         let previewing_format = matches!(turn, Turn::FormatPreview(_) | Turn::WhyFormat(_));
         let editing = match &turn {
             Turn::Forms(request) => Some(request.item),
@@ -2243,7 +2239,13 @@ impl Picker {
                 | Turn::UndoReset(_)
         );
         let presentation = self.presentation.get();
-        if !choosing_library && !reading_settings && !changing_preference && !previewing_format && editing.is_none() {
+        if !choosing_library
+            && !reading_settings
+            && !reading_ai_additions
+            && !changing_preference
+            && !previewing_format
+            && editing.is_none()
+        {
             self.ticket.take();
             self.copy.set_sensitive(false);
         }
@@ -2288,7 +2290,7 @@ impl Picker {
                     if accepted {
                         // The tray's recent citations and Cited follow the delivery.
                         picker.enqueue(Input::ReadSettings);
-                        picker.enqueue(Input::ReadPending);
+                        picker.enqueue(Input::ReadAiAdditions);
                         let _ = picker.search.activate_action("app.cited-changed", None);
                     }
                     let mut receipt_presentation = presentation;
@@ -2346,6 +2348,7 @@ impl Picker {
                             target_label: grant.plan.target_label,
                             language: catalogue::language(),
                             word_fallback: false,
+                            word_automation_denied: false,
                         });
                         let receipt = stream.acknowledge(accepted, request);
                         (stream, receipt)
@@ -2417,8 +2420,8 @@ impl Picker {
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
-                Ok(Reply::Pending(pending)) => {
-                    tray::set_inbox((pending.count > 0).then_some(pending.label));
+                Ok(Reply::AiAdditions(state)) => {
+                    tray::set_ai_additions(&state);
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
@@ -2481,7 +2484,7 @@ impl Picker {
                             matches!(
                                 input,
                                 Input::ReadSettings
-                                    | Input::ReadPending
+                                    | Input::ReadAiAdditions
                                     | Input::SetPreference(..)
                                     | Input::SetEditorEndpoint(_)
                                     | Input::SetKey(..)
@@ -2699,7 +2702,7 @@ impl Picker {
                         {
                             picker.open_editor(index, None);
                         }
-                    } else if reading_pending {
+                    } else if reading_ai_additions {
                         // A count Ibis cannot read leaves the tray as it was.
                     } else if reading_settings {
                         if let Some(view) = picker.settings.get() {
@@ -3350,6 +3353,7 @@ impl Picker {
 
     /// A notice's fix, when it names a command this picker runs, and Dismiss when the engine allows it.
     fn review_addition(self: &Rc<Self>, review: &ibis_core::contract::picker::PickerAdditionReview) {
+        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else { return };
         if self.reviewing_addition.replace(true) {
             return;
         }
@@ -3381,7 +3385,7 @@ impl Picker {
                 picker.enqueue(Input::Edit(intent));
             }
         });
-        dialog.present(Some(&self.window));
+        dialog.present(Some(&window));
     }
 
     fn show_notice_controls(&self, notice: Option<&PickerNotice>) {

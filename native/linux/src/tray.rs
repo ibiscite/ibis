@@ -1,4 +1,5 @@
 //! Export the desktop's standard tray item and its menu, laid out as the Mac's menu bar menu.
+use ibis_core::contract::system_actions::AiAdditionState;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::mpsc;
@@ -30,8 +31,7 @@ pub enum Action {
     PauseAi(bool),
     /// Copy one of the recent citations again.
     CopyRecent(usize),
-    /// The Ibis window at the proposals waiting for approval.
-    Inbox,
+    ReviewAiAdditions,
     Quit,
 }
 
@@ -47,8 +47,7 @@ struct State {
     paused: Option<bool>,
     /// The engine's latest delivered citations, newest first: what the menu shows and what it copies.
     recent: Vec<(String, String)>,
-    /// "Inbox (N pending)" while proposals wait for approval.
-    inbox: Option<String>,
+    ai_additions: Option<String>,
 }
 
 /// The library line and its way out, as the Mac's status menu shows them.
@@ -78,8 +77,8 @@ impl State {
             Entry::Run(Action::Open, open),
             Entry::Run(Action::IbisWindow, word("home-open")),
         ];
-        if let Some(inbox) = &self.inbox {
-            entries.push(Entry::Run(Action::Inbox, inbox.clone()));
+        if let Some(label) = &self.ai_additions {
+            entries.push(Entry::Run(Action::ReviewAiAdditions, label.clone()));
         }
         if !self.recent.is_empty() {
             entries.push(Entry::Separator);
@@ -144,9 +143,16 @@ pub fn set_paused(paused: bool) {
     change(|state| state.paused = Some(paused));
 }
 
-/// Show the proposals waiting for approval, or nothing when none wait.
-pub fn set_inbox(label: Option<String>) {
-    change(|state| state.inbox = label);
+/// Show the additions that need review or confirmation.
+pub fn set_ai_additions(additions: &AiAdditionState) {
+    let label = if additions.count > 0 {
+        Some(additions.label.clone())
+    } else if additions.confirmation.is_some() {
+        Some(crate::word("ai-add-review"))
+    } else {
+        None
+    };
+    change(|state| state.ai_additions = label);
 }
 
 /// The engine's recent citations, as Settings last read them.
@@ -170,7 +176,7 @@ fn change(edit: impl FnOnce(&mut State)) {
     let revision = {
         let mut state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let snapshot = |state: &State| {
-            (state.shortcut.clone(), state.library.clone(), state.paused, state.recent.clone(), state.inbox.clone())
+            (state.shortcut.clone(), state.library.clone(), state.paused, state.recent.clone(), state.ai_additions.clone())
         };
         let before = snapshot(&state);
         edit(&mut state);
