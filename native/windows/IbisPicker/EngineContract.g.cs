@@ -968,7 +968,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, Redo, StartOver, Library, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, LookupOnline, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, Redo, StartOver, Library, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ReferenceList, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, LookupOnline, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -999,6 +999,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "actions" => PickerActionId.Actions,
         "copy" => PickerActionId.Copy,
         "deliver" => PickerActionId.Deliver,
+        "reference-list" => PickerActionId.ReferenceList,
         "clear-search" => PickerActionId.ClearSearch,
         "search-from-screen" => PickerActionId.SearchFromScreen,
         "practice" => PickerActionId.Practice,
@@ -1043,6 +1044,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.Actions => "actions",
         PickerActionId.Copy => "copy",
         PickerActionId.Deliver => "deliver",
+        PickerActionId.ReferenceList => "reference-list",
         PickerActionId.ClearSearch => "clear-search",
         PickerActionId.SearchFromScreen => "search-from-screen",
         PickerActionId.Practice => "practice",
@@ -1254,6 +1256,7 @@ public sealed partial record PickerHighlight(
 [JsonDerivedType(typeof(PickerIntentOnline), "online")]
 [JsonDerivedType(typeof(PickerIntentDismissOnlineResult), "dismiss-online-result")]
 [JsonDerivedType(typeof(PickerIntentClearSearch), "clear-search")]
+[JsonDerivedType(typeof(PickerIntentReferenceList), "reference-list")]
 [JsonDerivedType(typeof(PickerIntentRunPalette), "run-palette")]
 [JsonDerivedType(typeof(PickerIntentNoticeContext), "notice-context")]
 [JsonDerivedType(typeof(PickerIntentInputUsed), "input-used")]
@@ -1292,6 +1295,7 @@ public sealed partial record PickerIntentOnline(
     [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command) : PickerIntent;
 public sealed partial record PickerIntentDismissOnlineResult : PickerIntent;
 public sealed partial record PickerIntentClearSearch : PickerIntent;
+public sealed partial record PickerIntentReferenceList : PickerIntent;
 public sealed partial record PickerIntentRunPalette : PickerIntent;
 public sealed partial record PickerIntentNoticeContext(
     [property: JsonPropertyName("offers"), JsonRequired] NoticePrompt[] Offers,
@@ -1495,6 +1499,7 @@ internal sealed class PickerNoticeSurfaceConverter : JsonConverter<PickerNoticeS
 public sealed partial record PickerOpenRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("app")] string? App = null,
+    [property: JsonPropertyName("app_run")] string? AppRun = null,
     [property: JsonPropertyName("file")] string? File = null,
     [property: JsonPropertyName("identity")] string? Identity = null,
     [property: JsonPropertyName("reload")] bool? Reload = null,
@@ -1691,6 +1696,7 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("empty")] PickerEmpty? Empty = null,
     [property: JsonPropertyName("format_context")] string? FormatContext = null,
     [property: JsonPropertyName("format_owner")] string? FormatOwner = null,
+    [property: JsonPropertyName("reference_list_detail")] string? ReferenceListDetail = null,
     [property: JsonPropertyName("remembered_format_owner")] string? RememberedFormatOwner = null,
     [property: JsonPropertyName("search_prompt")] string? SearchPrompt = null);
 

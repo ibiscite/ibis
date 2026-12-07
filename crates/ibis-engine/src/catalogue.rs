@@ -167,8 +167,15 @@ pub fn formats_with(id: &str, args: &[(&str, &str)]) -> bool {
 
 /// A count is numeric so Fluent applies the language's plural categories.
 pub(crate) fn count_in(language: Language, id: &str, count: usize) -> Option<String> {
+    count_with(language, id, count, &[])
+}
+
+pub(crate) fn count_with(language: Language, id: &str, count: usize, args: &[(&str, &str)]) -> Option<String> {
     let mut values = FluentArgs::new();
     values.set("count", count);
+    for (name, value) in args {
+        values.set(*name, *value);
+    }
     format_in(language, id, None, &values)
 }
 

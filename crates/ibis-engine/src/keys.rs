@@ -228,7 +228,8 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Actions => &["Control+k"],
         RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library | Practice
         | OpenReference | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck
-        | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => &[],
+        | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult
+        | ReferenceList => &[],
     }
 }
 
@@ -275,6 +276,7 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         Actions => "palette-actions-title",
         Copy => "picker-native-copy-citation",
         Deliver => "settings-key-deliver",
+        ReferenceList => "picker-native-paste-reference-list",
         Practice => "setup-samples",
         LookupOnline => "picker-online-lookup",
         RetractionCheck => "picker-online-retraction",
@@ -291,7 +293,10 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
 /// Keys that move the picker or deliver; people change the rest.
 pub const fn rebindable(command: PickerActionId) -> bool {
     use PickerActionId::*;
-    !matches!(command, FocusFooter | Toggle | Deliver | SearchFromScreen | Redo)
+    !matches!(
+        command,
+        FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | ReferenceList
+    )
 }
 
 /// Why the engine refuses a custom key.

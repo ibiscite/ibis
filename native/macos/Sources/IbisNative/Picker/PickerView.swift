@@ -246,6 +246,9 @@ private struct ResultsList: View {
                         resultRow(row)
                     }
                 }
+                if let detail = store.screen?.referenceListDetail {
+                    ReferenceListRow(store: store, detail: detail, grid: grid)
+                }
             }
             .padding(.vertical, grid.resultsInset)
         }

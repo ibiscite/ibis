@@ -233,6 +233,7 @@ impl Stream {
         paste_ready: bool,
     ) -> io::Result<PickerOpenResult> {
         let mut opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
+            app_run: None,
             file,
             app: None,
             identity: None,

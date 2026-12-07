@@ -359,6 +359,26 @@ impl PickerSession {
         self.rendered = None;
     }
 
+    pub(super) fn record_references(&self, items: &[ItemRef]) {
+        if let Some(list) = &self.opening.reference_list {
+            list.record(items);
+        }
+    }
+
+    fn reference_list(&self, engine: &Engine) -> Option<(std::sync::Arc<Snapshot>, Vec<ItemRef>)> {
+        let list = self.opening.reference_list.as_ref()?;
+        if !self.opening.ready()
+            || self.scope.as_ref().is_some_and(|scope| scope.requires_bibliography)
+            || !self.format().as_deref().and_then(outputs::find).is_some_and(|format| {
+                matches!(format.output, OutputSpec::Csl { .. })
+                    && format.forms.contains(&CitationForm::BibliographyOnly)
+            })
+        {
+            return None;
+        }
+        list.in_library(engine)
+    }
+
     pub fn scope(&self) -> Option<&PickerFormatScope> {
         self.scope.as_ref()
     }
@@ -509,6 +529,7 @@ impl PickerSession {
                     Some(Action::Redo) => return self.act(engine, Redo),
                     Some(Action::StartOver) => return self.act(engine, StartOver),
                     Some(Action::ClearSearch) => return self.act(engine, ClearSearch),
+                    Some(Action::ReferenceList) => return self.act(engine, ReferenceList),
                     Some(action) if Action::ONLINE.contains(&action) && action != Action::CopyOnlineResult => {
                         self.run_online(engine, action)?;
                     }
@@ -602,6 +623,28 @@ impl PickerSession {
                 self.query.clear();
                 self.online.dismiss();
                 self.search(engine)?;
+            }
+            ReferenceList => {
+                let (snapshot, items) = self.reference_list(engine).ok_or(ErrorCode::BadInput)?;
+                self.save_undo();
+                self.query.clear();
+                self.online.dismiss();
+                self.search(engine)?;
+                self.clear_selection();
+                self.added = items
+                    .iter()
+                    .filter_map(|id| super::row(snapshot.get(id)?, self.language, self.choices.details))
+                    .map(|row| {
+                        (
+                            row,
+                            PickerDetails {
+                                form: Some(CitationForm::BibliographyOnly),
+                                ..PickerDetails::default()
+                            },
+                        )
+                    })
+                    .collect();
+                self.keep_order = false;
             }
             Dismiss => self.dismiss_at(SystemTime::now()),
             StartOver => {
@@ -1153,6 +1196,7 @@ impl PickerSession {
             presentation: &self.presentation,
             paste_allowed: self.presentation.notice_surface == PickerNoticeSurface::Delivery
                 && self.presentation.copy.is_none(),
+            reference_list_count: self.reference_list(engine).map_or(0, |(_, items)| items.len()),
             target_app: self.opening.target_app.as_deref(),
             query: &self.query,
             has_rows: input.is_some() || self.rows().next().is_some(),

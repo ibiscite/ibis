@@ -19,6 +19,9 @@ pub struct PickerCapturePolicyRequest {
 pub struct PickerOpenRequest {
     pub file: Option<String>,
     pub app: Option<String>,
+    /// An opaque identifier for the lifetime of the picker app process.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_run: Option<String>,
     /// A digest of the program proved by the native capture.
     pub identity: Option<String>,
     pub site: Option<String>,
@@ -329,6 +332,9 @@ pub enum PickerNoticeSurface {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerScreen {
     pub actions: Vec<PickerAction>,
+    /// The reference-list row belongs at the end of the empty search.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference_list_detail: Option<String>,
     pub empty: Option<PickerEmpty>,
     pub search_prompt: Option<String>,
     pub format_context: Option<String>,
@@ -370,6 +376,7 @@ pub enum PickerActionId {
     Actions,
     Copy,
     Deliver,
+    ReferenceList,
     ClearSearch,
     SearchFromScreen,
     Practice,
@@ -508,6 +515,8 @@ pub enum PickerIntent {
     DismissOnlineResult,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
+    /// Prepare the captured app's references for the usual checked delivery.
+    ReferenceList,
     /// Run the highlighted action that the engine handles itself.
     RunPalette,
     /// Notice offers and delivery history supplied by the shell.

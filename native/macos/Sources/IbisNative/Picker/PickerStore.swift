@@ -134,6 +134,7 @@ final class PickerStore: ObservableObject {
     private var editedDuringOpen = false
     private var copyPreservingSelection = false
     private let announcer = PickerAnnouncer()
+    private static let appRun = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     private var formsTask: Task<Void, Never>?
     private var removalTask: Task<Void, Never>?
 
@@ -220,7 +221,7 @@ final class PickerStore: ObservableObject {
         return app.icon
     }
 
-    var showsList: Bool { !rows.isEmpty }
+    var showsList: Bool { !rows.isEmpty || screen?.referenceListDetail != nil }
     var showsFooter: Bool { libraryReady }
     var searchNeedsLibrary: Bool { !isOpening && !practicing && !libraryReady }
 
@@ -338,7 +339,8 @@ final class PickerStore: ObservableObject {
 
     func resultsLayout(in size: CGSize, grid: PickerGrid, offset: CGFloat? = nil) -> PickerResultsLayout {
         PickerResultsLayout(sections: sections, grid: grid, density: density, window: size,
-                            top: upperBands(grid) + 1, bottom: lowerBands(grid), offset: offset ?? resultsOffset)
+                            top: upperBands(grid) + 1, bottom: lowerBands(grid), offset: offset ?? resultsOffset,
+                            referenceList: screen?.referenceListDetail != nil)
     }
 
     var resultsLayout: PickerResultsLayout { currentLayout() }
@@ -376,13 +378,13 @@ final class PickerStore: ObservableObject {
         targetPID = pid
         pasteTargetChanged = false
         pasteDecision = nil
-        open(PickerOpenRequest(app: app, file: file?.path, identity: identity, language: PickerWords.language,
+        open(PickerOpenRequest(app: app, appRun: Self.appRun, file: file?.path, identity: identity, language: PickerWords.language,
                                reload: nil, resume: true, site: site, summoned: true))
     }
 
     func reload() {
         guard let opening else { return }
-        open(PickerOpenRequest(app: opening.app, file: file?.path, identity: opening.identity, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, appRun: opening.appRun, file: file?.path, identity: opening.identity, language: opening.language,
                                reload: true, resume: true, site: opening.site, summoned: false))
     }
 
@@ -393,7 +395,7 @@ final class PickerStore: ObservableObject {
         guard let opening else { return }
         catalog = nil
         state = nil
-        open(PickerOpenRequest(app: opening.app, file: nil, identity: opening.identity, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, appRun: opening.appRun, file: nil, identity: opening.identity, language: opening.language,
                                reload: nil, resume: true, site: opening.site, summoned: false))
     }
 
@@ -817,8 +819,11 @@ final class PickerStore: ObservableObject {
     }
 
     private func drain() async {
+        var referenceListDelivery: (copyOnly: Bool, shown: IbisDelivery?)?
         while !outbox.isEmpty, !Task.isCancelled {
             let intent = outbox.removeFirst()
+            let queryBefore = query
+            let deliveryBefore = (optionHeld, pasteDecision)
             do {
                 let next: PickerState
                 if practicing, let request = intent.practiceRequest {
@@ -840,6 +845,16 @@ final class PickerStore: ObservableObject {
                     performNoticeOffer?(prompt)
                 }
                 if opening != nil, !isOpening {
+                    switch intent {
+                    case .referenceList where query == queryBefore:
+                        query = next.query
+                        selectionSeed = false
+                        peek = nil
+                        closeEditing(refocus: false)
+                        referenceListDelivery = deliveryBefore
+                    case .presentation, .noticeContext, .noticeFeedback, .inputUsed: break
+                    default: referenceListDelivery = nil
+                    }
                     apply(next, after: intent)
                     if next.notice?.kind == .removal {
                         switch intent {
@@ -853,6 +868,7 @@ final class PickerStore: ObservableObject {
                 guard !Task.isCancelled else { return }
                 guard opening != nil, !isOpening else { continue }
                 if case .noticeFeedback = intent { continue }
+                referenceListDelivery = nil
                 if error as? DaemonError == .changed, practicing {
                     endPractice()
                     failure = .operation(error)
@@ -866,7 +882,7 @@ final class PickerStore: ObservableObject {
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
                 if error as? DaemonError == .changed, let opening {
-                    open(PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
+                    open(PickerOpenRequest(app: opening.app, appRun: opening.appRun, file: opening.file, identity: opening.identity,
                                            language: opening.language, reload: nil, resume: true, site: opening.site,
                                            summoned: false))
                     return
@@ -874,6 +890,11 @@ final class PickerStore: ObservableObject {
             }
         }
         pump = nil
+        if let list = referenceListDelivery, !Task.isCancelled, settled {
+            pendingReturn = nil
+            deliver(copyOnly: list.copyOnly, shown: list.shown)
+            return
+        }
         consumePendingReturn()
     }
 

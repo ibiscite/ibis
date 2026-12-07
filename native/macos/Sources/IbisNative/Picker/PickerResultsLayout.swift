@@ -12,7 +12,7 @@ struct PickerResultsLayout {
     private let rows: [(id: ItemRef, band: Range<CGFloat>)]
 
     init(sections: [PickerSection], grid: PickerGrid, density: Density, window: CGSize,
-         top: CGFloat, bottom: CGFloat, offset: CGFloat) {
+         top: CGFloat, bottom: CGFloat, offset: CGFloat, referenceList: Bool = false) {
         let rowHeight = grid.row(density)
         var y = grid.resultsInset
         var rows: [(id: ItemRef, band: Range<CGFloat>)] = []
@@ -24,7 +24,7 @@ struct PickerResultsLayout {
             }
         }
         self.rows = rows
-        let contentHeight = y + grid.resultsInset
+        let contentHeight = y + grid.resultsInset + (referenceList ? grid.row(.compact) : 0)
         preferredHeight = Self.band(grid: grid, density: density)
         let height = min(preferredHeight, max(0, window.height - top - bottom))
         viewport = CGRect(x: 0, y: top, width: window.width, height: height)

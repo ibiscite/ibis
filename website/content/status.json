@@ -79,6 +79,10 @@
       "note": "Ibis Nightly installs alongside the numbered preview on macOS 26 and 27. It can reuse Zotero libraries chosen in the previous Nightly."
     },
     {
+      "text": "A reference list for the current app in the Mac picker",
+      "note": "Paste or copy the references you cited in this app since opening Ibis, in the chosen citation style. The action appears at the end of the empty search and under More."
+    },
+    {
       "text": "Try a citation in the native Mac picker",
       "note": "With no detected library, open the picker and press Return to try sample references. Type “lantern” and press Return to confirm the citation inside Ibis. Use Your Own Library opens the chooser."
     },
@@ -117,10 +121,6 @@
     {
       "text": "A built-in PDF viewer in the native Mac Library",
       "note": "Open the PDF at the matching page and cite its printed page number."
-    },
-    {
-      "text": "A session reference list in the native Mac picker",
-      "note": "Copy the references you cited in the current app since opening Ibis, in your chosen style."
     },
     {
       "text": "A native picker for Windows",

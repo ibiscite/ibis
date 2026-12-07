@@ -2498,6 +2498,13 @@ picker-native-after-example = emphasis added
 picker-native-form-narrative = Name in the text
 picker-native-copy-citation = Copy Citation
 picker-native-copy-references = Copy References
+picker-native-paste-reference-list = Paste Reference List
+picker-native-copy-reference-list = Copy Reference List
+picker-native-reference-list-detail =
+    { $count ->
+        [one] The reference you cited in { $app } since Ibis opened
+       *[other] The { $count } references you cited in { $app } since Ibis opened
+    }
 picker-native-format-preview = Preview
 picker-native-format-preview-unavailable = No preview available
 picker-native-paste-short = Paste

@@ -337,7 +337,7 @@ final class EngineClient: @unchecked Sendable {
         }
         if restoring, let opening = lastOpening {
             // The same opening continues, so the new engine takes back the saved citation.
-            let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
+            let continued = PickerOpenRequest(app: opening.app, appRun: opening.appRun, file: opening.file, identity: opening.identity,
                                               language: opening.language, reload: opening.reload, resume: true,
                                               site: opening.site, summoned: false)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)

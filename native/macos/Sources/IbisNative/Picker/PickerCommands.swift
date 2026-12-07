@@ -25,6 +25,7 @@ extension PickerStore {
         return switch id {
         case .focusFooter: searchField?.hasFocus == true
         case .format: !isChangingFormat
+        case .referenceList: settled && !isChangingFormat
         case .chooseLibrary, .locateLibrary: !choosingLibrary
         case .lookupOnline, .retractionCheck, .deadLinkCheck, .archiveLink, .saveArchiveLink,
              .addLookupBibtex, .addLookupZotero, .undoLookup, .copyOnlineResult: settled
@@ -61,7 +62,7 @@ extension PickerStore {
     func run(_ command: PickerCommand, repeating: Bool = false) -> Bool {
         guard canRun(command) else { return false }
         if repeating { return true }
-        if NSApp.currentEvent?.type == .keyDown, [.page, .toggle, .actions].contains(command) {
+        if [.page, .toggle, .actions].contains(command), NSApp?.currentEvent?.type == .keyDown {
             reportInput(command, mouse: false)
         }
         if let notice = engineNotice, notice.command == command {
@@ -105,6 +106,7 @@ extension PickerStore {
             }
         case .copy: deliver(copyOnly: true)
         case .deliver: deliver()
+        case .referenceList: send(.referenceList)
         case .allowPaste: PermissionHelper.shared.show()
         }
         return true

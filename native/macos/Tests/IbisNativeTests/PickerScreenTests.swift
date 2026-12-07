@@ -5,6 +5,51 @@ import XCTest
 
 final class PickerScreenTests: XCTestCase {
     @MainActor
+    func testReferenceListReopensAndCopiesThroughTheCheckedDelivery() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        var runs: [String?] = []
+        var grants: [PickerDeliverResult] = []
+        let store = PickerStore(engine: engine, file: fixture.library, openPicker: { request in
+            runs.append(request.appRun)
+            return try await engine.open(request)
+        }, writeCitation: { grant in
+            grants.append(grant)
+            return 1
+        }, nativePasteDecision: { _, _, _ in IbisCopyOnly })
+        defer { store.dismiss() }
+
+        func openWriter() async throws {
+            store.present(app: "org.example.inventedwriter", name: "Invented Writer", pid: 42)
+            try await eventually { store.settled && store.libraryReady }
+            store.useFormatOnce("apa")
+            try await eventually { store.settled && store.state?.format == "apa" }
+        }
+        try await openWriter()
+        XCTAssertNil(store.action(.referenceList))
+        for query in ["lanterns", "bridges"] {
+            let before = grants.count
+            store.type(query)
+            try await eventually { store.settled && store.canRun(.deliver) }
+            store.deliver()
+            try await eventually { grants.count == before + 1 && !store.isDelivering }
+            store.dismiss()
+            try await openWriter()
+        }
+        XCTAssertNotNil(runs.first ?? nil)
+        XCTAssertEqual(Set(runs).count, 1)
+        XCTAssertEqual(store.screen?.referenceListDetail, "The 2 references you cited in Invented Writer since Ibis opened")
+        XCTAssertEqual(store.title(.referenceList), "Copy Reference List")
+        XCTAssertTrue(store.run(.referenceList))
+        try await eventually { grants.count == 3 && !store.isDelivering }
+        let list = try XCTUnwrap(grants.last)
+        XCTAssertFalse(list.paste)
+        XCTAssertEqual(list.text.components(separatedBy: "\n").map { String($0.prefix(4)) }, ["Fen,", "Vale"])
+        XCTAssertNotNil(list.rtf)
+    }
+
+    @MainActor
     func testNoMatchesDoesNotAdvertisePaste() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

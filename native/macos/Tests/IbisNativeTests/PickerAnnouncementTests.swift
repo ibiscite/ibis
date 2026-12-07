@@ -177,7 +177,8 @@ final class PickerAnnouncementTests: XCTestCase {
                     formatHeld: false, formatScope: nil, forms: [], highlight: highlight?.id, keepOrder: false,
                     notice: notice, palette: nil, preview: nil, query: query, readsAs: nil, resumed: nil, revision: revision, screen: PickerScreen(actions: [], barShortTitle: "", barTitle: "", copyShortTitle: "",
                     empty: nil, formatAccessibilityLabel: "", formatContext: nil, formatName: "", formatOwner: nil,
-                    paste: false, rememberedFormatOwner: nil, searchPrompt: ""), sections: [PickerSection(kind: .best, rows: [lantern, bridge])], status: [],
+                    paste: false, referenceListDetail: nil, rememberedFormatOwner: nil, searchPrompt: ""),
+                    sections: [PickerSection(kind: .best, rows: [lantern, bridge])], status: [],
                     zoteroHighlight: nil, zoteroHighlightPending: false)
     }
 

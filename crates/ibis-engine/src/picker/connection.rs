@@ -127,6 +127,7 @@ impl Histories {
 struct History {
     refs: SessionReferences,
     enabled: Mutex<bool>,
+    app_runs: Arc<super::reference_list::AppRuns>,
 }
 
 impl History {
@@ -140,6 +141,7 @@ impl History {
         Self {
             refs,
             enabled: Mutex::new(enabled),
+            app_runs: Arc::default(),
         }
     }
 
@@ -155,6 +157,9 @@ impl History {
         };
         let enabled = Self::wanted(path);
         if *previous != enabled {
+            if !enabled {
+                self.app_runs.forget();
+            }
             let _ = self.refs.set_enabled(enabled);
             *previous = enabled;
         }
@@ -492,6 +497,7 @@ impl<'a> Connection<'a> {
                 if checked.is_some() {
                     self.checked = checked;
                 }
+                self.history().enabled(&self.settings);
                 // A changed key, size or row detail reaches the open picker's next reply.
                 // A changed format does not: the shown preview stops delivering, as for any
                 // format chosen in Settings while the picker is open.
@@ -614,7 +620,12 @@ impl<'a> Connection<'a> {
             self.take_found(resume.as_ref().is_none_or(|resume| resume.citation.is_empty()));
             self.start_check(source);
         }
-        let recent = self.history().recent(&self.settings, self.target.as_ref());
+        let history = self.history();
+        let recent = history.recent(&self.settings, self.target.as_ref());
+        let reference_list = request
+            .app_run
+            .as_deref()
+            .and_then(|run| history.app_runs.open(run, self.target.as_ref()));
         // Each opening reads what settings choose for the picker.
         let saved = settings::load(&self.settings);
         if let Ok(saved) = saved.cites() {
@@ -644,8 +655,9 @@ impl<'a> Connection<'a> {
             source.as_ref(),
             error,
             request.language,
-            |scope, opening| {
+            |scope, mut opening| {
                 let ready = opening.ready();
+                opening.reference_list = reference_list;
                 session.open(
                     engine,
                     opening,
@@ -761,6 +773,9 @@ impl<'a> Connection<'a> {
     }
 
     fn act(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        if matches!(intent, PickerIntent::ReferenceList | PickerIntent::RunPalette) {
+            self.history().enabled(&self.settings);
+        }
         let before = matches!(
             intent,
             PickerIntent::Type { .. } | PickerIntent::InputUsed { mouse: false, .. }
@@ -927,6 +942,7 @@ impl<'a> Connection<'a> {
                 if copied? {
                     let (settings, target) = (self.settings.clone(), self.target.clone());
                     self.history().record(&settings, target.as_ref(), &items);
+                    self.session.record_references(&items);
                     let _ = self.owner().change(|saved| {
                         let surprises = saved.portable.small_surprises();
                         let delights = saved.device.delights.get_or_insert_default();

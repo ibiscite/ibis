@@ -74,12 +74,19 @@ impl List {
     /// Ibis opened, in the order first cited there, that are still in the list
     /// (Remove, Reset List and Undo apply to it too).
     pub fn cited_here(&self, app: &str) -> Vec<ItemRef> {
+        self.app_items(app)
+            .iter()
+            .filter(|item| self.items.contains(item))
+            .cloned()
+            .collect()
+    }
+
+    /// References cited in this app, before any edits to a combined list.
+    pub(crate) fn app_items(&self, app: &str) -> &[ItemRef] {
         self.here
             .iter()
             .find(|(id, _)| id == app)
-            .map_or_else(Vec::new, |(_, cited)| {
-                cited.iter().filter(|item| self.items.contains(item)).cloned().collect()
-            })
+            .map_or(&[], |(_, cited)| cited.as_slice())
     }
     fn forget(&mut self) {
         self.epoch = Arc::new(());
@@ -88,7 +95,7 @@ impl List {
         self.touched.clear();
         self.forget_failed = true;
     }
-    fn note_here(&mut self, app: &str, items: &[ItemRef]) {
+    pub(crate) fn note_here(&mut self, app: &str, items: &[ItemRef]) {
         let at = match self.here.iter().position(|(id, _)| id == app) {
             Some(at) => at,
             None => {

@@ -16,6 +16,7 @@ pub mod connection;
 mod draft;
 mod format_scope;
 mod practice;
+mod reference_list;
 mod screen_text;
 mod session;
 mod words;
@@ -193,6 +194,7 @@ pub fn open_result(
             problem: problem.clone(),
             problem_detail,
             target_app: app.map(|app| app.id.clone()),
+            reference_list: None,
         },
     );
     let status = problem.into_iter().collect();
@@ -298,6 +300,7 @@ pub struct PickerOpening {
     pub problem: Option<PickerStatus>,
     pub problem_detail: Option<String>,
     pub target_app: Option<String>,
+    pub(crate) reference_list: Option<reference_list::AppReferenceList>,
 }
 
 /// What settings choose for the picker, read at each opening and after each

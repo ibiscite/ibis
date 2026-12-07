@@ -13,6 +13,7 @@ pub(super) struct ScreenInput<'a> {
     pub practice: bool,
     pub presentation: &'a PickerPresentation,
     pub paste_allowed: bool,
+    pub reference_list_count: usize,
     pub target_app: Option<&'a str>,
     pub query: &'a str,
     pub has_rows: bool,
@@ -112,6 +113,12 @@ impl ScreenInput<'_> {
         let notice_command = self.notice.and_then(|notice| notice.command);
         let dismissible = self.notice.is_some_and(|notice| notice.dismissible);
         let can_clear = !self.query.trim().is_empty();
+        let has_reference_list = self.reference_list_count > 0;
+        let reference_list_label = if self.paste_allowed && self.presentation.target_name.is_some() {
+            w(crate::keys::label_id(ReferenceList))
+        } else {
+            w("picker-native-copy-reference-list")
+        };
         let can_practice = self.library.is_none()
             && !self.practice
             && self.presentation.zotero_presence == Some(ZoteroPresence::Absent)
@@ -129,6 +136,7 @@ impl ScreenInput<'_> {
             (Redo, w(crate::keys::label_id(Redo)), "palette-citation", self.can_redo, NothingToRedo, false),
             (StartOver, w("picker-native-start-over"), "palette-citation", self.resumed, NoDraft, false),
             (ClearSearch, w(PickerFix::ClearSearch.label_id()), "palette-citation", can_clear, EmptySearch, false),
+            (ReferenceList, reference_list_label, "palette-citation", has_reference_list, NoCitation, false),
             (SearchFromScreen, w(crate::keys::label_id(SearchFromScreen)), "palette-citation", ready && !self.practice, LibraryRequired, false),
             (RespondToNotice, w("picker-native-notice-restart-action"), "palette-citation", notice_command == Some(RespondToNotice), NoNotice, true),
             (DismissNotice, w("picker-native-notice-dismiss"), "palette-citation", dismissible, NoNotice, true),
@@ -166,6 +174,7 @@ impl ScreenInput<'_> {
                 !self.palette || !mac_only || crate::SYSTEM == ibis_core::destination::System::Macos
             })
             .filter(|(id, ..)| *id != SearchFromScreen || !crate::keys::defaults(*id, crate::SYSTEM).is_empty())
+            .filter(|(id, ..)| *id != ReferenceList || has_reference_list)
             .map(|(id, label, group, enabled, refusal, _)| {
                 let label = match self.notice {
                     Some(notice) if notice.command == Some(id) => notice.action_label.clone().unwrap_or(label),
@@ -190,7 +199,21 @@ impl ScreenInput<'_> {
                 }
             })
             .collect::<Vec<_>>();
-        let empty = if self.has_rows {
+        let reference_list_detail = self
+            .presentation
+            .target_name
+            .as_deref()
+            .or(self.target_app)
+            .filter(|_| has_reference_list && self.query.trim().is_empty())
+            .and_then(|app| {
+                crate::catalogue::count_with(
+                    lang,
+                    "picker-native-reference-list-detail",
+                    self.reference_list_count,
+                    &[("app", app)],
+                )
+            });
+        let empty = if self.has_rows || reference_list_detail.is_some() {
             None
         } else {
             use PickerEmptyKind as E;
@@ -294,6 +317,7 @@ impl ScreenInput<'_> {
         };
         PickerScreen {
             actions,
+            reference_list_detail,
             empty,
             search_prompt,
             format_context,

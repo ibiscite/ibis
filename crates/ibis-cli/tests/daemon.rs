@@ -1469,6 +1469,142 @@ fn a_warm_picker_delivery_finishes_before_a_drain() {
     assert_eq!(recorded(&profile), 1);
 }
 
+#[test]
+fn reference_list_uses_acknowledged_citations_in_this_app_run() {
+    let home = Home::new();
+    let library = home.0.path().join("invented.bib");
+    std::fs::write(
+        &library,
+        concat!(
+            "@book{vale,author={Vale, Ada},title={Imaginary lanterns},year={2026},publisher={Invented Press}}\n",
+            "@book{fen,author={Fen, Jun},title={Invented bridges},year={2025},publisher={Invented Press}}\n",
+            "@book{quill,author={Quill, Bea},title={Fictional observatories},year={2024},publisher={Invented Press}}\n",
+            "@book{oro,author={Oro, Teo},title={Unwritten Islands},year={2024}}\n",
+        ),
+    )
+    .unwrap();
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let pid = home.connect(Path::new(IBIS)).status().pid;
+    let start = || PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let open = |client: &mut PrivateEngine, app: Option<&str>, run: char| {
+        client.call(
+            "picker/open",
+            json!({"app":app,"app_run":run.to_string().repeat(32),"file":library,"language":"en-US"}),
+        )["state"]
+            .clone()
+    };
+    let act = |client: &mut PrivateEngine, intent: Value| client.call("picker/act", intent);
+    let prepare = |client: &mut PrivateEngine, search: &str| {
+        act(client, json!({"intent":"type","query":search}))["preview"].clone()
+    };
+    let grant = |client: &mut PrivateEngine, preview: &Value, id: char| {
+        let result = client.call(
+            "picker/deliver",
+            json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],
+                "paste":true,"delivery":id.to_string().repeat(32)}),
+        );
+        assert_eq!(result["text"], preview["text"]);
+        assert_eq!(result["paste"], false);
+        result
+    };
+    let ack = |client: &mut PrivateEngine, wrote| write_frame(&mut client.input, &json!(wrote)).unwrap();
+    let action_label = |state: &Value| {
+        state["screen"]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|action| action["id"] == "reference-list")
+            .map_or(Value::Null, |action| action["label"].clone())
+    };
+    let writer = Some("org.example.InventedWriter");
+    let editor = Some("org.example.InventedEditor");
+    let mut client = start();
+    assert_eq!(client.call("diagnostics/report", json!({}))["engine"], "daemon");
+    assert!(action_label(&open(&mut client, writer, '1')).is_null());
+    act(&mut client, json!({"intent":"use-format","id":"apa"}));
+    for (search, delivery, wrote) in [
+        ("oro", '1', false),
+        ("vale", '2', true),
+        ("fen", '3', true),
+        ("vale", '8', true),
+    ] {
+        let preview = prepare(&mut client, search);
+        grant(&mut client, &preview, delivery);
+        ack(&mut client, wrote);
+    }
+    act(&mut client, json!({"intent":"dismiss"}));
+    open(&mut client, editor, '1');
+    assert!(action_label(&act(&mut client, json!({"intent":"use-format","id":"apa"}))).is_null());
+    let preview = prepare(&mut client, "quill");
+    grant(&mut client, &preview, '4');
+    ack(&mut client, true);
+    let preview = prepare(&mut client, "oro");
+    grant(&mut client, &preview, '5');
+    // The socket closes with this grant unanswered.
+    let PrivateEngine { mut child, .. } = client;
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    let mut client = start();
+    for (app, id, expected) in [
+        (
+            // App identifiers are normalized before recording and lookup.
+            Some("org.example.inventedwriter"),
+            '6',
+            "Fen, J. (2025). Invented bridges. Invented Press.\nVale, A. (2026). Imaginary lanterns. Invented Press.",
+        ),
+        (
+            editor,
+            '7',
+            "Quill, B. (2024). Fictional observatories. Invented Press.",
+        ),
+    ] {
+        assert!(action_label(&open(&mut client, app, '1')).is_null()); // The default is a key format.
+        let state = act(&mut client, json!({"intent":"use-format","id":"apa"}));
+        assert_eq!(action_label(&state), "Copy Reference List");
+        assert!(state["screen"]["reference_list_detail"].is_string());
+        let presented = act(
+            &mut client,
+            json!({"intent":"presentation","presentation":{"target_name":"Invented App"}}),
+        );
+        assert_eq!(action_label(&presented), "Paste Reference List");
+        let fallback = act(
+            &mut client,
+            json!({"intent":"presentation","presentation":{"target_name":"Invented App","copy":"copy-only"}}),
+        );
+        assert_eq!(action_label(&fallback), "Copy Reference List");
+        assert!(act(&mut client, json!({"intent":"type","query":"vale"}))["screen"]["reference_list_detail"].is_null());
+        act(&mut client, json!({"intent":"keep-order","on":true}));
+        let state = act(&mut client, json!({"intent":"reference-list"}));
+        assert_eq!(state["query"], "");
+        let preview = &state["preview"];
+        assert_eq!(preview["text"], expected);
+        let result = grant(&mut client, preview, id);
+        assert!(result["html"].as_str().unwrap().contains("Invented Press"));
+        assert!(result["rtf"].as_str().unwrap().contains("Invented Press"));
+        ack(&mut client, true);
+    }
+    open(&mut client, None, '1');
+    assert!(action_label(&act(&mut client, json!({"intent":"use-format","id":"apa"}))).is_null());
+    client.close();
+
+    let mut relaunched = start();
+    for app in [writer, editor] {
+        let state = open(&mut relaunched, app, '2');
+        assert!(
+            state["sections"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|section| section["kind"] == "cited-here")
+        );
+        assert!(action_label(&act(&mut relaunched, json!({"intent":"use-format","id":"apa"}))).is_null());
+        assert!(relaunched.reply("picker/act", json!({"intent":"reference-list"}))["error"].is_object());
+    }
+    relaunched.close();
+    assert_eq!(home.connect(Path::new(IBIS)).status().pid, pid);
+}
+
 /// How many references the picker has recorded as cited, in every app.
 fn recorded(profile: &Path) -> usize {
     match std::fs::read(profile.join("recents.json")) {

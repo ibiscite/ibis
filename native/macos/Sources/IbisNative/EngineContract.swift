@@ -504,6 +504,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case actions = "actions"
     case copy = "copy"
     case deliver = "deliver"
+    case referenceList = "reference-list"
     case clearSearch = "clear-search"
     case searchFromScreen = "search-from-screen"
     case practice = "practice"
@@ -736,6 +737,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case online(command: PickerActionId)
     case dismissOnlineResult
     case clearSearch
+    case referenceList
     case runPalette
     case noticeContext(completedDeliveries: UInt64?, offers: [NoticePrompt])
     case inputUsed(action: PickerActionId?, mouse: Bool)
@@ -814,6 +816,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("dismiss-online-result", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
+        case .referenceList:
+            try container.encode("reference-list", forKey: .intent)
         case .runPalette:
             try container.encode("run-palette", forKey: .intent)
         case let .noticeContext(completedDeliveries, offers):
@@ -926,6 +930,7 @@ enum PickerNoticeSurface: String, Codable, Hashable, Sendable {
 
 struct PickerOpenRequest: Codable, Hashable, Sendable {
     let app: String?
+    let appRun: String?
     let file: String?
     let identity: String?
     let language: Language
@@ -933,6 +938,18 @@ struct PickerOpenRequest: Codable, Hashable, Sendable {
     let resume: Bool?
     let site: String?
     let summoned: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case app = "app"
+        case appRun = "app_run"
+        case file = "file"
+        case identity = "identity"
+        case language = "language"
+        case reload = "reload"
+        case resume = "resume"
+        case site = "site"
+        case summoned = "summoned"
+    }
 }
 
 struct PickerOpenResult: Codable, Hashable, Sendable {
@@ -1135,6 +1152,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let formatName: String
     let formatOwner: String?
     let paste: Bool
+    let referenceListDetail: String?
     let rememberedFormatOwner: String?
     let searchPrompt: String?
 
@@ -1149,6 +1167,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case formatName = "format_name"
         case formatOwner = "format_owner"
         case paste = "paste"
+        case referenceListDetail = "reference_list_detail"
         case rememberedFormatOwner = "remembered_format_owner"
         case searchPrompt = "search_prompt"
     }
