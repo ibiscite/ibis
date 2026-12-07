@@ -58,13 +58,23 @@ when interpreting what the desktop shows and what NVDA reads.
 | Windows 11 x64 | Open | The desktop journey below, including foreground on direct launch. |
 | NVDA | Open | Speech for the search, results, preview, and Copy citation control and status on the systems tested. |
 
+On Predator (Windows 10 22H2 x64, build 19045), the staged development
+build at `3623e3ce4` opened Welcome in a fresh profile and saved
+[`sample.bib`](../../../fixtures/website/sample.bib) through the Windows file
+chooser. The picker found `vale2024lanterns`. Its initial format in that
+session was Pandoc. Choosing APA produced `(Vale, 2024)`, and **Copy Citation**
+sent that exact text through the clipboard into a disposable Notepad document.
+Restarting the picker and engine reopened the saved library. Package
+installation and launch from the Start menu still need a separate run.
+
 1. Launch the staged app with a fresh profile and confirm Welcome opens.
    Use **Choose Library…** to select the staged `sample.bib` and finish Welcome.
    Reopen Ibis in the signed-in test session. The picker
    should come forward with search ready to type. Tab should move from search
    to the highlighted result, the citation, Format, Actions and Copy Citation,
    then back to search. Shift+Tab from search should
-   go to the citation and walk back from there. Type `vale`.
+   go to the citation and walk back from there. Type `vale` and select **APA**
+   if the Format control shows another output.
    Down and Up should change the selected row and preview between
    `(Reed & Vale, 2025)` for *Maps of islands that drift* and `(Vale, 2024)` for
    *Lantern gardens and the rhythm of imaginary cities*. Repeat at the desktop's
