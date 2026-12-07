@@ -1,5 +1,6 @@
 //! Native boundaries used only by the closed reader. No source lock is acquired.
 use super::{ClosedError, Control, FileLease};
+use ibis_os::checked_file::resident;
 use std::fs::{File, Metadata};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -126,24 +127,6 @@ pub(super) fn directory(path: &Path, control: &Control) -> Result<PathBuf, Close
     {
         let _ = path;
         Err(ClosedError::UnsafeSource)
-    }
-}
-
-pub(super) fn resident(metadata: &Metadata) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::macos::fs::MetadataExt;
-        metadata.st_flags() & 0x4000_0000 == 0
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        metadata.file_attributes() & 0x0044_1400 == 0
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        let _ = metadata;
-        true
     }
 }
 

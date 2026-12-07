@@ -24,9 +24,6 @@ mod mounts;
 mod platform;
 mod private_copy;
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use platform::resident;
-
 /// Fixed reasons suitable for diagnostics. Native errors are deliberately lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ClosedError {
