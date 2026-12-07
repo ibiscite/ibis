@@ -128,7 +128,7 @@ test("Features renders all four status lists from one source and credits feature
     status[key].map(item => item.text + (item.note ?? "")));
   assert.match(html, /Prefix, suffix and Keep My Order/);
   assert.match(html, /New in 0\.3\.13/);
-  assert.match(html, /blob\/main\/ROADMAP.md/);
+  assert.match(html, /blob\/main\/docs\/roadmap\.md/);
   assert.ok(html.indexOf("Plans can change") < html.indexOf('id="current"'));
 });
 

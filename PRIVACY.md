@@ -1,8 +1,7 @@
 # Privacy and data flows
 
 Ibis reads your libraries without changing them, except a change you apply
-yourself in the app. It has no account or crash-upload service. This page describes current data flows; plans live in
-[ROADMAP.md](ROADMAP.md).
+yourself in the app. It has no account or crash-upload service.
 
 ## What Ibis reads and writes
 

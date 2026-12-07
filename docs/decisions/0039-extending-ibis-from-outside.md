@@ -7,4 +7,4 @@ integration's licence boundary is explicit.
 
 Official packages use [0046's names](0046-official-names-and-listings.md).
 Packages are published with real functionality, never as empty placeholders.
-Integration plans live in [the roadmap](../../ROADMAP.md).
+Integration plans live in [the roadmap](../roadmap.md).

@@ -34,7 +34,7 @@ choice recorded in #2137.
    [0073](0073-milestones-and-zotero-documents.md) for the string freeze.
 5. **Working order and checks (2026-12-01).** Engine work stays shared. See
    [installed update checks](../../GUIDE.md#test)
-   and [the release scope](../../ROADMAP.md#m2-the-native-mac-app-the-first-numbered-release).
+   and [the release scope](../roadmap.md#m2-the-native-mac-app-the-first-numbered-release).
    The per-screen score target and the automatic queueing of review findings
    are superseded by [0075](0075-solo-project.md).
 
