@@ -14,7 +14,8 @@ final class DaemonSocketTests: XCTestCase {
         let endpoint = try DaemonEndpoint(binary: peer.helper, configuration: nil)
         let refusals: [(String?, DaemonError)] = [
             (Self.busy, .atCapacity), (Self.draining, .draining), (Self.differentBuild, .differentBuild),
-            (#"{"different-build":{}}"#, .invalidFrame), (#""unexpected""#, .invalidFrame), (nil, .disconnected),
+            (#"{"different-build":{}}"#, .invalidFrame), (#"{"ready":{"pid":123},"draining":null}"#, .invalidFrame),
+            (#""unexpected""#, .invalidFrame), (nil, .disconnected),
         ]
         async let requests = peer.serve([Self.ready] + refusals.map(\.0))
         XCTAssertEqual(try DaemonSocket(endpoint).pid, 123)

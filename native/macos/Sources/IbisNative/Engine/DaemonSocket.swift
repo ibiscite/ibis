@@ -188,8 +188,12 @@ final class DaemonSocket: EngineLink {
 
         case ready(Status), atCapacity, draining, differentBuild
 
-        private enum Key: String, CodingKey {
-            case ready, differentBuild = "different-build"
+        private struct Key: CodingKey {
+            let stringValue: String
+            var intValue: Int? { nil }
+
+            init(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { nil }
         }
 
         init(from decoder: Decoder) throws {
@@ -202,10 +206,13 @@ final class DaemonSocket: EngineLink {
                 return
             }
             let value = try decoder.container(keyedBy: Key.self)
-            switch value.allKeys {
-            case [.ready]: self = .ready(try value.decode(Status.self, forKey: .ready))
-            case [.differentBuild]:
-                _ = try value.decode(Build.self, forKey: .differentBuild)
+            guard value.allKeys.count == 1, let tag = value.allKeys.first else {
+                throw DaemonError.invalidFrame
+            }
+            switch tag.stringValue {
+            case "ready": self = .ready(try value.decode(Status.self, forKey: tag))
+            case "different-build":
+                _ = try value.decode(Build.self, forKey: tag)
                 self = .differentBuild
             default: throw DaemonError.invalidFrame
             }
