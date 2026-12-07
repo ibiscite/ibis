@@ -446,15 +446,18 @@ private final class DemoTextViewport: NSView {
         if scroll.magnification != magnification { scroll.magnification = magnification }
         // The clip's zoomed bounds can change while AppKit keeps the old document size.
         let viewport = scroll.contentView.bounds.size
+        // A fractional minimum can round up through AppKit's magnification
+        // transform, making a document that fits appear to overflow.
+        let minimumHeight = viewport.height.rounded(.down)
         guard viewport.width > 0, viewport.height > 0, let text = scroll.documentView as? NSTextView,
-              abs(text.frame.width - viewport.width) >= 1 || abs(text.minSize.height - viewport.height) >= 1
+              abs(text.frame.width - viewport.width) >= 1 || text.minSize.height != minimumHeight
         else { return }
-        text.minSize.height = viewport.height
+        text.minSize.height = minimumHeight
         text.setFrameSize(NSSize(width: viewport.width, height: text.frame.height))
         if let layout = text.textLayoutManager {
             layout.ensureLayout(for: layout.documentRange)
             let documentHeight = (layout.usageBoundsForTextContainer.maxY + text.textContainerInset.height * 2).rounded(.up)
-            text.setFrameSize(NSSize(width: viewport.width, height: max(viewport.height, documentHeight)))
+            text.setFrameSize(NSSize(width: viewport.width, height: max(minimumHeight, documentHeight)))
         } else {
             text.sizeToFit()
         }
