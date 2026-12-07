@@ -2396,6 +2396,20 @@ fn a_warm_picker_delivery_finishes_before_a_drain() {
 #[test]
 fn reference_list_uses_acknowledged_citations_in_this_app_run() {
     let home = Home::new();
+    let profile = home.config().join(PICKER_PROFILE);
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(
+        profile.join("settings.json"),
+        json!({
+            "schema_version":2,
+            "app_outputs":[
+                {"app":{"system":ibis_engine::SYSTEM,"id":"org.example.inventedwriter"},"output":"apa"},
+                {"app":{"system":ibis_engine::SYSTEM,"id":"org.example.inventededitor"},"output":"apa"}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
     let library = home.0.path().join("invented.bib");
     std::fs::write(
         &library,
@@ -2492,7 +2506,9 @@ fn reference_list_uses_acknowledged_citations_in_this_app_run() {
             "Quill, B. (2024). Fictional observatories. Invented Press.",
         ),
     ] {
-        assert!(action_label(&open(&mut client, app, '1')).is_null()); // The default is a key format.
+        assert_eq!(action_label(&open(&mut client, app, '1')), "Copy Reference List");
+        let keys = act(&mut client, json!({"intent":"use-format","id":"pandoc"}));
+        assert!(action_label(&keys).is_null());
         let state = act(&mut client, json!({"intent":"use-format","id":"apa"}));
         assert_eq!(action_label(&state), "Copy Reference List");
         assert!(state["screen"]["reference_list"]["detail"].is_string());
