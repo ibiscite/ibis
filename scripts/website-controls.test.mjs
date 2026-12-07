@@ -507,7 +507,9 @@ const hasFocusRing = node => { const css = getComputedStyle(node); return css.ou
 async function checkCitationPills(page) {
   await page.mouse.move(0, 0);
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    // The media-query listener resets existing hover cycles on the next render.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const pills = [...document.querySelectorAll("main .key:not(code, button), .index nav .key")].filter(node => node.getClientRects().length);
     const geometry = node => {
       const range = document.createRange(); range.selectNodeContents(node);

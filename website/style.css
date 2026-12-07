@@ -60,6 +60,8 @@ p { margin: 0 0 var(--website-paragraph-gap); }
 /* Key chips: one base; each place changes only its size or fill. */
 code, .key, .try button { display: inline-block; padding: .2em .45em; border: 0; border-radius: var(--website-chip-radius); background: var(--website-accent-soft); color: var(--scarlet); white-space: nowrap; text-decoration: none; font: var(--website-type-label)/1.5 var(--mono); }
 .key:not(code) { flex: none; text-align: center; }
+/* Let the visible pill receive hover above its link’s larger tap area. */
+a .key { position: relative; z-index: 1; }
 button.key, .try button { position: relative; cursor: pointer; }
 /* Hovered, current or chosen: the chip fills. */
 a:hover .key, .key:not(code):hover, a[aria-current] .key, .key[aria-selected="true"] { background: var(--scarlet); color: var(--website-bg); box-shadow: none; text-decoration: none; }
