@@ -11,11 +11,11 @@ script-check tools on Ubuntu.
 
 ## One way to work, everywhere
 
-1. **Pick.** Read the tracking issue's Direction and ordered Backlog. Run `git fetch origin --prune` and `node scripts/inflight.mjs`. Take the first unclaimed issue in your area. Preserve others’ work and resume an open PR on its branch. Start work only from the Backlog or a task the coordinator gives; never open new issues.
-2. **Claim.** Use `bash scripts/land.sh start NAME N` for one branch from `origin/main`, one worktree with its own Cargo target and one draft PR with `Closes #N`. Keep an agent-assigned branch name and open its draft directly where needed.
-3. **Build** inside the issue's paths. A recoverable red required check, conflict or shared-file blocker in your area comes before opening another dependent draft.
-4. **When blocked,** add one `Blocked:` line to the PR body naming the failing check or the wait (the maintainer, a machine or a dependency). Nothing else needs recording on each push.
-5. **Finish.** Run `bash scripts/land.sh end NAME` after merge or `bash scripts/land.sh end --merged` for clean merged sessions. Link superseded PRs to their replacements. Record remaining work on its owning issue.
+1. **Pick.** Take a maintainer request or an item from the tracking issue. A small change can live in its pull request. Link an existing issue when the change addresses it. Use `node scripts/inflight.mjs` when other work may overlap.
+2. **Start.** Use `bash scripts/land.sh start NAME [ISSUE]` for a branch from `origin/main`, a worktree and a draft PR. Resume the existing branch if there already is one.
+3. **Build and check.** Run the focused checks below. Fix conflicts or required checks that block the work before starting a dependent PR.
+4. **Land.** Run `bash scripts/land.sh`. GitHub checks the merge and applies it when green.
+5. **Finish.** Run `bash scripts/land.sh end NAME` after merge. Record any remaining work in the PR or its existing issue.
 
 ## Working in parallel
 
@@ -66,7 +66,7 @@ order.
 | --- | --- |
 | See what is in flight, here and on GitHub | `node scripts/inflight.mjs` |
 | Find unclaimed issues in an area | GitHub issue search with your area label and `is:issue is:open -linked:pr` |
-| Claim an issue (worktree, branch, draft PR that closes it) | `bash scripts/land.sh start NAME [ISSUE]` |
+| Start work (worktree, branch, draft PR) | `bash scripts/land.sh start NAME [ISSUE]` |
 | Run the command line | `cargo run -p ibis -- --help` |
 | Regenerate bindings, schemas and CLI options | `node scripts/gen.mjs` |
 | Check one crate | `cargo check -p CRATE` |
@@ -94,7 +94,7 @@ order.
 **CI result** and **Pull request conventions** must pass on the PR and again on the merge group, where the queue runs CI on the combined tree.
 Restore red main first with the smallest verified fix or revert and record the cause on its issue that day. `land.sh` blocks other titles while main's latest finished push CI is red. Repository rules forbid direct pushes to main and force-pushes, with force-push exceptions for Release Please and Dependabot.
 
-Public text states the result plainly and leaves out the conversation and maintainer quotes. Issue titles describe outcomes, with one `type:` label and a milestone. PR titles use Conventional Commits and become release notes. Use `Closes #N`, sign off and disclose AI assistance in commit trailers.
+Public text states the result plainly and leaves out the conversation and maintainer quotes. Issue titles describe outcomes, with one `type:` label and a milestone. PR titles use Conventional Commits and become release notes. Use `Closes #N` when finishing an issue. Sign off and disclose AI assistance in commit trailers.
 
 ## Landing pitfalls
 
