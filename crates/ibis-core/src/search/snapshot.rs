@@ -270,11 +270,26 @@ impl SnapshotIndex {
         }
         let mut work = Work::new(query.len(), stop);
         if let Some(value) = identifier::parse_query(query) {
+            let isbn = value.kind == "isbn";
             let entry = pasted::Entry::Identifier {
                 text: query.trim(),
                 value,
             };
-            return self.resolve_list(pasted::Entries { entries: vec![entry] }, scope, stop, false);
+            let list = self.resolve_list(pasted::Entries { entries: vec![entry] }, scope, stop, false)?;
+            // A number can pass the ISBN checksum by chance. Keep the words
+            // when the unlabelled number matches a title and no ISBN in scope.
+            if isbn && list.as_ref().is_some_and(|list| list.hits.is_empty()) && identifier::is_bare_isbn(query) {
+                let title = normalize(query);
+                for (n, entry) in self.entries.iter().enumerate() {
+                    if n % super::STOP_CHECK_INTERVAL == 0 && stop() {
+                        return None;
+                    }
+                    if entry.record.title == title && scope.allows(entry) {
+                        return Some(None);
+                    }
+                }
+            }
+            return Some(list);
         }
         let parsed = (|| {
             let known = |key: &str| self.snapshot.has_key(key);

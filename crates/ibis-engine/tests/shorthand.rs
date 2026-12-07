@@ -215,6 +215,29 @@ proptest! {
 }
 
 #[test]
+fn a_numeric_title_stays_searchable_when_its_words_form_an_unheld_isbn() {
+    let entry = Entry {
+        title: "417 12:34 417".into(),
+        family: "Vale".into(),
+        year: 2000,
+        key: "vale2000numbers".into(),
+        kind: "book",
+    };
+    let engine = engine(&entry);
+    let query = "417 12 34 417";
+    let answer = read(&engine, query);
+    assert_eq!(answer["hits"][0]["item"]["object"]["data"]["csl"]["title"], entry.title);
+    assert!(answer.get("list").is_none());
+    assert!(answer.get("shorthand").is_none());
+
+    for isbn in ["ISBN: 417 12 34 417", "4171234417"] {
+        let answer = read(&engine, isbn);
+        assert_eq!(answer["hits"], json!([]));
+        assert_eq!(answer["list"]["missing"], json!([isbn]));
+    }
+}
+
+#[test]
 fn each_misreading_found_reads_as_the_person_meant() {
     let snapshot = |records: &[(&str, &str, &str)]| {
         let objects = records
