@@ -1,13 +1,11 @@
 #!/usr/bin/env node
 // One-click install of `ibis mcp` as an MCP Bundle (.mcpb), and its MCP
-// Registry entry. Preview builds the bundle for every Nightly and release;
-// the release's registry job publishes the entry with `mcp-publisher`.
+// Registry entry for numbered releases.
 //   node scripts/mcpb.mjs bundle OUT.mcpb VERSION ARCHIVE...  # from release CLI archives
 //   node scripts/mcpb.mjs server VERSION DIR                   # server.json for DIR's bundles
 // A bundle holds the release's `ibis` command with its licence and notices,
 // the brand icon and plugins/ibis/mcpb/manifest.json with the release version.
-// Clients choose a bundle by system, not processor, so the two macOS archives
-// become one universal binary. Windows waits for a Windows CLI archive.
+// macOS can bundle one architecture or combine two into a universal binary.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -25,6 +23,7 @@ export const SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11
 export const SYSTEMS = {
   macOS: { platform: "darwin", archive: /^ibis-macOS-.+\.tar\.gz$/ },
   Linux: { platform: "linux", archive: /^ibis-Linux\.tar\.gz$/ },
+  Windows: { platform: "win32", archive: /^ibis-Windows\.tar\.gz$/ },
 };
 
 export const bundleName = (system) => `ibis-mcp-${system}.mcpb`;
@@ -42,6 +41,11 @@ export function systemOf(archives) {
 /** One system's manifest: the shared one, with the build's version, run only there. */
 export function manifest(system, version) {
   const shared = JSON.parse(read("plugins/ibis/mcpb/manifest.json"));
+  const server = shared.server;
+  if (system === "Windows") {
+    server.entry_point = "ibis.exe";
+    server.mcp_config.command = "${__dirname}/ibis.exe";
+  }
   return { ...shared, version, compatibility: { ...shared.compatibility, platforms: [SYSTEMS[system].platform] } };
 }
 
@@ -83,10 +87,11 @@ export function bundle(out, version, archives) {
     for (const file of ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt"]) {
       copyFileSync(join(binaries[0], file), join(content, file));
     }
-    const commands = binaries.map((dir) => join(dir, "ibis"));
+    const binary = system === "Windows" ? "ibis.exe" : "ibis";
+    const commands = binaries.map((dir) => join(dir, binary));
     checkRelease(commands, version);
-    const ibis = join(content, "ibis");
-    if (system === "macOS") {
+    const ibis = join(content, binary);
+    if (system === "macOS" && commands.length > 1) {
       execFileSync("lipo", ["-create", "-output", ibis, ...commands]);
       // Clients choose by system, so the one binary must run on every Mac.
       const archs = execFileSync("lipo", ["-archs", ibis], { encoding: "utf8" }).trim().split(/\s+/).sort();

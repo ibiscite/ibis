@@ -166,6 +166,6 @@ Amended 2026-11-30.
     deliveries before it answers.
 
 See [the roadmap](../../ROADMAP.md#milestones) for the native rollout
-and [release checks](../testing.md) for evidence.
+and [release checks](../../GUIDE.md#test) for evidence.
 
 The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

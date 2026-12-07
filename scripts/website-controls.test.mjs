@@ -390,7 +390,7 @@ test("assistant tabs select only the requested setup and keep inactive controls 
     return tab;
   });
   const panels = names.map(name => ({ ...control(), id: `agent-${name}-panel` }));
-  const guide = { href: "https://github.com/ibiscite/ibis/blob/main/docs/agents.md" }, base = guide.href;
+  const guide = { href: "https://github.com/ibiscite/ibis/blob/main/GUIDE.md" }, base = guide.href;
   ctx.document.querySelector = () => ({ querySelectorAll: selector => selector === '[role="tab"]' ? tabs : panels, querySelector: () => guide });
   ctx.setTimeout = () => assert.fail("setup tabs do not cycle");
   ctx.agentApps();

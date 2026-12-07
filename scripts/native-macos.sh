@@ -95,15 +95,13 @@ rust_bin="$CARGO_TARGET_DIR/debug"
 product=Ibis
 sparkle_dir=
 commit=$(git rev-parse HEAD)
-version=$(<version.txt)
+version=${IBIS_RELEASE_VERSION:-$(awk '/^\[workspace\.package\]$/{found=1; next} found && /^version = / {gsub(/"/,"",$3); print $3; exit}' Cargo.toml)}
 
 if [[ "$mode" == package || "$mode" == package-app ]]; then
   if [[ "$mode" == package-app ]]; then
     [[ $# == 4 ]] || { echo 'Expected TARGET NOTICES SPARKLE_ARCHIVE VERSION' >&2; exit 2; }
     version=$4
     set -- "$1" "$2" "$3"
-  else
-    version=$(node scripts/release-version.mjs expected "${GITHUB_REF:-refs/heads/local}")
   fi
   [[ $# == 2 || $# == 3 ]] || { echo 'Usage: native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]' >&2; exit 2; }
   target=$1 notices=$2
@@ -114,7 +112,7 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
   esac
   product='Ibis Nightly'
   identifier=com.ibiscite.ibis.native
-  if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+  if [[ "${IBIS_RELEASE_CHANNEL:-nightly}" == stable ]]; then
     product=Ibis
     identifier=com.ibiscite.ibis
     export IBIS_VERSION="$version"

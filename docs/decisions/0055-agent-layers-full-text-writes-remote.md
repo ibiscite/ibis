@@ -111,7 +111,7 @@ The index checkpoints recognized pages so the next process can resume.
 Access to cached text follows the same library and attachment grants.
 
 **Privacy and network.** The MCP tools promise today never to expose notes or
-attachments, and [docs/agents.md](../agents.md) says so. Full text therefore
+attachments, and [docs/agents.md](../../GUIDE.md#connect-assistants) says so. Full text therefore
 needs an explicit, visible opt-in per library, off by default, separate from the
 notes and annotations opt-in of 0033 because whole documents disclose more. The
 tools are read-only and open no connection. While the opt-in is off they are not

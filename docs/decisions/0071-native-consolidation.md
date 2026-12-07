@@ -10,7 +10,7 @@ choice recorded in #2137.
 
 1. **Mac Nightly updates itself.** The native Mac app's Sparkle updater is
    signed and automatic. This replaces the Nightly switch in
-   [0019](0019-updates.md). See [releasing](../../RELEASING.md).
+   [0019](0019-updates.md). See [releasing](../../GUIDE.md#release).
 2. **Settings has five panes, added as each has content:** General,
    Citations, Libraries, Appearance, and AI Apps and Command Line. Citations
    holds your usual style for documents and your usual format for plain text,
@@ -33,7 +33,7 @@ choice recorded in #2137.
    by [0075](0075-solo-project.md); see
    [0073](0073-milestones-and-zotero-documents.md) for the string freeze.
 5. **Working order and checks (2026-12-01).** Engine work stays shared. See
-   [installed update checks](../testing.md#native-journeys-and-installed-updates)
+   [installed update checks](../../GUIDE.md#test)
    and [the release scope](../../ROADMAP.md#m2-the-native-mac-app-the-first-numbered-release).
    The per-screen score target and the automatic queueing of review findings
    are superseded by [0075](0075-solo-project.md).

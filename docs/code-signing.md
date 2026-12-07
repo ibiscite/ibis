@@ -20,12 +20,12 @@ does not execute the app while holding the identity.
 Without `MACOS_SIGNING_LEAF`, the job is disabled and packages stay ad-hoc
 signed. With the pin, missing signing secrets fail the job. Stable and Nightly
 use distinct bundle IDs even when they share the certificate. The certificate
-is not a boundary between channels; [Sparkle signing](../RELEASING.md#how-a-release-is-built)
+is not a boundary between channels; [Sparkle signing](../GUIDE.md#release)
 are separate.
 
 ## Roles and review
 
-[AGENTS.md](../AGENTS.md#trust-and-authority) defines merge rules; signing changes get an [independent review](development.md#landing-pitfalls) before merge.
+[AGENTS.md](../AGENTS.md) defines merge rules; signing changes get an [independent review](../GUIDE.md#develop) before merge.
 The maintainer controls signing configuration and stable publication approval.
 Nightly publication is automatic. Signing changes do not waive those gates.
 

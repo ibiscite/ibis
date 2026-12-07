@@ -27,8 +27,9 @@ export async function build(output = join(source, "dist"), input = source) {
   const stage = await mkdtemp(join(dirname(output), ".ibis-build-"));
   try {
     for (const file of ["style.css", "site.js", "_headers", "demo.js", "demo.css", "demo-model.mjs", "robots.txt", "llms.txt", "arrow-up-right.svg"]) await copyFile(join(input, file), join(stage, file));
-    const guideURL = "https://github.com/ibiscite/ibis/blob/main/docs/agents.md";
-    const guide = (await readFile(join(root, "docs/agents.md"), "utf8")).replaceAll(/\]\(([^)\s]+)\)/g,
+    const guideURL = "https://github.com/ibiscite/ibis/blob/main/GUIDE.md";
+    const setup = (await readFile(join(root, "GUIDE.md"), "utf8")).split("\n## Connect assistants\n")[1].trimStart();
+    const guide = ("# Set up Ibis for your assistant\n\n" + setup).replaceAll(/\]\(([^)\s]+)\)/g,
       (link, target) => /^[a-z][a-z0-9+.-]*:/i.test(target) ? link : `](${new URL(target, guideURL).href})`);
     for (const file of ["setup", "setup.md"]) await writeFile(join(stage, file), guide);
     const shell = await readFile(join(input, "index.html"), "utf8");

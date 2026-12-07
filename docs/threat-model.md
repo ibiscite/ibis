@@ -157,8 +157,8 @@ last good snapshot.
 
 The Mac Nightly verifies its Sparkle appcast and archive against its embedded
 public key. Published packages carry build provenance attestations, verified before publishing and verifiable by
-anyone ([RELEASING.md](../RELEASING.md), which also covers the keys).
-`scripts/mac-update-e2e.sh` has Sparkle update an
+anyone ([RELEASING.md](../GUIDE.md#release), which also covers the keys).
+The installed update can be exercised on a disposable Mac using an
 installed native Mac build to the next over loopback HTTPS on a discarded
 GitHub-hosted runner.
 

@@ -14,7 +14,7 @@ point 1 of the 2026-11-11 pipeline decisions (#1856).
 2. **Zotero’s document format.** A common citation format lets coauthors
    refresh documents across tools. See [M3](../../ROADMAP.md#m3-documents-by-the-standard).
 3. **Merge queue.** Validate the combined candidate against current main.
-   See [M0](../../ROADMAP.md#m0-stable-main) and [landing](../development.md#landing).
+   See [M0](../../ROADMAP.md#m0-stable-main) and [landing](../../GUIDE.md#develop).
 4. **Duplicates across libraries.** DOI equality gives the picker a precise
    way to group rows while retaining each library’s record. See
    [picker design](../design/picker.md).
@@ -24,7 +24,7 @@ point 1 of the 2026-11-11 pipeline decisions (#1856).
 
 Milestone naming, the beta and the Mac’s M1 dependencies are in
 [ROADMAP.md](../../ROADMAP.md#milestones). Tracking and branch rules are in
-[development](../development.md).
+[development](../../GUIDE.md#develop).
 
 **English only until the string freeze.** Until M2's string freeze, Ibis
 ships in English only: every wording change otherwise had to be made three

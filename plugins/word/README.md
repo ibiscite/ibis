@@ -75,7 +75,7 @@ node plugins/word/windows.mjs refresh -- --file fixtures/matrix/bibtex.bib
 
 Expect two `n<note>.1` fields and a repeat refresh that writes zero fields.
 Close the invented documents and remove the temporary profile. See
-[Word field evidence](../../docs/testing.md#what-exists) for the Zotero
+[Word field evidence](../../GUIDE.md#test) for the Zotero
 fixtures from Word for Mac.
 
 ## The Office add-in

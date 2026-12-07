@@ -4,7 +4,7 @@
 // integration drives Word. It reads the front document's Zotero fields in
 // order, asks `ibis call fields` what to write and writes it, so the document
 // stays one Zotero can refresh too. It also serves as the repeatable real-Word
-// check (docs/testing.md).
+// check (GUIDE.md).
 //
 //   node plugins/word/mac.mjs refresh [--style apa] [-- ibis options]
 //   node plugins/word/mac.mjs insert --key vale2024 [--page 7] [-- ibis options]

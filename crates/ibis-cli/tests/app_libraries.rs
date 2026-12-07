@@ -265,24 +265,6 @@ fn the_plugin_declares_local_execution_and_ships_its_listing_icons() {
     }
 }
 
-#[test]
-fn plugin_versions_move_with_each_release() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let json =
-        |path: &str| -> serde_json::Value { serde_json::from_slice(&std::fs::read(root.join(path)).unwrap()).unwrap() };
-    let extra_files = json("release-please-config.json")["packages"]["."]["extra-files"].clone();
-    for manifest in ["plugins/ibis/plugin.json", "plugins/ibis/.claude-plugin/plugin.json"] {
-        assert_eq!(json(manifest)["version"], ibis_core::VERSION, "{manifest}");
-        assert!(
-            extra_files
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|file| file["path"] == manifest),
-            "the release does not update {manifest}"
-        );
-    }
-}
 #[cfg(unix)]
 #[test]
 fn a_named_pipe_is_refused_without_waiting_for_a_writer() {

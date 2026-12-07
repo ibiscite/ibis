@@ -1,516 +1,91 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
-  merge_group:
-    types: [checks_requested]
-  schedule:
-    - cron: "17 5 * * *"
-    - cron: "43 5 * * 1" # Weekly full advisory check with failures in the daily report.
-  workflow_dispatch:
-
-# A newer pull request push replaces its superseded run.
-concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-  # Debug information makes up most of what Windows compiles and links here.
-  CARGO_PROFILE_DEV_DEBUG: 0
-  RUSTFLAGS: -D warnings
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
-  # Path selection and qualification policy live in scripts/ci-plan.mjs.
-  plan:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    name: Plan the checks
-    # The hosted test images: each is named once in this file, at its anchor.
-    runs-on: &linux ubuntu-26.04
-    timeout-minutes: 5
-    outputs:
-      rust: ${{ steps.plan.outputs.rust }}
-      workspace: ${{ steps.plan.outputs.workspace }}
-      csl: ${{ steps.plan.outputs.csl }}
-      gtk: ${{ steps.plan.outputs.gtk }}
-      macos: ${{ steps.plan.outputs.macos }}
-      winui: ${{ steps.plan.outputs.winui }}
-      macos_runner: ${{ steps.runner.outputs.macos_runner }}
-      macos_image: ${{ steps.runner.outputs.macos_image }}
-      images: ${{ steps.plan.outputs.images }}
-      release: ${{ steps.plan.outputs.release }}
-      broad: ${{ steps.plan.outputs.broad }}
-      policy: ${{ steps.plan.outputs.policy }}
-    steps:
-      - name: Choose the runners
-        id: runner
-        env:
-          RUNNERS: ${{ vars.RUNNERS || '{}' }}
-          MACOS: &macos xcode-27 # The macOS 27 image.
-        run: |
-          # GitHub expressions ignore case. Match the full Git ref here.
-          runner="\"$MACOS\""
-          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
-            push:refs/heads/main|schedule:refs/heads/main|workflow_dispatch:refs/heads/main)
-              runner=$(node -e '
-                const configured = JSON.parse(process.env.RUNNERS)?.macos;
-                console.log(JSON.stringify(configured === false ? process.env.MACOS : configured ?? process.env.MACOS));
-              ')
-              ;;
-          esac
-          {
-            printf 'macos_runner=%s\n' "$runner"
-            printf 'macos_image=%s\n' "$MACOS"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
-
-      - name: Set up Node.js
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          package-manager-cache: false
-
-      - name: Choose the checks
-        id: plan
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.before }}
-          LINUX: *linux
-          MACOS: *macos
-          WINDOWS: windows-2025
-          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          SELECTION: ${{ vars.CI_SELECTION }}
-          # The runner's own stable Cargo reads the workspace without installing the pinned toolchain.
-          RUSTUP_TOOLCHAIN: stable
-        run: node scripts/ci-plan.mjs
-
-  web:
-    needs: plan
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    name: Scripts and website
-    runs-on: *linux
-    container:
-      image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:51d31fdfacb0cff99a1a724152e34ae408d2bd4e7da310ff157450f49261cc59
-      options: --init
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          package-manager-cache: false
-
-      - name: Script tests
-        env:
-          GIT_CONFIG_COUNT: 1
-          GIT_CONFIG_KEY_0: safe.directory
-          GIT_CONFIG_VALUE_0: ${{ github.workspace }}
-        run: |
-          bash scripts/ci-ubuntu-deps.sh web
-          bash scripts/check.sh scripts
-
-  rust:
-    needs: plan
-    if: >-
-      ${{ !cancelled() && needs.plan.result == 'success'
-      && (needs.plan.outputs.rust == 'true' || needs.plan.outputs.macos == 'true') }}
-    name: ${{ needs.plan.outputs.rust == 'true' && 'Rust and native pickers' || 'Native Mac picker' }} (${{ matrix.os }})
-    # Only reviewed main runs may use the optional Mac runner.
-    runs-on: >-
-      ${{ matrix.os == needs.plan.outputs.macos_image && github.event_name != 'pull_request'
-      && fromJSON(needs.plan.outputs.macos_runner) || matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        # Share the build on Mac when Rust is also selected.
-        os: ${{ fromJSON(needs.plan.outputs.images) }}
-    defaults:
-      run:
-        # bash stops at the first failing command on every OS; PowerShell on
-        # Windows would continue and report only the last command's result.
-        shell: bash
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Prepare Ubuntu package cache (Linux)
-        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
-        id: apt
-        run: |
-          sudo chown -R "$(id -u):$(id -g)" /var/cache/apt/archives
-          { . /etc/os-release; echo "os=$ID-$VERSION_ID"; } >> "$GITHUB_OUTPUT"
-          bash scripts/ci-ubuntu-deps.sh cache-key brand >> "$GITHUB_OUTPUT"
-
-      - name: Cache Ubuntu package downloads (brand)
-        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          path: /var/cache/apt/archives
-          key: apt-${{ steps.apt.outputs.os }}-brand-${{ steps.apt.outputs.key }}
-
-      - name: Install brand rendering tools (Linux)
-        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
-        working-directory: .
-        run: |
-          bash scripts/ci-ubuntu-deps.sh brand
-          sudo chmod -R a+rX /var/cache/apt/archives
-
-      - name: Install GTK picker libraries (Linux)
-        if: runner.os == 'Linux' && needs.plan.outputs.gtk == 'true'
-        run: bash scripts/ci-ubuntu-deps.sh gtk
-
-      - name: Check generated brand assets (Linux)
-        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
-        run: bash scripts/check.sh brand
-
-      - name: Format
-        if: runner.os == 'Linux'
-        run: bash scripts/check.sh format
-
-      # Only on GitHub's fresh machines: the action restores and prunes
-      # CARGO_HOME/bin, which on our Mac would remove the owner's rustup.
-      - name: Cache Rust build
-        if: runner.environment == 'github-hosted'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      # Compile every test target first so contract errors report early on every system.
-      - name: Lint the workspace
-        if: needs.plan.outputs.workspace == 'true' && (runner.os != 'macOS' || needs.plan.outputs.broad == 'true')
-        run: bash scripts/check.sh lint
-
-      - name: Test
-        if: needs.plan.outputs.workspace == 'true' && (runner.os != 'macOS' || needs.plan.outputs.broad == 'true')
-        run: bash scripts/check.sh test
-
-      # Installed only after cargo test: with Pandoc present, cargo test also runs the
-      # syntax_contract consumer tests, which fail on Ubuntu's older Pandoc.
-      - name: Install Pandoc
-        if: runner.os == 'Linux' && needs.plan.outputs.workspace == 'true'
-        run: bash scripts/ci-ubuntu-deps.sh pandoc
-
-      - name: Compare rendering from BibTeX and from CSL export
-        if: runner.os == 'Linux' && needs.plan.outputs.workspace == 'true'
-        run: bash scripts/check.sh fidelity
-
-      # The bindings, schemas, MCP tools and CLI options made from the Rust code.
-      - name: Check generated files (Linux)
-        if: runner.os == 'Linux'
-        run: bash scripts/check.sh generated
-
-      - name: Check the GTK picker (Linux)
-        if: runner.os == 'Linux' && needs.plan.outputs.gtk == 'true'
-        run: bash scripts/check.sh gtk
-
-      - name: Build and test the native Mac picker
-        if: runner.os == 'macOS' && needs.plan.outputs.macos == 'true'
-        run: bash scripts/check.sh macos
-
-      - name: Build the WinUI picker (Windows)
-        if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
-        run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
-
-      # Every shell reply the daemon tests capture decodes with the generated C# contract; the probe links the same client.
-      - name: Test the WinUI engine contract (Windows)
-        if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
-        run: |
-          cargo test --locked -p ibis --test daemon shell_replies
-          dotnet run --project native/windows/ContractTests
-          dotnet build native/windows/Probe
-
-      - name: Paste into Notepad (Windows)
-        if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
-        run: cargo test -p ibis-native --locked one_ctrl_v_pastes_the_clipboard_into_the_app_in_front -- --ignored --nocapture
-
-      - name: Test the scripts (macOS and Windows)
-        if: (runner.os == 'Windows' || runner.os == 'macOS') && needs.plan.outputs.policy == 'true'
-        run: bash scripts/check.sh scripts
-
-      # Keep native smoke evidence even after a failure or timeout.
-      - name: Keep screenshots and startup logs
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: picker-${{ github.sha }}-${{ runner.os }}
-          path: screenshots/*
-          if-no-files-found: warn
-          retention-days: 14
-
-  dependencies:
-    needs: plan
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    name: Dependency policy and commit identities
-    runs-on: *linux
+  quick:
+    name: Quick check
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # The privacy guard reads the pushed commit range.
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          package-manager-cache: false
-
-      # The queue checks the commits main will hold, as a push to main does.
-      - name: Public commit identities
-        env:
-          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: bash scripts/check.sh identities
-
-      - name: Validate workflow expressions
-        if: needs.plan.outputs.policy == 'true'
-        uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
-        with:
-          args: -color -shellcheck= -pyflakes=
-
-      - name: Licenses, bans and sources
-        if: needs.plan.outputs.policy == 'true'
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
-        with:
-          arguments: --all-features --locked
-          command: check licenses bans sources
-
-      - name: GTK picker licenses, bans and sources
-        if: needs.plan.outputs.policy == 'true'
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
-        with:
-          manifest-path: native/linux/Cargo.toml
-          arguments: --all-features --locked
-          command: check licenses bans sources
-
-      - name: Decide whether advisories block
-        if: needs.plan.outputs.policy == 'true'
-        id: advisory_policy
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          SCHEDULE: ${{ github.event.schedule }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: bash scripts/ci-advisories.sh policy >> "$GITHUB_OUTPUT"
-
-      - name: RustSec advisories
-        if: needs.plan.outputs.policy == 'true'
-        id: advisories
-        timeout-minutes: 5 # A database outage must leave time to report the warning.
-        continue-on-error: true # The next step warns or fails using the path policy.
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
-        with:
-          arguments: --all-features --locked
-          command: check advisories
-
-      - name: GTK picker RustSec advisories
-        if: needs.plan.outputs.policy == 'true'
-        id: linux_advisories
-        timeout-minutes: 5
-        continue-on-error: true # The same path policy applies to both workspaces.
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
-        with:
-          manifest-path: native/linux/Cargo.toml
-          arguments: --all-features --locked
-          command: check advisories
-
-      - name: Report advisory failure
-        if: ${{ !cancelled() && (steps.advisories.outcome == 'failure' || steps.linux_advisories.outcome == 'failure') }}
-        env:
-          OUTCOME: failure
-          BLOCKING: ${{ steps.advisory_policy.outputs.blocking }}
-        run: bash scripts/ci-advisories.sh report
-
-  release-checks:
-    needs: plan
-    if: needs.plan.outputs.release == 'true'
-    name: Release checks (Linux)
-    runs-on: *linux
-    timeout-minutes: 30
     env:
-      RUSTFLAGS: -D warnings
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    outputs:
+      mac: ${{ steps.native.outputs.mac }}
+      windows: ${{ steps.native.outputs.windows }}
+      linux: ${{ steps.native.outputs.linux }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.sha }}
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Release-mode, minimum Rust and budgets
-        run: bash scripts/ci-release-checks.sh
-
-  # Every parser in docs/threat-model.md, fuzzed for two minutes each. The
-  # corpus each night grows is kept in the cache for the next night.
-  fuzz:
-    name: Parser fuzzing (two minutes each)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: *linux
-    # Compilation and tool setup are outside the fuzzing budgets.
-    timeout-minutes: 55
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up nightly Rust
-        run: rustup toolchain install nightly --profile minimal
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: parser-fuzz
-
-      - name: Restore the grown corpus
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          path: fuzz/cached-corpus
-          key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: fuzz-corpus-
-
-      - name: Install cargo-fuzz
-        run: cargo +stable install cargo-fuzz --version 0.13.1 --locked
-
-      - name: Test the seed corpus
-        run: cargo +nightly test -p ibis-fuzz --locked
-
-      - name: Build the fuzz targets
-        run: cargo +nightly fuzz build --features fuzzing --target-dir target/fuzz
-
-      # New inputs go to the cached corpus; the committed seeds stay as they are.
-      - name: Fuzz every parser
-        timeout-minutes: 35
+          fetch-depth: 2
+      - name: Find changed native folders
+        id: native
         run: |
-          status=0
-          for file in fuzz/fuzz_targets/*.rs; do
-            target=$(basename "$file" .rs)
-            max_len=65536
-            if [ "$target" = damaged_pdf ]; then max_len=1048576; fi
-            mkdir -p "fuzz/cached-corpus/$target"
-            echo "::group::$target"
-            if ! cargo +nightly fuzz run "$target" --features fuzzing --target-dir target/fuzz \
-                "fuzz/cached-corpus/$target" "fuzz/corpus/$target" -- \
-                -max_total_time=120 -timeout=5 -max_len="$max_len" -rss_limit_mb=2048; then
-              status=1
-              echo "::error::Fuzzing $target found a failure; its input is in the fuzz-failures artifact."
-            fi
-            echo "::endgroup::"
+          for entry in mac:macos windows:windows linux:linux; do
+            changed=false
+            paths=$(git diff --name-only HEAD^1 HEAD -- "native/${entry#*:}/")
+            if [ -n "$paths" ]; then changed=true; fi
+            echo "${entry%:*}=$changed" >> "$GITHUB_OUTPUT"
           done
-          exit "$status"
-
-      - name: Keep fuzz failures
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fuzz-failures-${{ github.sha }}-${{ github.run_attempt }}
-          path: fuzz/artifacts/
-          if-no-files-found: ignore
-          retention-days: 14
-
-  conformance:
-    needs: plan
-    if: needs.plan.outputs.csl == 'true'
-    name: CSL test suite
-    runs-on: *linux
-    timeout-minutes: 40
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
-          package-manager-cache: false
+      - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
+        with:
+          tool: cargo-nextest@0.9.152
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo nextest run --locked --no-fail-fast
+      - run: bash scripts/check.sh scripts
 
-      - name: Fetch the pinned CSL test suite and run it through the shipped formatter
-        run: bash scripts/check.sh csl
-
-  # The required merge check and publication evidence; daily/manual runs add the
-  # WebKit and fuzzing checks of the same source. Installed packages are
-  # qualified apart (nightly.yml). A fork's PR skips every job above, so its
-  # result fails.
-  result:
-    name: CI result
-    if: always()
-    needs: [plan, rust, web, dependencies, release-checks, fuzz, conformance]
-    runs-on: *linux
-    timeout-minutes: 5
+  mac:
+    name: Build Mac
+    needs: quick
+    if: needs.quick.outputs.mac == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 30
     steps:
-      # Only for scripts/ci-result.sh, read from the same commit as this workflow.
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: bash scripts/native-macos.sh build
 
-      - name: Require every CI job to pass
-        env:
-          RESULTS: ${{ needs.plan.result }} ${{ needs.web.result }} ${{ needs.dependencies.result }}
-          # Each planned job as name:selected:result; see scripts/ci-result.sh.
-          SELECTED: >-
-            rust:${{ fromJSON(needs.plan.outputs.rust) || fromJSON(needs.plan.outputs.macos) }}:${{ needs.rust.result }}
-            csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }}
-            release:${{ needs.plan.outputs.release }}:${{ needs.release-checks.result }}
-          WORKSPACE: ${{ needs.plan.outputs.workspace }}
-          QUALIFICATION: ${{ needs.fuzz.result }}
-          EVENT: ${{ github.event_name }}
-        run: scripts/ci-result.sh
-
-  daily-report:
-    name: Report daily checks
-    needs: result
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(fromJSON('["success", "failure"]'), needs.result.result))) && github.ref == 'refs/heads/main'
-    runs-on: *linux
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read # Whether a lost runner's retry will report instead.
-      checks: read
-      issues: write
+  windows:
+    name: Build Windows
+    needs: quick
+    if: needs.quick.outputs.windows == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts
-      - name: Update the daily report
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          RESULT: ${{ needs.result.result }}
-          TITLE: ${{ github.event_name == 'push' && 'CI failing on main' || 'Daily checks failing on main' }}
-          SUBJECT: Commit ${{ github.sha }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash scripts/ci-daily-report.sh
+      - run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
+
+  linux:
+    name: Build Linux
+    needs: quick
+    if: needs.quick.outputs.linux == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/linux
+      - run: cargo build --locked --manifest-path native/linux/Cargo.toml

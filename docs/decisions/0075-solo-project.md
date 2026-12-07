@@ -1,5 +1,7 @@
 # 0075 A solo project, tested on the maintainer's machines, core first
 
+
+The [manual workflow in GUIDE.md](../../GUIDE.md) supersedes earlier CI, release and triage procedures below.
 **Decided** 2026-12-03 by the maintainer.
 
 1. **Ibis is a solo project.** The maintainer and their agents develop Ibis.
@@ -15,7 +17,7 @@
    conventions** are the required checks, with the merge queue. Risky changes
    (signing, publishing, the updater, paste and delivery, permissions,
    diagnostics privacy) get one independent model review before merge, as a
-   habit rather than a CI gate ([development](../development.md#landing-pitfalls)).
+   habit rather than a CI gate ([development](../../GUIDE.md#develop)).
    This supersedes the review gate amendments in
    [0073](0073-milestones-and-zotero-documents.md).
 3. **Testing happens on the maintainer's machines:** the Mac, a Windows 10 PC
@@ -30,6 +32,6 @@
    target and automatic queueing in [0071](0071-native-consolidation.md)
    point 5.
 5. **Lessons.** A lesson becomes a type, a check or a one-line rule in
-   `AGENTS.md` or [development](../development.md), not a decision record.
+   `AGENTS.md` or [development](../../GUIDE.md#develop), not a decision record.
    Decision records are only for product or architecture choices that are
    expensive to reverse.

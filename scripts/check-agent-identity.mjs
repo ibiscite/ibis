@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 
 const SHA = /^[a-f0-9]{40}$/;
 const maintainer = (name) => ["diyanko bhowmik", "diyanko", "@diyanko"].includes(name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase());
-const publicEmail = (email) => /^(?:diyanko@ibiscite\.org|noreply@github\.com|[^\s<>@]+@users\.noreply\.github\.com)$/i.test(email);
+const publicMaintainerEmails = new Set([
+  "diyanko@ibiscite.org",
+  "24795436+diyanko@users.noreply.github.com",
+]);
 // Co-authorship can disclose any AI product; never depend on a brand allowlist.
 const assisted = /^(?:Assisted-by|Co-authored-by)[ \t]*:/im;
 const fail = (message) => { throw new Error(`Commit identity check: ${message}`); };
@@ -89,8 +92,8 @@ export function checkAgentIdentities(event = eventInput()) {
       const identity = match[2].match(/^(.*?)\s*<([^<>]*)>\s*$/);
       identities.push([match[1].toLowerCase(), identity?.[1]?.trim() ?? match[2].split("<")[0].trim(), identity?.[2] ?? ""]);
     }
-    for (const [role, name, email] of identities) if (maintainer(name) && !publicEmail(email)) {
-      errors.push(`Commit identity ${index + 1}: maintainer ${role} must use the public project or GitHub noreply address.`);
+    for (const [role, name, email] of identities) if (maintainer(name) && !publicMaintainerEmails.has(email.toLowerCase())) {
+      errors.push(`Commit identity ${index + 1}: maintainer ${role} must use Diyanko's project address or account-specific GitHub noreply address.`);
     }
   }
   return { errors, count: commits.length };

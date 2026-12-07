@@ -146,7 +146,7 @@ Each step lands as its own pull request, and every one of them is green when
 it lands: a new check arrives with the change that makes it pass, and is shown
 red on main in the pull request. The website's picker demo and its copy of the
 app tokens change in the same pull request as the picker. Picture baselines come
-from CI, as [testing](../testing.md) says.
+from CI, as [testing](../../GUIDE.md#test) says.
 
 1. **Closed parts and owned space.** Containers own dividers and gaps;
    ChoiceList and the citation token stop borrowing; Button owns its states;

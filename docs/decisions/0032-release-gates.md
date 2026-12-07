@@ -22,7 +22,7 @@ long author lists and mixed scripts:
 Release machines enforce timing and resource limits; shared runners report
 measurements with insufficient margin. A 50,000-record nightly check reports
 against the same limits as a nonblocking stretch goal. Current checks are in
-[testing](../testing.md#performance-checks).
+[testing](../../GUIDE.md#test).
 
 Windows installers are unsigned.
 

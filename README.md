@@ -124,7 +124,7 @@ email [diyanko@ibiscite.org](mailto:diyanko@ibiscite.org).
 Report vulnerabilities through the [private channels in the security policy](SECURITY.md).
 
 Ibis is a solo project. The maintainer and their AI agents write it.
-Outside pull requests and code contributions are not accepted. See the [contribution policy](CONTRIBUTING.md).
+Report public bugs through [GitHub Issues](https://github.com/ibiscite/ibis/issues). For development, see [GUIDE.md](GUIDE.md).
 Future work lives in [ROADMAP.md](ROADMAP.md).
 
 ## License

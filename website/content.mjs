@@ -31,7 +31,6 @@ const transcripts = text => text.trim().split(/\n(?=\$ )/).map(block => {
 export async function content(html, page = pages[0], input = new URL(".", import.meta.url)) {
   const read = path => readFile(input instanceof URL ? new URL(path, input) : join(input, path), "utf8");
   const headline = JSON.parse(await text("../brand/settings.json")).words.tagline;
-  const version = JSON.parse(await text("../.release-please-manifest.json"))["."];
   const status = JSON.parse(await read("content/status.json"));
   const headings = { current: "In the current release", nightly: "In the nightly", planned: "Planned", notYet: "Not yet" };
   const lists = Object.entries(headings).map(([key, title]) => `<section id="${key}" class="row" aria-labelledby="${key}-h"><p class="margin"><span class="key">@${key.toLowerCase()}</span></p><div class="text"><h2 id="${key}-h">${title}</h2><ul class="roadmap" data-status="${key}">${status[key].map(item => `<li><div><strong>${escape(item.text)}</strong>${item.note ? `<span>${escape(item.note)}</span>` : ""}</div></li>`).join("")}</ul></div></section>`).join("\n");
@@ -42,7 +41,7 @@ export async function content(html, page = pages[0], input = new URL(".", import
   const writing = `<div class="chips" role="tablist" aria-label="Where you write">${apps.map((app, i) => `<button class="key" type="button" role="tab" id="app-${app.id}" aria-controls="writing-example" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" title="${escape(app.name)}" data-output="${escape(app.output)}" data-explain="${escape(app.name)}: ${escape(app.note)}">@${app.id}</button>`).join("")}</div><div class="where-doc" id="writing-example" role="tabpanel" aria-labelledby="app-${apps[0].id}"><div class="draft-stack">${apps.map(app => draft(app.output, true)).join("")}${draft(apps[0].output)}</div><div class="draft-stack">${apps.map(app => `<p class="small draft-reserve" aria-hidden="true">${escape(app.name)}: ${escape(app.note)}</p>`).join("")}<p class="small" data-explanation>${escape(apps[0].name)}: ${escape(apps[0].note)}</p></div></div>`;
   const order = sections.filter((item, index) => sections.findIndex(other => other.href.split("#")[0] === item.href.split("#")[0]) === index);
   const next = order[(order.findIndex(item => item.href.split("#")[0] === page.path) + 1) % order.length];
-  const values = { body: "", title: page.title, description: page.description, path: page.path, headline, version,
+  const values = { body: "", title: page.title, description: page.description, path: page.path, headline,
     ...Object.fromEntries(["plus", "book", "article", "check"].map(name => [`picker-icon-${name}`,
       `<svg class="ui-icon" data-size="${name === "check" ? "control" : "tile"}" viewBox="${art.viewBox}" fill="currentColor" aria-hidden="true">${art.body[name]}</svg>`])),
     "next-page": page === notFound ? "" : `<nav class="row next-page" aria-label="Next page"><div class="text"><a href="${next.href}"><span class="next-label">Next</span><span class="next-name">${escape(next.label)} <span class="key">@${next.key}</span></span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></a></div></nav>`,
