@@ -42,7 +42,7 @@ struct LibraryView: View {
             List(attachments ?? [], selection: $attachment) { file in
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(file.title ?? String(localized: "PDF"))
+                        Text(file.title ?? PickerWords.text(.libraryPdf))
                         if let reason = file.text.unavailableReason {
                             Text(reason).font(.caption).foregroundStyle(.secondary)
                         }
@@ -58,10 +58,10 @@ struct LibraryView: View {
             Group {
                 if attachments?.isEmpty == false,
                    !hasSearchableAttachments || selectedAttachment?.text.canSearch == false {
-                    ContentUnavailableView("PDF Search Unavailable", systemImage: "doc.text.magnifyingglass",
+                    ContentUnavailableView(PickerWords.text(.librarySearchUnavailable), systemImage: "doc.text.magnifyingglass",
                                            description: hasSearchableAttachments
-                                               ? Text("Choose a searchable PDF in the sidebar.")
-                                               : Text("Ibis couldn’t read text from these PDFs."))
+                                               ? Text(PickerWords.text(.libraryChooseSearchable))
+                                               : Text(PickerWords.text(.libraryUnreadablePdfs)))
                 } else if let results = currentResults, !results.matches.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(source.title)
@@ -85,33 +85,33 @@ struct LibraryView: View {
                         }
                         .listStyle(.inset)
                         if !results.complete {
-                            Text("Refine your search to see other matches.")
+                            Text(PickerWords.text(.libraryRefineSearch))
                                 .font(.callout).foregroundStyle(.secondary).padding()
                         }
                     }
                 } else if currentResults != nil {
                     ContentUnavailableView.search(text: search?.query ?? "")
                 } else if problem != nil {
-                    ContentUnavailableView("Passages Unavailable", systemImage: "doc.text.magnifyingglass")
+                    ContentUnavailableView(PickerWords.text(.libraryPassagesUnavailable), systemImage: "doc.text.magnifyingglass")
                 } else if attachments == nil || search != nil {
                     ProgressView()
                 } else if attachments?.isEmpty == true {
-                    ContentUnavailableView("No PDFs", systemImage: "doc")
+                    ContentUnavailableView(PickerWords.text(.libraryNoPdfs), systemImage: "doc")
                 } else if attachment == nil {
-                    ContentUnavailableView("Choose a PDF", systemImage: "doc",
-                                           description: Text("Select a PDF in the sidebar to search its text."))
+                    ContentUnavailableView(PickerWords.text(.libraryChoosePdf), systemImage: "doc",
+                                           description: Text(PickerWords.text(.libraryChoosePdfHint)))
                 } else {
-                    ContentUnavailableView("Find a Passage", systemImage: "magnifyingglass",
-                                           description: Text("Search the selected PDF for words or a phrase."))
+                    ContentUnavailableView(PickerWords.text(.libraryFindPassage), systemImage: "magnifyingglass",
+                                           description: Text(PickerWords.text(.libraryFindPassageHint)))
                 }
             }
-            .navigationTitle(PickerWords.text(.library))
-            .searchable(text: $query, placement: .toolbar, prompt: "Search PDF Text")
+            .navigationTitle(source.title)
+            .searchable(text: $query, placement: .toolbar, prompt: Text(PickerWords.text(.librarySearchPdfText)))
             .onSubmit(of: .search, submit)
         } detail: {
             if let file = selectedAttachment, let reason = file.text.unavailableReason {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(file.title ?? String(localized: "PDF")).font(.headline)
+                    Text(file.title ?? PickerWords.text(.libraryPdf)).font(.headline)
                     Text(reason).foregroundStyle(.secondary)
                     passageActions(nil)
                 }
@@ -127,15 +127,15 @@ struct LibraryView: View {
                         passageActions(passage)
                         if action != nil { ProgressView().controlSize(.small) }
                         if let quoted {
-                            if copied { Text("Quote with citation copied.") }
+                            if copied { Text(PickerWords.text(.libraryQuoteCopied)) }
                             if let text = quoted.text { Text(text).textSelection(.enabled) }
                         }
                         if let preview, let page = preview.pdfPage {
                             Divider()
-                            Text("PDF page \(page)").font(.headline)
+                            Text(PickerWords.text(.libraryPdfPage, String(page))).font(.headline)
                             Text(preview.text).textSelection(.enabled)
                             if preview.cut == true {
-                                Text("Page preview shortened.").foregroundStyle(.secondary)
+                                Text(PickerWords.text(.libraryPreviewShortened)).foregroundStyle(.secondary)
                             }
                         }
                         if let problem { Text(problem).foregroundStyle(.secondary) }
@@ -144,10 +144,10 @@ struct LibraryView: View {
                     .padding()
                 }
             } else if let problem {
-                ContentUnavailableView("PDF Search Unavailable", systemImage: "exclamationmark.circle",
+                ContentUnavailableView(PickerWords.text(.librarySearchUnavailable), systemImage: "exclamationmark.circle",
                                        description: Text(problem))
             } else {
-                ContentUnavailableView("Select a Passage", systemImage: "text.quote")
+                ContentUnavailableView(PickerWords.text(.librarySelectPassage), systemImage: "text.quote")
             }
         }
         .task { await loadAttachments() }
@@ -179,12 +179,12 @@ struct LibraryView: View {
     private func passageActions(_ passage: LibraryPassage?) -> some View {
         VStack(alignment: .leading) {
             if let passage, passage.pdfPage != nil, passage.citePage == nil {
-                TextField("Printed Page", text: $printedPage)
+                TextField(PickerWords.text(.libraryPrintedPageField), text: $printedPage)
             }
             HStack {
-                Button("Read Page Text") { action = .preview }
+                Button(PickerWords.text(.libraryReadPageText)) { action = .preview }
                     .disabled(passage?.pdfPage == nil)
-                Button("Copy Quote with Citation") { action = .copyQuote }
+                Button(PickerWords.text(.libraryCopyQuote)) { action = .copyQuote }
                     .disabled(passage?.pdfPage == nil || (passage?.citePage == nil && confirmedPage.isEmpty))
             }
         }
@@ -196,8 +196,8 @@ struct LibraryView: View {
     }
 
     private func pageLabel(_ passage: LibraryPassage) -> String {
-        if let page = passage.citePage { return String(localized: "Printed page \(page)") }
-        return String(localized: "Printed page unknown")
+        if let page = passage.citePage { return PickerWords.text(.libraryPrintedPage, page) }
+        return PickerWords.text(.libraryPrintedPageUnknown)
     }
 
     private func loadAttachments() async {
@@ -280,7 +280,7 @@ struct LibraryView: View {
                 quoted = result
                 if let text = result.text {
                     copied = withUtf8(text) { ibis_native_copy_text($0) }
-                    if !copied { problem = String(localized: "Couldn’t copy the quote. Select the text to copy it.") }
+                    if !copied { problem = PickerWords.text(.libraryCopyQuoteFailed) }
                 }
             }
         } catch where !Task.isCancelled && self.search == search && self.selection == selection {

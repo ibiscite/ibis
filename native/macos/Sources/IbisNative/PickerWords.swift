@@ -74,7 +74,42 @@ enum PickerWord {
     case invalidFrame
     case keepOrder
     case library
+    case libraryChoosePdf
+    case libraryChoosePdfHint
+    case libraryChooseSearchable
+    case libraryCopyQuote
+    case libraryCopyQuoteFailed
+    case libraryFileNotPdf
+    case libraryFindPassage
+    case libraryFindPassageHint
     case libraryMissing
+    case libraryNoLocalPdf
+    case libraryNoPdfs
+    case libraryNoPhysicalPage
+    case libraryPassageChanged
+    case libraryPassagesUnavailable
+    case libraryPdf
+    case libraryPdfDamaged
+    case libraryPdfMissing
+    case libraryPdfNoText
+    case libraryPdfNotIndexed
+    case libraryPdfNotLocal
+    case libraryPdfPage
+    case libraryPdfTextUnavailable
+    case libraryPdfTimedOut
+    case libraryPdfTooLarge
+    case libraryPreviewShortened
+    case libraryPrintedPage
+    case libraryPrintedPageField
+    case libraryPrintedPageUnknown
+    case libraryQuoteCopied
+    case libraryReadPageText
+    case libraryReferenceChanged
+    case libraryRefineSearch
+    case librarySearchPdfText
+    case librarySearchUnavailable
+    case librarySelectPassage
+    case libraryUnreadablePdfs
     case light
     case locatorType
     case loginItem
@@ -399,7 +434,42 @@ enum PickerWords {
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
             .library: "Library",
+            .libraryChoosePdf: "Choose a PDF",
+            .libraryChoosePdfHint: "Select a PDF in the sidebar to search its text.",
+            .libraryChooseSearchable: "Choose a searchable PDF in the sidebar.",
+            .libraryCopyQuote: "Copy Quote with Citation",
+            .libraryCopyQuoteFailed: "Couldn’t copy the quote. Select the text to copy it.",
+            .libraryFileNotPdf: "File isn’t a PDF",
+            .libraryFindPassage: "Find a Passage",
+            .libraryFindPassageHint: "Search the selected PDF for words or a phrase.",
             .libraryMissing: "{IBIS_VALUE} was moved or deleted. Choose it again.",
+            .libraryNoLocalPdf: "No local PDF file",
+            .libraryNoPdfs: "No PDFs",
+            .libraryNoPhysicalPage: "Ibis couldn’t determine where this passage is in the PDF.",
+            .libraryPassageChanged: "This PDF or passage has changed. Search again to find it.",
+            .libraryPassagesUnavailable: "Passages Unavailable",
+            .libraryPdf: "PDF",
+            .libraryPdfDamaged: "PDF is damaged",
+            .libraryPdfMissing: "PDF file missing",
+            .libraryPdfNoText: "This PDF has no text to search; it may be a scan that needs OCR.",
+            .libraryPdfNotIndexed: "PDF text hasn’t been indexed",
+            .libraryPdfNotLocal: "PDF can’t be read as a local file",
+            .libraryPdfPage: "PDF page {IBIS_VALUE}",
+            .libraryPdfTextUnavailable: "PDF text unavailable",
+            .libraryPdfTimedOut: "Reading PDF text timed out",
+            .libraryPdfTooLarge: "PDF too large to search",
+            .libraryPreviewShortened: "Page preview shortened.",
+            .libraryPrintedPage: "Printed page {IBIS_VALUE}",
+            .libraryPrintedPageField: "Printed Page",
+            .libraryPrintedPageUnknown: "Printed page unknown",
+            .libraryQuoteCopied: "Quote with citation copied.",
+            .libraryReadPageText: "Read Page Text",
+            .libraryReferenceChanged: "This reference has changed. Find it in the picker and open Library again.",
+            .libraryRefineSearch: "Refine your search to see other matches.",
+            .librarySearchPdfText: "Search PDF Text",
+            .librarySearchUnavailable: "PDF Search Unavailable",
+            .librarySelectPassage: "Select a Passage",
+            .libraryUnreadablePdfs: "Ibis couldn’t read text from these PDFs.",
             .light: "Light",
             .locatorType: "Locator type",
             .loginItem: "Open at login",
