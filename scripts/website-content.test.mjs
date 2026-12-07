@@ -115,21 +115,17 @@ test("Get shows every download, installation notes and shared setup steps withou
   assert.doesNotMatch(html, /<details\b|<summary\b/);
 });
 
-// The latest published release (gh release list), independent of the source version.
-test("Features renders all four status lists from one source and credits features new in 0.3.13", async () => {
+test("Features describes the core workflows and links to current support", async () => {
   const html = await page("features/");
-  const status = JSON.parse(await read("content/status.json"));
   const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)[1];
-  assert.deepEqual([...main.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map(m => m[1]),
-    ["In the current release", "In the nightly", "Planned", "Not yet"]);
-  const lists = [...html.matchAll(/<ul class="roadmap" data-status="([^"]+)">([\s\S]*?)<\/ul>/g)];
-  assert.deepEqual(lists.map(m => m[1]), Object.keys(status));
-  for (const [, key, list] of lists) assert.deepEqual([...list.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(m => text(m[1])),
-    status[key].map(item => item.text + (item.note ?? "")));
-  assert.match(html, /Prefix, suffix and Keep My Order/);
-  assert.match(html, /New in 0\.3\.13/);
-  assert.match(html, /blob\/main\/docs\/roadmap\.md/);
-  assert.ok(html.indexOf("Plans can change") < html.indexOf('id="current"'));
+  assert.deepEqual([...main.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map(match => match[1]),
+    ["Use your own library", "Shape a citation", "Cite where you write"]);
+  assert.match(main, /BibTeX.*Zotero/);
+  assert.match(main, /href="\/#try"/);
+  assert.match(main, /blob\/main\/plugins\/word\/README\.md/);
+  assert.match(main, /blob\/main\/docs\/compatibility\.md/);
+  assert.match(main, /github\.com\/ibiscite\/ibis\/releases"/);
+  assert.match(main, /blob\/main\/docs\/roadmap\.md/);
 });
 
 test("CLI prints the captured transcript verbatim, explains stdout and offers installation", async () => {

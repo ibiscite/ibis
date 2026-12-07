@@ -91,6 +91,9 @@ The per-user socket planned for 0.7 is one more transport.
 
 ## App commands, family by family
 
+This section records the Tauri implementation. The native shells use the
+[shared engine contract](0065-one-warm-engine-thin-shells.md).
+
 Tauri commands are generated per row (a `macro_rules!` expansion that calls
 `engine.call::<M>`), and their per-window grants are generated from `access`.
 Tauri's manifest still declares and grants every command per window, so

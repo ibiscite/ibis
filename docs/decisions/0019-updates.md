@@ -1,5 +1,8 @@
 # 0019 Updates
 
+The opening paragraphs record the Tauri updater and old packages. See the
+[current release guide](../../GUIDE.md#release) and the native decisions below.
+
 Tauri's updater runs from Rust. Checks read a small HTTPS feed from GitHub;
 until 1.0 automatic checks are on by default and can be switched off
 ([0008](0008-offline-by-default.md)). Packages must verify against the built-in update key; stable and

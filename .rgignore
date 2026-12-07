@@ -1,0 +1,11 @@
+# Generated contracts and bindings. Search them explicitly with rg --no-ignore.
+/fixtures/cli-schema.json
+/fixtures/cli-surface.json
+/fixtures/engine-contract.schema.json
+/fixtures/mcp-tools.json
+/native/macos/Sources/IbisNative/EngineContract.swift
+/native/macos/Sources/IbisNative/PickerWords.swift
+/native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift
+/native/macos/Sources/IbisNative/Picker/LayoutTokens.swift
+/native/windows/IbisPicker/*.g.cs
+/native/linux/src/layout_tokens.rs

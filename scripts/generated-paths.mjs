@@ -1,10 +1,5 @@
-// The files node scripts/gen.mjs writes. CI selection reads this list, so it
-// lives apart from the generators.
-
-/**
- * Every file gen.mjs derives from the crates' output, in the order it writes
- * them. A hand edit to any of them runs the check that regenerates and compares it.
- */
+// Files derived from the crates' output, in generation order.
+// Run `node scripts/gen.mjs --check` to compare them with fresh output.
 export const OUTPUTS = Object.freeze({
   engineSchema: "fixtures/engine-contract.schema.json",
   mcpTools: "fixtures/mcp-tools.json",
