@@ -60,7 +60,7 @@
         {
           "outcome": "Open the picker or Settings, or quit from the menu bar or tray while the picker is hidden.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/StatusItemMenu.swift"},
-          "windows": {"state": "open", "note": "The development picker has no tray menu."},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/NotificationArea.cs"},
           "linux": {"state": "kept", "path": "native/linux/src/tray.rs"}
         },
         {

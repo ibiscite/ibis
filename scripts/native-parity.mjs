@@ -74,7 +74,7 @@ export function renderLedger({ sections }) {
   const introduction = [
     "<!-- Generated from parity-native.json by node scripts/gen.mjs --docs. -->",
     "# Native cutover parity",
-    "Track what each native shell still needs before release. Kept outcomes link to their implementation. For the previous desktop release, see [0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).",
+    "Track remaining work for native parity. Kept outcomes link to their implementation. Public test builds use the [first-citation check](compatibility.md#first-citation-check). For the previous desktop release, see [0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).",
   ];
   const tables = sections.map(({ section, outcomes }) => [
     `## ${section}\n`,
