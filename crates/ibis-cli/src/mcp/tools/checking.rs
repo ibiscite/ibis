@@ -19,8 +19,8 @@ pub(super) fn check_input() -> Value {
             "text": {"type": "string", "minLength": 1, "description": "The manuscript's whole text, as saved. Needs kind."},
             "kind": {
                 "type": "string",
-                "enum": ["markdown", "latex", "typst"],
-                "description": "For text: markdown for Markdown, Quarto and R Markdown; latex for BibTeX, natbib or BibLaTeX commands; typst."
+                "enum": TextKind::ALL,
+                "description": "Use markdown for Markdown or R Markdown, quarto for Quarto, latex for LaTeX, or typst for Typst."
             },
             "path": {
                 "type": "string",
@@ -98,12 +98,11 @@ pub(super) fn check(
             let text = text
                 .as_str()
                 .ok_or_else(|| Refusal::bad(ToolProblem::Text, &[("name", "text")]))?;
-            let kind = match arguments.get("kind").and_then(Value::as_str) {
-                Some("markdown") => TextKind::Markdown,
-                Some("latex") => TextKind::Latex,
-                Some("typst") => TextKind::Typst,
-                _ => return Err(Refusal::bad(ToolProblem::ManuscriptKind, &[])),
-            };
+            let kind = arguments
+                .get("kind")
+                .and_then(Value::as_str)
+                .and_then(TextKind::from_name)
+                .ok_or_else(|| Refusal::bad(ToolProblem::ManuscriptKind, &[]))?;
             engine.check_text(kind, text, set, cancel)?
         }
         _ => return Err(Refusal::bad(ToolProblem::ManuscriptPath, &[])),

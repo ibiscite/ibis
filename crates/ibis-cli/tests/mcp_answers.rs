@@ -423,7 +423,18 @@ fn check_reads_the_text_an_agent_sends_and_names_each_problem_where_it_is() {
         json!({"text":"See \\cite{fen2023clouds}.","kind":"latex"}),
     );
     assert_eq!(answer(&settled)["settled"], true);
-    assert!(refusal(&tool(&engine, "check", json!({"text":text,"kind":"word"}))).contains("markdown, latex or typst"));
+    let figure = "See [@fig-coast] and [@vale2024lanterns].";
+    let markdown = tool(&engine, "check", json!({"text": figure, "kind": "markdown"}));
+    assert_eq!(answer(&markdown)["keys"], 2);
+    assert_eq!(answer(&markdown)["findings"][0]["key"], "fig-coast");
+    let quarto = tool(&engine, "check", json!({"text": figure, "kind": "quarto"}));
+    assert_eq!(answer(&quarto)["keys"], 1);
+    assert_eq!(answer(&quarto)["settled"], true);
+
+    assert!(
+        refusal(&tool(&engine, "check", json!({"text":text,"kind":"word"})))
+            .contains("markdown, quarto, latex or typst")
+    );
     assert!(
         refusal(&tool(
             &engine,
