@@ -19,11 +19,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { checkUnchanged, desktop, desktopSnapshot, editText } from "./client.mjs";
+import { checkUnchanged, desktop, desktopSnapshot, documentIdentity, editText } from "./client.mjs";
 
 const US = "\u001f";
 const RS = "\u001e";
 const placement = Symbol();
+const REFRESH_DOCUMENT = "Check the original Word document, resolve any edits, then run refresh with the same style and library options.";
+const UNCONFIRMED_INSERT = `Word may have inserted the field. ${REFRESH_DOCUMENT}`;
 
 // Every value reaches AppleScript as an argument, never in its source. A
 // failure names Word's error number only: its message can quote the document.
@@ -62,12 +64,16 @@ on run argv
   set out to ""
   tell application "Microsoft Word"
     set d to active document
-    set out to out & "D" & unitSep & (name of d) & recordSep
+    set out to out & "D" & unitSep & (name of d) & unitSep & (my shownText(full name of d)) & recordSep
     set capturePlacement to (count of argv) > 0
     set caret to -1
+    set selectionStart to -1
     set inField to false
     set earlierNotes to 0
-    if capturePlacement and story type of selection is main text story then set caret to selection end of selection
+    if capturePlacement and story type of selection is main text story then
+      set selectionStart to selection start of selection
+      set caret to selection end of selection
+    end if
     repeat with i from 1 to (count of fields of d)
       set c to content of field code of field i of d
       set tracked to c contains "ZOTERO_"
@@ -106,7 +112,7 @@ on run argv
     end repeat
     if capturePlacement then
       if inField then set caret to -1
-      set out to out & "S" & unitSep & caret & unitSep & earlierNotes & unitSep & (full name of d) & recordSep
+      set out to out & "S" & unitSep & caret & unitSep & earlierNotes & unitSep & selectionStart & recordSep
     end if
   end tell
   return out
@@ -117,11 +123,12 @@ export function read(capturePlacement = false) {
   const fields = [];
   const properties = [];
   let name = "";
+  let identity;
   let anchor;
   for (const record of osascript(READ, capturePlacement ? ["placement"] : []).split(RS)) {
     const [kind, ...rest] = record.split(US);
-    if (kind === "D") name = rest[0];
-    if (kind === "S") anchor = { at: Number(rest[0]), earlierNotes: Number(rest[1]), document: rest[2] };
+    if (kind === "D") [name, identity] = rest;
+    if (kind === "S") anchor = { at: Number(rest[0]), earlierNotes: Number(rest[1]), start: Number(rest[2]) };
     if (kind === "F") {
       const [id, at, note, code, text] = rest;
       fields.push({ id, at: Number(at), note: Number(note), code, text });
@@ -129,6 +136,8 @@ export function read(capturePlacement = false) {
     if (kind === "P") properties.push(rest);
   }
   const snapshot = desktopSnapshot(name, properties, fields);
+  if (!identity) throw new Error("Word did not identify the active document.");
+  snapshot[documentIdentity] = identity;
   if (anchor) snapshot[placement] = { ...anchor, positions: fields.map(({ at }) => at) };
   return snapshot;
 }
@@ -148,17 +157,30 @@ function caretAfter(id) {
     end if`;
 }
 
-/**
- * Write one edit into the document named `name`, only into a field that
- * still has the code and the text it was read with.
- */
-function writeEdit(name, edit) {
+const MATCH_DOCUMENT = `
+on matchesDocument(d, docIdentity)
+  considering case, diacriticals, hyphens, punctuation and white space
+    tell application "Microsoft Word"
+      return (full name of d is docIdentity) and (full name of active document is docIdentity)
+    end tell
+  end considering
+end matchesDocument`;
+
+function writeToDocument(source, identity, args) {
+  const result = osascript(`${MATCH_DOCUMENT}\n${source}`, [identity, ...args]);
+  if (result === "other-document") throw new Error("Another Word document came to the front.");
+  return result;
+}
+
+// Write only into the original document and a field with the expected code and result.
+function writeEdit(identity, edit) {
   const ref = fieldRef(edit.id);
   const source = `${PLAIN}
 on run argv
-  set {docName, expect, oldText, code, txt, spans, hanging, codeOnly} to argv
+  set {docIdentity, expect, oldText, code, txt, spans, hanging, codeOnly} to argv
   tell application "Microsoft Word"
-    set d to document docName
+    set d to active document
+    if not my matchesDocument(d, docIdentity) then return "other-document"
     set nowCode to content of field code of ${ref}
     set nowText to my shownText(content of result range of ${ref})
   end tell
@@ -166,8 +188,10 @@ on run argv
     if nowCode is not expect or nowText is not oldText then return "changed"
   end considering
   tell application "Microsoft Word"
+    if not my matchesDocument(d, docIdentity) then return "other-document"
     set content of field code of ${ref} to code
     if codeOnly is "1" then return "written"
+    if not my matchesDocument(d, docIdentity) then return "other-document"
     set content of result range of ${ref} to txt
     set r to result range of ${ref}
     set base to start of content of r
@@ -201,7 +225,7 @@ on run argv
   return "written"
 end run`;
   const spans = edit.spans.map((span) => span.join(":")).join(",");
-  return osascript(source, [name, edit.expect, edit.oldText, edit.code, edit.text, spans, edit.hanging ? "1" : "0", edit.codeOnly ? "1" : "0"]);
+  return writeToDocument(source, identity, [edit.expect, edit.oldText, edit.code, edit.text, spans, edit.hanging ? "1" : "0", edit.codeOnly ? "1" : "0"]);
 }
 
 // Word for Mac will not delete a document property (error -1708), so each
@@ -209,47 +233,59 @@ end run`;
 // need is left empty: the pieces still join to the same preferences.
 const WRITE_PREFS = `
 on run argv
+  set docIdentity to item 1 of argv
   tell application "Microsoft Word"
-    set d to document (item 1 of argv)
+    set d to active document
+    if not my matchesDocument(d, docIdentity) then return "other-document"
     set wanted to {}
     repeat with i from 2 to (count of argv) by 2
       set end of wanted to item i of argv
     end repeat
     repeat with i from 1 to (count of custom document properties of d)
       set p to custom document property i of d
-      if name of p starts with "ZOTERO_PREF_" and (name of p) is not in wanted then set value of p to ""
+      if name of p starts with "ZOTERO_PREF_" and (name of p) is not in wanted then
+        if not my matchesDocument(d, docIdentity) then return "other-document"
+        set value of p to ""
+      end if
     end repeat
     repeat with i from 2 to (count of argv) by 2
+      if not my matchesDocument(d, docIdentity) then return "other-document"
       try
         set value of custom document property (item i of argv) of d to item (i + 1) of argv
       on error
+        if not my matchesDocument(d, docIdentity) then return "other-document"
         make new custom document property at d with properties {name:item i of argv, value:item (i + 1) of argv}
       end try
     end repeat
   end tell
 end run`;
 
-function write(name, prefs, edits) {
-  if (prefs) osascript(WRITE_PREFS, [name, ...prefs.flat()]);
-  return edits.filter((edit) => writeEdit(name, edit) !== "written")
+function write(_name, prefs, edits, identity) {
+  if (prefs) writeToDocument(WRITE_PREFS, identity, prefs.flat());
+  return edits.filter((edit) => writeEdit(identity, edit) !== "written")
     .map((edit) => edit.id);
 }
 
-// Insert one already formatted field, or a footnote containing it, at a
-// collapsed range. Word imports both the code and result in the same event.
+// Send the prepared field code and result together in one import event.
 const INSERT = `
 on run argv
-  set {docIdentity, caret, filePath} to argv
+  set {docIdentity, selectionStart, caret, filePath} to argv
+  set selectionStart to selectionStart as integer
   set caret to caret as integer
   set fragment to (POSIX file filePath) as text
   considering case, diacriticals, hyphens, punctuation and white space
     tell application "Microsoft Word"
       set d to active document
       if full name of d is not docIdentity then return "changed"
-      if story type of selection is not main text story then return "changed"
-      if selection end of selection is not caret then return "changed"
       set targetRange to create range d start caret end caret
       if start of content of targetRange is not caret or end of content of targetRange is not caret then return "changed"
+      if full name of active document is not docIdentity then return "changed"
+      if story type of selection is not main text story then return "changed"
+      if selection start of selection is not selectionStart or selection end of selection is not caret then return "changed"
+      -- Word can replace the live selection even when the supplied range is collapsed.
+      if selectionStart is not caret then set selection start of selection to caret
+      if full name of active document is not docIdentity or story type of selection is not main text story then return "changed"
+      if selection start of selection is not caret or selection end of selection is not caret then return "changed"
       insert file at targetRange file name fragment confirm conversions false link false
     end tell
   end considering
@@ -280,7 +316,7 @@ function rtfField(edit, footnote) {
   return `{\\rtf1\\ansi\\uc0${indent} ${content}}`;
 }
 
-function insertFragment(anchor, edit, footnote) {
+function insertFragment(identity, anchor, edit, footnote) {
   let folder;
   try {
     folder = mkdtempSync(join(tmpdir(), "ibis-word-"));
@@ -295,21 +331,22 @@ function insertFragment(anchor, edit, footnote) {
       throw new Error("Ibis could not prepare the Word field file.");
     }
     try {
-      return osascript(INSERT, [anchor.document, String(anchor.at), path]);
+      return osascript(INSERT, [identity, String(anchor.start), String(anchor.at), path]);
     } catch (failure) {
-      throw new Error(`${failure.message} Word may have inserted the field. Check the document before retrying.`);
+      throw new Error(`${failure.message} ${UNCONFIRMED_INSERT}`);
     }
   } finally {
     try {
       rmSync(folder, { recursive: true, force: true });
     } catch {
-      throw new Error("Ibis could not remove its temporary Word file. Check the document before retrying.");
+      throw new Error(`Ibis could not remove its temporary Word file. ${UNCONFIRMED_INSERT}`);
     }
   }
 }
 
 async function insert(snapshot, footnote, prepare, apply) {
   const anchor = snapshot[placement];
+  const identity = snapshot[documentIdentity];
   if (!anchor || anchor.at < 0) throw new Error("Place the selection in the main text outside a field.");
   const id = "new-field";
   const position = anchor.positions.findIndex((at) => at >= anchor.at);
@@ -328,18 +365,19 @@ async function insert(snapshot, footnote, prepare, apply) {
   if (before.name !== snapshot.name || JSON.stringify(before[placement]) !== JSON.stringify(anchor)) {
     throw new Error("The document or selection changed while Ibis worked. Run it again.");
   }
-  const status = insertFragment(anchor, edit, footnote);
+  const status = insertFragment(identity, anchor, edit, footnote);
   if (status === "changed") throw new Error("The document or selection changed while Ibis worked. Run it again.");
 
   // Reconcile Word's new field numbers before applying the ordinary refresh
   // edits. The field inserted by Word never goes through the positional writer.
+  let current;
+  const ids = new Map();
   try {
-    const current = read(true);
-    if (status !== "inserted" || current.name !== snapshot.name || current[placement]?.document !== anchor.document
+    current = read(true);
+    if (status !== "inserted" || current.name !== snapshot.name || current[documentIdentity] !== identity
         || current.prefs !== snapshot.prefs || current.fields.length !== fields.length) {
       throw new Error("Word did not confirm the inserted field.");
     }
-    const ids = new Map();
     for (const [i, planned] of fields.entries()) {
       const actual = current.fields[i];
       const inserted = planned.id === id;
@@ -350,15 +388,24 @@ async function insert(snapshot, footnote, prepare, apply) {
       }
       ids.set(planned.id, actual.id);
     }
-    const result = await apply(current, {
+  } catch (failure) {
+    throw new Error(`${failure.message} ${UNCONFIRMED_INSERT}`);
+  }
+
+  let result;
+  try {
+    result = await apply(current, {
       ...answer,
       edits: answer.edits.filter((edit) => edit.id !== id).map((edit) => ({ ...edit, id: ids.get(edit.id) })),
       kept: answer.kept.map((field) => ({ ...field, id: ids.get(field.id) })),
     });
-    return { ...result, written: result.written + 1 };
-  } catch (failure) {
-    throw new Error(`${failure.message} Word may have inserted the field. Check the document before retrying.`);
+  } catch {
+    throw new Error(`Word inserted the field. Ibis could not finish refreshing the document. ${REFRESH_DOCUMENT}`);
   }
+  if (result.changed.length) {
+    throw new Error(`Word inserted the field. Some existing fields still need refreshing (${result.changed.join(", ")}). ${REFRESH_DOCUMENT}`);
+  }
+  return { ...result, written: result.written + 1 };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

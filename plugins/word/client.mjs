@@ -8,6 +8,8 @@ export const PLACEHOLDER = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
 export const BIBLIOGRAPHY = ' ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY ';
 export const PREF = "ZOTERO_PREF_";
 export const PREF_PIECE = 255;
+// Adapter-only metadata stays out of the public snapshot and engine request.
+export const documentIdentity = Symbol();
 
 /** Preferences stored in pieces, as Zotero stores them: `[[name, value], …]`. */
 export function prefPieces(prefs) {
@@ -131,7 +133,7 @@ export async function desktop(adapter) {
         const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
         const texts = new Map(snapshot.fields.map(({ id, text }) => [id, text]));
         const edits = answer.edits.map((edit) => desktopEdit(edit, texts.get(edit.id) ?? ""));
-        const changed = prefs || edits.length ? adapter.write(name, prefs, edits) : [];
+        const changed = prefs || edits.length ? adapter.write(name, prefs, edits, snapshot[documentIdentity]) : [];
         return { written: edits.length - changed.length, changed, kept: answer.kept };
       },
     };
@@ -203,7 +205,7 @@ async function ask(ibis, params) {
 /** Whether the document still holds what `snapshot` read: every field, in order, and the preferences. */
 function unchanged(now, snapshot) {
   const shape = ({ prefs, fields }) => JSON.stringify([prefs, fields.map(({ id, code, text, note }) => [id, code, text, note])]);
-  return shape(now) === shape(snapshot);
+  return now[documentIdentity] === snapshot[documentIdentity] && shape(now) === shape(snapshot);
 }
 
 export function checkUnchanged(now, snapshot) {
