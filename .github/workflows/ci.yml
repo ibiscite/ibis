@@ -12,13 +12,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quick:
-    name: Quick check
+  changes:
+    name: Select desktop checks
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    env:
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_INCREMENTAL: '0'
+    timeout-minutes: 5
     outputs:
       mac: ${{ steps.native.outputs.mac }}
       windows: ${{ steps.native.outputs.windows }}
@@ -28,15 +25,31 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Find changed native folders
+      - name: Find changed desktop inputs
         id: native
         run: |
           for entry in mac:macos windows:windows linux:linux; do
+            inputs=("native/${entry#*:}/" crates/ locales/ brand/ plugins/ .cargo/
+                    Cargo.toml Cargo.lock rust-toolchain.toml .github/workflows/ci.yml)
+            if [ "${entry%:*}" = mac ]; then inputs+=(scripts/native-macos.sh); fi
+            if [ "${entry%:*}" = linux ]; then inputs+=(fixtures/formatted/citation-review.bib); fi
+            paths=$(git diff --no-renames --name-only HEAD^1 HEAD -- "${inputs[@]}")
             changed=false
-            paths=$(git diff --name-only HEAD^1 HEAD -- "native/${entry#*:}/")
             if [ -n "$paths" ]; then changed=true; fi
             echo "${entry%:*}=$changed" >> "$GITHUB_OUTPUT"
           done
+
+  quick:
+    name: Quick check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
@@ -51,21 +64,20 @@ jobs:
 
   mac:
     name: Build Mac
-    needs: quick
-    if: needs.quick.outputs.mac == 'true'
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: bash scripts/native-macos.sh build
 
   windows:
     name: Build Windows
-    needs: quick
-    if: needs.quick.outputs.windows == 'true'
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -73,41 +85,63 @@ jobs:
         with:
           persist-credentials: false
       - run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
+      - run: cargo check --locked -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc
 
   linux:
-    name: Build Linux
-    needs: quick
-    if: needs.quick.outputs.linux == 'true'
+    name: Build and test Linux
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update -qq && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: native/linux
+      - name: Install GTK and X11 test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon \
+            xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi
       - run: cargo fetch --locked
+      - run: cargo build --locked -p ibis
       - run: cargo build --locked --manifest-path native/linux/Cargo.toml
+      - name: Test the GTK first citation and copy fallback
+        env:
+          LC_ALL: C.UTF-8
+        run: |
+          xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py \
+            target/debug/ibis-gtk --first-citation
 
   checks:
     name: Checks
-    needs: [quick, mac, windows, linux]
+    needs: [changes, quick, mac, windows, linux]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     env:
+      CHANGES: ${{ needs.changes.result }}
       QUICK: ${{ needs.quick.result }}
+      MAC_SELECTED: ${{ needs.changes.outputs.mac }}
+      WINDOWS_SELECTED: ${{ needs.changes.outputs.windows }}
+      LINUX_SELECTED: ${{ needs.changes.outputs.linux }}
       MAC: ${{ needs.mac.result }}
       WINDOWS: ${{ needs.windows.result }}
       LINUX: ${{ needs.linux.result }}
     steps:
       - name: Require all selected jobs to pass
         run: |
-          for result in "$QUICK" "$MAC" "$WINDOWS" "$LINUX"; do
-            case "$result" in
-              success|skipped) ;;
-              *) echo "A prerequisite did not pass: $result"; exit 1 ;;
+          if [[ "$CHANGES" != success || "$QUICK" != success ]]; then
+            echo "Desktop selection: $CHANGES; Quick check: $QUICK"
+            exit 1
+          fi
+          for lane in MAC WINDOWS LINUX; do
+            selection="${lane}_SELECTED"
+            case "${!selection}:${!lane}" in
+              true:success|false:skipped) ;;
+              *) echo "$lane selected=${!selection} result=${!lane}"; exit 1 ;;
             esac
           done
