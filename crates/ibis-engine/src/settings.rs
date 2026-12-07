@@ -1136,7 +1136,7 @@ fn write_settings_checked(
     recovering: bool,
     expected: &Snapshot,
     keep_backup: bool,
-) -> Result<(), SettingsError> {
+) -> Result<bool, SettingsError> {
     validate_settings(settings)?;
     if let Some(problem) = load(path).problem {
         let source = match &problem {
@@ -1189,7 +1189,8 @@ fn write_settings_checked(
     if *expected != snapshot(path) {
         return Err(SettingsError::Changed);
     }
-    if !keep_backup && !recovering && path.exists() {
+    let backed_up = !keep_backup && !recovering && path.exists();
+    if backed_up {
         let copy = AtomicFile::new(&backup, &read_regular_bytes(path)?)?;
         owner::writing(|| copy.replace())?;
     }
@@ -1198,7 +1199,7 @@ fn write_settings_checked(
     }
     owner::writing(|| replacement.replace())?;
     owner::committed(expected.clone(), json);
-    Ok(())
+    Ok(backed_up)
 }
 
 /// Whether `linked` is a file Ibis keeps beside `path`, such as
@@ -1662,7 +1663,7 @@ mod tests {
         }
     }
 
-    fn restore_backup(path: &Path) -> Result<Settings, backup::BackupError> {
+    fn restore_backup(path: &Path) -> Result<bool, backup::BackupError> {
         let (_, plan) = crate::settings_backup::prepare(path.to_path_buf(), backup_path(path))?;
         Owner::open(path.to_path_buf()).restore(&plan)
     }
@@ -1746,10 +1747,10 @@ mod tests {
                 let loaded = load(&path);
                 assert!(loaded.from_backup);
                 // Explicit Restore repairs the primary even when values match the backup.
-                let saved = restore_backup(&path).unwrap_or_else(|e| panic!("recovery save failed: {e}"));
-                assert_eq!(saved, loaded.settings);
-                assert!(load(&path).problem.is_none());
-                assert_eq!(load(&path).settings, saved);
+                assert!(!restore_backup(&path).unwrap_or_else(|e| panic!("recovery save failed: {e}")));
+                let repaired = load(&path);
+                assert!(repaired.problem.is_none());
+                assert_eq!(repaired.settings, loaded.settings);
                 assert_eq!(fs::read_to_string(backup_path(&path)).unwrap_or_default(), backup);
                 assert_eq!(
                     fs::read_to_string(&occupied).unwrap_or_default(),
@@ -1879,10 +1880,10 @@ mod tests {
             assert_eq!(fs::read_to_string(&path).unwrap_or_default(), old);
 
             assert!(update(&path, |_| {}).is_err());
-            let saved = restore_backup(&path).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!(saved, loaded.settings);
-            assert_eq!(load(&path).settings, saved);
-            assert!(load(&path).problem.is_none());
+            assert!(!restore_backup(&path).unwrap_or_else(|e| panic!("{e}")));
+            let repaired = load(&path);
+            assert_eq!(repaired.settings, loaded.settings);
+            assert!(repaired.problem.is_none());
             assert_eq!(fs::read_to_string(backup_path(&path)).unwrap_or_default(), backup);
             assert_eq!(
                 fs::read_to_string(path.with_extension("json.invalid-1")).unwrap_or_default(),
