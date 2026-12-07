@@ -12,7 +12,14 @@ tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev`.
 Start a small branch from `origin/main` and open one pull request. A small
 fix needs only the PR. Keep planned work in [TODO](TODO.md) and public bug
 reports in [GitHub Issues](https://github.com/ibiscite/ibis/issues).
-Enable auto-merge to squash the PR once **Quick check** passes.
+Enable auto-merge to squash the PR once **Quick check** passes. Use the
+project email in Git and include these trailers in agent commits and PR bodies.
+Use the actual assistant name when it differs.
+
+```text
+Assisted-by: Codex
+Signed-off-by: Diyanko Bhowmik <diyanko@ibiscite.org>
+```
 
 - CLI: `cargo run -p ibis -- --help`.
 - Mac: `bash scripts/native-macos.sh build` or `bash scripts/native-macos.sh test`.

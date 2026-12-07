@@ -68,18 +68,21 @@ test("a noreply address with the right username and another account ID is reject
   assert.ok(!result.stderr.includes(unrelated));
 });
 
-test("public project/noreply/bot identities pass without constraining other contributors", (t) => {
+test("project and bot identities pass without constraining other contributors", (t) => {
   const f = fixture(t);
-  for (const email of [publicEmail, "24795436+diyanko@users.noreply.github.com"]) f.commit(email);
+  f.commit();
   f.commit("contributor@example.invalid", "Assisted-by: Codex\n\nCo-authored-by: Other Contributor <other@example.invalid>", "Contributor");
-  f.commit("12345+example-bot[bot]@users.noreply.github.com", "Assisted-by: Codex", "example-bot[bot]", `Diyanko <${publicEmail}>`);
+  f.commit("12345+example-bot[bot]@users.noreply.github.com", `Assisted-by: Codex\n\nSigned-off-by: Diyanko Bhowmik <${publicEmail}>`, "example-bot[bot]", `Diyanko <${publicEmail}>`);
   assert.equal(f.run().status, 0);
 });
 
-test("push privacy checks accept AI disclosure without requiring a sign-off", (t) => {
-  const f = fixture(t); const head = f.commit(publicEmail, "Assisted-by: Codex");
-  assert.equal(f.run([], f.event({ before: f.base, after: head }, "push")).status, 0);
-  assert.equal(f.run([], f.event({ ref: "refs/tags/v0.0.1", before: "0".repeat(40), after: "b".repeat(40) }, "push")).status, 0);
+test("maintainer assistance uses both trailers and the project address", (t) => {
+  const f = fixture(t);
+  f.commit(publicEmail, "Assisted-by: Codex");
+  assert.match(f.run().stderr, /use Assisted-by and the project Signed-off-by/);
+  const clean = fixture(t);
+  clean.commit();
+  assert.equal(clean.run().status, 0);
 });
 
 test("merge groups check every commit main would gain, and only those", (t) => {
@@ -93,9 +96,9 @@ test("merge groups check every commit main would gain, and only those", (t) => {
   assert.match(f.run([], f.event({ merge_group: { base_sha: f.base, head_sha: f.base } }, "merge_group")).stderr, /merge group head/);
 });
 
-test("manual maintainer metadata is outside the AI repair, folded AI trailers are included", (t) => {
+test("manual maintainer metadata and folded AI trailers are checked", (t) => {
   const manual = fixture(t); manual.commit(rejected, "Manual contribution");
-  assert.equal(manual.run().status, 0);
+  assert.equal(manual.run().status, 1);
   for (const marker of ["Assisted-by:", "Co-authored-by:\n Codex <agent@example.invalid>"]) {
     const f = fixture(t); f.commit(rejected, `${marker}\nSigned-off-by:\n Diyanko <${rejected}>`);
     assert.equal(f.run().status, 1);
