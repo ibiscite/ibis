@@ -143,6 +143,9 @@ jobs:
           if [ "$IBIS_RELEASE_CHANNEL" = stable ]; then
             node scripts/mcpb.mjs bundle dist/ibis-mcp-macOS.mcpb "$IBIS_RELEASE_VERSION" dist/ibis-macOS-Apple-silicon.tar.gz
           fi
+      - name: Fetch the workspace dependencies
+        if: matrix.platform != 'mac'
+        run: cargo fetch --locked
       - name: Package Windows
         if: matrix.platform == 'windows'
         run: |
