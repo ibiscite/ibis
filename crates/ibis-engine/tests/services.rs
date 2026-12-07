@@ -13,6 +13,8 @@ fn typed_methods_and_dispatch_share_one_snapshot() {
     let engine = Engine::from_snapshot(Arc::new(case.library.clone()));
     let cancel = Cancellation::default();
     let search = SearchRequest {
+        display: None,
+        context: None,
         tag: None,
         collection: None,
         interpret_locator: false,
@@ -54,6 +56,8 @@ fn typed_methods_and_dispatch_share_one_snapshot() {
         engine
             .search(
                 &SearchRequest {
+                    display: None,
+                    context: None,
                     tag: None,
                     collection: None,
                     interpret_locator: false,
@@ -86,6 +90,8 @@ fn pasted_search_is_ordered_unlimited_and_reports_missing_keys() {
     let engine = Engine::from_snapshot(Arc::new(Snapshot::new(objects).unwrap()));
     let query = (0..205).rev().map(|n| format!("@key{n}")).collect::<Vec<_>>().join(" ");
     let request = SearchRequest {
+        display: None,
+        context: None,
         query: format!("{query} @absent"),
         limit: 1,
         libraries: None,
@@ -110,6 +116,8 @@ fn pasted_search_is_ordered_unlimited_and_reports_missing_keys() {
     let empty = engine
         .search(
             &SearchRequest {
+                display: None,
+                context: None,
                 libraries: Some(vec![]),
                 ..request
             },
@@ -171,6 +179,8 @@ fn refresh_keeps_old_snapshots_and_refuses_ambiguous_keys() {
 fn a_named_missing_library_is_not_silently_an_empty_search() {
     let engine = Engine::new().unwrap();
     let mut request = SearchRequest {
+        display: None,
+        context: None,
         tag: None,
         collection: None,
         interpret_locator: false,

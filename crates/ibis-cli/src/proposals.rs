@@ -1,13 +1,9 @@
-//! `ibis proposals list|show|reject`: read and reject the library changes AI
-//! apps proposed through `ibis mcp --allow-writes` (decision 0055). There is
-//! no apply here: the person applies a proposal in the Ibis app, after its
-//! preview, so no agent with a shell can confirm its own proposal.
+//! Inspect the journal shared by the MCP server and Ibis.
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use ibis_core::contract::{ErrorCode, ExitCode, Recovery};
-use ibis_engine::DispatchResult;
-use ibis_engine::catalogue::{self, Audience};
-use ibis_engine::write::{Preview, Proposal, Proposals, Status};
+use ibis_core::contract::{ErrorCode, ExitCode, Language};
+use ibis_engine::write::{Proposal, Proposals};
+use ibis_engine::{Cancellation, DispatchResult};
 use serde_json::json;
 
 use crate::{Failure, settings_backup};
@@ -17,11 +13,10 @@ pub(crate) fn command() -> Command {
         Arg::new("id")
             .value_name("ID")
             .required(true)
-            .help("The proposal id printed by ibis proposals list")
+            .help("The request's id, as ibis proposals list prints it")
     };
     Command::new("proposals")
-        .about("List, show or reject library changes AI apps proposed; apply them in the Ibis app")
-        .after_help("AI apps propose changes only when `ibis mcp` runs with --allow-writes. Nothing in a library changes until you apply a proposal in the Ibis app.")
+        .about("Inspect AI reference additions or decline a pending request")
         .subcommand_required(true)
         .arg_required_else_help(true)
         .arg(
@@ -29,103 +24,68 @@ pub(crate) fn command() -> Command {
                 .long("nightly")
                 .global(true)
                 .action(ArgAction::SetTrue)
-                .help("Use Ibis Nightly's proposals"),
+                .help("Use Ibis Nightly's journal"),
         )
-        .subcommand(Command::new("list").about("List proposals, newest first"))
+        .subcommand(Command::new("list").about("List addition requests, newest first"))
         .subcommand(
             Command::new("show")
-                .about("Show what a proposal would change, with the entry before and after")
+                .about("Show an addition request or receipt")
                 .arg(id()),
         )
-        .subcommand(
-            Command::new("reject")
-                .about("Reject a pending proposal; no library changes")
-                .arg(id()),
-        )
+        .subcommand(Command::new("reject").about("Decline a pending request").arg(id()))
 }
 
 pub(crate) fn run(matches: &ArgMatches) -> Result<DispatchResult, Failure> {
     let (_, settings) = settings_backup::settings_file(matches.get_flag("nightly"))?;
     let store = Proposals::beside(&settings);
     let id = |args: &ArgMatches| args.get_one::<String>("id").cloned().unwrap_or_default();
-    match matches.subcommand() {
+    let (data, text) = match matches.subcommand() {
         Some(("list", _)) => {
-            let proposals = store.list()?;
+            let proposals: Vec<_> = store
+                .list()?
+                .into_iter()
+                .filter(|proposal| proposal.source.is_some())
+                .collect();
             let text = if proposals.is_empty() {
-                "No proposals.\n".to_owned()
+                "No AI addition requests.".to_owned()
             } else {
-                proposals.iter().map(line).collect()
+                proposals.iter().map(line).collect::<Vec<_>>().join("\n")
             };
-            Ok(result(json!({"proposals": proposals}), text))
+            (json!({"proposals": proposals}), text)
         }
         Some(("show", args)) => {
-            let preview = store.show(&id(args))?;
-            let text = shown(&preview);
-            Ok(result(json!(preview), text))
+            let proposal = store.get(&id(args))?;
+            let mut text = line(&proposal);
+            if let Some(reason) = proposal.unverified {
+                text.push('\n');
+                text.push_str(&reason.message(Language::default()));
+            }
+            (json!(proposal), text)
         }
         Some(("reject", args)) => {
-            let proposal = store.reject(&id(args))?;
-            let text = format!("Rejected {}; no library changed.\n", proposal.id);
-            Ok(result(json!(proposal), text))
+            let proposal = store.reject(&id(args), &Cancellation::default())?;
+            let text = format!("Declined {}.", proposal.id);
+            (json!(proposal), text)
         }
-        _ => Err(Failure::new(ErrorCode::Usage, "name an action: list, show or reject")),
-    }
-}
-
-fn status(status: Status) -> &'static str {
-    match status {
-        Status::Pending => "pending",
-        Status::Rejected => "rejected",
-        Status::Applied => "applied",
-    }
+        _ => return Err(Failure::new(ErrorCode::Usage, "Name an action: list, show or reject.")),
+    };
+    Ok(DispatchResult {
+        data,
+        text: Some(text),
+        source_findings: false,
+        exit_code: ExitCode::Ok,
+    })
 }
 
 fn line(proposal: &Proposal) -> String {
+    let status = json!(proposal.status);
+    let app = proposal.source.as_ref().map_or("Ibis", |source| source.name.as_str());
     format!(
-        "{}  {:<8}  {}  {}\n",
+        "{} · {} · {} · {} · {}",
         proposal.id,
-        status(proposal.status),
-        proposal.target.name(),
-        catalogue::message(&ibis_engine::write::summary(proposal), Audience::Cli)
+        status.as_str().unwrap_or_default(),
+        proposal.title(),
+        app,
+        proposal.target.name()
     )
-}
-
-fn shown(preview: &Preview) -> String {
-    let proposal = &preview.proposal;
-    let mut text = format!(
-        "{} ({}), from {} through MCP, for {}\n{}\n",
-        proposal.id,
-        status(proposal.status),
-        proposal.source.client,
-        preview.library,
-        catalogue::message(&preview.summary, Audience::Cli)
-    );
-    for line in &preview.lines {
-        text.push_str(&format!("  {line}\n"));
-    }
-    if let Some(before) = &preview.before {
-        text.push_str(&format!("\nNow:\n{before}\n"));
-    }
-    if let Some(after) = &preview.after {
-        text.push_str(&format!("\nAfter applying:\n{after}\n"));
-    }
-    match &preview.refusal {
-        Some(problem) if problem.info.recovery() == Recovery::Close => {}
-        Some(problem) => text.push_str(&format!(
-            "\nThis cannot be applied now: {}\n",
-            catalogue::problem(problem, Audience::Cli)
-        )),
-        None => text.push_str("\nApply or reject it in the Ibis app.\n"),
-    }
-    text
-}
-
-/// The printer ends the text with its own newline.
-fn result(data: serde_json::Value, text: String) -> DispatchResult {
-    DispatchResult {
-        data,
-        text: Some(text.trim_end().to_owned()),
-        source_findings: false,
-        exit_code: ExitCode::Ok,
-    }
 }

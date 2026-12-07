@@ -2,7 +2,7 @@ use super::*;
 use ibis_engine::test_support::AgentHome;
 use serde_json::Value;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 const CHANGED: &str = "its settings changed while Ibis was working; nothing was written, so run the command again";
 use std::io::Cursor;
 
@@ -51,7 +51,7 @@ fn status_and_dry_run_keep_the_terminal_and_json_report_bytes() {
     // The plan says where and what it would write.
     let file = home.root.join(".cursor").join("mcp.json");
     let shown = format!(
-        "in {}, under \"mcpServers\": \"ibis\": {{\"type\":\"stdio\",\"command\":\"ibis\",\"args\":[\"mcp\",\"--app-libraries\"]}}",
+        "in {}, under \"mcpServers\": \"ibis\": {{\"type\":\"stdio\",\"command\":\"ibis\",\"args\":[\"mcp\",\"--app-libraries\",\"--settings-client\",\"cursor\"]}}",
         file.display()
     );
     assert_eq!(
@@ -99,7 +99,7 @@ fn a_different_ibis_entry_is_shown_and_replaced_only_on_a_yes() {
     let value: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(
         value["mcpServers"]["ibis"],
-        json!({"type": "stdio", "command": "ibis", "args": ["mcp", "--app-libraries"]})
+        json!({"type": "stdio", "command": "ibis", "args": ["mcp", "--app-libraries", "--settings-client", "cursor"]})
     );
     // Removal leaves an entry setup did not write.
     fs::write(&path, own).unwrap();

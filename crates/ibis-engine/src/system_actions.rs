@@ -1,0 +1,810 @@
+//! Desktop automation uses the same library, formatter and manuscript reader
+//! as the picker and CLI. The shell owns operating-system effects.
+
+use crate::request::SearchRequest;
+use crate::{Cancellation, Engine, ExportRequest, ExportResult, outputs, settings};
+use ibis_core::contract::system_actions::*;
+use ibis_core::contract::{
+    CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, Fingerprint,
+    ItemRef, Language, LibraryId, OutputSpec, Record, Snapshot,
+};
+use ibis_core::identifier::{self, Identifier};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+const SEARCH_LIMIT: usize = 40;
+const SELECTION_LIMIT: usize = 1000;
+const SPOTLIGHT_PAGE: usize = 250;
+const SPOTLIGHT_GRANTS: usize = 64;
+
+/// Pages of an index rebuild use one immutable read. The next refresh reads
+/// the source again. A grant or source change invalidates an unfinished batch.
+#[derive(Default)]
+pub(crate) struct Spotlight {
+    batch: Option<IndexBatch>,
+}
+
+#[derive(PartialEq, Eq)]
+struct IndexScope {
+    source: Option<settings::LibrarySetting>,
+    profile: Option<String>,
+    grants: BTreeSet<LibraryId>,
+}
+
+struct IndexBatch {
+    scope: IndexScope,
+    snapshot: Arc<Snapshot>,
+    libraries: BTreeSet<LibraryId>,
+    revision: Fingerprint,
+}
+
+pub(crate) fn perform(
+    request: SystemActionRequest,
+    settings: &Path,
+    engine: impl FnOnce() -> Result<Engine, EngineError>,
+    spotlight: &mut Spotlight,
+) -> Result<SystemActionResult, EngineError> {
+    let loaded = settings::load(settings);
+    let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+    let cancel = Cancellation::default();
+    let action = request.action;
+    match action {
+        SystemAction::AiStatus {} => {
+            let progress = engine()?.pdf_index_status();
+            let pdf_index = (progress.waiting + progress.ready + progress.failed > 0)
+                .then(|| crate::service::reading::index_progress_text(&progress, request.language));
+            return Ok(SystemActionResult::AiStatus {
+                paused: saved.device.pause_ai,
+                last_request_ms: settings::agent_access::last_request(settings).map(|time| time.saturating_mul(1000)),
+                pdf_index,
+                history_enabled: saved.portable.recent_citations(),
+            });
+        }
+        SystemAction::AiAdditions { offset } => {
+            return Ok(SystemActionResult::AiAdditions {
+                state: crate::write::review_state(settings, request.language, offset)?,
+            });
+        }
+        SystemAction::McpSetup { client } => {
+            let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+            return Ok(SystemActionResult::Text {
+                text: crate::agent_apps::setup_for(&home, &client)?,
+            });
+        }
+        SystemAction::McpClients {} => {
+            return Ok(SystemActionResult::McpClients {
+                clients: crate::agent_apps::setup_clients(),
+            });
+        }
+        SystemAction::DoiQuery { ref selection } => {
+            let text = identifier::public_doi(selection)
+                .or_else(|| {
+                    let dois = identifier::dois_in(selection);
+                    let [only] = dois.try_into().ok()?;
+                    Some(only)
+                })
+                .ok_or_else(crate::online::input)?;
+            return Ok(SystemActionResult::Text { text });
+        }
+        SystemAction::SpotlightPage { offset, revision } => {
+            return spotlight.page(saved, engine, offset, revision, &cancel);
+        }
+        SystemAction::SpotlightOpen { .. } if saved.device.spotlight_libraries.is_empty() => {
+            return Err(ErrorCode::NotFound.into());
+        }
+        _ => {}
+    }
+    let indexing = matches!(
+        action,
+        SystemAction::SpotlightLibraries {} | SystemAction::SpotlightOpen { .. }
+    );
+    let engine = engine()?;
+    open(&engine, saved, if indexing { None } else { request.file }, &cancel)?;
+    let snapshot = engine.snapshot()?;
+    let citation = match action {
+        SystemAction::VerifyCitations { text } => {
+            if text.trim().is_empty() {
+                let text = crate::catalogue::text_in(request.language, "verify-empty-clipboard", None, &[])
+                    .unwrap_or_default();
+                return Ok(SystemActionResult::CitationReview {
+                    review: CitationReview {
+                        rows: Vec::new(),
+                        message: Some(text.clone()),
+                        report: text,
+                        library: None,
+                    },
+                });
+            }
+            let engine = engine.with_online_settings(settings.to_path_buf());
+            let result = engine.verify(
+                &crate::VerifyRequest {
+                    text,
+                    online: engine.online_actions_enabled(),
+                },
+                &cancel,
+            )?;
+            return Ok(SystemActionResult::CitationReview {
+                review: result
+                    .value
+                    .picker_review(request.language, engine.default_add_library()),
+            });
+        }
+        SystemAction::Search { query } => {
+            let hits = engine.search(&search_request(query, SEARCH_LIMIT), &cancel)?.hits;
+            return Ok(SystemActionResult::References {
+                references: hits
+                    .iter()
+                    .filter_map(|hit| hit.item.object.as_record())
+                    .map(|record| reference(record, request.language))
+                    .collect(),
+            });
+        }
+        SystemAction::References { ids } => {
+            if ids.len() > SELECTION_LIMIT {
+                return Err(ErrorCode::ResourceLimit.into());
+            }
+            return Ok(SystemActionResult::References {
+                references: ids
+                    .iter()
+                    .filter_map(|id| resolve(&snapshot, id))
+                    .map(|record| reference(record, request.language))
+                    .collect(),
+            });
+        }
+        SystemAction::Cite {
+            ids,
+            format,
+            bibliography,
+        } => {
+            let items = selection(&snapshot, &ids)?;
+            render(&engine, items, format.as_deref(), bibliography, saved, &cancel)?
+        }
+        SystemAction::DocumentBibliography { path, style } => {
+            let output = format(style.as_deref(), true, saved)?;
+            let exported = engine.export_document(
+                &ExportRequest {
+                    document: local_path(path)?,
+                    output,
+                    destination: None,
+                },
+                &cancel,
+            )?;
+            match exported.value {
+                ExportResult::Exported {
+                    read,
+                    records: Some(records),
+                    ..
+                } if read.settled() && exported.source_health.is_ok() => {
+                    let count = records.outcomes.len();
+                    copy_content(*records, count)?
+                }
+                _ => {
+                    return Err(EngineError::because(
+                        ErrorCode::BadInput,
+                        ErrorReason::DocumentCitations,
+                    ));
+                }
+            }
+        }
+        SystemAction::Lookup { identifier } => {
+            let id = identifier::parse_lookup(&identifier).ok_or_else(crate::online::input)?;
+            let candidates = identifier_matches(&engine, &id, &cancel)?;
+            let text = match candidates.as_slice() {
+                [item] => render(&engine, vec![item.clone()], None, true, saved, &cancel)?.text,
+                [] => {
+                    crate::online::lookup(
+                        &engine.with_online_settings(settings.to_path_buf()),
+                        crate::online::LookupRequest {
+                            identifier,
+                            pdf: None,
+                            style: None,
+                        },
+                        &cancel,
+                    )?
+                    .data
+                    .citation
+                }
+                _ => return Err(ErrorCode::BadInput.into()),
+            };
+            return Ok(SystemActionResult::Text { text });
+        }
+        SystemAction::SpotlightLibraries {} => {
+            return Ok(SystemActionResult::SpotlightLibraries {
+                libraries: engine
+                    .libraries()?
+                    .libraries
+                    .into_iter()
+                    .filter_map(|library| {
+                        let name = engine.picker_library_name(&library.id)?;
+                        Some(SpotlightLibrary {
+                            enabled: saved.device.spotlight_libraries.contains(&library.id),
+                            id: library.id,
+                            name,
+                        })
+                    })
+                    .collect(),
+            });
+        }
+        SystemAction::SpotlightOpen { id } => {
+            let record = resolve(&snapshot, &id).ok_or(ErrorCode::NotFound)?;
+            let authorized = saved.device.spotlight_libraries.contains(&record.id.library)
+                && engine
+                    .libraries()?
+                    .libraries
+                    .iter()
+                    .any(|library| library.id == record.id.library && library.refresh_error.is_none());
+            if !authorized {
+                return Err(ErrorCode::NotFound.into());
+            }
+            return Ok(SystemActionResult::Text { text: id });
+        }
+        SystemAction::Recent { .. }
+        | SystemAction::McpSetup { .. }
+        | SystemAction::McpClients {}
+        | SystemAction::AiStatus {}
+        | SystemAction::AiAdditions { .. }
+        | SystemAction::SpotlightPage { .. }
+        | SystemAction::DoiQuery { .. } => {
+            return Err(ErrorCode::Usage.into());
+        }
+    };
+    Ok(SystemActionResult::Citation { citation })
+}
+
+pub(crate) fn change_reference(
+    request: SystemReferenceChange,
+    path: &Path,
+    engine: impl FnOnce() -> Result<Engine, EngineError>,
+) -> Result<SystemReferenceChanged, EngineError> {
+    let cancel = Cancellation::default();
+    match request {
+        SystemReferenceChange::AddVerifiedCitation {
+            identifier,
+            file,
+            library,
+        } => {
+            let loaded = settings::load(path);
+            let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+            let engine = engine()?;
+            open(&engine, saved, file, &cancel)?;
+            engine.add_verified_citation(path, &library, &identifier, &cancel)?;
+        }
+        SystemReferenceChange::ReviewAiAddition { decision } => {
+            engine()?.review_ai_addition(path, decision, &cancel)?;
+        }
+        SystemReferenceChange::AuthorizeZoteroAdds {} => crate::write::authorize_zotero(path)?,
+    }
+    Ok(SystemReferenceChanged { completed: true })
+}
+
+pub(crate) fn open(
+    engine: &Engine,
+    saved: &settings::Settings,
+    file: Option<String>,
+    cancel: &Cancellation,
+) -> Result<(), EngineError> {
+    let chosen = file.map(local_path).transpose()?.map(settings::LibrarySetting::Bibtex);
+    let source = chosen.as_ref().or_else(|| {
+        saved
+            .portable
+            .library
+            .as_ref()
+            .filter(|_| saved.portable.search_library())
+    });
+    if let Some(source) = source {
+        crate::picker::open_library(engine, source, false, saved.device.zotero_profile.as_deref(), cancel)?;
+    }
+    Ok(())
+}
+
+fn local_path(path: String) -> Result<PathBuf, EngineError> {
+    let path = PathBuf::from(path);
+    if !path.is_absolute() {
+        return Err(ErrorCode::BadInput.into());
+    }
+    Ok(path)
+}
+
+fn resolve<'a>(snapshot: &'a Snapshot, id: &str) -> Option<&'a Record> {
+    snapshot.get(snapshot.resolve_opaque(id)?)?.object.as_record()
+}
+
+fn reference(record: &Record, language: Language) -> SystemReference {
+    let summary = record.summary();
+    SystemReference {
+        id: record.id.opaque_reference(),
+        title: summary
+            .title
+            .or_else(|| record.citation_key().ok().flatten().map(str::to_owned))
+            .unwrap_or_else(|| {
+                crate::catalogue::text_in(language, "picker-native-untitled", None, &[]).unwrap_or_default()
+            }),
+        authors: summary.authors.into_iter().map(|author| author.name).collect(),
+        year: summary.year,
+    }
+}
+
+fn selection(snapshot: &Snapshot, ids: &[String]) -> Result<Vec<ItemRef>, EngineError> {
+    if ids.is_empty() || ids.len() > SELECTION_LIMIT {
+        return Err(ErrorCode::BadInput.into());
+    }
+    ids.iter()
+        .map(|id| {
+            resolve(snapshot, id)
+                .map(|record| record.id.clone())
+                .ok_or(ErrorCode::NotFound.into())
+        })
+        .collect()
+}
+
+fn search_request(query: String, limit: usize) -> SearchRequest {
+    SearchRequest {
+        query,
+        limit,
+        libraries: None,
+        tag: None,
+        collection: None,
+        interpret_locator: false,
+        display: None,
+        context: None,
+    }
+}
+
+fn identifier_matches(engine: &Engine, id: &Identifier, cancel: &Cancellation) -> Result<Vec<ItemRef>, EngineError> {
+    let matches = |id: &Identifier| -> Result<Vec<ItemRef>, EngineError> {
+        let query = format!("{}:{}", id.kind, id.value);
+        Ok(engine
+            .search(&search_request(query, 2), cancel)?
+            .hits
+            .iter()
+            .filter_map(|hit| hit.item.object.as_record())
+            .filter(|record| identifier::of_record(record).contains(id))
+            .map(|record| record.id.clone())
+            .collect())
+    };
+    let items = matches(id)?;
+    if items.is_empty() && id.kind == "arxiv" {
+        matches(&Identifier::new("doi", identifier::arxiv_doi(&id.value)))
+    } else {
+        Ok(items)
+    }
+}
+
+fn format(id: Option<&str>, bibliography: bool, saved: &settings::Settings) -> Result<OutputSpec, EngineError> {
+    let selected = id
+        .map(outputs::find)
+        .unwrap_or_else(|| {
+            let default = saved.portable.output.as_deref().and_then(outputs::find);
+            if bibliography {
+                default
+                    .filter(|entry| matches!(entry.output, OutputSpec::Csl { .. }))
+                    .or_else(|| outputs::find(outputs::DEFAULT_STYLE))
+            } else {
+                default.or_else(|| outputs::find(outputs::DEFAULT_STYLE))
+            }
+        })
+        .ok_or(ErrorCode::BadInput)?;
+    if bibliography && !matches!(selected.output, OutputSpec::Csl { .. }) {
+        return Err(ErrorCode::BadInput.into());
+    }
+    Ok(selected.output.clone())
+}
+
+pub(crate) fn render(
+    engine: &Engine,
+    items: Vec<ItemRef>,
+    id: Option<&str>,
+    bibliography: bool,
+    saved: &settings::Settings,
+    cancel: &Cancellation,
+) -> Result<SystemCitation, EngineError> {
+    let output = format(id, bibliography, saved)?;
+    let count = items.len();
+    let result = engine.cite(
+        &CitationRequest {
+            strict: false,
+            form: if bibliography {
+                CitationForm::BibliographyOnly
+            } else {
+                CitationForm::Normal
+            },
+            items: items
+                .into_iter()
+                .map(|item| CitationItem {
+                    item,
+                    expected_cite: None,
+                    form: None,
+                    locator: None,
+                    prefix: Vec::new(),
+                    suffix: Vec::new(),
+                    suppress_author: false,
+                    annotation: None,
+                    expected_annotation_cite: None,
+                })
+                .collect(),
+            keep_order: false,
+            output,
+            input_language: None,
+            output_locale: saved.portable.citation_locale.clone(),
+        },
+        cancel,
+    )?;
+    copy_content(result, count)
+}
+
+fn copy_content(result: CitationResult, count: usize) -> Result<SystemCitation, EngineError> {
+    result.copy_content(count).ok_or(ErrorCode::BadInput)?;
+    Ok(SystemCitation {
+        text: result.text,
+        html: result.html,
+        rtf: result.rtf,
+    })
+}
+
+fn empty_page() -> SystemActionResult {
+    SystemActionResult::SpotlightPage {
+        page: SpotlightPage {
+            revision: None,
+            entries: Vec::new(),
+            next: None,
+        },
+    }
+}
+
+impl Spotlight {
+    fn page(
+        &mut self,
+        saved: &settings::Settings,
+        engine: impl FnOnce() -> Result<Engine, EngineError>,
+        offset: usize,
+        expected: Option<Fingerprint>,
+        cancel: &Cancellation,
+    ) -> Result<SystemActionResult, EngineError> {
+        let scope = IndexScope {
+            source: saved
+                .portable
+                .library
+                .clone()
+                .filter(|_| saved.portable.search_library()),
+            profile: saved.device.zotero_profile.clone(),
+            grants: saved.device.spotlight_libraries.clone(),
+        };
+        if scope.source.is_none() || scope.grants.is_empty() {
+            self.batch = None;
+            return Ok(empty_page());
+        }
+        if offset == 0 {
+            self.batch = None;
+            let engine = engine()?;
+            open(&engine, saved, None, cancel)?;
+            let snapshot = engine.snapshot()?;
+            let libraries: BTreeSet<_> = engine
+                .libraries()?
+                .libraries
+                .into_iter()
+                .filter(|library| scope.grants.contains(&library.id) && library.refresh_error.is_none())
+                .map(|library| library.id)
+                .collect();
+            if libraries.is_empty() {
+                return Ok(empty_page());
+            }
+            let revision = Fingerprint::of_bytes(
+                &serde_json::to_vec(&(&libraries, &snapshot.fingerprints().full)).map_err(|_| ErrorCode::Internal)?,
+            );
+            if expected.as_ref() == Some(&revision) {
+                return Ok(SystemActionResult::SpotlightPage {
+                    page: SpotlightPage {
+                        revision: Some(revision),
+                        entries: Vec::new(),
+                        next: None,
+                    },
+                });
+            }
+            self.batch = Some(IndexBatch {
+                scope,
+                snapshot,
+                libraries,
+                revision,
+            });
+        } else if !self
+            .batch
+            .as_ref()
+            .is_some_and(|batch| batch.scope == scope && expected.as_ref() == Some(&batch.revision))
+        {
+            self.batch = None;
+            return Err(ErrorCode::Cancelled.into());
+        }
+        let batch = self.batch.as_ref().ok_or(ErrorCode::Cancelled)?;
+        let objects = batch.snapshot.objects().get(offset..).ok_or(ErrorCode::BadInput)?;
+        let mut records = objects.iter().enumerate().filter_map(|(index, object)| {
+            let record = object.object.as_record()?;
+            if !batch.libraries.contains(&record.id.library) {
+                return None;
+            }
+            Some((
+                offset + index,
+                SpotlightReference {
+                    id: record.id.opaque_reference(),
+                    title: record.summary().title?,
+                },
+            ))
+        });
+        let entries = records.by_ref().take(SPOTLIGHT_PAGE).map(|(_, entry)| entry).collect();
+        let next = records.next().map(|(index, _)| index);
+        let revision = Some(batch.revision.clone());
+        if next.is_none() {
+            self.batch = None;
+        }
+        Ok(SystemActionResult::SpotlightPage {
+            page: SpotlightPage {
+                revision,
+                entries,
+                next,
+            },
+        })
+    }
+}
+
+pub(crate) fn change_spotlight(
+    request: SpotlightChangeRequest,
+    owner: &settings::Owner,
+    engine: impl FnOnce() -> Result<Engine, EngineError>,
+) -> Result<SpotlightChangeResult, EngineError> {
+    let SpotlightChangeRequest { library, enabled } = request;
+    let loaded = owner.read();
+    let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+    if enabled {
+        let engine = engine()?;
+        open(&engine, saved, None, &Cancellation::default())?;
+        if !engine
+            .libraries()?
+            .libraries
+            .iter()
+            .any(|open| open.id == library && open.refresh_error.is_none())
+        {
+            return Err(ErrorCode::NotFound.into());
+        }
+    }
+    let source = saved.portable.library.clone();
+    let profile = saved.device.zotero_profile.clone();
+    let (_, result) = owner
+        .change(|current| {
+            if enabled {
+                if current.portable.library != source
+                    || current.device.zotero_profile != profile
+                    || !current.portable.search_library()
+                {
+                    return Err(settings::SettingsError::Changed);
+                }
+                let grants = &mut current.device.spotlight_libraries;
+                if grants.len() >= SPOTLIGHT_GRANTS && !grants.contains(&library) {
+                    return Err(settings::SettingsError::Invalid("too many Spotlight libraries".into()));
+                }
+                grants.insert(library);
+            } else {
+                current.device.spotlight_libraries.remove(&library);
+            }
+            Ok(SpotlightChangeResult { enabled })
+        })
+        .map_err(|error| error.code())?;
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    const REFERENCES: &str = r#"
+@book{lantern, title={Invented Lanterns}, author={Vale, Ada}, year={2026}, doi={10.98765/invented}}
+@book{bridge, title={Invented Bridges}, author={Fen, Mira}, year={2025}, isbn={9780306406157}}
+@article{kite, title={Invented Kites}, author={Oro, Teo}, year={2024}, eprint={2412.01234}, archiveprefix={arXiv}}
+"#;
+
+    struct Library {
+        _root: tempfile::TempDir,
+        library: PathBuf,
+        settings: settings::Owner,
+        spotlight: std::cell::RefCell<Spotlight>,
+    }
+
+    impl Library {
+        fn new(contents: &str) -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let directory = root.path().canonicalize().unwrap();
+            let library = directory.join("invented.bib");
+            fs::write(&library, contents).unwrap();
+            let settings = settings::Owner::open(directory.join("settings.json"));
+            settings
+                .change(|saved| {
+                    saved.portable.library = Some(settings::LibrarySetting::Bibtex(library.clone()));
+                    Ok::<_, settings::SettingsError>(())
+                })
+                .unwrap();
+            Self {
+                _root: root,
+                library,
+                settings,
+                spotlight: std::cell::RefCell::default(),
+            }
+        }
+
+        fn call(&self, action: SystemAction) -> Result<SystemActionResult, EngineError> {
+            let request = SystemActionRequest {
+                action,
+                language: Language::English,
+                file: None,
+            };
+            perform(
+                request,
+                self.settings.path(),
+                test_engine,
+                &mut self.spotlight.borrow_mut(),
+            )
+        }
+    }
+
+    fn test_engine() -> Result<Engine, EngineError> {
+        Ok(Engine::new()?.without_file_watches().with_documents_in_process())
+    }
+
+    #[test]
+    fn finds_stable_entities_and_cites_the_selection_or_document() {
+        let fixture = Library::new(REFERENCES);
+        let Ok(SystemActionResult::References { references }) = fixture.call(SystemAction::Search {
+            query: "lanterns".into(),
+        }) else {
+            panic!("expected references")
+        };
+        let [reference] = references.as_slice() else {
+            panic!("one reference")
+        };
+        assert_eq!(reference.title, "Invented Lanterns");
+        assert!(reference.id.starts_with("id:"));
+        assert!(!reference.id.contains("lantern"));
+        let id = reference.id.clone();
+        let Ok(SystemActionResult::References { references }) =
+            fixture.call(SystemAction::Search { query: id.clone() })
+        else {
+            panic!("expected reference")
+        };
+        assert_eq!(references[0].id, id);
+        let cite = |ids, format: &str, bibliography| {
+            fixture.call(SystemAction::Cite {
+                ids,
+                format: Some(format.into()),
+                bibliography,
+            })
+        };
+        let Ok(SystemActionResult::Citation { citation }) = cite(vec![id.clone()], "pandoc", false) else {
+            panic!("expected key citation")
+        };
+        assert_eq!(citation.text, "[@lantern]");
+        let Ok(SystemActionResult::Citation { citation }) = cite(vec![id.clone()], "apa", true) else {
+            panic!("expected bibliography")
+        };
+        assert!(citation.text.to_lowercase().contains("invented lanterns"));
+        assert!(citation.rtf.is_some());
+        assert_eq!(
+            cite(vec![id, "id:missing".into()], "apa", false).err().unwrap().code,
+            ErrorCode::NotFound
+        );
+
+        let document = fixture.library.with_extension("md");
+        fs::write(&document, "A citation [@lantern] and a second [@bridge].\n").unwrap();
+        let export = || {
+            fixture.call(SystemAction::DocumentBibliography {
+                path: document.to_str().unwrap().into(),
+                style: Some("apa".into()),
+            })
+        };
+        let Ok(SystemActionResult::Citation { citation }) = export() else {
+            panic!("expected manuscript bibliography")
+        };
+        let bibliography = citation.text.to_lowercase();
+        assert!(bibliography.contains("invented bridges") && bibliography.contains("invented lanterns"));
+        fs::write(document.clone(), "A missing reference [@missing].\n").unwrap();
+        assert_eq!(export().err().unwrap().reason, Some(ErrorReason::DocumentCitations));
+    }
+
+    #[test]
+    fn identifier_lookup_prefers_local_matches_and_respects_the_online_switch() {
+        let fixture = Library::new(REFERENCES);
+        for (identifier, title) in [
+            ("https://doi.org/10.98765/invented", "Invented lanterns"),
+            ("ISBN 9780306406157", "Invented bridges"),
+            ("arXiv:2412.01234", "Invented kites"),
+        ] {
+            let result = fixture.call(SystemAction::Lookup {
+                identifier: identifier.into(),
+            });
+            let Ok(SystemActionResult::Text { text }) = result else {
+                panic!("expected local reference for {identifier}")
+            };
+            assert!(text.to_lowercase().contains(&title.to_lowercase()), "{text}");
+        }
+        assert_eq!(
+            fixture
+                .call(SystemAction::Lookup {
+                    identifier: "10.98765/missing".into()
+                })
+                .err()
+                .unwrap()
+                .reason,
+            Some(ErrorReason::OnlineActionsOff)
+        );
+    }
+
+    #[test]
+    fn spotlight_publishes_titles_only_after_grant_and_rejects_a_stale_page() {
+        let contents: String = (0..=SPOTLIGHT_PAGE)
+            .map(|index| {
+                format!(
+                    "@article{{key{index},title={{Invented Reference {index}}},abstract={{Invented private text}}}}\n"
+                )
+            })
+            .collect();
+        let fixture = Library::new(&contents);
+        let get_page = |offset, revision| match fixture.call(SystemAction::SpotlightPage { offset, revision }) {
+            Ok(SystemActionResult::SpotlightPage { page }) => Ok(page),
+            Err(error) => Err(error),
+            _ => panic!("expected a Spotlight page"),
+        };
+        assert!(get_page(0, None).unwrap().revision.is_none());
+        let Ok(SystemActionResult::SpotlightLibraries { libraries }) =
+            fixture.call(SystemAction::SpotlightLibraries {})
+        else {
+            panic!("expected libraries")
+        };
+        let [library] = libraries.as_slice() else {
+            panic!("one library")
+        };
+        assert!(!library.enabled);
+        let grant = |enabled| {
+            change_spotlight(
+                SpotlightChangeRequest {
+                    library: library.id.clone(),
+                    enabled,
+                },
+                &fixture.settings,
+                test_engine,
+            )
+            .unwrap()
+        };
+        assert!(grant(true).enabled);
+        let first = get_page(0, None).unwrap();
+        assert_eq!(first.entries.len(), SPOTLIGHT_PAGE);
+        let second = get_page(first.next.unwrap(), first.revision.clone()).unwrap();
+        assert_eq!(second.entries.len(), 1);
+        assert!(!first.entries.iter().any(|entry| entry.id == second.entries[0].id));
+        assert!(get_page(0, first.revision.clone()).unwrap().entries.is_empty());
+        let id = first.entries[0].id.clone();
+        let open = || fixture.call(SystemAction::SpotlightOpen { id: id.clone() });
+        assert!(matches!(open(), Ok(SystemActionResult::Text { text }) if text == id));
+        let before_edit = get_page(0, None).unwrap();
+        fs::write(
+            &fixture.library,
+            contents.replace("Invented Reference 0", "Updated Reference 0"),
+        )
+        .unwrap();
+        let remaining = get_page(before_edit.next.unwrap(), before_edit.revision.clone()).unwrap();
+        assert_eq!(remaining.revision, before_edit.revision);
+        let edited = get_page(0, None).unwrap();
+        assert_ne!(edited.revision, before_edit.revision);
+        assert_eq!(
+            get_page(first.next.unwrap(), first.revision).err().unwrap().code,
+            ErrorCode::Cancelled
+        );
+        let before_revoke = get_page(0, None).unwrap();
+        assert!(!grant(false).enabled);
+        assert!(
+            get_page(before_revoke.next.unwrap(), before_revoke.revision)
+                .unwrap()
+                .entries
+                .is_empty()
+        );
+        assert!(get_page(0, None).unwrap().revision.is_none());
+        assert_eq!(open().err().unwrap().code, ErrorCode::NotFound);
+    }
+}

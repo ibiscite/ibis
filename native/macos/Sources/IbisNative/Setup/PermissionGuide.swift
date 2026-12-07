@@ -166,30 +166,30 @@ private struct PermissionGuideView: View {
 
     var body: some View {
         let arrow = Image(systemName: symbol)
-            .font(.title)
+            .macTextStyle(.title)
             .foregroundStyle(.tint)
             .symbolEffect(wiggle, options: reduceMotion ? .nonRepeating : .repeat(.periodic(delay: 1.2)),
                           isActive: !reduceMotion)
             .accessibilityHidden(true)
         // The arrow points at a place on screen, so the row never mirrors; the words still do.
-        let content = HStack(spacing: 12) {
+        let content = HStack(spacing: MacLayout.columnGap) {
             if side == .leading { arrow }
             IconDrag(appURL: appURL)
-                .frame(width: 64, height: 64)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(PickerWords.text(.accessTurnOn, AppIconDrag.appName)).font(.headline)
-                Text(PickerWords.text(.accessDrag)).font(.subheadline).foregroundStyle(NativeInk.quietText)
+                .frame(width: MacLayout.dragIconWidth, height: MacLayout.dragIconWidth)
+            VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {
+                Text(PickerWords.text(.accessTurnOn, AppIconDrag.appName)).macTextStyle(.headline)
+                Text(PickerWords.text(.accessDrag)).macTextStyle(.subheadline).foregroundStyle(.secondary)
             }
             .fixedSize()
             .environment(\.layoutDirection, direction)
             if side == .trailing { arrow }
         }
-        VStack(spacing: 8) {
+        VStack(spacing: MacLayout.spacing) {
             if side == .above { arrow }
             content
         }
         .environment(\.layoutDirection, .leftToRight)
-        .padding(20)
+        .padding(MacLayout.inset + MacLayout.tightSpacing)
     }
 
     private var wiggle: WiggleSymbolEffect {

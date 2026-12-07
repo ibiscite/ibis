@@ -246,7 +246,7 @@ impl ProjectBibliography {
                 && slot.path.is_some()
                 && (slot.read.is_none() || slot.reading))
             && expected == Some(version)
-            && slot.output.is_none_or(|current| current == output);
+            && slot.output.as_ref().is_none_or(|current| current == &output);
         if !valid {
             return Err(super::Error::Cancelled);
         }

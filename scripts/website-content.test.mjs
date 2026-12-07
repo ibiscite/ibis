@@ -159,8 +159,8 @@ test("assistant chips offer exactly one action, starting with a copyable setup p
   assert.equal(panels.length, apps.length);
   const setup = [
     "Set up Ibis for me: https://ibiscite.org/setup",
-    "claude mcp add --scope user ibis -- ibis mcp --app-libraries",
-    "codex mcp add ibis -- ibis mcp --app-libraries",
+    "claude mcp add --scope user ibis -- ibis mcp --app-libraries --settings-client claude-code",
+    "codex mcp add ibis -- ibis mcp --app-libraries --settings-client codex",
   ];
   const guide = await readFile(new URL("../docs/agents.md", import.meta.url), "utf8");
   for (const path of ["README.md", "docs/cli.md"]) {
@@ -192,15 +192,15 @@ test("assistant chips offer exactly one action, starting with a copyable setup p
       const url = new URL(text(links[0][1]));
       const config = app === "cursor" ? JSON.parse(Buffer.from(url.searchParams.get("config"), "base64").toString()) : JSON.parse(decodeURIComponent(url.search.slice(1)));
       assert.equal(config.command, "ibis");
-      assert.deepEqual(config.args, ["mcp", "--app-libraries"]);
+      assert.deepEqual(config.args, ["mcp", "--app-libraries", "--settings-client", app]);
       assert.equal(text(links[0][2]).trim(), app === "cursor" ? "Add to Cursor" : "Add to VS Code");
     }
-    if (app === "chatgpt") assert.equal(text(sentences[0][1]), "ChatGPT desktop shares Codex’s settings: run codex mcp add ibis -- ibis mcp --app-libraries, or ibis agents setup --client codex. Not available in ChatGPT on the web.");
+    if (app === "chatgpt") assert.equal(text(sentences[0][1]), "ChatGPT desktop shares Codex’s settings: run codex mcp add ibis -- ibis mcp --app-libraries --settings-client codex, or ibis agents setup --client codex. Not available in ChatGPT on the web.");
     const anchor = tab.match(/data-guide="([^"]*)"/)[1];
     assert.equal(anchor === "", app === "any");
     if (anchor) assert.ok(anchors(guide).has(anchor.slice(1)), `${app} guide anchor resolves offline`);
   }
-  for (const copy of ["@agents", "Your library, in your AI assistant", "Find references and format citations from the libraries you choose.", "Try asking", "“Find the lantern gardens paper in my library and cite it as Pandoc.”", "Paste into your assistant", "Read-only access to the libraries you choose; your AI provider’s privacy policy applies."]) assert.ok(text(html).includes(copy), copy);
+  for (const copy of ["@agents", "Your library, in your AI assistant", "Find references and format citations from the libraries you choose.", "Try asking", "“Find the lantern gardens paper in my library and cite it as Pandoc.”", "Paste into your assistant", "AI apps can search, cite, and add new references to the libraries you choose. Your AI provider’s privacy policy applies."]) assert.ok(text(html).includes(copy), copy);
   assert.match(html, /href="\/cli\/#install"/);
   assert.match(text(html), /Install ibis first/);
   assert.match(html, /href="https:\/\/github.com\/ibiscite\/ibis\/blob\/main\/docs\/agents.md" data-agent-guide>Setup guide/);

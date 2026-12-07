@@ -1,6 +1,7 @@
 //! `ibis project` checks exact keys against one read-only `.bib`, and
 //! `ibis entry` gives a missing entry with its key (#1377).
 use ibis_engine::Engine;
+use ibis_engine::test_support::TestHome;
 use serde_json::Value;
 use std::{
     io::Cursor,
@@ -112,5 +113,195 @@ fn an_entry_is_never_given_from_a_file_that_changed_after_the_read() -> Result {
     .map_err(|_| "entry")?;
     assert_eq!(result.data["outcome"], "refused");
     assert_eq!(result.data["reason"], "changed");
+    Ok(())
+}
+
+#[test]
+fn project_append_is_one_byte_preserving_write_with_an_exact_undo() -> Result {
+    let home = TestHome::new()?;
+    let root = home.path().canonicalize()?;
+    let bib = root.join("Project.bib");
+    let library = root.join("Library.bib");
+    let original = b"% Invented BibDesk bibliography\r\n@book(Old2025,\r\n\ttitle={Old Atlas},\r\n\tyear={2025}\r\n)";
+    std::fs::write(&bib, original)?;
+    std::fs::write(
+        &library,
+        "@article{Vale2026,\n  author={Vale, Ada}, title={Clockwork lanterns}, journal={Imaginary Press}, year={2026}, doi={10.5555/synthetic-vale}}\n@book{Fen2026,title={Invented shores},year={2026}}",
+    )?;
+    let run = |args: &[&str]| -> Result<(Option<i32>, Value)> {
+        let output = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(&root)
+            .args(args)
+            .arg("--json")
+            .output()?;
+        Ok((output.status.code(), serde_json::from_slice(&output.stdout)?))
+    };
+    let (code, result) = run(&[
+        "project",
+        "Project.bib",
+        "Vale2026",
+        "Fen2026",
+        "--append",
+        "--file",
+        "Library.bib",
+    ])?;
+    assert_eq!(code, Some(0), "{result}");
+    let undo = result["data"]["mutation"]["undo"].as_str().ok_or("missing undo")?;
+    assert_eq!(
+        result["data"]["mutation"]["keys"],
+        serde_json::json!(["Vale2026", "Fen2026"])
+    );
+    let appended = std::fs::read(&bib)?;
+    assert!(appended.starts_with(original));
+    let tail = std::str::from_utf8(&appended[original.len()..])?;
+    assert!(
+        tail.contains("@article(Vale2026,") && tail.contains("\r\n\tjournal={Imaginary Press}"),
+        "{tail:?}"
+    );
+    assert!(
+        tail.contains("\r\n\tyear={2026}") && !tail.contains("journaltitle"),
+        "{tail:?}"
+    );
+    assert_eq!(
+        run(&[
+            "project",
+            "Project.bib",
+            "Vale2026",
+            "--append",
+            "--file",
+            "Library.bib"
+        ])?
+        .1["data"]["mutation"]["outcome"],
+        "unchanged"
+    );
+    let mut edited = appended.clone();
+    edited.extend(b"% An intervening edit\r\n");
+    std::fs::write(&bib, &edited)?;
+    assert_eq!(run(&["project", "Project.bib", "--undo", undo])?.0, Some(1));
+    assert_eq!(std::fs::read(&bib)?, edited);
+    std::fs::write(&bib, appended)?;
+    assert_eq!(
+        run(&["project", "Project.bib", "--undo", undo])?.1["data"]["mutation"]["outcome"],
+        "undone"
+    );
+    assert_eq!(std::fs::read(&bib)?, original);
+    assert_eq!(run(&["project", "Project.bib", "--undo", undo])?.0, Some(1));
+
+    assert_eq!(
+        run(&[
+            "projects",
+            "create",
+            "Atlas",
+            "--format",
+            "pandoc",
+            "--bibliography",
+            "Project.bib"
+        ])?
+        .1["data"]["writing"]["append_to_bibliography"],
+        true
+    );
+    let (code, cite) = run(&["cite", "Vale2026", "--project", "Atlas", "--file", "Library.bib"])?;
+    assert_eq!(code, Some(0), "{cite}");
+    assert_eq!(cite["data"]["bibliography"]["mutation"]["outcome"], "appended");
+    assert_eq!(
+        run(&["projects", "update", "Atlas", "--append-bibliography", "false"])?.0,
+        Some(0)
+    );
+    let before = std::fs::read(&bib)?;
+    let (_, cite) = run(&["cite", "Fen2026", "--project", "Atlas", "--file", "Library.bib"])?;
+    assert_eq!(cite["data"]["bibliography"]["keys"][0]["check"]["status"], "missing");
+    assert_eq!(std::fs::read(bib)?, before);
+    Ok(())
+}
+
+#[test]
+fn reference_set_mints_pins_and_forgets_without_reusing_a_changed_key() -> Result {
+    let home = TestHome::new()?;
+    let root = home.path().canonicalize()?;
+    let source = root.join("Library.json");
+    let record = |title| {
+        serde_json::json!([{
+            "id":"synthetic-source-id", "type":"book", "title":title,
+            "author":[{"family":"Vale", "given":"Ada"}], "issued":{"date-parts":[[2026]]},
+            "note":"Omit this invented note"
+        }])
+    };
+    let original = serde_json::to_vec(&record("Lantern atlas"))?;
+    std::fs::write(&source, &original)?;
+    let run = |args: &[&str]| -> Result<(Option<i32>, Value)> {
+        let output = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(&root)
+            .args(args)
+            .arg("--json")
+            .output()?;
+        Ok((output.status.code(), serde_json::from_slice(&output.stdout)?))
+    };
+    let (_, found) = run(&["search", "lantern", "--file", "Library.json"])?;
+    let id = found["data"]["hits"][0]["item"]["object"]["data"]["id"].to_string();
+    let (code, minted) = run(&[
+        "reference-set",
+        "references.json",
+        "--id",
+        &id,
+        "--file",
+        "Library.json",
+    ])?;
+    assert_eq!(code, Some(0), "{minted}");
+    let key = minted["data"]["keys"][0].as_str().ok_or("missing key")?;
+    assert_eq!(key, "vale2026lantern");
+    let bytes = std::fs::read_to_string(root.join("references.json"))?;
+    assert!(
+        bytes.starts_with("[\n  {\n    \"id\": \"vale2026lantern\",\n    \"citation-key\": \"vale2026lantern\","),
+        "{bytes}"
+    );
+    assert!(!bytes.contains("synthetic-source-id") && !bytes.contains("Omit this"));
+    assert_eq!(std::fs::read(&source)?, original);
+    std::fs::write(
+        root.join("draft.md"),
+        format!("\"Lanterns guide invented ships\" [@{key}, p. 12].\n"),
+    )?;
+    let check = || {
+        run(&[
+            "check",
+            "draft.md",
+            "--set",
+            "references.json",
+            "--file",
+            "Library.json",
+        ])
+    };
+    assert_eq!(check()?.0, Some(0));
+    let (code, quotes) = run(&[
+        "check",
+        "draft.md",
+        "--set",
+        "references.json",
+        "--quotes",
+        "--file",
+        "Library.json",
+    ])?;
+    assert_eq!(code, Some(1), "{quotes}");
+    assert_eq!(quotes["data"]["findings"][0]["problem"], "quote-unchecked", "{quotes}");
+    std::fs::write(&source, serde_json::to_vec(&record("Lantern atlas revised"))?)?;
+    let (code, changed) = check()?;
+    assert_eq!(code, Some(1), "{changed}");
+    assert_eq!(changed["data"]["findings"][0]["problem"], "project-key-changed");
+    assert_eq!(
+        changed["data"]["set_offers"][0],
+        serde_json::json!({"action":"forget", "key":key})
+    );
+    assert_eq!(run(&["reference-set", "references.json", "--forget", key])?.0, Some(0));
+    let (code, minted) = run(&[
+        "reference-set",
+        "references.json",
+        "--id",
+        &id,
+        "--file",
+        "Library.json",
+    ])?;
+    assert_eq!(code, Some(0), "{minted}");
+    assert_eq!(minted["data"]["keys"][0], "vale2026lanterna");
     Ok(())
 }

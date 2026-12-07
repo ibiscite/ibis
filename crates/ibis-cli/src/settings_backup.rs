@@ -22,9 +22,29 @@ pub(crate) fn command() -> clap::Command {
         .long("nightly")
         .action(ArgAction::SetTrue)
         .help("Use Ibis Nightly's settings instead of the stable app's");
+    let key = Arg::new("key")
+        .required(true)
+        .help("The key shown in the setting's help, such as row_year");
     Command::new("settings")
         .about("Back up the Ibis app's settings, or restore them on this or another computer")
         .subcommand_required(true)
+        .subcommand(
+            Command::new("get")
+                .about("Read a setting by its settings-file key")
+                .arg(key.clone())
+                .arg(nightly.clone()),
+        )
+        .subcommand(
+            Command::new("set")
+                .about("Set a preference by its settings-file key")
+                .arg(key)
+                .arg(
+                    Arg::new("value")
+                        .required(true)
+                        .help("A value such as true, compact, null or a JSON list"),
+                )
+                .arg(nightly.clone()),
+        )
         .arg_required_else_help(true)
         .subcommand(
             Command::new("export")
@@ -88,6 +108,22 @@ pub(super) fn profile_file(nightly: bool) -> Result<(&'static str, PathBuf), Fai
     Ok((channel.app(), directory.join(channel.profile()).join("settings.json")))
 }
 
+/// Managed connections follow the picker profile when it exists. Both their
+/// libraries and permission decisions come from that same profile.
+pub(super) fn assistant_settings_file() -> Result<(&'static str, PathBuf), Failure> {
+    let (app, nightly) = profile_file(true)?;
+    let present = nightly.clone();
+    let exists = bounded(move || {
+        fs::symlink_metadata(&present).is_ok() || fs::symlink_metadata(present.with_extension("json.bak")).is_ok()
+    })
+    .ok_or_else(|| Failure::new(ErrorCode::SourceUnavailable, cli("cli-settings-folder-timeout", &[])))?;
+    if exists {
+        Ok((app, nightly))
+    } else {
+        profile_file(false)
+    }
+}
+
 pub(super) fn is_nightly(path: &Path) -> bool {
     path.parent()
         .and_then(Path::file_name)
@@ -98,8 +134,36 @@ pub(crate) fn run(matches: &ArgMatches, backend: &crate::headless::Backend<'_>) 
     match matches.subcommand() {
         Some(("export", args)) => export(args),
         Some(("import", args)) => import(args, backend),
+        Some(("get" | "set", args)) => setting_value(args),
         _ => Err(Failure::new(ErrorCode::Usage, cli("cli-settings-action-needed", &[]))),
     }
+}
+
+fn setting_value(args: &ArgMatches) -> Result<DispatchResult, Failure> {
+    let (_, path) = settings_file(args.get_flag("nightly"))?;
+    let key = args
+        .get_one::<String>("key")
+        .ok_or_else(|| Failure::from(ibis_core::contract::EngineError::new(ErrorCode::BadInput)))?;
+    let owner = ibis_engine::settings::Owner::open(path);
+    use ibis_engine::settings::native::{get_key, set_key};
+    let unknown = |error| Failure::explained(error, cli("cli-settings-key-unknown", &[("key", key)]));
+    if let Some(text) = args.try_get_one::<String>("value").ok().flatten() {
+        let value = serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.clone()));
+        // A grant key is set but never read back by key, so it is known by its shape.
+        set_key(&owner, key, value).map_err(|error| {
+            if key.starts_with("ai_grants.") || get_key(&owner, key).is_ok() {
+                Failure::explained(
+                    error,
+                    cli("cli-settings-value-invalid", &[("key", key), ("value", text)]),
+                )
+            } else {
+                unknown(error)
+            }
+        })?;
+    }
+    let value = get_key(&owner, key).map_err(unknown)?;
+    let text = format!("{}\n", value.as_str().map_or_else(|| value.to_string(), str::to_owned));
+    Ok(result(json!({"key": key, "value": value}), Some(text)))
 }
 
 fn export(args: &ArgMatches) -> Result<DispatchResult, Failure> {
@@ -231,11 +295,17 @@ fn setting_label(setting: &str) -> String {
         "row_authors" => "Authors in result rows",
         "row_year" => "Year in result rows",
         "row_venue" => "Journal or site in result rows",
+        "preview_panel" => "Open Peek alongside the picker",
         "paste" => "Enter pastes",
         "give_back_clipboard" => "Restore the clipboard after pasting",
+        "word_fields" => "Editable citations in Word",
         "menu_bar" => "Menu bar item",
+        "monochrome_menu_bar" => "Monochrome menu bar icon",
         "recent_citations" => "Recent citations",
         "small_surprises" => "Small surprises",
+        "show_tips" => "Show tips",
+        "show_copy_receipt" => "Show copy confirmation",
+        "show_copied_text" => "Show copied text",
         "appearance" => "Appearance",
         "accent" => "Accent colour",
         _ => {

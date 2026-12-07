@@ -1,0 +1,263 @@
+//! Classify a single reference before deciding what, if anything, goes online.
+use super::{
+    LookupRequest, doi_record, http, input, isbn_record, legal, normalize_record, providers, pubmed_record, software,
+    web,
+};
+use crate::{Cancellation, Engine};
+use ibis_core::citable::PublicUrl;
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject, Record};
+use ibis_core::identifier::{Identifier, arxiv_doi, arxiv_from_doi, of_record, parse_lookup};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+const MAX_INPUT: usize = 256 * 1024;
+
+pub(crate) fn accepts_text(text: &str) -> bool {
+    let text = text.trim_start_matches('\u{feff}').trim();
+    text.len() <= MAX_INPUT
+        && (pasted_format(text).is_some()
+            || software::parse(text).is_some()
+            || parse_lookup(text).is_some()
+            || http::link(text).is_ok() && PublicUrl::new(text).is_some()
+            || search_text(text))
+}
+
+fn pasted_format(text: &str) -> Option<&'static str> {
+    match text.as_bytes().first() {
+        Some(b'{' | b'[') => Some("reference.csljson"),
+        Some(b'@' | b'%') => Some("reference.bib"),
+        _ if text
+            .lines()
+            .next()
+            .is_some_and(|line| line.starts_with("TY ") || line.starts_with("TY\t")) =>
+        {
+            Some("reference.ris")
+        }
+        _ => None,
+    }
+}
+
+fn search_text(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 512
+        && text.chars().any(char::is_alphabetic)
+        && !text.contains("://")
+        && !text.starts_with(['/', '\\', '~', '>', ':'])
+        && !text.starts_with("www.")
+        && !text.chars().any(|c| c.is_control() && !c.is_whitespace())
+        && !["doi:", "isbn:", "pmid:", "arxiv:"].iter().any(|prefix| {
+            text.get(..prefix.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+        })
+}
+
+/// Whether the lookup reads only what it was given: a pasted reference or a
+/// local CITATION.cff file. Everything else may go online.
+pub(super) fn local(request: &LookupRequest) -> bool {
+    let text = request.identifier.trim_start_matches('\u{feff}').trim();
+    request.pdf.is_none()
+        && text.len() <= MAX_INPUT
+        && (pasted_format(text).is_some() || matches!(software::parse(text), Some(software::Source::Cff(_))))
+}
+
+pub(super) fn record(
+    engine: &Engine,
+    request: &LookupRequest,
+    cancel: &Cancellation,
+) -> Result<(Value, Option<String>), EngineError> {
+    let text = request.identifier.trim_start_matches('\u{feff}').trim();
+    if let Some(pdf) = &request.pdf {
+        if !text.is_empty() {
+            return Err(input());
+        }
+        return from_pdf(engine, pdf, cancel).map(|record| (record, None));
+    }
+    if text.len() > MAX_INPUT {
+        return Err(EngineError::new(ErrorCode::ResourceLimit));
+    }
+    if let Some(format) = pasted_format(text) {
+        return pasted(format, text).map(|record| (record, None));
+    }
+    // Before identifiers and links: a Zenodo DOI or a GitHub link names software.
+    if let Some(source) = software::parse(text) {
+        return software::record(engine, source, cancel).map(|record| (record, None));
+    }
+    if let Some(identifier) = parse_lookup(text) {
+        return identified(engine, identifier, cancel).map(|record| (record, None));
+    }
+    if let Some(legal) = legal::parse(text) {
+        return legal.map(|record| (record, None));
+    }
+    if http::link(text).is_ok() {
+        return web::record(&engine.online_http(cancel)?, text, cancel).map(|record| (record, None));
+    }
+    if !search_text(text) {
+        return Err(input());
+    }
+    providers::openalex(&engine.online_http(cancel)?, text)
+}
+
+fn pasted(format: &str, text: &str) -> Result<Value, EngineError> {
+    let text = if format.ends_with("csljson") {
+        let parsed: Value = serde_json::from_str(text).map_err(|_| input())?;
+        let mut record = match parsed {
+            Value::Object(record) => record,
+            Value::Array(mut records) if records.len() == 1 => {
+                let Some(Value::Object(record)) = records.pop() else {
+                    return Err(input());
+                };
+                record
+            }
+            _ => return Err(input()),
+        };
+        record.entry("id").or_insert_with(|| json!("pasted-reference"));
+        serde_json::to_string(&[record]).map_err(|_| input())?
+    } else {
+        text.to_owned()
+    };
+    let library = ibis_sources::load_text(super::lookup_library(), format, &text).map_err(|_| input())?;
+    let [item] = library.snapshot.objects() else {
+        return Err(input());
+    };
+    if library.cut_short || !library.duplicate_keys.is_empty() || !library.damaged_keys.is_empty() {
+        return Err(input());
+    }
+    let LibraryObject::Record(record) = &item.object else {
+        return Err(input());
+    };
+    let mut data = serde_json::to_value(&record.csl).map_err(|_| input())?;
+    let arxiv = of_record(record).into_iter().find(|id| id.kind == "arxiv");
+    let id = if let Some(arxiv) = arxiv {
+        data["number"] = json!(format!("arXiv:{}", arxiv.value));
+        // A preprint can carry the DOI of its published version. Keep it.
+        if data["DOI"].is_null() {
+            data["DOI"] = json!(arxiv_doi(&arxiv.value));
+        }
+        "pasted-reference"
+    } else {
+        record.citation_key().ok().flatten().unwrap_or("pasted-reference")
+    };
+    normalize_record(data, id).map_err(|_| input())
+}
+
+pub(super) fn pdf_error() -> EngineError {
+    EngineError::because(ErrorCode::BadInput, ErrorReason::OnlinePdf)
+}
+
+pub(super) fn local_pdf(path: &Path) -> Result<PathBuf, EngineError> {
+    let path = path.to_owned();
+    ibis_sources::inspect_io(move || path.canonicalize())
+        .and_then(Result::ok)
+        .ok_or_else(pdf_error)
+}
+
+fn from_pdf(engine: &Engine, path: &Path, cancel: &Cancellation) -> Result<Value, EngineError> {
+    let local = local_pdf_reference(engine, path, cancel)?;
+    if let Some(id) = local.lookup {
+        match identified(engine, id, cancel) {
+            Ok(record) => return Ok(record),
+            Err(error) if error.code == ErrorCode::Cancelled => return Err(error),
+            Err(_) => {}
+        }
+    }
+    Ok(local.record)
+}
+
+pub(crate) struct LocalPdfReference {
+    pub record: Value,
+    pub existing: Option<Record>,
+    pub lookup: Option<Identifier>,
+}
+
+pub(crate) fn local_pdf_reference(
+    engine: &Engine,
+    path: &Path,
+    cancel: &Cancellation,
+) -> Result<LocalPdfReference, EngineError> {
+    let path = local_pdf(path)?;
+    let stop = cancel.clone();
+    let reader = engine.pdf_reader().ok_or_else(pdf_error)?;
+    let details = reader.details(&path, Arc::new(move || stop.is_cancelled()));
+    cancel.check()?;
+    let details = details.map_err(|_| pdf_error())?;
+    let id = details
+        .doi
+        .as_ref()
+        .map(|doi| Identifier::new("doi", doi.clone()))
+        .or_else(|| details.arxiv.as_ref().map(|id| Identifier::new("arxiv", id.clone())))
+        .or_else(|| details.page_doi.as_ref().map(|doi| Identifier::new("doi", doi.clone())));
+    let held = engine.kept_pdf(&path, cancel)?;
+    let snapshot = engine.snapshot()?;
+    let mut matches = snapshot.objects().iter().filter_map(|object| {
+        let LibraryObject::Record(record) = &object.object else {
+            return None;
+        };
+        let matched = if let Some(id) = &id {
+            of_record(record).contains(id)
+        } else {
+            details.title.as_deref().is_some_and(|title| {
+                record
+                    .csl
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .is_some_and(|held| held.eq_ignore_ascii_case(title))
+            })
+        };
+        matched.then_some(record)
+    });
+    let existing = held.or_else(|| {
+        let found = matches.next()?;
+        matches.next().is_none().then(|| found.clone())
+    });
+    let lookup = if existing.is_none() { id } else { None };
+    let mut fields = crate::write::pdf_fields(&details);
+    let title = path
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.trim().is_empty());
+    fields
+        .entry("title")
+        .or_insert_with(|| json!(title.unwrap_or("Untitled PDF")));
+    if let Some(arxiv) = &details.arxiv {
+        fields.insert("type".into(), json!("article"));
+        fields.insert("number".into(), json!(format!("arXiv:{arxiv}")));
+    }
+    let record = if let Some(found) = &existing
+        && found
+            .csl
+            .get("title")
+            .and_then(Value::as_str)
+            .is_some_and(|title| !title.is_empty())
+    {
+        Value::Object(found.csl.to_map())
+    } else {
+        Value::Object(fields)
+    };
+    let record = normalize_record(record, "pdf-reference").map_err(|_| pdf_error())?;
+    Ok(LocalPdfReference {
+        record,
+        existing,
+        lookup,
+    })
+}
+
+pub(super) fn identified(engine: &Engine, id: Identifier, cancel: &Cancellation) -> Result<Value, EngineError> {
+    let http = &engine.online_http(cancel)?;
+    if id.kind == "arxiv" || id.kind == "doi" && arxiv_from_doi(&id.value).is_some() {
+        let arxiv = arxiv_from_doi(&id.value).unwrap_or(id.value);
+        return providers::arxiv(http, &arxiv, cancel);
+    }
+    match id.kind.as_str() {
+        "doi" => doi_record(http, &id.value, cancel),
+        "isbn" => match providers::open_library(http, &id.value) {
+            Ok(record) => Ok(record),
+            Err(_) => {
+                cancel.check()?;
+                isbn_record(http, &id.value)
+            }
+        },
+        "pmid" => pubmed_record(http, &id.value, cancel),
+        _ => Err(input()),
+    }
+}

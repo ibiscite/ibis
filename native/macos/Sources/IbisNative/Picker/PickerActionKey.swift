@@ -1,21 +1,93 @@
 import AppKit
+import SwiftUI
+
+/// The one keycap: the help window, the hold-⌘ hints and Commands all draw keys with it.
+struct PickerKeycap: View {
+    @Environment(\.pickerLayout) private var scale
+    let glyph: String
+    var selected = false
+    /// The cap's fill on glass, and the shade it takes on a selected row; the
+    /// review pictures check the glyph's contrast on both.
+    private static let fill = 0.72
+    private static let selectedShade = 0.32
+
+    var body: some View {
+        // A step below the text beside it, so the cap reads as a key and not a word.
+        Text(verbatim: glyph)
+            .font(scale.font(.subheadline).weight(.medium))
+            .foregroundStyle(MacLayout.selectionInk(selected, otherwise: Color(nsColor: .labelColor)))
+            .padding(scale.keyInset)
+            .frame(minWidth: scale.keyMinWidth)
+            .background(selected ? .black.opacity(Self.selectedShade) : Color(nsColor: .textBackgroundColor).opacity(Self.fill),
+                        in: .rect(cornerRadius: scale.keyCorner, style: .continuous))
+            .fixedSize()
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Hints share their control's centre line and take their own horizontal space.
+    /// Beside text, pass its font: the cap then centres on the text's capitals and
+    /// the pair keeps the text's baseline for the line around it.
+    func pickerKeyHint(_ key: PickerActionKey?, shown: Bool, besideTextIn font: NSFont? = nil) -> some View {
+        modifier(PickerKeyHint(key: shown ? key : nil, font: font))
+    }
+}
+
+private struct PickerKeyHint: ViewModifier {
+    @Environment(\.pickerLayout) private var scale
+    let key: PickerActionKey?
+    let font: NSFont?
+
+    func body(content: Content) -> some View {
+        if let font {
+            HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
+                content
+                if let key { PickerKeycap(glyph: key.glyph).allowsHitTesting(false).centredOnCaps(of: font) }
+            }
+        } else {
+            HStack(spacing: scale.tightSpacing) {
+                content
+                if let key { PickerKeycap(glyph: key.glyph).allowsHitTesting(false) }
+            }
+        }
+    }
+}
 
 /// The shell translates an engine binding into AppKit's key equivalent.
 struct PickerActionKey {
     let key: String
     let modifiers: NSEvent.ModifierFlags
+    private let label: String
 
     init?(_ binding: String?) {
         guard let binding else { return nil }
         var parts = binding.split(separator: "+")
         guard let name = parts.popLast() else { return nil }
-        key = switch name {
-        case "Tab": "\t"
-        case "Return": "\r"
-        case "Escape": "\u{1b}"
-        case "Backspace": "\u{7f}"
-        default: String(name)
+        let equivalent = switch name {
+        case "Tab": ("\t", "⇥")
+        case "Return": ("\r", "↩")
+        case "Escape": ("\u{1b}", "esc")
+        case "Backspace": ("\u{7f}", "⌫")
+        case "Delete": ("\u{f728}", "⌦")
+        case "Space": (" ", "␣")
+        case "Up": ("\u{f700}", "↑")
+        case "Down": ("\u{f701}", "↓")
+        case "Left": ("\u{f702}", "←")
+        case "Right": ("\u{f703}", "→")
+        case "Home": ("\u{f729}", "↖")
+        case "End": ("\u{f72b}", "↘")
+        case "PageUp": ("\u{f72c}", "⇞")
+        case "PageDown": ("\u{f72d}", "⇟")
+        default: (String(name), name.uppercased())
         }
+        if name.first == "F", let number = UInt32(name.dropFirst()), (1...24).contains(number),
+           let scalar = UnicodeScalar(UInt32(NSF1FunctionKey) + number - 1) {
+            key = String(scalar)
+        } else {
+            key = equivalent.0
+        }
+        label = equivalent.1
         modifiers = parts.reduce(into: []) { flags, part in
             switch part {
             case "Control": flags.insert(.control)
@@ -30,13 +102,6 @@ struct PickerActionKey {
     var glyph: String {
         let prefix = [(NSEvent.ModifierFlags.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
             .filter { modifiers.contains($0.0) }.map(\.1).joined()
-        let label = switch key {
-        case "\t": "⇥"
-        case "\r": "↩"
-        case "\u{1b}": "⎋"
-        case "\u{7f}": "⌫"
-        default: key.uppercased()
-        }
         return prefix + label
     }
 

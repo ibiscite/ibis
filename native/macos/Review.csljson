@@ -215,7 +215,8 @@
     ]
    ]
   },
-  "container-title": "Review of Invented Economies"
+  "container-title": "Review of Invented Economies",
+  "DOI": "10.5555/invented-harbours"
  },
  {
   "id": "iwata2016",
@@ -285,5 +286,24 @@
    }
   ],
   "URL": "https://example.org/lighthouse"
+ },
+ {
+  "id": "estuaries2024",
+  "type": "article-journal",
+  "title": "Cartographies of quiet estuaries: salt, silt and a patient arithmetic of rivers that wander toward open seas each winter",
+  "author": [
+   {
+    "family": "Marsh",
+    "given": "Ilse"
+   }
+  ],
+  "issued": {
+   "date-parts": [
+    [
+     2024
+    ]
+   ]
+  },
+  "container-title": "Journal of Imaginary Coasts"
  }
 ]

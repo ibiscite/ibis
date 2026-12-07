@@ -2,6 +2,8 @@
 //! only this writer supplies entry syntax and TeX commands.
 use std::io::{self, Write};
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::citable::{CitableFields, TextPart, Verbatim};
 use serde_json::Value;
 
@@ -11,23 +13,31 @@ pub(super) fn valid_key(key: &str) -> bool {
 
 /// `key` was checked by the catalogue resolver.
 /// Stream to the caller's bounded destination, including while escaping.
-pub(super) fn write(out: &mut impl Write, key: &str, fields: &CitableFields) -> io::Result<()> {
+pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableFields, classic: bool) -> io::Result<()> {
     let key = Verbatim::key(key).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid BibTeX key"))?;
     let identifiers = fields.identifiers();
     let names = fields;
     let rich_fields = fields.rich_text();
     let fields = fields.plain();
-    let kind = match fields.get("type").and_then(Value::as_str).unwrap_or_default() {
+    let item_type = fields.get("type").and_then(Value::as_str).unwrap_or_default();
+    let kind = match item_type {
         "article-journal" | "article-magazine" | "article-newspaper" => "article",
         "book" => "book",
         "chapter" => "incollection",
         "paper-conference" => "inproceedings",
+        "thesis" if classic => "phdthesis",
         "thesis" => "thesis",
+        "report" if classic => "techreport",
         "report" => "report",
-        "webpage" => "online",
-        "dataset" => "dataset",
-        "software" => "software",
-        "patent" => "patent",
+        "webpage" | "post-weblog" | "post" if !classic => "online",
+        "motion_picture" if !classic => "video",
+        "broadcast" if !classic && fields.get("medium").and_then(Value::as_str) == Some("Video") => "video",
+        "broadcast" | "song" if !classic => "audio",
+        "legal_case" if !classic => "jurisdiction",
+        "legislation" | "bill" if !classic => "legislation",
+        "dataset" if !classic => "dataset",
+        "software" if !classic => "software",
+        "patent" if !classic => "patent",
         "manuscript" => "unpublished",
         _ => "misc",
     };
@@ -41,13 +51,22 @@ pub(super) fn write(out: &mut impl Write, key: &str, fields: &CitableFields) -> 
             "container-title",
             if matches!(kind, "incollection" | "inproceedings") {
                 "booktitle"
+            } else if classic {
+                "journal"
             } else {
                 "journaltitle"
             },
         ),
         ("container-title-short", "shortjournal"),
-        ("publisher", "publisher"),
-        ("publisher-place", "location"),
+        (
+            "publisher",
+            match kind {
+                "phdthesis" => "school",
+                "techreport" => "institution",
+                _ => "publisher",
+            },
+        ),
+        ("publisher-place", if classic { "address" } else { "location" }),
         ("collection-title", "series"),
         ("volume", "volume"),
         ("issue", if kind == "article" { "number" } else { "issue" }),
@@ -60,6 +79,11 @@ pub(super) fn write(out: &mut impl Write, key: &str, fields: &CitableFields) -> 
         ("genre", "type"),
         ("version", "version"),
         ("event-title", "eventtitle"),
+        ("section", "section"),
+        ("authority", "authority"),
+        ("jurisdiction", "jurisdiction"),
+        ("medium", "medium"),
+        ("dimensions", "duration"),
     ] {
         // An article's issue already owns BibTeX's number field.
         if csl == "number" && kind == "article" && fields.contains_key("issue") {
@@ -75,14 +99,14 @@ pub(super) fn write(out: &mut impl Write, key: &str, fields: &CitableFields) -> 
                 {
                     write!(out, "  {bib} = {{")?;
                     if let Some(parts) = rich_fields.get(csl) {
-                        rich(out, parts)?;
+                        rich(out, parts, classic)?;
                     } else {
-                        escape(out, text)?;
+                        escape(out, text, classic)?;
                     }
                     out.write_all(b"},\n")?;
                 }
-                Value::String(text) => field(out, bib, text)?,
-                Value::Number(number) => field(out, bib, &number.to_string())?,
+                Value::String(text) => field(out, bib, text, classic)?,
+                Value::Number(number) => field(out, bib, &number.to_string(), classic)?,
                 _ => {}
             }
         }
@@ -103,21 +127,26 @@ pub(super) fn write(out: &mut impl Write, key: &str, fields: &CitableFields) -> 
                 verbatim(out, value)?;
                 out.write_all(b"},\n")?;
             } else {
-                field(out, bib, value.as_str())?;
+                field(out, bib, value.as_str(), classic)?;
             }
         }
     }
-    if let Some(subtype) = fields.get("type").and_then(Value::as_str).and_then(|kind| match kind {
+    let subtype = match item_type {
         "article-newspaper" => Some("newspaper"),
         "article-magazine" => Some("magazine"),
+        "post-weblog" | "post" | "broadcast" | "bill" => Some(item_type),
+        "webpage" | "motion_picture" | "song" | "legal_case" | "legislation" if classic => Some(item_type),
         _ => None,
-    }) {
-        field(out, "entrysubtype", subtype)?;
+    };
+    if let Some(subtype) = subtype {
+        field(out, "entrysubtype", subtype, classic)?;
     }
     for (csl, bib) in [
         ("author", "author"),
         ("editor", "editor"),
         ("translator", "translator"),
+        ("director", "director"),
+        ("host", "host"),
         ("container-author", "bookauthor"),
     ] {
         if !names.names(csl).is_empty() {
@@ -131,38 +160,44 @@ pub(super) fn write(out: &mut impl Write, key: &str, fields: &CitableFields) -> 
                 if let Some(literal) = name.literal.as_deref().filter(|s| !s.is_empty()) {
                     // Organizations stay one name even when they contain `and`.
                     out.write_all(b"{")?;
-                    escape(out, literal)?;
+                    escape(out, literal, classic)?;
                     out.write_all(b"}")?;
                 } else {
-                    if let Some((prefix, use_prefix)) = prefix {
+                    if let Some((prefix, _)) = prefix.filter(|_| classic) {
+                        // Classic BibTeX reads a lower-case prefix as the von part.
+                        plain_name_part(out, &format!("{prefix} {family}"), false, classic)?;
+                        out.write_all(b", ")?;
+                        if !suffix.is_empty() {
+                            plain_name_part(out, suffix, false, classic)?;
+                            out.write_all(b", ")?;
+                        }
+                        plain_name_part(out, given, false, classic)?;
+                    } else if let Some((prefix, use_prefix)) = prefix {
                         // Extended names retain whether the prefix belongs
                         // to the family name, without trusting delimiters.
                         out.write_all(b"family={")?;
-                        name_part(out, &family)?;
+                        name_part(out, &family, classic)?;
                         out.write_all(b"}, given={")?;
-                        name_part(out, given)?;
+                        name_part(out, given, classic)?;
                         out.write_all(b"}, prefix={")?;
-                        name_part(out, prefix)?;
+                        name_part(out, prefix, classic)?;
                         write!(out, "}}, useprefix={use_prefix}")?;
                         if !suffix.is_empty() {
                             out.write_all(b", suffix={")?;
-                            name_part(out, suffix)?;
+                            name_part(out, suffix, classic)?;
                             out.write_all(b"}")?;
                         }
                     } else {
-                        // Protected components cannot introduce another
-                        // author or comma-delimited name part.
-                        out.write_all(b"{")?;
-                        escape(out, &family)?;
-                        out.write_all(b"}, ")?;
+                        let particle = family
+                            .split_whitespace()
+                            .any(|word| word.starts_with(char::is_lowercase));
+                        plain_name_part(out, &family, particle || family == "others", classic)?;
+                        out.write_all(b", ")?;
                         if !suffix.is_empty() {
-                            out.write_all(b"{")?;
-                            escape(out, suffix)?;
-                            out.write_all(b"}, ")?;
+                            plain_name_part(out, suffix, false, classic)?;
+                            out.write_all(b", ")?;
                         }
-                        out.write_all(b"{")?;
-                        escape(out, given)?;
-                        out.write_all(b"}")?;
+                        plain_name_part(out, given, false, classic)?;
                     }
                 }
             }
@@ -176,6 +211,18 @@ pub(super) fn write(out: &mut impl Write, key: &str, fields: &CitableFields) -> 
         ("event-date", "eventdate"),
     ] {
         if let Some(date) = fields.get(csl) {
+            if classic
+                && csl == "issued"
+                && let Some(year) = date.pointer("/date-parts/0/0").and_then(Value::as_i64)
+            {
+                field(out, "year", &year.to_string(), classic)?;
+                if let Some(month) = date.pointer("/date-parts/0/1").and_then(Value::as_u64) {
+                    field(out, "month", &month.to_string(), classic)?;
+                }
+                if date.pointer("/date-parts/0/2").is_none() && date.pointer("/date-parts/1").is_none() {
+                    continue;
+                }
+            }
             if let Some(parts) = date.get("date-parts").and_then(Value::as_array).filter(|dates| {
                 // Only emit a structured date if it has usable parts.
                 !dates.is_empty()
@@ -210,7 +257,7 @@ pub(super) fn write(out: &mut impl Write, key: &str, fields: &CitableFields) -> 
                 }
                 out.write_all(b"},\n")?;
             } else if let Some(text) = date.get("literal").or_else(|| date.get("raw")).and_then(Value::as_str) {
-                field(out, if csl == "issued" { "year" } else { bib }, text)?;
+                field(out, if csl == "issued" { "year" } else { bib }, text, classic)?;
             }
         }
     }
@@ -231,19 +278,32 @@ fn iso_year(out: &mut impl Write, year: i64) -> io::Result<()> {
 /// One part of an extended name. Biber 2.19 never finishes reading a part
 /// that holds a double quote, even braced or as `\textquotedbl`, so the quote
 /// is written as its character code, which Biber leaves alone.
-fn name_part(out: &mut impl Write, text: &str) -> io::Result<()> {
+fn name_part(out: &mut impl Write, text: &str, classic: bool) -> io::Result<()> {
     for (index, piece) in text.split('"').enumerate() {
         if index > 0 {
             out.write_all(b"\\symbol{34}")?;
         }
-        escape(out, piece)?;
+        escape(out, piece, classic)?;
     }
     Ok(())
 }
 
-fn field(out: &mut impl Write, name: &str, text: &str) -> io::Result<()> {
+fn plain_name_part(out: &mut impl Write, text: &str, protect: bool, classic: bool) -> io::Result<()> {
+    let protect =
+        protect || text.contains([',', '=']) || text.split_whitespace().any(|word| word.eq_ignore_ascii_case("and"));
+    if protect {
+        out.write_all(b"{")?;
+    }
+    escape(out, text, classic)?;
+    if protect {
+        out.write_all(b"}")?;
+    }
+    Ok(())
+}
+
+fn field(out: &mut impl Write, name: &str, text: &str, classic: bool) -> io::Result<()> {
     write!(out, "  {name} = {{")?;
-    escape(out, text)?;
+    escape(out, text, classic)?;
     out.write_all(b"},\n")
 }
 
@@ -251,7 +311,8 @@ fn verbatim(out: &mut impl Write, value: &Verbatim) -> io::Result<()> {
     out.write_all(value.as_str().as_bytes())
 }
 
-fn escape(out: &mut impl Write, text: &str) -> io::Result<()> {
+/// `classic` writes characters outside ASCII as TeX commands, for BibTeX and pdfLaTeX.
+fn escape(out: &mut impl Write, text: &str, classic: bool) -> io::Result<()> {
     for c in text.chars() {
         match c {
             '\\' => out.write_all(b"\\textbackslash{}")?,
@@ -266,6 +327,7 @@ fn escape(out: &mut impl Write, text: &str) -> io::Result<()> {
             // Control characters have no bibliographic meaning and must not
             // create a new physical entry or TeX input line.
             c if c.is_control() => out.write_all(b" ")?,
+            c if classic && !c.is_ascii() => classic_char(out, c)?,
             c => out.write_all(c.encode_utf8(&mut [0; 4]).as_bytes())?,
         }
     }
@@ -275,7 +337,7 @@ fn escape(out: &mut impl Write, text: &str) -> io::Result<()> {
 /// Recognize only CSL's trusted formatting. Everything else, including TeX
 /// commands and unknown tags, goes through literal escaping. A stack supplies
 /// balanced writer-owned groups even for malformed source markup.
-fn rich(out: &mut impl Write, parts: &[TextPart]) -> io::Result<()> {
+fn rich(out: &mut impl Write, parts: &[TextPart], classic: bool) -> io::Result<()> {
     const TAGS: [(&str, &str, &str); 7] = [
         ("<i>", "</i>", "\\textit{"),
         ("<b>", "</b>", "\\textbf{"),
@@ -293,7 +355,7 @@ fn rich(out: &mut impl Write, parts: &[TextPart]) -> io::Result<()> {
                     if c == '-' {
                         out.write_all(b"\\mbox{-}")?;
                     } else {
-                        escape(out, c.encode_utf8(&mut [0; 4]))?;
+                        escape(out, c.encode_utf8(&mut [0; 4]), classic)?;
                     }
                 }
             }
@@ -306,11 +368,177 @@ fn rich(out: &mut impl Write, parts: &[TextPart]) -> io::Result<()> {
             out.write_all(tex.as_bytes())?;
             closes.push(*close);
         } else {
-            escape(out, tag)?;
+            escape(out, tag, classic)?;
         }
     }
     for _ in closes {
         out.write_all(b"}")?;
     }
     Ok(())
+}
+
+/// One character outside ASCII as classic BibTeX and pdfLaTeX read it: maths
+/// and Greek as `\ensuremath` commands, accents as TeX accents, dashes and
+/// quotes as TeX ligatures. Other scripts are written as they are.
+fn classic_char(out: &mut impl Write, c: char) -> io::Result<()> {
+    // Greek is written without its accents, which maths mode has no place for.
+    let c = match std::iter::once(c).nfd().next() {
+        Some(base @ ('\u{0391}'..='\u{03C9}')) => base,
+        _ => c,
+    };
+    let maths = match c {
+        'α' => "alpha",
+        'β' => "beta",
+        'γ' => "gamma",
+        'δ' => "delta",
+        'ε' => "epsilon",
+        'ϵ' => "epsilon",
+        'ζ' => "zeta",
+        'η' => "eta",
+        'θ' => "theta",
+        'ϑ' => "vartheta",
+        'ι' => "iota",
+        'κ' => "kappa",
+        'λ' => "lambda",
+        'μ' | 'µ' => "mu",
+        'ν' => "nu",
+        'ξ' => "xi",
+        'π' => "pi",
+        'ρ' => "rho",
+        'σ' => "sigma",
+        'ς' => "varsigma",
+        'τ' => "tau",
+        'υ' => "upsilon",
+        'φ' => "phi",
+        'ϕ' => "phi",
+        'χ' => "chi",
+        'ψ' => "psi",
+        'ω' => "omega",
+        'Γ' => "Gamma",
+        'Δ' => "Delta",
+        'Θ' => "Theta",
+        'Λ' => "Lambda",
+        'Ξ' => "Xi",
+        'Π' => "Pi",
+        'Σ' => "Sigma",
+        'Υ' => "Upsilon",
+        'Φ' => "Phi",
+        'Ψ' => "Psi",
+        'Ω' => "Omega",
+        '∑' => "sum",
+        '∏' => "prod",
+        '∫' => "int",
+        '∞' => "infty",
+        '±' => "pm",
+        '∓' => "mp",
+        '×' => "times",
+        '÷' => "div",
+        '·' | '⋅' => "cdot",
+        '≤' => "leq",
+        '≥' => "geq",
+        '≠' => "neq",
+        '≈' => "approx",
+        '≡' => "equiv",
+        '∼' => "sim",
+        '∝' => "propto",
+        '→' => "rightarrow",
+        '←' => "leftarrow",
+        '↔' => "leftrightarrow",
+        '⇒' => "Rightarrow",
+        '∂' => "partial",
+        '∇' => "nabla",
+        '√' => "surd",
+        '∈' => "in",
+        '∉' => "notin",
+        '⊂' => "subset",
+        '⊆' => "subseteq",
+        '∪' => "cup",
+        '∩' => "cap",
+        '∀' => "forall",
+        '∃' => "exists",
+        '∅' => "emptyset",
+        '°' => "^\\circ",
+        '′' => "prime",
+        // Capitals written as Latin letters, and omicron.
+        'Α' => "mathrm{A}",
+        'Β' => "mathrm{B}",
+        'Ε' => "mathrm{E}",
+        'Ζ' => "mathrm{Z}",
+        'Η' => "mathrm{H}",
+        'Ι' => "mathrm{I}",
+        'Κ' => "mathrm{K}",
+        'Μ' => "mathrm{M}",
+        'Ν' => "mathrm{N}",
+        'Ο' => "mathrm{O}",
+        'Ρ' => "mathrm{P}",
+        'Τ' => "mathrm{T}",
+        'Χ' => "mathrm{X}",
+        'ο' => "mathit{o}",
+        _ => "",
+    };
+    if !maths.is_empty() {
+        let space = if maths.starts_with('^') { "" } else { "\\" };
+        return write!(out, "{{\\ensuremath{{{space}{maths}}}}}");
+    }
+    let text = match c {
+        '–' => "--",
+        '—' => "---",
+        '‘' => "`",
+        '’' => "'",
+        '“' => "``",
+        '”' => "''",
+        '…' => "\\ldots{}",
+        '\u{a0}' => "~",
+        'ß' => "{\\ss}",
+        'æ' => "{\\ae}",
+        'Æ' => "{\\AE}",
+        'œ' => "{\\oe}",
+        'Œ' => "{\\OE}",
+        'ø' => "{\\o}",
+        'Ø' => "{\\O}",
+        'ł' => "{\\l}",
+        'Ł' => "{\\L}",
+        'ı' => "{\\i}",
+        'đ' => "{\\dj}",
+        _ => "",
+    };
+    if !text.is_empty() {
+        return out.write_all(text.as_bytes());
+    }
+    // A letter with one accent, such as Ü or č, as `{\"U}` or `{\v{c}}`.
+    let mut parts = std::iter::once(c).nfd();
+    if let (Some(letter), Some(mark), None) = (parts.next(), parts.next(), parts.next())
+        && letter.is_ascii_alphabetic()
+    {
+        let (accent, symbol) = match mark {
+            '\u{300}' => ("`", true),
+            '\u{301}' => ("'", true),
+            '\u{302}' => ("^", true),
+            '\u{303}' => ("~", true),
+            '\u{304}' => ("=", true),
+            '\u{307}' => (".", true),
+            '\u{308}' => ("\"", true),
+            '\u{306}' => ("u", false),
+            '\u{30A}' => ("r", false),
+            '\u{30B}' => ("H", false),
+            '\u{30C}' => ("v", false),
+            '\u{327}' => ("c", false),
+            '\u{328}' => ("k", false),
+            _ => ("", true),
+        };
+        if !accent.is_empty() {
+            // Dotless i and j take an accent in place of their dot.
+            let letter = match letter {
+                'i' => "\\i".to_owned(),
+                'j' => "\\j".to_owned(),
+                letter => letter.to_string(),
+            };
+            return if symbol {
+                write!(out, "{{\\{accent}{letter}}}")
+            } else {
+                write!(out, "{{\\{accent}{{{letter}}}}}")
+            };
+        }
+    }
+    out.write_all(c.encode_utf8(&mut [0; 4]).as_bytes())
 }

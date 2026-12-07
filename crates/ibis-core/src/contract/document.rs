@@ -67,6 +67,9 @@ pub struct Cite {
 #[serde(deny_unknown_fields)]
 pub struct Cited {
     pub place: Place,
+    /// The key fields identify Zotero records in an office Scan marker.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scan: bool,
     /// The author is part of the sentence (`@key`, `\textcite`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub narrative: bool,
@@ -89,6 +92,7 @@ pub enum ScanProblem {
     TwoKeys,
     /// A braced locator that is not one, such as `{about here}`.
     Locator,
+    InvalidScan,
     /// More text than one reading may spend; nothing after it was read.
     TooLong,
 }

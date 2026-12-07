@@ -1,35 +1,64 @@
 import AppKit
 import CIbisNative
 import Combine
+import Quartz
 import SwiftUI
 
 /// A nonactivating panel takes text without replacing the captured application.
 /// It owns the window, its glass and the keyboard; SwiftUI draws the content.
-/// Like Spotlight it is not resizable: its width follows the text size and its
-/// height follows the content.
+/// The panel fits the visible content to the active display.
 @MainActor
 final class PickerPanel: NSPanel, NSWindowDelegate {
     let store: PickerStore
     private let host: NSHostingView<PickerView>
     private let peek: PeekPanel
-    private let glass: SystemGlass
+    private let quickLook = QuickLookPDF()
+    private weak var quickLookPanel: QLPreviewPanel?
+    private var fittedFrame: CGRect?
+    private let surface: FloatingSurface
     private let chooser: (URL?) -> Void
     private let opener: (URL) -> Void
     private let visibleFrame: (NSScreen) -> NSRect
     private var placement: PickerPlacement
     private var shown = false
+    private var focusReaderWhenReady = false
+    private var largerPicker = false
+    private var verificationOnly = false
     private var opening: Task<Void, Never>?
     private var commandHold: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var preferences: Set<AnyCancellable> = []
     var keyboardFocus: FocusState<PickerControl?>.Binding?
     var openSettings: (() -> Void)?
-    var openLibrary: (() -> Void)?
+    var openCited: (() -> Void)?
+    var addReference: (() -> Void)?
+    var openHome: (([HomeReference]) -> Void)?
+    var checkDocument: ((URL) -> Void)?
+    var checkClipboardCitations: (() -> Void)?
+    private(set) var pickingReferences = false
     /// Review shots open on one display for an invented app, never the one in front.
     var pinned: (app: String, name: String, screen: NSScreen?)?
 
     var pickerIsOpen: Bool { shown || opening != nil }
     var searchField: NSTextField? { store.searchField }
+    var peekHasPDF: Bool { peek.reader != nil }
+
+    func showQuickLook(_ uris: [String]) -> Bool {
+        guard quickLook.setFiles(uris), let panel = QLPreviewPanel.shared() else { return false }
+        quickLookPanel = panel
+        if peek.isKeyWindow { focusSearch() }
+        panel.updateController()
+        panel.reloadData()
+        panel.orderFront(self)
+        panel.makeKey()
+        return true
+    }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { quickLook.hasFiles }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = quickLook }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = nil }
     var choosingLibrary: Bool {
         get { store.choosingLibrary }
         set { store.choosingLibrary = newValue }
@@ -47,8 +76,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         peek = PeekPanel()
         host.safeAreaRegions = []
         host.sizingOptions = []
-        glass = SystemGlass(content: host, corner: 26)
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 640, height: 56),
+        surface = FloatingSurface(content: host, layoutHeight: CGFloat(LayoutTokens.pickerLargeHeight))
+        super.init(contentRect: NSRect(x: 0, y: 0, width: CGFloat(LayoutTokens.pickerMacWidth),
+                                         height: MacLayout.initialHeight),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         store.panel = self
@@ -65,12 +95,26 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         acceptsMouseMovedEvents = true
         isExcludedFromWindowsMenu = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        contentView = glass
+        contentView = surface
         delegate = self
+        peek.returnToSearch = { [weak self] in self?.focusSearch() }
+        peek.readerLostFocus = { [weak self] in self?.dismissIfUnfocused() }
+        peek.runReaderShortcut = { [weak self] event in
+            guard let self else { return false }
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            switch store.matchingAction(event.charactersIgnoringModifiers?.lowercased(), modifiers: flags) {
+            case .peek: focusSearch(); store.togglePeek(); return true
+            case .quickLookPdf: peek.reader?.quickLook(); return true
+            case let action? where [.actions, .keyboardHelp, .format, .citationDetails].contains(action):
+                focusSearch()
+                return store.run(action, repeating: event.isARepeat)
+            default: return false
+            }
+        }
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.glass.refresh() }
+            MainActor.assumeIsolated { self?.surface.refresh() }
         })
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -94,17 +138,72 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         store.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.followStore() }
         }.store(in: &preferences)
+        store.$measurements.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.fitHeight() }
+        }.store(in: &preferences)
+        store.$pickerSize.removeDuplicates().dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.fitHeight() }
+        }.store(in: &preferences)
+        // The shortcut guide raises the height cap; closing it lowers the cap again.
+        store.$keyboardHelpOpen.removeDuplicates().dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.fitHeight() }
+        }.store(in: &preferences)
     }
 
-    /// Size the picker before placing Peek against it.
     private func followStore() {
-        let grid = PickerGrid(s: store.scale)
-        fitHeight()
+        if store.citationVerification != nil {
+            peek.hide()
+            return
+        }
+        if let endedEditor, store.editorRequest == endedEditor, !store.isDelivering {
+            self.endedEditor = nil
+            dismiss()
+            return
+        }
         store.reconcileKeyboardFocus()
-        guard shown, !store.isCapturingScreen else { return }
+        placePeek()
+    }
+
+    private func placePeek() {
+        guard shown, store.citationVerification == nil, !store.isCapturingScreen else { return }
         peek.appearance = appearance
-        peek.show(store.peekRow, beside: frame,
-                  grid: grid, visibleFrame: visibleFrame)
+        peek.show(store.formatMenuOpen ? nil : store.peekRow, rendered: store.renderedPeek, beside: frame,
+                  textSize: store.textSize, visibleFrame: visibleFrame, store: store)
+        if store.peek == nil { focusReaderWhenReady = false }
+        if focusReaderWhenReady, peek.reader != nil, isKeyWindow {
+            focusReaderWhenReady = false
+            peek.makeKeyAndOrderFront(nil)
+        } else if store.renderedPeek != nil {
+            focusReaderWhenReady = false
+        }
+    }
+
+    func focusPeekWhenReady() {
+        focusReaderWhenReady = store.peek != nil
+        placePeek()
+    }
+
+    func summonPractice() {
+        place(on: NSScreen.main)
+        store.presentPractice()
+        show()
+    }
+
+    private var endedEditor: UInt64?
+
+    func summonForEditor(_ request: UInt64) -> Bool {
+        guard !store.isDelivering, !choosingLibrary, !store.isCapturingScreen else { return false }
+        endedEditor = nil
+        dismiss()
+        place(on: NSScreen.main)
+        store.presentForEditor(request)
+        show()
+        return true
+    }
+
+    func editorRequestEnded(_ request: UInt64) {
+        guard shown, store.editorRequest == request else { return }
+        if store.isDelivering { endedEditor = request } else { dismiss() }
     }
 
     deinit {
@@ -114,12 +213,66 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    func summon() {
+    func chooseReferencesForHome() {
+        pickingReferences = true
+        if pickerIsOpen { focusSearch() }
+        else { summon() }
+    }
+
+    func summonFromSystem<Result>(_ prepare: () -> Result) -> Result {
+        dismiss()
+        place(on: NSScreen.main)
+        store.present(app: nil)
+        let result = prepare()
+        show()
+        return result
+    }
+
+    func beginLookup(_ intent: PickerIntent) -> Bool {
+        openForLookup { store.beginLookup(intent) }
+    }
+
+    func lookUpPDF(_ file: URL) -> Bool {
+        openForLookup { store.dropFile(file) }
+    }
+
+    private func openForLookup(_ submit: () -> Bool) -> Bool {
+        guard store.canBeginLookup else { return false }
+        if !shown { return summonFromSystem(submit) }
+        let accepted = submit()
+        if accepted, !isKeyWindow { focusSearch() }
+        return accepted
+    }
+
+    func showCitationVerification(_ verification: CitationVerification) {
+        if shown {
+            store.closeCitationDetails()
+            store.closeFormatMenu()
+            store.keyboardHelpOpen = false
+            store.citationVerification = verification
+            makeFirstResponder(nil)
+        } else {
+            summonFromSystem {
+                verificationOnly = true
+                store.citationVerification = verification
+            }
+        }
+    }
+
+    func closeCitationVerification() {
+        if verificationOnly { dismiss() }
+        else {
+            store.citationVerification = nil
+            focusSearch()
+        }
+    }
+
+    func summon(takeFocus: Bool = true) {
         guard opening == nil else { return }
         if let pinned {
             place(on: pinned.screen ?? NSScreen.main, restore: false)
             store.present(app: pinned.app, name: pinned.name)
-            show()
+            show(takeFocus: takeFocus)
             return
         }
         let target = NSWorkspace.shared.frontmostApplication
@@ -128,7 +281,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 ? nil : app
         }
         guard let app, let id = app.bundleIdentifier else {
-            present(app, focus: 0, identity: nil, choice: nil)
+            present(app, focus: 0, identity: nil, choice: nil, takeFocus: takeFocus)
             return
         }
         let pid = app.processIdentifier
@@ -144,11 +297,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             opening = nil
             let current = NSWorkspace.shared.frontmostApplication
             let sameApp = !app.isTerminated && current?.processIdentifier == pid
-            present(sameApp ? app : nil, focus: focus, identity: sameApp ? identity : nil, choice: sameApp ? choice : nil)
+            present(sameApp ? app : nil, focus: focus, identity: sameApp ? identity : nil,
+                    choice: sameApp ? choice : nil, takeFocus: takeFocus)
         }
     }
 
-    private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?) {
+    private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?,
+                         takeFocus: Bool) {
         place(on: PickerPlacement.targetScreen(for: app))
         let appID = app?.bundleIdentifier
         let policy: IbisCaptureChoice = switch choice {
@@ -160,7 +315,10 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             case .none: IbisCaptureDefault
         }
         }
-        store.present(app: appID, name: app?.localizedName, pid: app?.processIdentifier, identity: identity) {
+        let file = app.flatMap(AccessibilityWindow.documentURL)
+        let document = store.historyEnabled ? file.map(AccessibilityWindow.historyDocument) : nil
+        store.present(app: appID, name: app?.localizedName, pid: app?.processIdentifier,
+                      identity: identity, historyDocument: document) {
             let site = withUtf8(appID) { id in
                 withUtf8(identity) { identity in
                     ibis_native_capture(windowNumber, app?.processIdentifier ?? 0, focus, id, identity, policy)
@@ -172,19 +330,27 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             return (site.data.map { String(decoding: UnsafeBufferPointer(start: $0, count: site.len), as: UTF8.self) },
                     selection)
         }
-        show()
+        if let file, ["docx", "odt", "md", "tex"].contains(file.pathExtension.lowercased()) {
+            store.openDocument = file
+        }
+        show(takeFocus: takeFocus)
     }
 
-    private func show() {
-        glass.refresh()
+    private func show(takeFocus: Bool = true) {
+        surface.refresh()
         host.layoutSubtreeIfNeeded()
         // Draw once before showing, so the glass never appears empty.
         host.displayIfNeeded()
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         shown = true
+        fitHeight()
         alphaValue = reduceMotion ? 1 : 0
-        makeKeyAndOrderFront(nil)
-        store.focusSearch()
+        if takeFocus {
+            makeKeyAndOrderFront(nil)
+            if store.citationVerification == nil { store.focusSearch() }
+        } else {
+            orderFrontRegardless()
+        }
         if !reduceMotion {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.12
@@ -198,8 +364,16 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         opening = nil
         guard shown else { return }
         shown = false
+        pickingReferences = false
+        if !forDelivery { store.keepOpen = false }
+        focusReaderWhenReady = false
+        verificationOnly = false
+        store.citationVerification = nil
+        quickLookPanel?.orderOut(nil)
+        largerPicker = false
         commandHold?.cancel()
         commandHold = nil
+        store.setOptionHeld(false)
         store.dismiss(forDelivery: forDelivery)
         peek.hide()
         if forDelivery || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -234,8 +408,26 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) {
         store.panelKeyChanged(false)
-        // The details popover takes the keyboard; the picker stays open beneath it.
-        if shown, !choosingLibrary, !store.isCapturingScreen, store.editing == nil { dismiss() }
+        commandHold?.cancel()
+        commandHold = nil
+        store.showNumbers(false)
+        if peek.reader == nil { dismissUnlessCompanion() }
+        else { dismissIfUnfocused() }
+    }
+
+    private func dismissIfUnfocused() {
+        // AppKit settles the new key window after the resignation notification.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !isKeyWindow else { return }
+            dismissUnlessCompanion()
+        }
+    }
+
+    private func dismissUnlessCompanion() {
+        guard shown, !store.keepOpen, !peek.isKeyWindow, quickLookPanel?.isVisible != true,
+              !choosingLibrary, attachedSheet == nil, !store.isCapturingScreen, store.editing == nil,
+              store.explainingFormat == nil, !store.formatMenuOpen, !store.citationDetailsOpen else { return }
+        dismiss()
     }
 
     /// Opens a native menu at the control that owns it. Footer menus open upward.
@@ -246,50 +438,85 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         menu.popUp(positioning: menu.items.last, at: NSPoint(x: rect.minX, y: top - 4), in: host)
     }
 
-    private var proposedSize: CGSize {
-        let grid = PickerGrid(s: store.scale)
-        return CGSize(width: grid.width, height: store.height(grid))
-    }
-
     private func placementDisplay(_ screen: NSScreen) -> PickerPlacement.Display {
         .init(screen, visible: visibleFrame(screen))
     }
 
-    private func place(on screen: NSScreen?, restore: Bool = true) {
+    private var preset: PickerSize { largerPicker ? .large : store.pickerSize }
+
+    private func size(on display: PickerPlacement.Display, height: CGFloat) -> CGSize {
+        let available = PickerPlacement.openingLimit(in: display.visible, inset: MacLayout.inset)
+        let width = switch preset {
+        case .compact: LayoutTokens.pickerCompactMacWidth
+        case .standard: LayoutTokens.pickerMacWidth
+        case .large: LayoutTokens.pickerLargeWidth
+        }
+        return CGSize(width: min(CGFloat(width), available.width), height: min(height, available.height))
+    }
+
+    private func place(on screen: NSScreen?, size: CGSize? = nil, restore: Bool = true) {
         guard let screen else { return }
-        let next = placement.open(on: placementDisplay(screen), size: proposedSize,
-                                  header: PickerGrid(s: store.scale).header, restore: restore)
+        let display = placementDisplay(screen)
+        let next = placement.open(on: display,
+                                  size: size ?? self.size(on: display, height: MacLayout.initialHeight),
+                                  header: MacLayout.initialHeight, restore: restore, inset: MacLayout.inset)
+        fittedFrame = nil
         setFrame(next, display: true)
     }
 
     func fitHeight() {
-        guard shown, let next = placement.fit(frame, size: proposedSize), frame.size != next.size else { return }
-        setFrame(next, display: true)
+        guard shown, let display = placement.display else { return }
+        // The shortcut guide may grow to the large height, so every shortcut shows without scrolling.
+        let tall = preset == .large || store.keyboardHelpOpen
+        let cap = CGFloat(tall ? LayoutTokens.pickerLargeHeight : LayoutTokens.pickerResultsHeight)
+        guard let room = placement.fit(frame, size: size(on: display, height: cap), inset: MacLayout.inset) else { return }
+        store.limitHeight(to: room.height)
+        let height = min(room.height, max(ceil(store.contentHeight), MacLayout.initialHeight))
+        guard let next = placement.fit(frame, size: size(on: display, height: height), inset: MacLayout.inset),
+              fittedFrame != next else { return }
+        fittedFrame = next
+        guard frame != next else { return }
+        // The host stays pinned to the top. Present the new frame once its
+        // content is laid out, so the field editor never reflows mid-resize.
+        setFrame(next, display: false)
+        surface.layoutSubtreeIfNeeded()
+        displayIfNeeded()
+    }
+
+    func toggleLargerPicker() {
+        largerPicker.toggle()
+        fitHeight()
     }
 
     func rememberPosition() {
         guard shown, let screen else { return }
-        let next = placement.remember(frame, on: placementDisplay(screen), size: proposedSize)
+        fittedFrame = nil
+        let display = placementDisplay(screen)
+        let next = placement.remember(frame, on: display, size: frame.size, inset: MacLayout.inset)
         if frame != next { setFrame(next, display: true) }
-        followStore()
+        fitHeight()
     }
+
+    func windowDidResize(_ notification: Notification) { placePeek() }
 
     func resetPosition() {
         let target = shown ? screen : PickerPlacement.targetScreen(for: NSWorkspace.shared.frontmostApplication)
         guard let target else { return }
         placement.reset(on: placementDisplay(target))
         if shown {
-            place(on: target, restore: false)
-            followStore()
+            place(on: target, size: frame.size, restore: false)
+            fitHeight()
         }
     }
 
     private func screensChanged() {
         guard shown else { return }
         let displays = NSScreen.screens.map(placementDisplay)
-        if let next = placement.screensChanged(displays, size: proposedSize, header: PickerGrid(s: store.scale).header) {
+        if let next = placement.screensChanged(displays, size: frame.size, header: MacLayout.initialHeight,
+                                               inset: MacLayout.inset) {
+            fittedFrame = nil
             setFrame(next, display: true)
-            followStore()
+            fitHeight()
         }
     }
 
@@ -310,6 +537,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     /// Return delivers what the footer shows; with no library yet, it finds one.
     func submit() {
+        if store.inPalette { store.deliver(runAction: true); return }
         if store.resolveLibraryIfNeeded() { return }
         store.deliver(runAction: true)
     }
@@ -320,7 +548,21 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             store.reportInput(nil, mouse: true)
         }
         if event.type == .flagsChanged { flags(event.modifierFlags) }
-        if event.type == .keyDown, routeKey(event) { return }
+        if event.type == .keyDown {
+            if store.isOpening, keyboardFocus?.wrappedValue == nil, !store.formatMenuOpen,
+               store.searchField?.hasFocus != true {
+                host.layoutSubtreeIfNeeded()
+                store.focusSearch()
+            }
+            if routeKey(event) { return }
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control])
+            if keyboardFocus?.wrappedValue != nil, store.searchVisible, !store.formatMenuOpen, !store.citationDetailsOpen,
+               modifiers.isEmpty, event.specialKey == nil, let text = event.characters, text != " ",
+               text.unicodeScalars.contains(where: { !CharacterSet.controlCharacters.contains($0) }) {
+                keyboardFocus?.wrappedValue = nil
+                store.focusSearch()
+            }
+        }
         super.sendEvent(event)
     }
 
@@ -331,11 +573,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     private func flags(_ flags: NSEvent.ModifierFlags) {
-        store.setOptionHeld(flags.intersection([.command, .option, .control, .shift]) == [.option])
+        let modifiers = flags.intersection([.command, .option, .control, .shift])
+        store.setOptionHeld(modifiers == [.option] && store.matchingAction("\r", modifiers: modifiers) == .copy)
         if flags.contains(.command) {
             guard commandHold == nil else { return }
             commandHold = Task { [weak store] in
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .milliseconds(500))
                 if !Task.isCancelled { store?.showNumbers(true) }
             }
         } else {
@@ -349,10 +592,46 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     func routeKey(_ event: NSEvent) -> Bool {
         let responder = (event.window ?? self).firstResponder
         guard (responder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
+        if store.citationVerification != nil {
+            if event.charactersIgnoringModifiers == "\u{1b}" {
+                if !event.isARepeat { closeCitationVerification() }
+                return true
+            }
+            return false
+        }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let key = event.specialKey
-        let character = event.charactersIgnoringModifiers?.lowercased()
         let isReturn = key == .carriageReturn || key == .enter
+        let character = isReturn ? "\r" : event.charactersIgnoringModifiers?.lowercased()
+        if store.formatMenuOpen {
+            if modifiers.isEmpty, character == "\u{1b}" {
+                if !event.isARepeat { _ = store.escape() }
+                return true
+            }
+            switch store.matchingAction(character, modifiers: modifiers) {
+            case .format:
+                if !event.isARepeat { store.closeFormatMenu() }
+                return true
+            case .actions:
+                if !event.isARepeat { store.closeFormatMenu(refocus: false); store.run(.actions) }
+                return true
+            case .keyboardHelp:
+                return store.run(.keyboardHelp, repeating: event.isARepeat)
+            default:
+                return false
+            }
+        }
+        if store.citationDetailsOpen {
+            if modifiers.isEmpty, character == "\u{1b}" {
+                if !event.isARepeat { _ = store.escape() }
+                return true
+            }
+            // The references take arrows, Delete and typing; commands still run.
+            guard modifiers.contains(.command), let command = store.matchingAction(character, modifiers: modifiers) else {
+                return false
+            }
+            return store.run(command, repeating: event.isARepeat)
+        }
         let searchFocused = store.searchField?.hasFocus == true
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
             // Tab moves to the next control, as everywhere on the Mac; ⇧↩ adds. Shift-Tab moves to
@@ -369,16 +648,11 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             if modifiers == [.shift], searchFocused {
                 // The engine adds what it highlights once earlier keys are answered, so a quick
                 // ↓ ⇧↩ ↩ adds the row the person moved to.
-                if !event.isARepeat { store.add() }
+                if !event.isARepeat, !store.inPalette { store.add() }
                 return true
             }
-            if modifiers.isEmpty, searchFocused {
+            if modifiers.isEmpty, searchFocused || store.inPalette || store.screen?.enterAction == .recovery {
                 if !event.isARepeat { submit() }
-                return true
-            }
-            if modifiers == [.option] {
-                // Copy instead of pasting: the citation waits on the clipboard.
-                if !event.isARepeat { store.deliver(copyOnly: true) }
                 return true
             }
         }
@@ -391,13 +665,24 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 store.move(key == .upArrow ? -1 : 1)
                 return true
             }
-            if key == .delete, store.deleteInEmptyField() { return true }
+            if key == .delete, !store.inPalette, store.query.isEmpty, !store.added.isEmpty {
+                return event.isARepeat || store.deleteInEmptyField()
+            }
         }
-        if modifiers == [.command], let character, let number = Int(character), (1...9).contains(number) {
+        if let command = store.matchingAction(character, modifiers: modifiers) {
+            let handled = store.run(command, repeating: event.isARepeat)
+            return handled || command == .undo || command == .redo || command == .copy
+        }
+        if searchFocused, !store.inPalette, character == "v", modifiers == [.command],
+           let editor = store.searchField?.currentEditor(),
+           let text = NSPasteboard.general.string(forType: .string),
+           store.pasteMultiline(text, replacing: editor.selectedRange) {
+            return true
+        }
+        if !store.inPalette, modifiers == [.command], let character, let number = Int(character), (1...9).contains(number) {
             if !event.isARepeat, store.selectNumber(number) { submit() }
             return true
         }
-        guard let command = store.matchingAction(character, modifiers: modifiers) else { return false }
-        return store.run(command, repeating: event.isARepeat)
+        return false
     }
 }

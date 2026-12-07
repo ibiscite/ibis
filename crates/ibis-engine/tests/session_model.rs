@@ -138,9 +138,10 @@ struct Reply {
 impl Reply {
     fn of(state: &PickerState) -> Self {
         let preview = state
+            .screen
             .preview
             .as_ref()
-            .filter(|preview| preview.problem.is_none() && !preview.ticket.is_empty() && !preview.text.is_empty())
+            .filter(|preview| !preview.ticket.is_empty() && !preview.text.is_empty())
             .map(|preview| {
                 (
                     preview.ticket.clone(),
@@ -280,7 +281,7 @@ impl<'s> Connection<'s> {
     /// citations the copy saved, the references it cited.
     fn deliver(&mut self, ticket: &str, content_hash: &str) -> Option<(String, Vec<ItemRef>)> {
         self.deliveries += 1;
-        let request = json!({"ticket": ticket, "content_hash": content_hash, "paste": false,
+        let request = json!({"ticket": ticket, "content_hash": content_hash, "intent": {"action": "copy"},
             "delivery": format!("{:032x}", self.deliveries)});
         let mut written = None;
         let turned = self.inner.answer(ShellMethod::Deliver, &request, |grant| {
@@ -295,9 +296,7 @@ impl<'s> Connection<'s> {
                     system: ibis_engine::SYSTEM,
                     id: APP.into(),
                 };
-                let recent = ibis_engine::recents::List::open(self.recents.clone(), true)
-                    .ids(Some(&app.normalized()))
-                    .to_vec();
+                let recent = ibis_engine::recents::List::open(self.recents.clone(), true).ids(Some(&app.normalized()));
                 Some((written?, recent))
             }
             Ok(Turned::Reply(Err(_))) => None,
@@ -340,6 +339,7 @@ impl<'s> Model<'s> {
                     })
                     .unwrap();
                 state
+                    .screen
                     .sections
                     .iter()
                     .flat_map(|section| &section.rows)
@@ -409,6 +409,7 @@ impl<'s> Model<'s> {
             },
             Op::Page(index, page) => Details {
                 item: item(index),
+                keep_search: None,
                 details: PickerDetails {
                     locator: Some(Locator {
                         term: LocatorTerm::Page,

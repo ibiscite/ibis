@@ -89,49 +89,77 @@ private func measure(_ url: URL) throws -> [[Reading]] {
     }
 }
 
-/// Vision can read the Settings magnifier and sidebar symbols as letters.
-private func isSettingsIcon(_ box: CGRect, rightToLeft: Bool) -> Bool {
-    let iconColumn = CGRect(x: rightToLeft ? 0.943 : 0.020, y: 0.55, width: 0.037, height: 0.31)
-    return iconColumn.contains(box)
-}
-
 /// Only the system-drawn placeholder in the empty Settings search field.
 private func settingsSearchPrompt(in line: [Reading], rightToLeft: Bool) -> [Reading] {
-    let field = CGRect(x: rightToLeft ? 0.73 : 0.036, y: 0.795, width: 0.235, height: 0.065)
+    let field = CGRect(x: rightToLeft ? 0.73 : 0.036, y: 0.795, width: 0.235, height: 0.105)
     let words = line.filter { field.contains($0.box) }
     return words.map(\.text) == ["Search", "Settings"] ? words : []
 }
 
-/// The selected System segment retains the system's own drawing. Locate the
-/// segment by its neighbours so this also works at Larger Text and in RTL.
-private func isSelectedAppearanceSegment(_ reading: Reading, among readings: [Reading]) -> Bool {
-    guard reading.text == "System" else { return false }
+/// Vision sometimes reports the Settings search magnifier as a letter.
+private func isSettingsSearchGlyph(_ word: Reading, beside prompt: [Reading], rightToLeft: Bool) -> Bool {
+    guard ["q", "o"].contains(word.text.lowercased()), word.box.width <= 0.02 else { return false }
+    return prompt.contains { part in
+        let gap = rightToLeft ? word.box.minX - part.box.maxX : part.box.minX - word.box.maxX
+        return abs(part.box.midY - word.box.midY) <= 0.02 && (-0.002...0.035).contains(gap)
+    }
+}
+
+/// Vision sometimes reads the pull-down arrow beside Actions as a letter.
+private func isActionsChevron(_ word: Reading, among words: [Reading]) -> Bool {
+    guard word.text.lowercased() == "v" else { return false }
+    return words.contains { label in
+        label.text == "Actions" && word.box.width < label.box.width / 2
+            && abs(label.box.midY - word.box.midY) < label.box.height / 3
+            && (0...label.box.width).contains(word.box.minX - label.box.maxX)
+    }
+}
+
+/// Stock Settings pickers retain the system's own drawing. The neighbouring
+/// labels and matching idle fills distinguish a selected segment from text.
+private func selectedSettingsSegment(_ reading: Reading, among readings: [Reading]) -> String? {
+    let name: String
+    let options: [String]
+    switch reading.text {
+    case "System":
+        name = "Appearance"
+        options = ["System", "Light", "Dark"]
+    case "Smaller", "Default", "Larger":
+        name = "Text Size"
+        options = ["Smaller", "Default", "Larger"]
+    default:
+        return nil
+    }
+    let idleLabels = options.filter { $0 != reading.text }
     let neighbours = readings.filter { candidate in
-        (candidate.text == "Light" || candidate.text == "Dark")
+        idleLabels.contains(candidate.text)
             && abs(candidate.box.midY - reading.box.midY) < reading.box.height / 2
             && abs(candidate.box.midX - reading.box.midX) < reading.box.width * 4
     }
-    guard let light = neighbours.first(where: { $0.text == "Light" }),
-          let dark = neighbours.first(where: { $0.text == "Dark" }) else { return false }
-    // The two idle segments share a fill. Check that System has its own fill
-    // before accepting the departure.
-    return abs(light.background - dark.background) < 0.025
-        && abs(reading.background - light.background) > 0.04
-        && abs(reading.background - dark.background) > 0.04
+    guard let first = neighbours.first(where: { $0.text == idleLabels[0] }),
+          let second = neighbours.first(where: { $0.text == idleLabels[1] }),
+          abs(first.background - second.background) < 0.025,
+          abs(reading.background - first.background) > 0.04,
+          abs(reading.background - second.background) > 0.04 else { return nil }
+    return name
 }
 
-// Compare two roles on the same Settings card. A palette test alone cannot
-// catch a view that draws its label with an inherited foreground style.
-private func settingsInk(in lines: [[Reading]]) -> (label: Double, quiet: Double)? {
-    let label = lines.first { $0.map(\.text) == ["Open", "at", "login"] }
-    let quiet = lines.first { $0.map(\.text).starts(with: ["Keeps", "the", "shortcut"]) }
-    guard let label = label?.map(\.ratio).min(), let quiet = quiet?.map(\.ratio).max() else { return nil }
-    return (label, quiet)
+// Pair two text roles on the same card. Both use readable system ink while
+// the supporting role stays smaller than the control's label.
+private func settingsType(in lines: [[Reading]]) -> (label: CGRect, supporting: CGRect)? {
+    guard let label = lines.first(where: { $0.map(\.text) == ["Open", "at", "login"] }),
+          let supporting = lines.first(where: { $0.map(\.text).starts(with: ["Keeps", "the", "shortcut"]) })
+    else { return nil }
+    return (label.reduce(.null) { $0.union($1.box) }, supporting.reduce(.null) { $0.union($1.box) })
 }
 
 private let minimumContrast = 4.5
-private let maximumQuietContrastFraction = 0.7
-private let screenshots = CommandLine.arguments.dropFirst()
+private var screenshots = CommandLine.arguments.dropFirst()
+private var regionsDirectory: URL?
+if screenshots.first == "--regions", let directory = screenshots.dropFirst().first {
+    regionsDirectory = URL(fileURLWithPath: directory, isDirectory: true)
+    screenshots = screenshots.dropFirst(2)
+}
 private var passed = !screenshots.isEmpty
 for path in screenshots {
     let url = URL(fileURLWithPath: path)
@@ -140,15 +168,26 @@ for path in screenshots {
         let state = shot.split(separator: "-", maxSplits: 1).last ?? ""
         let settings = state.hasPrefix("settings-")
         let rightToLeft = state == "settings-right-to-left"
+        let regions = regionsDirectory
+            .flatMap { try? String(contentsOf: $0.appendingPathComponent(url.lastPathComponent), encoding: .utf8) }?
+            .split(whereSeparator: \.isNewline).compactMap { line -> (role: Substring, box: CGRect)? in
+                let parts = line.split(separator: ",")
+                let bounds = parts.dropFirst().compactMap { Double($0) }
+                guard let role = parts.first, bounds.count == 4, bounds.allSatisfy(\.isFinite) else { return nil }
+                return (role, CGRect(x: bounds[0], y: bounds[1], width: bounds[2], height: bounds[3]))
+            } ?? []
+        let symbols = regions.filter { $0.role == "symbol" }
+        let sheet = regions.first { $0.role == "active-sheet" }?.box
         let lines = try measure(url).map { line in
-            line.filter { !settings || !isSettingsIcon($0.box, rightToLeft: rightToLeft) }
+            line.filter { word in
+                (sheet?.contains(word.box) ?? true)
+                    && !symbols.contains { $0.box.insetBy(dx: -0.002, dy: -0.002).contains(word.box) }
+            }
         }.filter { !$0.isEmpty }
         if ["settings-general", "settings-general-larger", "settings-general-increase-contrast"].contains(state) {
-            if let ink = settingsInk(in: lines) {
-                print(String(format: "contrast %@: %.2f:1 for the label, %.2f:1 for supporting text",
-                             shot, ink.label, ink.quiet))
-                if ink.quiet > maximumQuietContrastFraction * ink.label {
-                    fputs("contrast \(shot): supporting text contrast exceeds 70% of label contrast\n", stderr)
+            if let type = settingsType(in: lines) {
+                if type.supporting.height >= type.label.height {
+                    fputs("contrast \(shot): supporting text is no smaller than the row label\n", stderr)
                     passed = false
                 }
             } else {
@@ -156,23 +195,50 @@ for path in screenshots {
                 passed = false
             }
         }
-        let words = lines.flatMap { $0 }
+        let recognized = lines.flatMap { $0 }
+        let words = recognized.filter { settings || !isActionsChevron($0, among: recognized) }
         let prompt = settings ? lines.flatMap { settingsSearchPrompt(in: $0, rightToLeft: rightToLeft) } : []
+        let nativeControls = regions.filter { ["default-button", "sidebar-selection", "window-subtitle", "placeholder"].contains($0.role) }
+        let glassButtons = regions.filter { $0.role == "glass-button" }
         let readings = words.filter { word in
-            guard settings, word.ratio < minimumContrast else { return true }
+            guard word.ratio < minimumContrast else { return true }
             let role: String
-            if prompt.contains(where: { $0.box == word.box }) {
+            if let control = nativeControls.first(where: { region in
+                let bounds = region.box.insetBy(dx: -0.002, dy: -0.002)
+                if region.role == "sidebar-selection" {
+                    // Vision can let the last word overhang the native label.
+                    return bounds.minY <= word.box.minY && word.box.maxY <= bounds.maxY
+                        && (bounds.minX...bounds.maxX).contains(word.box.midX)
+                }
+                return bounds.contains(word.box)
+            }) {
+                role = switch control.role {
+                case "default-button": "the native default button"
+                case "sidebar-selection": "the native selected sidebar row"
+                case "window-subtitle": "the native window subtitle"
+                default: "the native text field prompt"
+                }
+            } else if prompt.contains(where: { $0.box == word.box }) {
                 role = "the native Settings search prompt"
-            } else if isSelectedAppearanceSegment(word, among: words) {
-                role = "the native selected Appearance segment"
+            } else if settings, isSettingsSearchGlyph(word, beside: prompt, rightToLeft: rightToLeft) {
+                role = "the native Settings search magnifier"
+            } else if settings, let name = selectedSettingsSegment(word, among: words) {
+                role = "the native selected \(name) segment"
+            } else if shot.hasPrefix("dark-"), word.ratio >= 3.8,
+                      glassButtons.contains(where: { $0.box.insetBy(dx: -0.002, dy: -0.002).contains(word.box) }) {
+                role = "native button text over dark glass"
             } else {
                 return true
             }
             print(String(format: "contrast %@: %.2f:1 for %@ (documented departure)", shot, word.ratio, role))
             return false
         }
-        // The permission guide holds two lines; every other shot holds at least three.
-        guard lines.count >= (state == "permission-guide" ? 2 : 3), let weakest = readings.min(by: { $0.ratio < $1.ratio }) else {
+        let expectedLines = switch state {
+        case "copy-receipt", "copy-receipt-long": 1
+        case "permission-guide": 2
+        default: 3
+        }
+        guard lines.count >= expectedLines, let weakest = readings.min(by: { $0.ratio < $1.ratio }) else {
             fputs("contrast \(shot): no readable text regions\n", stderr)
             passed = false
             continue

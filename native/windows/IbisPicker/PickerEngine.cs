@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace IbisPicker;
 
@@ -16,7 +17,7 @@ public sealed partial record PickerScreen
 
 public sealed partial record PickerState
 {
-    public PickerRow[] Rows => Sections.SelectMany(section => section.Rows).ToArray();
+    public PickerRow[] Rows => Screen.Sections.SelectMany(section => section.Rows).ToArray();
 }
 
 public sealed partial record PickerRow
@@ -38,6 +39,10 @@ internal sealed class PickerRequestException(int code, ShellError error) : IOExc
 // peer authentication and the build handshake in Rust on both pipe and socket.
 internal sealed class PickerEngine : IDisposable
 {
+    /// <summary>The receipt for a paste held for Word: nothing was written yet, and the citation goes in as a live
+    /// field after delivery.</summary>
+    internal const uint WordHeld = uint.MaxValue;
+
     // Allow less time for the local clipboard than the engine waits for an acknowledgement.
     private static readonly TimeSpan CopyGrantBudget = TimeSpan.FromSeconds(1);
     private readonly Process process;
@@ -60,6 +65,7 @@ internal sealed class PickerEngine : IDisposable
     private readonly Stream input;
     private readonly BufferedStream output;
     private int nextId;
+    private Language language = Language.EnUS;
 
     public PickerEngine(string program, bool useDaemon)
     {
@@ -78,9 +84,16 @@ internal sealed class PickerEngine : IDisposable
 
     /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
     public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
-        string? app = null, string? identity = null, string? site = null, bool resume = false, bool? summoned = null) =>
-        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity,
-            Reload: reload, Resume: resume, Site: site, Summoned: summoned), cancellation);
+        string? app = null, string? identity = null, string? site = null, bool resume = false, bool? summoned = null,
+        ulong? editor = null, PickerPresentation? presentation = null)
+    {
+        this.language = language;
+        return CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, Editor: editor, File: file, Identity: identity,
+            Presentation: presentation, Reload: reload, Resume: resume, Site: site, Summoned: summoned), cancellation);
+    }
+
+    public Task<PickerEditorWaitResult> WaitForEditorAsync(ulong after, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerEditorWait, new PickerEditorWaitRequest(after), cancellation);
 
     /// <summary>Open the practice over the engine's invented sample references, apart from any library.</summary>
     public Task<PickerPracticeResult> PracticeOpenAsync(Language language, CancellationToken cancellation) =>
@@ -96,9 +109,15 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerState> ActAsync(PickerIntent intent, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerAct, intent, cancellation);
 
-    /// <summary>How the citation reads in another format, for the shown revision; null when it cannot be shown.</summary>
-    public async Task<string?> PreviewFormatAsync(PickerFormatPreviewRequest request, CancellationToken cancellation) =>
-        (await CallAsync(EngineMethods.PickerFormatPreview, request, cancellation)).Text;
+    /// <summary>The citation and entry in another format for the shown revision.</summary>
+    public Task<PickerFormatPreviewResult> PreviewFormatAsync(PickerFormatPreviewRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerFormatPreview, request, cancellation);
+
+    public Task<PickerWhyFormat> WhyFormatAsync(ulong revision, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerWhyFormat, new PickerWhyFormatRequest(revision), cancellation);
+
+    public Task<PickerPeek> PeekAsync(PickerPeekRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerPeek, request, cancellation);
 
     public Task<FormDetails> FormsAsync(PickerFormsRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerForms, request, cancellation);
@@ -109,17 +128,16 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerState> ChangeFormatAsync(PickerChangeFormatRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerChangeFormat, request, cancellation);
 
-    /// <summary>Say why this showing copies, or with no reason, that Return pastes into <paramref name="target"/>.</summary>
-    public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason? copy, CancellationToken cancellation, string? target = null) =>
-        ActAsync(new PickerIntentPresentation(copy is null
-            ? new PickerPresentation(NoticeSurface: PickerNoticeSurface.Delivery, TargetName: target)
-            : new PickerPresentation(Copy: copy, NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
-
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation, bool discover = false) =>
         CallAsync(EngineMethods.SettingsRead, discover ? new SettingsReadRequestDiscover() : new SettingsReadRequestRead(), cancellation);
 
     public Task<SettingsResult> ChangeSettingsAsync(SettingsChangeRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsChange, request, cancellation);
+
+    public Task<SettingsAiResult> AiSettingsAsync(SettingsAiChangeRequest? request, CancellationToken cancellation) =>
+        request is null
+            ? CallAsync(EngineMethods.SettingsAi, new SettingsAiRequest(), cancellation)
+            : CallAsync(EngineMethods.SettingsAiChange, request, cancellation);
 
     public Task<SettingsFile> SettingsFileAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsFile, new SettingsFileRequest(), cancellation);
@@ -127,35 +145,70 @@ internal sealed class PickerEngine : IDisposable
     public Task<SettingsSearchResult> SearchSettingsAsync(string query, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsSearch, new SettingsSearchRequest(query), cancellation);
 
-    public Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
-        DeliverAsync(preview, paste: false, grant => write(grant.Text) ? 1u : 0u, _ => Task.CompletedTask, cancellation);
+    public Task<SettingsDetailResult> SettingsDetailAsync(SettingsDetailRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsDetail, request, cancellation);
+
+    public Task<SettingsBackupResult> SettingsBackupAsync(string file, bool importing, CancellationToken cancellation) =>
+        importing
+            ? CallAsync(EngineMethods.SettingsImport, new SettingsBackupRequest(file), cancellation)
+            : CallAsync(EngineMethods.SettingsExport, new SettingsBackupRequest(file), cancellation);
+
+    public Task<DiagnosticsReport> DiagnosticsAsync(ShellFacts facts, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.DiagnosticsReport, new DiagnosticsRequest(facts), cancellation);
+
+    public async Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
+        (await DeliverAsync(preview, new DeliveryIntentCopy(), grant => write(grant.Text) ? 1u : 0u,
+            _ => throw new InvalidOperationException("A copy cannot run a paste."), cancellation))?.Effect is DeliveryEffectCopied;
 
     /// <summary>
     /// Ask the engine for the citation, let the shell write it (<paramref name="write"/> returns a receipt, 0 when
     /// nothing was written), and run a granted paste before the acknowledgement: the engine and the relay hold the
-    /// delivery until then. True when the citation was written.
+    /// delivery until then. Return the engine's receipt for a native delivery.
     /// </summary>
-    public async Task<bool> DeliverAsync(PickerPreviewResult preview, bool paste, Func<PickerDeliverResult, uint> write,
-        Func<uint, Task> pasteWritten, CancellationToken cancellation)
+    /// <remarks>A paste into Word that can be a live citation is held: <paramref name="write"/> returns
+    /// <see cref="WordHeld"/> without touching the clipboard, the engine is told it was written, and then
+    /// <paramref name="wordHeld"/> puts it in the document, or pastes the text. The engine is free by then, so
+    /// the insert can ask it.</remarks>
+    public async Task<DeliveryReceipt?> DeliverAsync(PickerPreviewResult preview, DeliveryIntent intent, Func<PickerDeliverResult, uint> write,
+        Func<uint, Task<DeliveryEffect>> pasteWritten, CancellationToken cancellation,
+        Func<PickerDeliverResult, Task<DeliveryEffect>>? wordHeld = null)
     {
         long started = Stopwatch.GetTimestamp();
         var grant = await CallAsync(EngineMethods.PickerDeliver, new PickerDeliverRequest(
-            ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"), Paste: paste, Ticket: preview.Ticket), cancellation);
+            ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"), Intent: intent, Ticket: preview.Ticket), cancellation);
 
+        bool pasting = grant.Plan.Action == DeliveryAction.Paste;
+        DeliveryEffect effect;
         uint receipt = 0;
         try
         {
             if (!cancellation.IsCancellationRequested && Stopwatch.GetElapsedTime(started) < CopyGrantBudget &&
-                (paste || !grant.Paste) && !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0'))
+                (!pasting || intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste, Refusal: null }) &&
+                !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0'))
                 receipt = write(grant);
-            if (receipt != 0 && grant.Paste)
-                await pasteWritten(receipt);
-            return receipt != 0;
+            effect = receipt == 0 ? new DeliveryEffectWriteFailed() :
+                receipt == WordHeld ? new DeliveryEffectPasteSent() :
+                pasting ? await pasteWritten(receipt) : new DeliveryEffectCopied(grant.Plan.Reason);
         }
         finally
         {
             await WriteFrameAsync(receipt != 0 ? "true"u8.ToArray() : "false"u8.ToArray(), cancellation);
         }
+        if (receipt == WordHeld && wordHeld is not null)
+            effect = await wordHeld(grant);
+        if (grant.Editor is not null)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            using var abort = deadline.Token.Register(Stop);
+            using var response = JsonDocument.Parse(await ReadFrameAsync(deadline.Token));
+            if (ReplyResult(response.RootElement, nextId).ValueKind != JsonValueKind.True)
+                throw new IOException("Ibis engine did not confirm editor delivery.");
+            return null;
+        }
+
+        return await CallAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(
+            AttemptedPaste: pasting, Effect: effect, Language: language, TargetLabel: grant.Plan.TargetLabel), cancellation);
     }
 
     private async Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
@@ -191,11 +244,61 @@ internal sealed class PickerEngine : IDisposable
     internal static TReply Reply<TParams, TReply>(EngineMethod<TParams, TReply> method, long id, ReadOnlyMemory<byte> frame)
     {
         using var response = JsonDocument.Parse(frame);
-        if (response.RootElement.ValueKind != JsonValueKind.Object ||
-            !response.RootElement.TryGetProperty("id", out var replyId) ||
+        var result = ReplyResult(response.RootElement, id);
+        return (typeof(TReply) == typeof(SettingsDetailResult) ? ReadDetail(result, method.Reply) : result.Deserialize(method.Reply))
+            ?? throw new IOException("Ibis engine returned an empty picker result.");
+    }
+
+    // .NET 8 requires a polymorphic discriminator first. The engine orders JSON object
+    // keys alphabetically, and detail rows contain both controls and nested Settings edits.
+    private static T? ReadDetail<T>(JsonElement result, JsonTypeInfo<T> type)
+    {
+        var bytes = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(bytes))
+            WriteDetail(writer, result);
+        return JsonSerializer.Deserialize(bytes.WrittenSpan, type);
+    }
+
+    private static void WriteDetail(Utf8JsonWriter writer, JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            writer.WriteStartArray();
+            foreach (var item in value.EnumerateArray())
+                WriteDetail(writer, item);
+            writer.WriteEndArray();
+        }
+        else if (value.ValueKind == JsonValueKind.Object)
+        {
+            writer.WriteStartObject();
+            string tag = value.TryGetProperty("kind", out _) ? "kind" : "operation";
+            if (value.TryGetProperty(tag, out var discriminator))
+            {
+                writer.WritePropertyName(tag);
+                discriminator.WriteTo(writer);
+            }
+            foreach (var property in value.EnumerateObject())
+            {
+                if (property.NameEquals(tag))
+                    continue;
+                writer.WritePropertyName(property.Name);
+                WriteDetail(writer, property.Value);
+            }
+            writer.WriteEndObject();
+        }
+        else
+        {
+            value.WriteTo(writer);
+        }
+    }
+
+    private static JsonElement ReplyResult(JsonElement response, long id)
+    {
+        if (response.ValueKind != JsonValueKind.Object ||
+            !response.TryGetProperty("id", out var replyId) ||
             replyId.ValueKind != JsonValueKind.Number || !replyId.TryGetInt64(out long receivedId) || receivedId != id)
             throw new IOException("Ibis engine returned a reply for a different turn.");
-        if (response.RootElement.TryGetProperty("error", out var error))
+        if (response.TryGetProperty("error", out var error))
         {
             if (error.ValueKind != JsonValueKind.Object || !error.TryGetProperty("code", out var code) ||
                 code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int number))
@@ -206,10 +309,10 @@ internal sealed class PickerEngine : IDisposable
             throw new PickerRequestException(number,
                 refusal ?? throw new IOException("Ibis engine returned a refusal without its error."));
         }
-        if (!response.RootElement.TryGetProperty("result", out var result))
+        if (!response.TryGetProperty("result", out var result))
             throw new IOException("Ibis engine did not return a picker result.");
 
-        return result.Deserialize(method.Reply) ?? throw new IOException("Ibis engine returned an empty picker result.");
+        return result;
     }
 
     private async Task WriteFrameAsync(byte[] body, CancellationToken cancellation)

@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.System;
 
@@ -20,21 +21,39 @@ public sealed partial class SettingsWindow : Window
     private readonly Dictionary<SettingsPageId, (NavigationViewItem Item, StackPanel Content)> pages = [];
     private readonly Dictionary<SettingsRowId, SearchHit> rows = [];
     private readonly Func<string, Task<SettingsHit[]?>> search;
+    private readonly Func<Task<bool>> copyDiagnostics;
+    private readonly Action<SettingsResult> confirmSaved;
+    private readonly Action<PickerFix> repairLibrary;
+    private readonly Dictionary<SettingsPageId, string> titles = [];
     private static SettingsPageId? lastPage;
     private long searchRevision;
     internal SettingsRows Rows { get; }
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile)
+        Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
+        Func<Task<bool>> copyDiagnostics, Action<SettingsResult> confirmSaved)
     {
         InitializeComponent();
         this.search = search;
+        this.copyDiagnostics = copyDiagnostics;
+        this.confirmSaved = confirmSaved;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile: openFile);
+        repairLibrary = fix =>
+        {
+            if (fix == PickerFix.ReloadLibrary)
+                reloadLibrary();
+            else
+                chooseFile(this, Rows, fix == PickerFix.LocateLibrary ? Rows.LibraryPath : null);
+        };
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
+        AboutButton.Content = Text("about");
         BuildPages();
+        // About and the version fit only an open sidebar; folded to icons, the sidebar leaves them out.
+        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) =>
+            PaneFooterContent.Visibility = Navigation.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed);
         SystemBackdrop = new MicaBackdrop();
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Tray.ico"));
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
         Activated += (_, args) =>
@@ -57,13 +76,19 @@ public sealed partial class SettingsWindow : Window
 
     private void BuildPages()
     {
+        Rows.Navigate = ShowPage;
+        Rows.ShowDetail = ShowDetail;
+        Navigation.BackRequested += (_, _) => PopDetail();
         foreach (var page in SettingsDeclaration.Pages)
         {
             string title = Text(page.Title);
-            var content = new StackPanel { Padding = new Thickness(24, 12, 24, 24), Spacing = 4, MaxWidth = 1000 };
-            var heading = new TextBlock { Text = title, Style = Style("TitleTextBlockStyle"), Margin = new Thickness(0, 0, 0, 12) };
-            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level1);
-            content.Children.Add(heading);
+            // The page title stays above the scrolling rows, as Windows Settings pins it. Both keep to the left
+            // edge, with the content at most 600 wide.
+            var content = new StackPanel
+            {
+                Padding = new Thickness(24, 0, 24, 24), Spacing = 4,
+            };
+            titles[page.Id] = title;
             foreach (var group in page.Groups)
             {
                 if (group.Title is { } groupTitle)
@@ -79,6 +104,13 @@ public sealed partial class SettingsWindow : Window
                 }
                 foreach (var row in group.Rows)
                 {
+                    if (row.Control is SettingsControl.Detail { Button: null } detail)
+                    {
+                        var view = DetailContent(detail.Target, inline: true);
+                        content.Children.Add(view);
+                        rows[row.Id] = new SearchHit(page.Id, Text(row.Label), view, null);
+                        continue;
+                    }
                     if (Rows.Add(row, content) is not { } rendered)
                         continue;
 
@@ -86,14 +118,11 @@ public sealed partial class SettingsWindow : Window
                 }
                 if (group.Footer is { } footer)
                 {
-                    content.Children.Add(new TextBlock
-                    {
-                        Text = Text(footer),
-                        TextWrapping = TextWrapping.Wrap,
-                        Style = Style("CaptionTextBlockStyle"),
-                        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-                        Margin = new Thickness(1, 4, 0, 0),
-                    });
+                    var note = Themed.SecondaryText("CaptionTextBlockStyle");
+                    note.Text = Text(footer);
+                    note.TextWrapping = TextWrapping.Wrap;
+                    note.Margin = new Thickness(1, 4, 0, 0);
+                    content.Children.Add(note);
                 }
             }
 
@@ -103,7 +132,10 @@ public sealed partial class SettingsWindow : Window
                 Tag = page.Id,
                 Icon = new SymbolIcon(Enum.TryParse<Symbol>(page.Symbol, out var symbol) ? symbol : Symbol.Setting),
             };
-            Navigation.MenuItems.Add(item);
+            if (page.Id == SettingsPageId.About)
+                Navigation.FooterMenuItems.Add(item);
+            else if (page.Parent is null)
+                Navigation.MenuItems.Add(item);
             pages[page.Id] = (item, content);
         }
         Navigation.SelectedItem = lastPage is { } id && pages.TryGetValue(id, out var pageToShow)
@@ -113,17 +145,37 @@ public sealed partial class SettingsWindow : Window
     private void PageSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (args.SelectedItem is NavigationViewItem { Tag: SettingsPageId id })
-        {
-            lastPage = id;
-            Layout.Content = pages[id].Content;
-            Layout.ChangeView(null, 0, null, disableAnimation: true);
-        }
+            DisplayPage(id);
     }
 
     private void ShowPage(SettingsPageId id)
     {
-        if (pages.TryGetValue(id, out var page))
-            Navigation.SelectedItem = page.Item;
+        if (!pages.TryGetValue(id, out var page))
+            return;
+        var parent = SettingsDeclaration.Pages.First(p => p.Id == id).Parent;
+        Navigation.SelectedItem = parent is null ? page.Item : pages[parent.Value].Item;
+        DisplayPage(id);
+    }
+
+    private void DisplayPage(SettingsPageId id)
+    {
+        detailPath.Clear();
+        activePage = id;
+        var parent = SettingsDeclaration.Pages.First(p => p.Id == id).Parent;
+        Navigation.IsBackEnabled = parent is not null;
+        Navigation.IsBackButtonVisible = parent is null ? NavigationViewBackButtonVisible.Collapsed : NavigationViewBackButtonVisible.Visible;
+        lastPage = parent ?? id;
+        PageTitle.Text = titles[id];
+        // A capped star column fills up to 600 plus insets and keeps to the left, as Windows Settings does.
+        var content = pages[id].Content;
+        if (content.Parent is not Grid frame)
+        {
+            frame = new Grid();
+            frame.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 648 });
+            frame.Children.Add(content);
+        }
+        Layout.Content = frame;
+        Layout.ChangeView(null, 0, null, disableAnimation: true);
     }
 
     /// <summary>The engine ranks the rows a search finds, the same way on every system.</summary>
@@ -197,7 +249,20 @@ public sealed partial class SettingsWindow : Window
     {
         Navigation.Loaded -= SizeOnOpen;
         double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
-        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(760 * scale), (int)Math.Ceiling(520 * scale)));
+        // 840 by 540 on Windows, so the settings cards fit; resizable down to 560 by 400.
+        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(LayoutTokens.SettingsWindowsWidth * scale), work.Width),
+            Math.Min((int)Math.Ceiling(LayoutTokens.SettingsHeight * scale), work.Height)));
+        var size = AppWindow.Size;
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            // The presenter's limits count the title bar and frame.
+            var client = AppWindow.ClientSize;
+            presenter.PreferredMinimumWidth = (int)Math.Ceiling(LayoutTokens.SettingsMinWidth * scale) + size.Width - client.Width;
+            presenter.PreferredMinimumHeight = (int)Math.Ceiling(LayoutTokens.SettingsMinHeight * scale) + size.Height - client.Height;
+        }
+        AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
+            work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
         FocusLayoutWhenNothingIs();
     }
 
@@ -213,8 +278,9 @@ public sealed partial class SettingsWindow : Window
     /// <summary>Escape closes the window only from inside it, so keep the keyboard there.</summary>
     private void FocusLayoutWhenNothingIs()
     {
+        // Set on open by code, so no keyboard ring shows until a key is used.
         if (Navigation.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is null)
-            FocusPage();
+            (Navigation.SelectedItem as Control)?.Focus(FocusState.Pointer);
     }
 
     private void FocusPage() => (Navigation.SelectedItem as Control)?.Focus(FocusState.Programmatic);
@@ -228,42 +294,25 @@ public sealed partial class SettingsWindow : Window
     private string? version;
     private string? buildCommit;
 
+    private void ShowAbout(object sender, RoutedEventArgs args) => ShowAbout();
+
+    internal void ShowAbout() => ShowPage(SettingsPageId.About);
+
+    /// <summary>About from the notification area: the window lays out first.</summary>
+    internal void ShowAboutWhenReady()
+    {
+        if (Navigation.IsLoaded)
+            ShowAbout();
+        else
+            Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(ShowAbout);
+    }
+
     internal void ShowVersion(SettingsResult state)
     {
         string? shown = string.IsNullOrWhiteSpace(state.Version) ? null : state.Version;
-        // Settings rereads often; a fresh "Version copied." stays until the version changes.
-        if (shown == version && state.BuildCommit == buildCommit && Version.Text.Length > 0)
-            return;
         version = shown;
         buildCommit = state.BuildCommit;
-        Version.Text = version is null ? "" : $"Engine version {version}";
-        Version.Visibility = CopyVersionButton.Visibility = version is null ? Visibility.Collapsed : Visibility.Visible;
-        CopyVersionButton.Content = SettingsDeclaration.Text("copyVersion");
-    }
-
-    /// <summary>One line for a bug report, as the Mac's Copy Version gives.</summary>
-    private void CopyVersionClicked(object sender, RoutedEventArgs args)
-    {
-        if (version is null)
-            return;
-        bool copied;
-        try
-        {
-            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            string suffix = $"+{buildCommit}";
-            string text = version.EndsWith(suffix, StringComparison.Ordinal) ? version[..^suffix.Length] : version;
-            data.SetText(buildCommit is null ? version : $"{text} ({buildCommit})");
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-            copied = true;
-        }
-        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
-        {
-            copied = false;
-        }
-        string notice = SettingsDeclaration.Text(copied ? "versionCopied" : "versionCopyFailed");
-        CopyVersionButton.Content = notice;
-        if (Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(CopyVersionButton) is { } peer)
-            peer.RaiseNotificationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.ActionCompleted,
-                Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing.ImportantMostRecent, notice, "CopyVersion");
+        Version.Text = version is null ? "" : SettingsDeclaration.Text("aboutVersion", AboutDialog.VersionLine(version, buildCommit));
+        Version.Visibility = version is null ? Visibility.Collapsed : Visibility.Visible;
     }
 }

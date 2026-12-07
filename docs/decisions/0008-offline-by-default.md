@@ -2,10 +2,10 @@
 
 No telemetry. Core library and citation work is offline. Network features are
 opt-in, say exactly what is sent and are listed in [PRIVACY.md](../../PRIVACY.md).
-A new network use needs an entry here and the maintainer's yes. Requests to
-Zotero on `127.0.0.1` are local reads, not network use: Zotero's local API and,
-read-only, Better BibTeX's `user.groups` and `item.citationkey` on the same
-port, with no proxy and no redirect.
+A new network use needs an entry here and the maintainer's yes. Ibis reads
+Zotero's local API and Better BibTeX's `user.groups` and `item.citationkey`
+on `127.0.0.1`, with no proxy or redirect. [0078](0078-reference-addition-providers.md)
+records the local write permissions.
 Ibis may serve Better BibTeX-compatible Cite as You Write to editor plugins:
 `127.0.0.1` only, on its own port, refusing any request with a browser
 `Origin`, and off until switched on in Settings.
@@ -56,13 +56,48 @@ with no network use.
 One **Online actions** setting, off by default, gates lookup, retraction and
 correction checks, link checks, and Wayback archive requests in the engine.
 The CLI, MCP and picker can only run these on request. DOI lookup uses DOI
-content negotiation with supported Crossref and DataCite resolvers. PMID
-lookup uses NCBI's citation exporter or its E-utilities summary endpoint. Checks send individual DOIs to Crossref
+content negotiation with supported Crossref and DataCite resolvers. ISBN
+lookup uses Open Library, then Crossref. arXiv IDs go to arXiv, and PMID
+lookup uses NCBI's citation exporter or E-utilities summary endpoint. Title
+and search lookups send the text to OpenAlex. Checks send individual DOIs to Crossref
 or individual URLs to their public hosts. Wayback sees the URL you check
 and can publish a snapshot only when you request one.
 
-A lookup result stays in memory until you explicitly append it to a chosen
-BibTeX file or send its bibliographic fields to the local Zotero connector.
-Ibis never writes Zotero's database. The HTTP client has no proxy, cookies,
-referrer, personal identifiers, telemetry or implicit redirects. See
+The December 6 AI additions decision uses the same setting and catalogue
+routes. An AI add request sends the identifier for verification while Online
+actions are on. Verified new references can then be added to the target
+library. [Decision 0055](0055-agent-layers-full-text-writes-remote.md).
+
+The HTTP client has no proxy, cookies, referrer, personal identifiers,
+telemetry or implicit redirects. See
 [Privacy](../../PRIVACY.md#network-and-diagnostics) for the data flows.
+
+The maintainer approved additional lookup providers and the local Zotero
+attachment and undo flow on 2026-12-06. See
+[0078 Reference additions use open metadata providers](0078-reference-addition-providers.md).
+
+## One switch per online service, approved 2026-12-06
+
+Online actions stays the one permission; under it each service has its own
+switch in Settings › Online › Online services:
+Crossref (with doi.org and DataCite), PubMed, arXiv, Open Library, OpenAlex,
+Wayback, websites (link checks), Unpaywall and ORCID. The HTTP client refuses
+a host whose service is off, so no code path reaches a service without its
+switch. Turning on Online actions, in Settings or by consenting to lookups in
+the picker, switches on the five lookup services the first time; the other
+four wait for their own switch (maintainer, 2026-12-07).
+The switches and the Unpaywall email stay on this computer and out
+of exported backups.
+
+The maintainer approved these uses on the same day, on condition of that
+control. Unpaywall asks every caller for an email address, the only personal
+identifier Ibis sends; it is off until one is entered. ORCID's public search
+receives DOIs to suggest fuller author names. Crossref also receives a
+newly added reference's DOI, and a title and year to find a missing DOI.
+Wayback is asked for a snapshot of each dead link found. Suggestions from
+identifier and name checks are returned as changes, never written.
+
+What checks found is kept in `online-status.json` beside the settings with a
+time limit (30 days, links 7) and a size limit, so search and source packs can
+show it offline. VIAF was considered and left out: its public API could not be
+confirmed. No oEmbed host is contacted.

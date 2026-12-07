@@ -76,9 +76,7 @@ fn warm_reopen_retains_the_search_and_details_until_the_boundary() {
         resume,
     );
     assert_eq!(reopened.resumed.as_deref(), Some("Where you left off, 2 minutes ago"));
-    // Start Over lives in the menu only; the resumed notice offers no button.
-    let notice = reopened.notice.as_ref().unwrap();
-    assert!(notice.command.is_none() && notice.action.is_none());
+    assert!(reopened.screen.notice.is_none());
     assert_eq!(reopened.query, "i");
     assert_eq!(reopened.highlight, Some(highlight));
     let entry = reopened.citation.iter().find(|entry| entry.added).unwrap();

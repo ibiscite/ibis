@@ -196,6 +196,10 @@ pub fn parse_query(query: &str) -> Option<Identifier> {
     })
 }
 
+pub(crate) fn is_bare_isbn(query: &str) -> bool {
+    isbn(trim_wrapping(query.trim())).is_some()
+}
+
 /// The DOI named by a complete input. Resolver query and fragment parameters
 /// belong to the URL, while encoded delimiters remain part of the DOI.
 pub fn public_doi(text: &str) -> Option<String> {
@@ -209,12 +213,41 @@ pub fn parse_lookup(text: &str) -> Option<Identifier> {
     if text.len() > MAX_QUERY_LEN {
         return None;
     }
-    SCHEMES.iter().find_map(|scheme| {
-        matches!(scheme.name, "doi" | "pmid" | "arxiv")
-            .then(|| scheme.read(text, scheme.name == "pmid"))
-            .flatten()
-            .map(|value| Identifier::new(scheme.name, value))
-    })
+    SCHEMES
+        .iter()
+        .find_map(|scheme| {
+            matches!(scheme.name, "doi" | "isbn" | "pmid" | "arxiv")
+                .then(|| scheme.read(text, scheme.name == "pmid"))
+                .flatten()
+                .map(|value| Identifier::new(scheme.name, value))
+        })
+        .or_else(|| publisher_doi(text).map(|doi| Identifier::new("doi", doi)))
+}
+
+/// Extract a DOI from a publisher's URL without visiting the publisher or
+/// forwarding any other part of the URL.
+fn publisher_doi(text: &str) -> Option<String> {
+    let public = PublicUrl::new(text)?;
+    let url = url::Url::parse(public.as_str()).ok()?;
+    if !matches!(url.scheme(), "https" | "http") {
+        return None;
+    }
+    if let Some(doi) = url
+        .query_pairs()
+        .find_map(|(name, value)| name.eq_ignore_ascii_case("doi").then(|| public_doi(&value)).flatten())
+    {
+        return Some(doi);
+    }
+    let path = percent_decode(url.path());
+    let (_, suffix) = path.split_once("/10.")?;
+    let doi = format!("10.{suffix}");
+    // Publishers such as Wiley put the representation first, while others
+    // append it to the DOI. A plain DOI path retains its complete suffix.
+    let doi = ["/abstract", "/full", "/pdf", "/epdf", "/fulltext"]
+        .into_iter()
+        .find_map(|suffix| doi.strip_suffix(suffix))
+        .unwrap_or(&doi);
+    public_doi(doi)
 }
 
 const ARXIV_DOI_PREFIX: &str = "10.48550/arxiv.";
@@ -222,6 +255,33 @@ const ARXIV_DOI_PREFIX: &str = "10.48550/arxiv.";
 /// The equivalent DOI of a canonical arXiv ID.
 pub fn arxiv_doi(id: &str) -> String {
     format!("{ARXIV_DOI_PREFIX}{id}")
+}
+
+/// The repository identifier of an arXiv DOI.
+pub fn arxiv_from_doi(doi: &str) -> Option<String> {
+    arxiv_id(strip_prefix_ci(doi, ARXIV_DOI_PREFIX)?)
+}
+
+/// Explicit arXiv markings on a page. Bare numbers in running text are
+/// easily confused with dates, section numbers and other references.
+pub fn arxiv_ids_in(text: &str) -> impl Iterator<Item = String> + '_ {
+    let mut words = text.split_whitespace().peekable();
+    std::iter::from_fn(move || {
+        while let Some(word) = words.next() {
+            let word = trim_wrapping(word.trim_start_matches(['(', '[', '<', '{']));
+            let id = if word.eq_ignore_ascii_case("arxiv") {
+                words.peek().and_then(|next| arxiv_id(trim_wrapping(next)))
+            } else if SCHEMES[2].prefix(word).is_some() || strip_link(word, SCHEMES[2].hosts).is_some() {
+                SCHEMES[2].read(word, false)
+            } else {
+                None
+            };
+            if id.is_some() {
+                return id;
+            }
+        }
+        None
+    })
 }
 
 /// Longer pasted text is searched as words, never as an identifier.
@@ -355,7 +415,7 @@ fn with_equivalents(mut ids: Vec<Identifier>) -> Vec<Identifier> {
         .iter()
         .filter_map(|id| match id.kind.as_str() {
             "arxiv" => Some(Identifier::new("doi", arxiv_doi(&id.value))),
-            "doi" => arxiv_id(id.value.strip_prefix(ARXIV_DOI_PREFIX)?).map(|v| Identifier::new("arxiv", v)),
+            "doi" => arxiv_from_doi(&id.value).map(|v| Identifier::new("arxiv", v)),
             "patent" => {
                 let kind = id.value.get(2..)?.find(|c: char| c.is_ascii_alphabetic())?;
                 Some(Identifier::new("patent", id.value[..kind + 2].into()))
@@ -370,9 +430,12 @@ fn with_equivalents(mut ids: Vec<Identifier>) -> Vec<Identifier> {
     ids
 }
 
-/// The work DOI declared in the record's DOI field.
+/// The record's work DOI: its DOI field, or else a DOI its URL names.
 pub fn record_doi(record: &crate::contract::Record) -> Option<String> {
-    SCHEMES[0].read(record.csl.get("DOI")?.as_str()?, true)
+    let field = |name| record.csl.get(name).and_then(serde_json::Value::as_str);
+    field("DOI")
+        .and_then(|doi| SCHEMES[0].read(doi, true))
+        .or_else(|| public_doi(field("URL")?))
 }
 
 /// Normalised CSL fields and source-neutral search-only identifiers.
@@ -613,6 +676,11 @@ fn digits(text: &str) -> Option<String> {
 }
 
 /// An ISBN-10 or ISBN-13 with a valid check digit, as 13 digits.
+/// A valid ISBN-10 or ISBN-13, as ISBN-13 digits; None when its checksum fails.
+pub fn isbn13(text: &str) -> Option<String> {
+    isbn(text)
+}
+
 fn isbn(text: &str) -> Option<String> {
     let body = text.trim();
     if body

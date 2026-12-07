@@ -5,22 +5,29 @@ use crate::{Cancellation, Engine, health, outputs, recents, settings};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings as settings_contract;
 use ibis_core::contract::*;
-use ibis_core::destination::{AppId, Decision, PastePermission, System, Target, decide};
+use ibis_core::destination::{AppId, CopyReason};
 use ibis_core::model::strip_markup;
 use ibis_core::summary::{Author, full_date_text, website_host};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 mod actions;
+pub mod assistant;
 pub mod connection;
+mod delivery;
 mod draft;
+pub mod editors;
 mod format_scope;
+pub mod layout;
 mod practice;
+mod reference_list;
 mod screen_text;
-mod session;
+pub(crate) mod session;
 mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
 pub use format_scope::{change_format, read_format, scope_is_current};
+pub(crate) use format_scope::{is_picker_format, set_format_pin};
 pub use practice::PickerPractice;
 pub use session::{NoticeMemory, PickerSession};
 pub use words::shell_words;
@@ -52,7 +59,15 @@ pub fn open_library_setting(
         .file
         .as_ref()
         .map(|file| settings::LibrarySetting::Bibtex(PathBuf::from(file)))
-        .or_else(|| settings::load(path).cites().ok()?.portable.library.clone());
+        .or_else(|| {
+            let loaded = settings::load(path);
+            let saved = loaded.cites().ok()?;
+            saved
+                .portable
+                .search_library()
+                .then(|| saved.portable.library.clone())
+                .flatten()
+        });
     if matches!(&library, Some(settings::LibrarySetting::Bibtex(file)) if !file.is_absolute()) {
         return Err(ErrorCode::BadInput.into());
     }
@@ -82,21 +97,31 @@ pub fn open_library(
     engine: &Engine,
     source: &settings::LibrarySetting,
     reload: bool,
+    profile: Option<&str>,
     cancel: &Cancellation,
 ) -> Result<(), EngineError> {
     use settings::LibrarySetting;
     match source {
         LibrarySetting::Bibtex(path) => engine.open_file_id(path, cancel).map(|_| ()),
         LibrarySetting::Zotero(libraries) => engine
-            .prepare_zotero_reload(reload, Some(libraries.libraries()), None, cancel)
+            .prepare_zotero_reload(reload, Some(libraries.libraries()), profile, cancel)
             .and_then(|prepared| engine.accept_zotero_reload(prepared)),
     }
 }
 
-pub fn open_result(
+/// Where the citation goes for this opening.
+#[derive(Clone, Copy)]
+enum Destination<'a> {
+    App {
+        app: Option<&'a AppId>,
+        site: Option<&'a AppId>,
+    },
+    Editor(&'a editors::Request),
+}
+
+fn open_result(
     path: &Path,
-    app: Option<&AppId>,
-    site: Option<&AppId>,
+    destination: Destination<'_>,
     source: Option<&settings::LibrarySetting>,
     error: Option<EngineError>,
     language: Language,
@@ -110,10 +135,14 @@ pub fn open_result(
         let (name, kind, file) = match source {
             LibrarySetting::Bibtex(file) => (
                 file.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-                LibraryKind::File,
+                ibis_sources::file_kind(file),
                 Some(file.to_string_lossy().into_owned()),
             ),
-            LibrarySetting::Zotero(_) => (word(language, "picker-native-zotero", &[]), LibraryKind::Zotero, None),
+            LibrarySetting::Zotero(_) => (
+                crate::catalogue::say(language, "picker-native-zotero", &[]),
+                LibraryKind::Zotero,
+                None,
+            ),
         };
         let condition = match (source, &error) {
             (_, None) => PickerLibraryCondition::Ready,
@@ -130,38 +159,70 @@ pub fn open_result(
             file,
         }
     });
-    let problem = library.as_ref().and_then(|library| {
-        let (cause, message, fix) = match library.condition {
-            PickerLibraryCondition::Ready => return None,
-            PickerLibraryCondition::Missing => (
-                PickerProblemKind::LibraryMissing,
-                "picker-native-library-missing",
-                PickerFix::LocateLibrary,
-            ),
-            // Zotero runs without sharing: the fix is in Zotero itself.
-            PickerLibraryCondition::Unreadable
-                if error.is_some_and(|error| error.reason == Some(ErrorReason::ZoteroSharingOff)) =>
-            {
-                (
+    // A settings file that does not read leaves every saved choice unknown:
+    // that comes before anything about the library.
+    let settings_problem = loaded.cites().is_err().then(|| {
+        problem_status(
+            language,
+            PickerProblemKind::SettingsUnreadable,
+            "picker-settings-unreadable",
+            None,
+            None,
+            None,
+        )
+    });
+    let problem = settings_problem.or_else(|| {
+        library.as_ref().and_then(|library| {
+            let (cause, message, fix) = match library.condition {
+                PickerLibraryCondition::Ready => return None,
+                PickerLibraryCondition::Missing => (
+                    PickerProblemKind::LibraryMissing,
+                    "picker-native-library-missing",
+                    PickerFix::LocateLibrary,
+                ),
+                // Zotero runs without sharing, or must run to be read: the fix is
+                // in Zotero itself.
+                PickerLibraryCondition::Unreadable
+                    if error.is_some_and(|error| {
+                        matches!(
+                            error.reason,
+                            Some(ErrorReason::ZoteroSharingOff | ErrorReason::ZoteroNeedsOpening)
+                        )
+                    }) =>
+                {
+                    (
+                        PickerProblemKind::LibraryUnreadable,
+                        "picker-native-library-unreadable",
+                        PickerFix::OpenZotero,
+                    )
+                }
+                // macOS keeps Ibis out of Documents, Desktop, iCloud Drive or a
+                // removable disk until the person allows it in System Settings.
+                PickerLibraryCondition::Unreadable
+                    if crate::SYSTEM == ibis_core::destination::System::Macos
+                        && error.is_some_and(|error| error.reason == Some(ErrorReason::FilePermission)) =>
+                {
+                    (
+                        PickerProblemKind::LibraryUnreadable,
+                        "picker-native-library-unreadable",
+                        PickerFix::AllowFileAccess,
+                    )
+                }
+                PickerLibraryCondition::Unreadable => (
                     PickerProblemKind::LibraryUnreadable,
                     "picker-native-library-unreadable",
-                    PickerFix::OpenZotero,
-                )
-            }
-            PickerLibraryCondition::Unreadable => (
-                PickerProblemKind::LibraryUnreadable,
-                "picker-native-library-unreadable",
-                PickerFix::ChooseLibrary,
-            ),
-        };
-        Some(problem_status(
-            language,
-            cause,
-            message,
-            Some(("name", &library.name)),
-            Some(fix),
-            None,
-        ))
+                    PickerFix::ChooseLibrary,
+                ),
+            };
+            Some(problem_status(
+                language,
+                cause,
+                message,
+                Some(("name", &actions::library_display_name(library.kind, &library.name))),
+                Some(fix),
+                None,
+            ))
+        })
     });
     let problem_detail = error.zip(source).and_then(|(error, source)| {
         if library.as_ref()?.condition != PickerLibraryCondition::Unreadable {
@@ -169,30 +230,38 @@ pub fn open_result(
         }
         // Zotero runs without sharing: name the one setting that lets Ibis read it.
         if matches!(source, LibrarySetting::Zotero(_)) && error.reason == Some(ErrorReason::ZoteroSharingOff) {
-            return Some(word(language, "picker-native-zotero-sharing-off", &[]));
+            return Some(crate::catalogue::say(language, "picker-native-zotero-sharing-off", &[]));
         }
         let load = match source {
             LibrarySetting::Bibtex(_) => crate::library::LoadError::File(error),
             LibrarySetting::Zotero(_) => crate::library::LoadError::Zotero(error),
         };
-        let reason = word(language, load.message_id(), &[]);
+        let reason = crate::catalogue::say(language, load.message_id(), &[]);
         let mut chars = reason.chars();
         let first = chars.next()?;
         let sentence = format!("{}{}", first.to_uppercase(), chars.as_str());
-        Some(word(
+        Some(crate::catalogue::say(
             language,
             "picker-native-library-unreadable-detail",
             &[("reason", sentence.trim_end_matches('.'))],
         ))
     });
-    let format_scope = format_scope::for_destination(settings, app, site);
+    let (format_scope, app, editor_form) = match destination {
+        Destination::App { app, site } => (format_scope::for_destination(settings, app, site), app, None),
+        Destination::Editor(request) => (format_scope::for_editor(request), None, Some(request.form)),
+    };
     let state = session(
         &format_scope,
         PickerOpening {
+            editor_form,
             library: library.clone(),
             problem: problem.clone(),
             problem_detail,
-            target_app: app.map(|app| app.id.clone()),
+            target_app: app.cloned(),
+            reference_list: None,
+            history_document: None,
+            paste_refusal: None,
+            presentation: PickerPresentation::default(),
         },
     );
     let status = problem.into_iter().collect();
@@ -207,8 +276,8 @@ pub fn open_result(
             .map(|form| PickerForm {
                 form,
                 name: match form {
-                    CitationForm::Narrative => word(language, "picker-native-form-narrative", &[]),
-                    _ => word(language, &catalogue::id("form", form), &[]),
+                    CitationForm::Narrative => crate::catalogue::say(language, "picker-native-form-narrative", &[]),
+                    _ => crate::catalogue::say(language, &catalogue::id("form", form), &[]),
                 },
             })
             .collect(),
@@ -216,24 +285,26 @@ pub fn open_result(
             .into_iter()
             .map(|term| PickerLocator {
                 term,
-                name: word(language, &catalogue::id("locator", term), &[]),
-                short_name: word(language, &catalogue::id("locator-short", term), &[]),
+                name: crate::catalogue::say(language, &catalogue::id("locator", term), &[]),
+                short_name: crate::catalogue::say(language, &catalogue::id("locator-short", term), &[]),
             })
             .collect(),
-        paste_enabled: loaded.cites().is_ok_and(|saved| saved.portable.paste()),
-        copy_confirmation: word(language, words::COPIED, &[]).replace(
-            "⌘V",
-            &word(language, "general-paste-key", &[("platform", std::env::consts::OS)]),
-        ),
+        paste_enabled: editor_form.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         appearance: settings.portable.appearance(),
+        accent: settings.portable.accent(),
         density: settings.portable.density(),
         text_size: settings.portable.text_size(),
+        preview_panel: settings.portable.preview_panel(),
+        double_click_sends: settings.portable.double_click_sends(),
+        show_item_type: settings.portable.show_item_type(),
+        picker_size: settings.portable.picker_size(),
+        search_icon: settings.portable.search_icon(),
     }
 }
 
 fn picker_formats(language: Language) -> Vec<PickerFormat> {
-    let mut formats: Vec<_> = outputs::outputs().iter().filter(|entry| !entry.zotero_items).collect();
+    let mut formats: Vec<_> = outputs::offered().filter(|entry| is_picker_format(entry)).collect();
     let group = |entry: &outputs::OutputInfo| {
         if entry.exports_records {
             (2, "picker-share-formats")
@@ -248,23 +319,15 @@ fn picker_formats(language: Language) -> Vec<PickerFormat> {
         .into_iter()
         .map(|entry| PickerFormat {
             id: entry.id.clone(),
-            name: output_name(entry, language),
+            name: output_name(&entry, language),
             forms: entry.forms.clone(),
-            group: word(language, group(entry).1, &[]),
+            group: crate::catalogue::say(language, group(&entry).1, &[]),
             once_only: entry.exports_records,
         })
         .collect()
 }
 
-fn word(language: Language, id: &str, args: &[(&str, &str)]) -> String {
-    if id.starts_with("error-") {
-        debug_assert!(false, "native picker words must use a domain message: {id}");
-        return word(language, "picker-native-request-failed", &[]);
-    }
-    catalogue::text_in(language, id, None, args).unwrap_or_else(|| id.to_owned())
-}
-
-fn output_name(output: &outputs::OutputInfo, language: Language) -> String {
+pub(crate) fn output_name(output: &outputs::OutputInfo, language: Language) -> String {
     let id = output
         .id
         .strip_prefix("china-national-standard-gb-t-7714-2025-")
@@ -297,17 +360,42 @@ pub struct PickerOpening {
     pub library: Option<PickerLibrary>,
     pub problem: Option<PickerStatus>,
     pub problem_detail: Option<String>,
-    pub target_app: Option<String>,
+    pub target_app: Option<AppId>,
+    pub(crate) reference_list: Option<reference_list::AppReferenceList>,
+    pub(crate) history_document: Option<PickerHistoryDocument>,
+    pub(crate) paste_refusal: Option<CopyReason>,
+    pub(crate) presentation: PickerPresentation,
+    editor_form: Option<CitationForm>,
 }
 
 /// What settings choose for the picker, read at each opening and after each
 /// settings change.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PickerChoices {
     /// Each command's keys; a command missing here has its default keys.
     pub keys: std::collections::BTreeMap<PickerActionId, Vec<String>>,
     pub text_size: settings_contract::TextSize,
     pub details: RowDetails,
+    pub commands_in_search: bool,
+    pub remember_search: bool,
+    pub citation_locale: Option<String>,
+    pub word_fields: bool,
+    pub show_tips: bool,
+}
+
+impl Default for PickerChoices {
+    fn default() -> Self {
+        Self {
+            keys: Default::default(),
+            text_size: Default::default(),
+            details: RowDetails::default(),
+            commands_in_search: settings::DEFAULTS.commands_in_search,
+            remember_search: settings::DEFAULTS.remember_search,
+            citation_locale: None,
+            word_fields: settings::DEFAULTS.word_fields,
+            show_tips: settings::DEFAULTS.show_tips,
+        }
+    }
 }
 
 /// Which details a result row shows beside its title. Rows keep every
@@ -317,6 +405,9 @@ pub struct RowDetails {
     pub authors: bool,
     pub year: bool,
     pub venue: bool,
+    pub citekey: bool,
+    pub doi: bool,
+    pub tags: bool,
 }
 
 impl Default for RowDetails {
@@ -325,6 +416,9 @@ impl Default for RowDetails {
             authors: settings::DEFAULTS.row_authors,
             year: settings::DEFAULTS.row_year,
             venue: settings::DEFAULTS.row_venue,
+            citekey: settings::DEFAULTS.row_citekey,
+            doi: settings::DEFAULTS.row_doi,
+            tags: settings::DEFAULTS.row_tags,
         }
     }
 }
@@ -335,6 +429,30 @@ impl PickerOpening {
             .as_ref()
             .is_some_and(|library| library.condition == PickerLibraryCondition::Ready)
     }
+}
+
+/// A refresh failed and the last read stays. A file gone since it was read
+/// asks to be found, as its references can no longer be cited; Zotero closed
+/// says so by name; every other refresh tries again from the same button.
+fn refresh_failed(language: Language, reason: Option<ErrorReason>) -> PickerStatus {
+    let (cause, message, fix) = match reason {
+        Some(ErrorReason::MissingFile) => (
+            PickerProblemKind::LibraryMissing,
+            "picker-library-gone",
+            PickerFix::LocateLibrary,
+        ),
+        Some(ErrorReason::ZoteroNeedsOpening) => (
+            PickerProblemKind::LibraryRefreshFailed,
+            "picker-zotero-closed",
+            PickerFix::ReloadLibrary,
+        ),
+        _ => (
+            PickerProblemKind::LibraryRefreshFailed,
+            "app-library-not-refreshed",
+            PickerFix::ReloadLibrary,
+        ),
+    };
+    problem_status(language, cause, message, None, Some(fix), None)
 }
 
 fn problem_status(
@@ -350,7 +468,7 @@ fn problem_status(
         kind: cause.kind(),
         cause,
         subject: subject.map(|(_, value)| value.to_owned()),
-        text: word(language, message, args),
+        text: crate::catalogue::say(language, message, args),
         fix,
         item,
     }
@@ -420,7 +538,7 @@ fn bylines(
     let full = join(&names, date, venue);
     let first = authors.first();
     let and_others = first.map_or_else(String::new, |author| {
-        word(language, "picker-native-author-others", &[("author", &author.short)])
+        crate::catalogue::say(language, "picker-native-author-others", &[("author", &author.short)])
     });
     let main = if authors.len() > 2 { &and_others } else { &names };
     let short = if authors.len() > 2 {
@@ -492,7 +610,7 @@ fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option
     };
     let mut summary = record.full_summary();
     for author in summary.authors.iter_mut().filter(|author| author.others) {
-        let label = word(language, "row-et-al", &[]);
+        let label = crate::catalogue::say(language, "row-et-al", &[]);
         author.name = label.clone();
         author.short = label;
     }
@@ -521,7 +639,7 @@ fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option
     let date_text = if item_type == "webpage" {
         full_date_text(csl.get("issued")).or_else(|| {
             full_date_text(csl.get("accessed"))
-                .map(|date| word(language, "picker-native-read-date", &[("date", &date)]))
+                .map(|date| crate::catalogue::say(language, "picker-native-read-date", &[("date", &date)]))
         })
     } else {
         summary.year.clone()
@@ -534,13 +652,13 @@ fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option
     } else {
         &[]
     };
-    let (full_byline, bylines) = bylines(authors, date_text.as_deref(), venue, site, language);
+    let (mut full_byline, mut bylines) = bylines(authors, date_text.as_deref(), venue, site, language);
     let kind_label = if item_type == "article-journal" {
-        word(language, "picker-native-journal-article", &[])
+        crate::catalogue::say(language, "picker-native-journal-article", &[])
     } else {
-        let short = word(language, "row-item-type", &[("type", item_type)]);
+        let short = crate::catalogue::say(language, "row-item-type", &[("type", item_type)]);
         if short.is_empty() {
-            word(language, "picker-native-other-reference", &[])
+            crate::catalogue::say(language, "picker-native-other-reference", &[])
         } else {
             short
         }
@@ -561,11 +679,35 @@ fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option
                     .to_owned(),
             )
         });
+    let metadata = [
+        citation_key.clone().filter(|_| details.citekey),
+        details.doi.then(|| csl_text(csl, "DOI")).flatten(),
+        details.tags.then(|| csl_text(csl, "keyword")).flatten(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|text| !text.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ");
+    if !metadata.is_empty() {
+        let with_metadata = |byline: &str| {
+            if byline.is_empty() {
+                metadata.clone()
+            } else {
+                format!("{byline} · {metadata}")
+            }
+        };
+        full_byline = with_metadata(&full_byline);
+        let mut choices = bylines.iter().map(|line| with_metadata(line)).collect::<Vec<_>>();
+        choices.push(metadata);
+        choices.extend(bylines);
+        bylines = choices;
+    }
     let title = summary
         .title
         .filter(|title| !title.trim().is_empty())
         .or_else(|| citation_key.clone().filter(|key| !key.is_empty()))
-        .unwrap_or_else(|| word(language, "picker-native-untitled", &[]));
+        .unwrap_or_else(|| crate::catalogue::say(language, "picker-native-untitled", &[]));
     Some(PickerRow {
         id: record.id.clone(),
         cite: item.fingerprints.cite.clone(),
@@ -583,37 +725,154 @@ fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option
         full_byline,
         bylines,
         match_reasons: Vec::new(),
+        command: None,
+        flag: None,
     })
 }
 
-fn search_row(hit: &crate::service::SearchHit, language: Language, details: RowDetails) -> Option<PickerRow> {
+fn search_row(
+    hit: &crate::service::SearchHit,
+    status: Option<&crate::online::status::Status>,
+    language: Language,
+    details: RowDetails,
+) -> Option<PickerRow> {
+    let mut row = row(&hit.item, language, details)?;
+    row.match_reasons = match_reasons(&hit.matched, hit.typo, hit.partial, language);
+    if let (LibraryObject::Record(record), Some(status)) = (&hit.item.object, status) {
+        row.flag = flag(status, record, language).map(|(flag, _)| flag);
+    }
+    Some(row)
+}
+
+/// The flag the last recent online check puts on `record`, and the page its
+/// action opens: a retraction or correction notice before a dead link.
+pub(crate) fn flag(
+    status: &crate::online::status::Status,
+    record: &ibis_core::contract::Record,
+    language: Language,
+) -> Option<(PickerRowFlag, Option<String>)> {
+    use crate::online::UpdateKind::*;
+    let open = |label: &str, url: String| {
+        let command = PickerRowCommand {
+            id: PickerRowAction::OpenFlagged,
+            label: crate::catalogue::say(language, label, &[]),
+        };
+        (Some(command), Some(url))
+    };
+    let doi = ibis_core::identifier::record_doi(record);
+    let update = doi
+        .as_deref()
+        .and_then(|doi| crate::online::status::updates(status, doi))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|update| !update.is_notice && update.kind != Reinstated)
+        .min_by_key(|update| {
+            [Retracted, Withdrawn, PartiallyRetracted, Concern, Corrected]
+                .iter()
+                .position(|kind| *kind == update.kind)
+        });
+    if let Some(update) = update {
+        let (kind, title) = match update.kind {
+            Retracted => (PickerRowFlagKind::Retraction, "picker-flag-retracted"),
+            Withdrawn => (PickerRowFlagKind::Retraction, "picker-flag-withdrawn"),
+            PartiallyRetracted => (PickerRowFlagKind::Retraction, "picker-flag-partial"),
+            Concern => (PickerRowFlagKind::Retraction, "picker-flag-concern"),
+            Corrected | Reinstated => (PickerRowFlagKind::Correction, "picker-flag-corrected"),
+        };
+        let (action, url) = match (&update.related_doi, &doi) {
+            (Some(notice), _) => open("picker-flag-open-notice", format!("https://doi.org/{notice}")),
+            (None, Some(doi)) => open("picker-flag-open-doi", format!("https://doi.org/{doi}")),
+            (None, None) => (None, None),
+        };
+        let flag = PickerRowFlag {
+            kind,
+            title: crate::catalogue::say(language, title, &[]),
+            line: crate::catalogue::say(language, "picker-flag-update-line", &[]),
+            action,
+        };
+        return Some((flag, url));
+    }
+    let link = record
+        .csl
+        .get("URL")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|url| crate::online::status::dead_link(status, url))?;
+    let (action, url) = link
+        .snapshot_url
+        .clone()
+        .map_or((None, None), |snapshot| open("picker-flag-open-archive", snapshot));
+    let line = if action.is_some() {
+        "picker-flag-archived-line"
+    } else {
+        "picker-flag-dead-link-line"
+    };
+    let flag = PickerRowFlag {
+        kind: PickerRowFlagKind::DeadLink,
+        title: crate::catalogue::say(language, "picker-flag-dead-link", &[]),
+        line: crate::catalogue::say(language, line, &[]),
+        action,
+    };
+    Some((flag, url))
+}
+
+pub(crate) fn search_display(
+    item: &SnapshotObject,
+    matched: &[ibis_core::search::MatchField],
+    typo: bool,
+    partial: bool,
+    language: Language,
+) -> Option<crate::service::SearchDisplay> {
+    let row = row(item, language, RowDetails::default())?;
+    Some(crate::service::SearchDisplay {
+        title: row.title,
+        byline: row.full_byline,
+        match_reasons: match_reasons(matched, typo, partial, language),
+    })
+}
+
+fn match_reasons(
+    matched: &[ibis_core::search::MatchField],
+    typo: bool,
+    partial: bool,
+    language: Language,
+) -> Vec<String> {
     use ibis_core::search::MatchField::*;
 
-    let mut row = row(&hit.item, language, details)?;
-    if hit.partial {
-        row.match_reasons.push(word(language, "picker-closest-match", &[]));
-    } else if hit.typo {
-        row.match_reasons.push(word(language, "picker-spelling-match", &[]));
+    let mut reasons = Vec::new();
+    if partial {
+        reasons.push(crate::catalogue::say(language, "picker-closest-match", &[]));
+    } else if typo {
+        reasons.push(crate::catalogue::say(language, "picker-spelling-match", &[]));
     }
-    let visible = hit
-        .matched
-        .iter()
-        .any(|field| matches!(field, Citekey | Title | Author | Year));
-    if !visible {
-        let field = match hit.matched.first() {
+    let visible = matched.iter().any(|field| matches!(field, Title | Author));
+    let field = if matched.contains(&Attachment) {
+        Some("attachment")
+    } else if visible {
+        None
+    } else {
+        match matched.first() {
+            Some(Citekey) => Some("citekey"),
+            Some(Year) => Some("year"),
             Some(Doi) => Some("doi"),
             Some(Keyword) => Some("keyword"),
             Some(Container) => Some("container"),
             Some(Abstract) => Some("abstract"),
             Some(Identifier) => Some("identifier"),
+            Some(Publisher) => Some("publisher"),
+            Some(Collection) => Some("collection"),
+            Some(ItemType) => Some("type"),
+            Some(Note) => Some("note"),
             _ => None,
-        };
-        if let Some(field) = field {
-            row.match_reasons
-                .push(word(language, "picker-matched-in", &[("field", field)]));
         }
+    };
+    if let Some(field) = field {
+        reasons.push(crate::catalogue::say(
+            language,
+            "picker-matched-in",
+            &[("field", field)],
+        ));
     }
-    Some(row)
+    reasons
 }
 
 fn source_status(health: health::SourceHealth, language: Language) -> Vec<PickerStatus> {
@@ -622,11 +881,10 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
         .into_iter()
         .filter_map(|finding| {
             let (cause, text, fix) = match finding {
-                health::SourceFinding::RefreshFailed { .. } => (
-                    PickerProblemKind::LibraryRefreshFailed,
-                    word(language, "app-library-not-refreshed", &[]),
-                    Some(PickerFix::ReloadLibrary),
-                ),
+                health::SourceFinding::RefreshFailed { reason, .. } => {
+                    let status = refresh_failed(language, reason);
+                    (status.cause, status.text, status.fix)
+                }
                 health::SourceFinding::SourceWarnings { count, .. } => (
                     PickerProblemKind::LibraryWarnings,
                     catalogue::count_in(language, "library-entries-to-check", count).unwrap_or_default(),
@@ -646,6 +904,13 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
         .collect()
 }
 
+#[derive(Default)]
+pub(crate) struct SearchPresentation<'a> {
+    details: RowDetails,
+    sort: PickerSort,
+    context: recents::learning::Context<'a>,
+}
+
 /// One search as typed: `;` separates references, and each reads its own
 /// signal and locator (`see vale 417; okafor`). Only the last is listed.
 pub(crate) fn search(
@@ -653,9 +918,10 @@ pub(crate) fn search(
     typed: &str,
     recent: &[ItemRef],
     language: Language,
-    details: RowDetails,
+    presentation: SearchPresentation<'_>,
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
+    let SearchPresentation { details, sort, context } = presentation;
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());
     }
@@ -677,12 +943,19 @@ pub(crate) fn search(
     } else {
         LocatorTerm::ALL
             .into_iter()
-            .map(|term| (word(language, &catalogue::id("locator", term), &[]), term))
+            .map(|term| {
+                (
+                    crate::catalogue::say(language, &catalogue::id("locator", term), &[]),
+                    term,
+                )
+            })
             .collect()
     };
-    let search_one = |query: &str| {
-        engine.search_with_total(
+    let search_one = |query: &str, sort| {
+        engine.search_with_sort(
             &crate::request::SearchRequest {
+                display: None,
+                context: None,
                 query: query.to_owned(),
                 limit: 50,
                 libraries: None,
@@ -692,12 +965,22 @@ pub(crate) fn search(
             },
             &labels,
             cancel,
+            crate::service::SearchTurn {
+                sort,
+                context,
+                ..Default::default()
+            },
         )
     };
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
         let best = result.hits.first().filter(|hit| {
-            crate::service::decisive(
+            !hit.matched.iter().any(|field| {
+                matches!(
+                    field,
+                    ibis_core::search::MatchField::Note | ibis_core::search::MatchField::Attachment
+                )
+            }) && crate::service::decisive(
                 hit.score,
                 hit.partial,
                 hit.typo,
@@ -750,7 +1033,7 @@ pub(crate) fn search(
         status
     };
     for typed in pieces.into_iter().map(str::trim).filter(|part| !part.is_empty()) {
-        let (found, _) = search_one(typed)?;
+        let (found, _) = search_one(typed, PickerSort::Relevance)?;
         let finished = segment(true, &found);
         if finished.unresolved && status.is_empty() {
             status.push(blocking(&unmatched(typed, &found), &found));
@@ -779,7 +1062,7 @@ pub(crate) fn search(
         .collect();
         (sections, None, health::SourceHealth::of(&libraries))
     } else {
-        let (result, total) = search_one(query)?;
+        let (result, total) = search_one(query, sort)?;
         hint = result.hint.clone().or_else(|| {
             let issue = result.ignored.first()?;
             Some(format!(
@@ -788,7 +1071,13 @@ pub(crate) fn search(
                 issue.token.chars().take(80).collect::<String>()
             ))
         });
-        let current = segment(false, &result);
+        // Sorting changes the list order, not the evidence used to decide
+        // whether Return can cite a result the person has yet to choose.
+        let current = if sort == PickerSort::Relevance || result.list.is_some() {
+            segment(false, &result)
+        } else {
+            segment(false, &search_one(query, PickerSort::Relevance)?.0)
+        };
         if current.unresolved && status.is_empty() {
             status.push(blocking(&unmatched(query, &result), &result));
         }
@@ -800,10 +1089,11 @@ pub(crate) fn search(
         } else {
             PickerSectionKind::Best
         };
+        let flags = engine.online_status();
         let rows = result
             .hits
             .iter()
-            .filter_map(|hit| search_row(hit, language, details))
+            .filter_map(|hit| search_row(hit, flags.as_deref(), language, details))
             .collect();
         (vec![PickerSection { kind, rows }], Some(total), result.source_health)
     };
@@ -848,25 +1138,31 @@ fn citation_draft<'a>(
     }
 }
 
+struct RenderedPreview {
+    shown: PickerPreviewResult,
+    bibliography: Option<Bibliography>,
+}
+
+struct Bibliography {
+    content: PickerPeekText,
+    html: Option<String>,
+    rtf: Option<String>,
+}
+
 /// Render the citation the person would deliver, as one ticket.
-pub(crate) fn preview(
+fn preview(
     engine: &Engine,
     entries: &[PickerEntry],
+    draft: Draft,
     format: &str,
-    keep_order: bool,
     language: Language,
-) -> PickerPreviewResult {
+    lookup: Option<&Arc<Snapshot>>,
+) -> Result<RenderedPreview, PickerStatus> {
+    let keep_order = draft.keep_order;
+    let output_locale = draft.output_locale.clone();
     let result = engine
         .citations()
-        .preview(
-            SessionId::PICKER,
-            citation_draft(
-                entries.iter().map(|entry| (&entry.row, &entry.details)),
-                format,
-                keep_order,
-            ),
-            Cancellation::default(),
-        )
+        .preview_with_lookup(SessionId::PICKER, draft, lookup.cloned(), Cancellation::default())
         .and_then(|work| work.run());
     let status = |problem: Problem| {
         use PickerProblemKind as P;
@@ -885,38 +1181,90 @@ pub(crate) fn preview(
                 .and_then(|id| entries.iter().find(|entry| entry.row.id == *id))
                 .map(|entry| entry.row.title.clone()),
             text: native_message(language, &problem.info.message)
-                .unwrap_or_else(|| word(language, "picker-native-citation-unavailable", &[])),
+                .unwrap_or_else(|| crate::catalogue::say(language, "picker-native-citation-unavailable", &[])),
             fix,
             item,
         }
     };
-    match result {
-        Ok(result) => PickerPreviewResult {
+    let result = result.map_err(|error| status(error.problem()))?;
+    if let Some(failure) = result.failure {
+        return Err(status(failure));
+    }
+    let prepared = engine
+        .citations()
+        .prepared(SessionId::PICKER, &result.ticket, &result.content_hash)
+        .ok();
+    let clipboard = prepared
+        .as_ref()
+        .and_then(|citation| citation.result().copy_content(entries.len()));
+    let bibliography = bibliography(
+        engine,
+        entries.iter().map(|entry| &entry.row),
+        format,
+        keep_order,
+        output_locale.as_deref(),
+        language,
+        lookup,
+    )
+    .filter(|entry| entry.content.text != result.text);
+    Ok(RenderedPreview {
+        shown: PickerPreviewResult {
             ticket: result.ticket,
             content_hash: result.content_hash,
             text: result.text,
+            html: clipboard.and_then(|content| content.html).map(str::to_owned),
+            rtf: clipboard.and_then(|content| content.rtf).map(str::to_owned),
             display: result.display,
+            entry: bibliography.as_ref().map(|entry| entry.content.clone()),
             warnings: result
                 .warnings
                 .into_iter()
-                .filter_map(|warning| {
-                    Some(PickerWarning {
-                        item: warning.item,
-                        text: native_message(language, &warning.message)?,
-                    })
+                .map(|warning| PickerWarning {
+                    item: warning.item,
+                    text: catalogue::message_in(language, &warning.message, Audience::App),
                 })
                 .collect(),
-            problem: result.failure.map(status),
         },
-        Err(error) => PickerPreviewResult {
-            ticket: String::new(),
-            content_hash: String::new(),
-            text: String::new(),
-            display: DisplayTree::default(),
-            warnings: Vec::new(),
-            problem: Some(status(error.problem())),
-        },
+        bibliography,
+    })
+}
+
+/// Render reference entries without replacing the session's delivery ticket.
+fn bibliography<'a>(
+    engine: &Engine,
+    rows: impl IntoIterator<Item = &'a PickerRow>,
+    format: &str,
+    keep_order: bool,
+    output_locale: Option<&str>,
+    language: Language,
+    lookup: Option<&Arc<Snapshot>>,
+) -> Option<Bibliography> {
+    let output = outputs::find(format)?;
+    if !matches!(output.output, OutputSpec::Csl { .. }) || output.entries {
+        return None;
     }
+    let defaults = PickerDetails::default();
+    let mut draft = citation_draft(rows.into_iter().map(|row| (row, &defaults)), format, keep_order);
+    draft.form = CitationForm::BibliographyOnly;
+    draft.output_locale = output_locale.map(str::to_owned);
+    let count = draft.items.len();
+    let request = crate::citations::draft_request(draft).ok()?;
+    let result = engine
+        .prepare_picker_citation(&request, lookup, &Cancellation::default())
+        .ok()?
+        .into_result();
+    result.copy_content(count)?;
+    Some(Bibliography {
+        content: PickerPeekText {
+            label: crate::catalogue::say(language, "picker-peek-entry", &[]),
+            text: result.text,
+            display: result.display,
+            html: None,
+            rtf: None,
+        },
+        html: result.html,
+        rtf: result.rtf,
+    })
 }
 
 pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation) -> Result<FormDetails, SessionError> {
@@ -932,207 +1280,5 @@ pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation)
         .run()
 }
 
-/// The transport keeps this turn until the native writer finishes. The
-/// publication lock orders library reloads, the checked content orders
-/// previews, and the settings lease keeps the format and paste consent current.
-/// A paste is granted only after the delivery's claim is on disk.
-pub fn deliver<T>(
-    engine: &Engine,
-    settings_path: &Path,
-    request: PickerDeliverRequest,
-    paste_at_opening: bool,
-    target: Option<(&AppId, Option<&str>)>,
-    format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
-    write: impl FnOnce(PickerDeliverResult) -> T,
-) -> Result<(T, Vec<ItemRef>), SessionError> {
-    let checked = engine
-        .citations()
-        .commit(SessionId::PICKER, &request.ticket, &request.content_hash)?;
-    let items = checked.citation().items();
-    settings::with_delivery_settings(settings_path, |saved| {
-        if !format_is_current(saved) {
-            return Err(SessionError::SnapshotChanged);
-        }
-        let enabled = saved.is_some_and(|settings| settings.portable.paste());
-        let give_back = saved.is_some_and(|settings| settings.portable.give_back_clipboard());
-        let _publication = engine.lock_picker_delivery(&items)?;
-        let guard = checked.check(engine)?;
-        let content = guard.content();
-        let lease = target
-            .filter(|(app, _)| app.system != System::Web && request.paste && paste_at_opening && enabled)
-            .and_then(|(app, identity)| {
-                crate::grants::Grants::beside(settings_path)
-                    .paste_lease(app, identity)
-                    .ok()
-                    .map(|lease| (app, lease))
-            });
-        // The Linux shell proves the destination through the desktop and requests
-        // a held paste only after that capture. Its permission is desktop-wide.
-        let linux_paste = cfg!(target_os = "linux") && target.is_none() && paste_at_opening && request.paste && enabled;
-        let paste = (linux_paste
-            || lease.as_ref().is_some_and(|(app, lease)| {
-                decide(
-                    &Target {
-                        system: app.system,
-                        app: Some((*app).clone()),
-                        secure_field: false,
-                        elevated: false,
-                    },
-                    PastePermission {
-                        enabled: true,
-                        granted: true,
-                        app: lease.preference,
-                    },
-                ) == Decision::Paste
-            }))
-            && crate::delivered::Deliveries::beside(settings_path)
-                .claim(&request.delivery)
-                .unwrap_or(false);
-        let result = write(PickerDeliverResult {
-            text: content.text.to_owned(),
-            html: content.html.map(str::to_owned),
-            rtf: content.rtf.map(str::to_owned),
-            paste,
-            give_back: paste && give_back && !linux_paste,
-        });
-        drop(guard);
-        engine.citations().invalidate(SessionId::PICKER);
-        Ok((result, items))
-    })
-    .map_err(|_| SessionError::from(ErrorCode::SourceUnavailable))?
-}
-
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-#[test]
-fn delivery_uses_the_destination_platform() {
-    use ibis_core::destination::AppPaste;
-    use serde_json::json;
-
-    for (system, id, explicit_approval, expected_paste) in [
-        (System::Macos, "com.apple.TextEdit", false, true),
-        (System::Windows, "winword.exe", false, true),
-        (System::Windows, "cmd.exe", false, false),
-        (System::Linux, "org.example.InventedEditor", true, false),
-        (System::Web, "docs.google.com", false, false),
-    ] {
-        let (dir, engine) = tests::two_books();
-        let settings_path = dir.path().join("settings.json");
-        std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
-        let app = AppId { system, id: id.into() };
-        let identity = explicit_approval.then(|| "1".repeat(64));
-        if let Some(identity) = &identity {
-            crate::grants::Grants::beside(&settings_path)
-                .set_choice(&app, AppPaste::Paste, Some(identity.clone()))
-                .unwrap();
-        }
-        let mut session = tests::session(&engine, "apa");
-        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
-            .preview
-            .unwrap();
-        let request = PickerDeliverRequest {
-            ticket: preview.ticket,
-            content_hash: preview.content_hash,
-            paste: true,
-            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
-        };
-        let (grant, _) = deliver(
-            &engine,
-            &settings_path,
-            request,
-            true,
-            Some((&app, identity.as_deref())),
-            |_| true,
-            |grant| grant,
-        )
-        .unwrap();
-        assert_eq!(grant.text, "(Vale, 2024)");
-        assert_eq!(grant.paste, expected_paste, "{system:?}: {id}");
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn only_a_granted_paste_with_the_setting_on_gives_the_clipboard_back() {
-    use serde_json::json;
-
-    for (setting, paste, expected) in [
-        (None, true, false),
-        (Some(true), true, true),
-        (Some(true), false, false),
-        (Some(false), true, false),
-    ] {
-        let (dir, engine) = tests::two_books();
-        let settings_path = dir.path().join("settings.json");
-        std::fs::write(
-            &settings_path,
-            json!({ "paste": true, "give_back_clipboard": setting }).to_string(),
-        )
-        .unwrap();
-        let app = AppId {
-            system: System::Macos,
-            id: "com.apple.TextEdit".into(),
-        };
-        let mut session = tests::session(&engine, "apa");
-        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
-            .preview
-            .unwrap();
-        let request = PickerDeliverRequest {
-            ticket: preview.ticket,
-            content_hash: preview.content_hash,
-            paste,
-            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
-        };
-        let (grant, _) = deliver(
-            &engine,
-            &settings_path,
-            request,
-            true,
-            Some((&app, None)),
-            |_| true,
-            |grant| grant,
-        )
-        .unwrap();
-        assert_eq!(grant.paste, paste, "{setting:?}");
-        assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
-    }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-#[test]
-fn linux_desktop_delivery_requires_opt_in_and_claims_the_delivery_once() {
-    use serde_json::json;
-
-    let (dir, engine) = tests::two_books();
-    let settings_path = dir.path().join("settings.json");
-    let deliver_linux = || {
-        let mut session = tests::session(&engine, "apa");
-        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
-            .preview
-            .unwrap();
-        deliver(
-            &engine,
-            &settings_path,
-            PickerDeliverRequest {
-                ticket: preview.ticket,
-                content_hash: preview.content_hash,
-                paste: true,
-                delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
-            },
-            true,
-            None,
-            |_| true,
-            |grant| grant,
-        )
-        .unwrap()
-        .0
-    };
-    assert!(!deliver_linux().paste);
-    std::fs::write(&settings_path, r#"{"paste":true,"give_back_clipboard":true}"#).unwrap();
-    let grant = deliver_linux();
-    assert!(grant.paste);
-    assert!(!grant.give_back);
-    assert!(!deliver_linux().paste);
-}

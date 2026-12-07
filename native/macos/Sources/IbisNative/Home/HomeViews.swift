@@ -1,0 +1,758 @@
+import AppKit
+import SwiftUI
+
+/// The Ibis window's sidebar: documents opened here and recently, then the
+/// library's lists.
+struct HomeSidebar: View {
+    @ObservedObject var store: HomeStore
+    @ObservedObject var additions: AiAdditionsObserver
+
+    enum Item: Hashable {
+        case document(URL)
+        case section(HomeSection)
+    }
+
+    private var selection: Binding<Item?> {
+        Binding {
+            if store.section == .thisDocument {
+                return store.document.map { .document(URL(fileURLWithPath: $0.path)) }
+            }
+            return .section(store.section)
+        } set: { item in
+            switch item {
+            case let .document(url):
+                if store.document?.path == url.path { store.select(.thisDocument) } else { store.open(url) }
+            case let .section(section): store.select(section)
+            case nil: break
+            }
+        }
+    }
+
+    var body: some View {
+        List(selection: selection) {
+            if let words = store.model?.words {
+                Section {
+                    ForEach(store.sidebarDocuments, id: \.self) { url in
+                        row(url.lastPathComponent, symbol: "doc.text", selected: store.section == .thisDocument
+                            && store.document?.path == url.path, anchor: HomeSection.thisDocument.rawValue)
+                            .help(url.lastPathComponent)
+                            .tag(Item.document(url))
+                    }
+                    Button(action: store.chooseDocument) {
+                        Label(words.chooseDocument, systemImage: "plus")
+                    }
+                    .buttonStyle(.plain)
+                    .selectionDisabled()
+                } header: {
+                    sidebarHeader(words.documents)
+                }
+                Section {
+                    ForEach(store.model?.sections.filter { $0.section == .cited || $0.section == .addedByAi } ?? [],
+                            id: \.section) { item in
+                        row(item.title, symbol: icon(item.section), selected: store.section == item.section,
+                            anchor: item.section.rawValue)
+                            .badge(item.section == .addedByAi ? additions.count : 0)
+                            .tag(Item.section(item.section))
+                    }
+                } header: {
+                    sidebarHeader(words.library)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .onPreferenceChange(AnchorFrames.self) { store.reviewSidebar = $0 }
+        .dropDestination(for: URL.self, isEnabled: true) { urls, _ in
+            store.drop(urls)
+        }
+    }
+
+    /// The sidebar draws headings in a faint ink; these keep the primary one to stay readable.
+    private func sidebarHeader(_ title: String) -> some View {
+        Text(title).foregroundStyle(.primary)
+    }
+
+    private func row(_ title: String, symbol: String, selected: Bool, anchor: String) -> some View {
+        Label {
+            Text(title).lineLimit(1).truncationMode(.middle)
+        } icon: {
+            Image(systemName: symbol)
+                .anchor(.sidebarIcon(anchor), if: ReviewState.requested != nil)
+        }
+        .anchor(.systemSelection, if: ReviewState.requested != nil && selected)
+    }
+
+    private func icon(_ section: HomeSection) -> String {
+        switch section {
+        case .thisDocument: "doc.text"
+        case .cited: "clock"
+        case .addedByAi: "sparkles"
+        case .share: "square.and.arrow.up"
+        }
+    }
+}
+
+/// The AI additions count for the sidebar badge, read from the one observer.
+@MainActor
+final class AiAdditionsObserver: ObservableObject {
+    @Published private(set) var count = 0
+    private var observation: Any?
+
+    init(_ additions: AiAdditions?) {
+        observation = additions?.$state.sink { [weak self] state in self?.count = Int(state?.count ?? 0) }
+    }
+}
+
+/// The main area: one grouped form for the selected document or library list.
+struct HomeContent: View {
+    @ObservedObject var store: HomeStore
+
+    var body: some View {
+        Group {
+            if let model = store.model {
+                switch store.section {
+                case .thisDocument, .share:
+                    if store.document != nil { HomeDocumentView(store: store, words: model.words) }
+                    else { emptyDocument(model.words) }
+                case .cited: HomeCitedView(store: store, words: model.words)
+                case .addedByAi: HomeAddedByAiView(store: store, additions: store.aiAdditions, words: model.words)
+                }
+            } else if let message = store.messages[store.section] {
+                ContentUnavailableView {
+                    Label(message, systemImage: "exclamationmark.triangle")
+                } actions: {
+                    Button(PickerWords.text(.tryAgain)) { Task { await store.load() } }
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .dropDestination(for: URL.self, isEnabled: true) { urls, _ in
+            store.drop(urls)
+        }
+        .sheet(isPresented: $store.addingReference, onDismiss: store.lookUpSubmittedReference) {
+            if let words = store.model?.words { AddReferenceSheet(store: store, words: words) }
+            else { ProgressView().padding() }
+        }
+        .sheet(isPresented: $store.sharing) {
+            if let words = store.model?.words { HomeShareSheet(store: store, words: words) }
+        }
+        .sheet(item: $store.reviewing) { review in
+            if let words = store.model?.words {
+                ReviewChangesView(changes: review.changes, words: ReviewChangesWords(words), busy: store.busy,
+                                  apply: store.applyReview, cancel: { store.reviewing = nil })
+                    .onPreferenceChange(AnchorFrames.self) { store.reviewSheet = $0 }
+            }
+        }
+    }
+
+    private func emptyDocument(_ words: HomeWords) -> some View {
+        ContentUnavailableView {
+            Label(words.checkDocument, systemImage: "doc.text.magnifyingglass")
+        } description: {
+            Text(words.dropDocument)
+        } actions: {
+            Button(words.chooseDocument) { store.chooseDocument() }
+        }
+    }
+}
+
+/// The section every form starts with while there is something to say: a
+/// running job, a message, the Undo receipt of the last change.
+private struct HomeStatusRows: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+    /// Off where an empty state says the message instead.
+    var showsMessage = true
+
+    private var message: String? { showsMessage ? store.messages[store.section] : nil }
+
+    var body: some View {
+        if store.busy || message != nil || store.receipt != nil {
+            Section {
+                if store.busy {
+                    LabeledContent {
+                        if store.job != nil {
+                            Button(words.cancel) { store.cancel() }
+                                .disabled(store.job?.cancellable == false)
+                        }
+                    } label: {
+                        Label {
+                            Text(store.job?.status ?? "")
+                        } icon: {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+                }
+                if let message {
+                    Text(message).textSelection(.enabled)
+                }
+                if let receipt = store.receipt {
+                    LabeledContent {
+                        HStack {
+                            Button(words.undo, action: store.undoReceipt)
+                                .keyboardShortcut("z", modifiers: .command)
+                            Button(PickerWords.text(.closeWindow), systemImage: "xmark", action: store.dismissReceipt)
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                        }
+                    } label: {
+                        Label([words.applied, receipt.text].joined(separator: " "), systemImage: "checkmark.circle")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// This Document: Needs Attention when something does, each citation in
+/// document order, then the bibliography.
+private struct HomeDocumentView: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+
+    private var report: HomeReport? { store.reports[.thisDocument] }
+
+    var body: some View {
+        if let report, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy {
+            ContentUnavailableView {
+                Label(words.noCitations, systemImage: "text.quote")
+            } description: {
+                if let note = report.note { Text(note) }
+            } actions: {
+                Button(words.refresh, action: store.refreshShown)
+            }
+        } else {
+            Form {
+                HomeStatusRows(store: store, words: words)
+                if let report {
+                    if !report.findings.isEmpty {
+                        Section(words.needsAttention) {
+                            // Each row's identity is its own value, so rows never trade places between sections.
+                            ForEach(report.findings, id: \.self) { finding in
+                                HomeFindingRow(store: store, finding: finding, words: words)
+                            }
+                        }
+                    }
+                    if let citations = report.citations, !citations.isEmpty {
+                        Section {
+                            ForEach(citations, id: \.self) { HomeCitationRow(citation: $0) }
+                        } header: {
+                            Text(words.citations)
+                        } footer: {
+                            if let note = report.note {
+                                Text(note).macTextStyle(.caption).foregroundStyle(settingsSupportingInk)
+                            }
+                        }
+                    }
+                    HomeBibliographySection(store: store, words: words)
+                }
+            }
+            .formStyle(.grouped)
+            .disabled(store.busy && store.job == nil)
+        }
+    }
+}
+
+/// A finding: what is wrong and where, with the one action that helps.
+private struct HomeFindingRow: View {
+    @ObservedObject var store: HomeStore
+    let finding: HomeFinding
+    let words: HomeWords
+
+    var body: some View {
+        LabeledContent {
+            if let url = finding.archiveUrl {
+                Button(words.archiveSnapshot) { store.archive(url) }.disabled(store.busy)
+            } else {
+                Button(words.openDocument) { store.openDocument(finding.document) }
+            }
+        } label: {
+            Label {
+                Text(finding.text).textSelection(.enabled)
+                if let location = finding.location {
+                    Text(location).foregroundStyle(settingsSupportingInk)
+                }
+            } icon: {
+                Image(systemName: finding.kind == .retraction ? "exclamationmark.octagon.fill"
+                                                                : "exclamationmark.triangle.fill")
+                    .symbolRenderingMode(.multicolor)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// A citation as the document writes it, the work it names, and where it is.
+private struct HomeCitationRow: View {
+    let citation: HomeCitation
+
+    var body: some View {
+        LabeledContent {
+            Text(citation.place).foregroundStyle(settingsSupportingInk).monospacedDigit()
+        } label: {
+            Text(citation.text).lineLimit(1).truncationMode(.tail)
+            if let works = citation.works, !works.isEmpty {
+                Text(works.joined(separator: "; ")).foregroundStyle(settingsSupportingInk).lineLimit(1)
+            }
+        }
+        .help(citation.text)
+    }
+}
+
+/// The shown list's bibliography, rendered in the toolbar's style.
+private struct HomeBibliographySection: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+
+    var body: some View {
+        if !store.shownItems.isEmpty {
+            Section(words.bibliography) {
+                if let text = store.bibliography?.text {
+                    Text(text)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contextMenu {
+                            Button(words.copyBibliography, action: store.copyBibliography)
+                            Menu("Save Bibliography") {
+                                Button("Rich Text…") { store.saveBibliography(rich: true) }
+                                    .disabled(store.bibliography?.rtf == nil)
+                                Button("Plain Text…") { store.saveBibliography(rich: false) }
+                            }
+                        }
+                } else if store.busy {
+                    ProgressView().controlSize(.small)
+                }
+            }
+        }
+    }
+}
+
+/// Added by AI: what assistants added, to keep or remove, with the same row
+/// and badge as Review Changes.
+private struct HomeAddedByAiView: View {
+    @ObservedObject var store: HomeStore
+    let additions: AiAdditions?
+    let words: HomeWords
+
+    var body: some View {
+        if let additions { HomeAddedByAiList(additions: additions, words: words) }
+    }
+}
+
+private struct HomeAddedByAiList: View {
+    @ObservedObject var additions: AiAdditions
+    let words: HomeWords
+
+    var body: some View {
+        if let state = additions.state, state.unreviewed.isEmpty, additions.problem == nil,
+           state.previous == nil, state.next == nil, !state.authorizeZotero {
+            ContentUnavailableView(state.label, systemImage: "sparkles")
+        } else {
+            Form {
+                if let state = additions.state {
+                    Section {
+                        LabeledContent(state.label) {
+                            if !state.unreviewed.isEmpty {
+                                Button(PickerWords.text(.aiKeepAll)) { additions.review(.keepAll) }
+                            }
+                        }
+                        if let problem = additions.problem { Text(problem) }
+                    }
+                    if !state.unreviewed.isEmpty {
+                        Section(words.reviewChanges) {
+                            ForEach(state.unreviewed, id: \.id) { entry in
+                                LabeledContent {
+                                    HStack {
+                                        Button(PickerWords.text(.aiKeep)) { additions.review(.keep(id: entry.id)) }
+                                        Button(PickerWords.text(.aiRemove), role: .destructive) {
+                                            additions.review(.remove(id: entry.id))
+                                        }
+                                    }
+                                } label: {
+                                    HStack(alignment: .firstTextBaseline) {
+                                        ChangeBadge(kind: .added, label: words.changeAdded)
+                                        VStack(alignment: .leading) {
+                                            Text(entry.title).lineLimit(1)
+                                            Text([entry.app, entry.library].joined(separator: " · "))
+                                                .foregroundStyle(settingsSupportingInk)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if state.previous != nil || state.next != nil || state.authorizeZotero {
+                        Section {
+                            HStack {
+                                if let previous = state.previous {
+                                    Button(PickerWords.text(.aiReviewPrevious)) { additions.page(previous) }
+                                }
+                                if let next = state.next {
+                                    Button(PickerWords.text(.aiReviewNext)) { additions.page(next) }
+                                }
+                                Spacer()
+                                if state.authorizeZotero {
+                                    Button(PickerWords.text(.aiAuthorizeZotero)) { additions.authorizeZotero() }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .disabled(additions.busy)
+        }
+    }
+}
+
+private struct AddReferenceSheet: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+    @FocusState private var inputFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MacLayout.spacing) {
+            Text(String(localized: "Add Reference")).font(.headline)
+            if let target = store.referenceTarget { Text(target) }
+            TextField(words.referenceInput, text: $store.referenceInput, axis: .vertical)
+                .lineLimit(3...6)
+                .focused($inputFocused)
+            if store.busy { ProgressView().controlSize(.small) }
+            HStack {
+                if store.referenceTarget == nil { Button(words.startReferences) { store.startReferences() } }
+                Spacer()
+                Button(words.cancel) { store.addingReference = false }.keyboardShortcut(.cancelAction)
+                Button(words.addReference, action: store.submitReference)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(store.referenceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .anchor(.systemButton, if: ReviewState.requested != nil)
+            }
+        }
+        .defaultFocus($inputFocused, true)
+        .disabled(store.busy)
+        .padding(MacLayout.inset)
+        .frame(width: MacLayout.sheetSize.width)
+        .onPreferenceChange(AnchorFrames.self) { store.reviewSheet = $0 }
+        .interactiveDismissDisabled(store.busy)
+    }
+}
+
+private struct HomeCitedView: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+    @State private var query = ""
+    @State private var completed = ""
+    @State private var matches: [LibraryReferenceMatch] = []
+    @State private var failure: String?
+
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        Form {
+            HomeStatusRows(store: store, words: words, showsMessage: searching || !store.groups.isEmpty)
+            Section {
+                HStack {
+                    NativeTextField(text: query, placeholder: PickerWords.text(.search), style: .search,
+                                    change: { query = $0 })
+                    if !searching {
+                        Picker("History", selection: Binding(get: { store.citedSinceOpening }, set: store.showCited)) {
+                            Text("All History").tag(false)
+                            Text("Since Opening").tag(true)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .fixedSize()
+                        .disabled(store.busy)
+                    }
+                }
+                if let file = store.bibFile {
+                    LabeledContent {
+                        Button(words.tidyFile, action: store.tidyLibrary).disabled(store.busy)
+                    } label: {
+                        Label(file.lastPathComponent, systemImage: "books.vertical")
+                    }
+                }
+            }
+            if !searching {
+                ForEach(Array(store.groups.enumerated()), id: \.offset) { _, group in
+                    Section {
+                        ForEach(group.references, id: \.item) { reference in
+                            referenceRow(reference.item, title: reference.title, app: group.app, byline: "")
+                        }
+                    } header: {
+                        HStack {
+                            Text(group.title)
+                            Spacer()
+                            Menu(words.exportReferences) { exportButtons(group.references.map(\.item)) }
+                                .menuStyle(.button).buttonStyle(.borderless).fixedSize()
+                        }
+                    }
+                }
+                HomeBibliographySection(store: store, words: words)
+            } else if completed == query {
+                if let failure {
+                    Section { Text(failure) }
+                } else if matches.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                } else {
+                    Section {
+                        ForEach(matches, id: \.item) { reference in
+                            let display = reference.display
+                            let byline = ([display.byline] + display.matchReasons).filter { !$0.isEmpty }
+                                .joined(separator: " · ")
+                            referenceRow(reference.item, title: display.title, app: nil, byline: byline)
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .overlay {
+            if !searching, store.groups.isEmpty, !store.busy, let message = store.messages[.cited] {
+                ContentUnavailableView(message, systemImage: "clock")
+            }
+        }
+        .task(id: query) {
+            let current = query
+            guard !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(80))
+                let found = try await store.searchReferences(current)
+                guard !Task.isCancelled else { return }
+                matches = found
+                failure = nil
+                completed = current
+            } catch {
+                guard !Task.isCancelled else { return }
+                failure = error.localizedDescription
+                completed = current
+            }
+        }
+    }
+
+    private func referenceRow(_ item: ItemRef, title: String, app: String?, byline: String) -> some View {
+        LabeledContent {
+            HStack {
+                Button(words.recopy) { store.copy([item], app: app) }.disabled(store.busy)
+                Menu {
+                    Button(words.openReference) { store.openReference(item) }
+                    exportButtons([item])
+                } label: {
+                    Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
+                }
+                .labelStyle(.iconOnly)
+                .menuStyle(.button)
+                .buttonStyle(.borderless)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            }
+        } label: {
+            Text(title).lineLimit(1)
+            if !byline.isEmpty { Text(byline).foregroundStyle(settingsSupportingInk).lineLimit(1) }
+        }
+    }
+
+    @ViewBuilder private func exportButtons(_ items: [ItemRef]) -> some View {
+        HomeExportOptions(words: words) { store.exportReferences(items, format: $0) }
+    }
+}
+
+/// Share, from the toolbar: a pack of references or of the document.
+private struct HomeShareSheet: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Form {
+                HomeShareView(store: store, words: words)
+                if let report = store.reports[.share] {
+                    Section {
+                        HStack {
+                            Text(report.message).textSelection(.enabled)
+                            Spacer()
+                            if let path = report.saved {
+                                HomeShareButton(label: words.sharePack, url: URL(fileURLWithPath: path))
+                                Button(words.revealFile) { store.reveal(path) }
+                            }
+                        }
+                        ForEach(report.files.indices, id: \.self) { Text(report.files[$0]).textSelection(.enabled) }
+                    }
+                }
+                if let message = store.messages[.share] { Text(message).foregroundStyle(.primary) }
+            }
+            .formStyle(.grouped)
+            Divider()
+            HStack(spacing: MacLayout.spacing) {
+                if store.busy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button(PickerWords.text(.closeWindow)) { store.sharing = false }.keyboardShortcut(.cancelAction)
+                Button(words.previewPack) { store.pack(save: false) }.disabled(store.packSource == nil || store.busy)
+                Button(words.savePack) { store.pack(save: true) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.packSource == nil || store.busy)
+            }
+            .padding(MacLayout.inset)
+        }
+        .frame(width: MacLayout.sheetSize.width, height: MacLayout.sheetSize.height)
+    }
+}
+
+private struct HomeShareView: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+
+    var body: some View {
+        Section {
+            Picker(selection: $store.shareSource) {
+                Text("References").tag(HomeStore.ShareSource.references)
+                Text(words.openDocument).tag(HomeStore.ShareSource.document)
+            } label: { EmptyView() }
+            .pickerStyle(.segmented)
+            .accessibilityLabel(words.chosenReferences)
+            if store.shareSource == .references {
+                ForEach(store.chosen, id: \.item) { Text($0.title) }
+                Button("Choose in Picker and Return…") { store.openPicker() }
+            } else if store.shareSource == .document {
+                if let document = store.document {
+                    Label(document.name, systemImage: "doc")
+                } else {
+                    Button(words.chooseDocument) { store.chooseDocument() }
+                }
+            }
+            CitationFormatChoice(label: words.citationStyle, prompt: words.searchStyles,
+                                 defaultLabel: words.defaultStyle, selection: $store.packStyle,
+                                 search: store.citationStyles)
+            Picker(words.packFormat, selection: $store.packFolder) {
+                Text("ZIP").tag(false)
+                Text(words.packFolder).tag(true)
+            }
+            .fixedSize()
+            Toggle(words.includePdfs, isOn: $store.includePDFs)
+        }
+        .disabled(store.busy)
+    }
+}
+
+struct HomeExportOptions: View {
+    let words: HomeWords
+    let export: (HomeExportFormat) -> Void
+
+    var body: some View {
+        Button(words.exportBibtex) { export(.bibtex) }
+        Button(words.exportRis) { export(.ris) }
+        Button(words.exportCslJson) { export(.cslJson) }
+        Button(words.exportCsv) { export(.csv) }
+        Button(words.exportCff) { export(.citationCff) }
+        Menu(words.readingList) {
+            Button(words.exportHtml) { export(.readingListHtml) }
+            Button(words.exportMarkdown) { export(.readingListMarkdown) }
+            Button(words.exportText) { export(.readingListText) }
+        }
+    }
+}
+
+struct CitationFormatChoice: View {
+    let label: String
+    let prompt: String
+    let defaultLabel: String?
+    @Binding var selection: SettingsCatalogueOption?
+    let search: (String) async throws -> [SettingsCatalogueOption]
+    @State private var choosing = false
+    @State private var query = ""
+    @State private var results: [SettingsCatalogueOption] = []
+    @State private var failed = false
+
+    /// In a toolbar the button stands alone, with the label as its tooltip.
+    var compact = false
+
+    var body: some View {
+        Group {
+            if compact {
+                chooser.help(label)
+            } else {
+                LabeledContent(label) { chooser }
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .popover(isPresented: $choosing) {
+            VStack(alignment: .leading, spacing: MacLayout.spacing) {
+                NativeTextField(text: query, focusOnAttach: true, placeholder: prompt,
+                                style: .search, change: { query = $0 })
+                if query.isEmpty, let defaultLabel { Button(defaultLabel) { select(nil) } }
+                if failed { Text(PickerWords.text(.requestFailed)) }
+                else if results.isEmpty && !query.isEmpty { Text(PickerWords.text(.noFormats)) }
+                List(results, id: \.id) { style in
+                    Button { select(style) } label: {
+                        Text(style.label).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .listStyle(.plain)
+            }
+            .padding(MacLayout.columnGap)
+            .frame(width: MacLayout.popoverWidth, height: MacLayout.popoverWidth)
+            .task(id: query) {
+                do {
+                    if !query.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+                    let options = try await search(query)
+                    try Task.checkCancellation()
+                    results = options
+                    failed = false
+                } catch where !Task.isCancelled {
+                    failed = true
+                } catch {}
+            }
+        }
+    }
+
+    private var chooser: some View {
+        Button {
+            query = ""
+            choosing = true
+        } label: {
+            Label(selection?.label ?? defaultLabel ?? PickerWords.text(.choose), systemImage: "chevron.up.chevron.down")
+                .labelStyle(.titleAndIcon)
+                .lineLimit(1)
+        }
+    }
+
+    private func select(_ style: SettingsCatalogueOption?) {
+        selection = style
+        choosing = false
+    }
+}
+
+private struct HomeShareButton: NSViewRepresentable {
+    let label: String
+    let url: URL
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(title: label, target: context.coordinator, action: #selector(Coordinator.show(_:)))
+        button.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
+        button.imagePosition = .imageLeading
+        button.bezelStyle = .rounded
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        button.title = label
+        context.coordinator.url = url
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var url: URL?
+        private var picker: NSSharingServicePicker?
+
+        @objc func show(_ sender: NSButton) {
+            guard let url else { return }
+            let picker = NSSharingServicePicker(items: [url])
+            self.picker = picker
+            picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        }
+    }
+}

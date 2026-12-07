@@ -12,10 +12,11 @@
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body, h2, p, ul { margin: 0; }
+/* The pane fills Word's frame exactly: 100vh can lag behind it in Office's web views. */
+html, body { block-size: 100%; overflow: hidden; }
 body {
   display: flex;
   flex-direction: column;
-  block-size: 100vh;
 }
 ul { padding: 0; list-style: none; }
 .pane, main, #views, .view {
@@ -41,7 +42,6 @@ ul { padding: 0; list-style: none; }
 #status[layout="multiline"] { align-items: start; }
 #status-text { overflow-wrap: anywhere; }
 #status[layout="multiline"] .icon[slot="icon"] { margin-block-start: 2px; }
-#status[intent="success"] .icon[slot="icon"] { color: var(--colorPaletteGreenForeground1); }
 #status[intent="warning"] .icon[slot="icon"],
 .status-note .icon { color: var(--colorPaletteDarkOrangeForeground1); }
 #status[intent="error"] .icon[slot="icon"] { color: var(--colorPaletteRedForeground1); }
@@ -73,16 +73,91 @@ ul { padding: 0; list-style: none; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.row-meta, .row-year, .count, .status-note, #style-label, .clue-locator {
+.row-meta, .row-year, .count, .status-note, .setting > label, .clue-locator {
   color: var(--colorNeutralForeground2);
   font-size: var(--fontSizeBase200);
   line-height: var(--lineHeightBase200);
 }
 .byline { display: flex; justify-content: space-between; gap: 8px; }
+.row-details { display: none; gap: 2px; margin-block-start: 4px; }
+.choice[aria-selected="true"] .row-details { display: grid; }
+.row-doi { overflow-wrap: anywhere; }
+.row-abstract {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+.row-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-block-start: 2px; }
+.tag {
+  padding: 0 6px;
+  border-radius: var(--borderRadiusCircular);
+  background: var(--colorNeutralBackground3);
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase100);
+  line-height: var(--lineHeightBase200);
+}
 .row-year { flex: none; }
-.page, .row-year, .count, .clue-locator { font-variant-numeric: tabular-nums; }
+.locator-value, .row-year, .count, .clue-locator { font-variant-numeric: tabular-nums; }
 
 .empty { padding: 20px 12px; color: var(--colorNeutralForeground2); text-align: center; }
+/* The Cite view says what it does and how to begin until there is a search to show. */
+.scroller:has(#results:not([hidden]), #search-empty:not([hidden])) :is(#search-hint, #cited) { display: none; }
+.getting-started {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 32px 12px 16px;
+  color: var(--colorNeutralForeground2);
+  text-align: center;
+}
+.getting-started h2 {
+  margin-block-start: 4px;
+  color: var(--colorNeutralForeground1);
+  font-size: var(--fontSizeBase400);
+  line-height: var(--lineHeightBase400);
+  font-weight: var(--fontWeightSemibold);
+}
+.getting-started p { max-inline-size: 280px; }
+.mark { inline-size: 64px; block-size: 64px; }
+.start-keys { line-height: var(--lineHeightBase400); }
+.plain-note { font-size: var(--fontSizeBase200); line-height: var(--lineHeightBase200); }
+kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--colorNeutralStroke1);
+  border-block-end-width: 2px;
+  border-radius: var(--borderRadiusSmall);
+  background: var(--colorNeutralBackground2);
+  color: var(--colorNeutralForeground1);
+  font: inherit;
+  font-size: var(--fontSizeBase200);
+}
+.cited { margin-block: 8px 0; }
+/* Finding in a PDF takes the place of the results until it is closed. */
+.scroller:has(#pdf:not([hidden])) > :not(#pdf) { display: none !important; }
+#cite:has(#pdf:not([hidden])) #find-pdf { display: none; }
+.pdf { display: grid; gap: 8px; padding-block: 8px; }
+.pdf-header { display: flex; align-items: center; gap: 4px; }
+.pdf-header h3 { margin: 0; font-size: var(--fontSizeBase300); line-height: var(--lineHeightBase300); font-weight: var(--fontWeightSemibold); }
+.passage { display: grid; gap: 4px; padding: 8px 12px; border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackground2); }
+.passage-text { color: var(--colorNeutralForeground1); font-size: var(--fontSizeBase200); line-height: var(--lineHeightBase200); overflow-wrap: anywhere; }
+.passage mark { background: var(--colorPaletteYellowBackground2, #fff9c5); color: inherit; border-radius: 2px; }
+.passage-actions { display: flex; justify-content: end; gap: 4px; }
+.passage-actions .page-toggle { margin-inline-end: auto; }
+.page-text { max-block-size: 240px; overflow-y: auto; padding: 8px; border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackground1); border: var(--strokeWidthThin) solid var(--colorNeutralStroke2); font-size: var(--fontSizeBase200); line-height: var(--lineHeightBase200); color: var(--colorNeutralForeground2); }
+.page-text p { margin: 0 0 4px; }
+.page-text.as-image { max-block-size: 420px; padding: 0; background: #fff; }
+.page-image { display: block; inline-size: 100%; block-size: auto; cursor: zoom-in; }
+.page-text.as-image.zoomed { overflow: auto; }
+.zoomed .page-image { max-inline-size: none; cursor: zoom-out; }
+.choice[aria-selected="true"] .tag { background: var(--colorNeutralBackground1); }
+/* The heading lines up with the rows' text. */
+.cited h3 { padding-inline: 12px; }
+.mark-dark, :root[data-theme="dark"] .mark-light { display: none; }
+:root[data-theme="dark"] .mark-dark { display: block; }
 .welcome {
   flex: 1;
   display: flex;
@@ -106,17 +181,41 @@ ul { padding: 0; list-style: none; }
 .shelf-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .shelf-actions > [appearance="primary"] { margin-inline-start: auto; }
 .shelf-actions > .count { align-self: center; }
-.page { inline-size: 76px; }
-#insert-form {
+#insert-form { display: grid; gap: 8px; }
+/* Fluent's dropdown control is never narrower than 160px. */
+.locator { display: grid; grid-template-columns: 160px minmax(56px, 1fr); gap: 8px; align-items: center; }
+.locator-term, .locator-value { min-inline-size: 0; }
+#insert, #reference-list { grid-column: 1 / -1; }
+#tabs[hidden], #reference-list[hidden] { display: none; }
+.options {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: end;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-#insert { grid-column: 1 / -1; justify-self: end; }
-.style-control { display: grid; gap: 4px; min-inline-size: 0; }
-#style-label { display: flex; align-items: center; gap: 4px; }
-#style { min-inline-size: 0; }
+.checkbox-row { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; }
+.cite-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.basket { display: grid; gap: 4px; margin-block-end: 12px; }
+.basket h3 {
+  margin: 0;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  font-weight: var(--fontWeightSemibold);
+}
+.basket-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground3);
+}
+.basket-item .row-copy { flex: 1; }
+.setting { display: grid; gap: 4px; min-inline-size: 0; }
+.setting > label { display: flex; align-items: center; gap: 4px; }
+.setting > fluent-dropdown { min-inline-size: 0; }
+#unlink-dialog p { color: var(--colorNeutralForeground2); }
 
 .view-header {
   display: flex;
@@ -148,19 +247,35 @@ ul { padding: 0; list-style: none; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   justify-items: start;
-  align-items: end;
+  align-items: center;
   gap: 4px 8px;
   padding-block: 4px;
 }
-.reference > .row-title { grid-column: 1 / -1; max-inline-size: 100%; }
+.reference > .row-title { justify-self: stretch; }
+.reference > .locator { grid-column: 1 / -1; justify-self: stretch; }
 .reference + .reference { border-block-start: 1px solid var(--colorNeutralStroke2); }
-.editor-actions, .document-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.editor-actions { justify-content: end; }
-.document-actions fluent-button { flex: 1 auto; padding-inline: 8px; }
+.editor-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
+.document-shelf, .document-actions { display: grid; gap: 8px; }
+.document-shelf { gap: 12px; }
+#export-menu, #export { inline-size: 100%; }
+.section { display: grid; gap: 4px; }
+.section + .section, .citation + .section { margin-block-start: 8px; }
+.section-title {
+  margin: 0;
+  padding: 4px 12px 0;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  font-weight: var(--fontWeightSemibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .clue-header { flex-direction: column; align-items: start; padding-block: 12px 8px; }
 .clue-header p { color: var(--colorNeutralForeground2); overflow-wrap: anywhere; }
-.clue-token { font-family: var(--fontFamilyMonospace); font-size: var(--fontSizeBase200); }
+/* Fluent's monospace stack falls to Courier on a Mac; Consolas stays first for Windows. */
+.clue-token { font-family: Consolas, ui-monospace, Menlo, monospace; font-size: var(--fontSizeBase200); }
 .clue { padding-block: 8px; }
 .clue + .clue { border-block-start: 1px solid var(--colorNeutralStroke2); }
 .clue > .row-meta { display: block; margin-block-end: 4px; }

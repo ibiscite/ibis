@@ -1,8 +1,10 @@
-//! Export the desktop's standard tray item and its three application actions.
+//! Export the desktop's standard tray item and its menu, laid out as the Mac's menu bar menu.
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::mpsc;
 use zbus::{
     Connection, Proxy,
+    object_server::SignalEmitter,
     zvariant::{OwnedObjectPath, OwnedValue, Str, Value},
 };
 
@@ -12,19 +14,178 @@ const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const ITEM: &str = "/StatusNotifierItem";
 const MENU: &str = "/MenuBar";
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Open,
+    ChooseLibrary,
+    /// Find a library file that moved, starting where it was.
+    LocateLibrary,
+    OpenLibrary,
+    /// The Ibis window, for jobs that take minutes.
+    IbisWindow,
     Settings,
+    About,
+    CopyDiagnostics,
+    /// Pause or resume every AI app's access.
+    PauseAi(bool),
+    /// Copy one of the recent citations again.
+    CopyRecent(usize),
+    /// The Ibis window at the proposals waiting for approval.
+    Inbox,
     Quit,
 }
 
-impl Action {
-    const ITEMS: [(Self, &str); 3] = [
-        (Self::Open, "app-tray-open"),
-        (Self::Settings, "app-tray-settings"),
-        (Self::Quit, "picker-native-quit"),
-    ];
+/// What the menu shows that changes while Ibis runs.
+#[derive(Default)]
+struct State {
+    revision: u32,
+    /// The live opening shortcut, as the desktop names it.
+    shortcut: Option<String>,
+    /// The library the picker opened, or none yet.
+    library: Option<Library>,
+    /// Whether AI access is paused, once Settings have been read.
+    paused: Option<bool>,
+    /// The engine's latest delivered citations, newest first: what the menu shows and what it copies.
+    recent: Vec<(String, String)>,
+    /// "Inbox (N pending)" while proposals wait for approval.
+    inbox: Option<String>,
+}
+
+/// The library line and its way out, as the Mac's status menu shows them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Library {
+    Ready { name: String, opens: bool },
+    /// What went wrong, and the name to find when the file moved.
+    Problem { text: String, missing: Option<String> },
+}
+
+enum Entry {
+    Run(Action, String),
+    Note(String),
+    Separator,
+}
+
+impl State {
+    /// The menu in the Mac's order: open, the library, then Settings, About, Copy Diagnostics and Quit.
+    fn entries(&self) -> Vec<Entry> {
+        let word = crate::word;
+        let open = match &self.shortcut {
+            Some(shortcut) => crate::catalogue::text("app-tray-open-shortcut", None, &[("shortcut", shortcut)])
+                .unwrap_or_else(|| word("app-tray-open")),
+            None => word("app-tray-open"),
+        };
+        let mut entries = vec![
+            Entry::Run(Action::Open, open),
+            Entry::Run(Action::IbisWindow, word("home-open")),
+        ];
+        if let Some(inbox) = &self.inbox {
+            entries.push(Entry::Run(Action::Inbox, inbox.clone()));
+        }
+        if !self.recent.is_empty() {
+            entries.push(Entry::Separator);
+            entries.push(Entry::Note(word("picker-tray-recent-citations")));
+            for (index, (label, _)) in self.recent.iter().enumerate() {
+                let shown: String = label.chars().take(RECENT_WIDTH).collect();
+                let shown = if label.chars().count() > RECENT_WIDTH { format!("{shown}…") } else { shown };
+                entries.push(Entry::Run(Action::CopyRecent(index), shown));
+            }
+        }
+        entries.extend([Entry::Separator, Entry::Note(word("app-tray-library"))]);
+        match &self.library {
+            None => entries.push(Entry::Note(word("app-tray-no-library"))),
+            Some(Library::Ready { name, opens }) => {
+                entries.push(Entry::Note(name.clone()));
+                if *opens {
+                    entries.push(Entry::Run(Action::OpenLibrary, word("picker-native-open-library")));
+                }
+            }
+            Some(Library::Problem { text, missing }) => {
+                entries.push(Entry::Note(text.clone()));
+                if let Some(name) = missing {
+                    let find = crate::catalogue::text("picker-native-find-library", None, &[("name", name)])
+                        .unwrap_or_else(|| word("picker-native-find-library"));
+                    entries.push(Entry::Run(Action::LocateLibrary, find));
+                }
+            }
+        }
+        entries.extend([
+            Entry::Run(Action::ChooseLibrary, word("app-tray-choose")),
+            Entry::Separator,
+            Entry::Run(Action::Settings, word("app-tray-settings")),
+        ]);
+        if let Some(paused) = self.paused {
+            let label = word(if paused { "settings-resume-ai" } else { "settings-pause-ai" });
+            entries.push(Entry::Run(Action::PauseAi(!paused), label));
+        }
+        entries.extend([
+            Entry::Run(Action::About, word("settings-about")),
+            Entry::Run(Action::CopyDiagnostics, word("picker-native-copy-diagnostics")),
+            Entry::Separator,
+            Entry::Run(Action::Quit, word("picker-native-quit")),
+        ]);
+        entries
+    }
+}
+
+static SHOWN: OnceLock<(Connection, Arc<Mutex<State>>)> = OnceLock::new();
+
+/// Show the live shortcut beside Open Ibis.
+pub fn set_shortcut(shortcut: Option<&str>) {
+    change(|state| state.shortcut = shortcut.map(str::to_owned));
+}
+
+/// Show the library the picker opened.
+pub fn set_library(library: Option<Library>) {
+    change(|state| state.library = library);
+}
+
+/// Offer Pause or Resume as AI access now stands.
+pub fn set_paused(paused: bool) {
+    change(|state| state.paused = Some(paused));
+}
+
+/// Show the proposals waiting for approval, or nothing when none wait.
+pub fn set_inbox(label: Option<String>) {
+    change(|state| state.inbox = label);
+}
+
+/// The engine's recent citations, as Settings last read them.
+pub fn set_recent(recent: &[ibis_core::contract::picker::PickerRecentCitation]) {
+    change(|state| state.recent = recent.iter().map(|citation| (citation.label.clone(), citation.text.clone())).collect());
+}
+
+/// The recent citation at that place, to copy again.
+pub fn recent(index: usize) -> Option<String> {
+    let (_, state) = SHOWN.get()?;
+    let state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    state.recent.get(index).map(|(_, text)| text.clone())
+}
+
+const RECENT_WIDTH: usize = 60;
+
+fn change(edit: impl FnOnce(&mut State)) {
+    let Some((connection, state)) = SHOWN.get() else {
+        return;
+    };
+    let revision = {
+        let mut state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let snapshot = |state: &State| {
+            (state.shortcut.clone(), state.library.clone(), state.paused, state.recent.clone(), state.inbox.clone())
+        };
+        let before = snapshot(&state);
+        edit(&mut state);
+        if before == snapshot(&state) {
+            return;
+        }
+        state.revision += 1;
+        state.revision
+    };
+    let connection = connection.clone();
+    gtk::glib::spawn_future_local(async move {
+        if let Ok(emitter) = SignalEmitter::new(&connection, MENU) {
+            let _ = Menu::layout_updated(&emitter, revision, 0).await;
+        }
+    });
 }
 
 type IconPixmap = (i32, i32, Vec<u8>);
@@ -97,33 +258,61 @@ impl Item {
     fn context_menu(&self, _x: i32, _y: i32) {}
 }
 
-struct Menu(mpsc::UnboundedSender<Action>);
+struct Menu {
+    actions: mpsc::UnboundedSender<Action>,
+    state: Arc<Mutex<State>>,
+}
 type Properties = HashMap<String, OwnedValue>;
 type Layout = (i32, Properties, Vec<OwnedValue>);
 
 impl Menu {
-    fn action(id: i32) -> Option<(Action, &'static str)> {
-        usize::try_from(id)
-            .ok()?
-            .checked_sub(1)
-            .and_then(|index| Action::ITEMS.get(index))
-            .copied()
+    fn entries(&self) -> (u32, Vec<Entry>) {
+        let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        (state.revision, state.entries())
     }
 
-    fn properties(id: i32, names: &[String]) -> Properties {
+    /// Item ids count from 1; 0 is the menu itself.
+    fn properties(&self, id: i32, names: &[String]) -> Properties {
+        let (_, entries) = self.entries();
         let mut map = HashMap::new();
-        if let Some((_, label)) = Self::action(id) {
-            for (key, value) in [
-                ("label", Str::from(crate::word(label)).into()),
+        let Some(entry) = usize::try_from(id)
+            .ok()
+            .and_then(|id| id.checked_sub(1))
+            .and_then(|index| entries.get(index))
+        else {
+            return map;
+        };
+        let values: Vec<(&str, OwnedValue)> = match entry {
+            Entry::Run(_, label) => vec![
+                ("label", Str::from(label.as_str()).into()),
                 ("enabled", true.into()),
                 ("visible", true.into()),
-            ] {
-                if names.is_empty() || names.iter().any(|name| name == key) {
-                    map.insert(key.into(), value);
-                }
+            ],
+            Entry::Note(label) => vec![
+                ("label", Str::from(label.as_str()).into()),
+                ("enabled", false.into()),
+                ("visible", true.into()),
+            ],
+            Entry::Separator => vec![("type", Str::from("separator").into()), ("visible", true.into())],
+        };
+        for (key, value) in values {
+            if names.is_empty() || names.iter().any(|name| name == key) {
+                map.insert(key.into(), value);
             }
         }
         map
+    }
+
+    fn action(&self, id: i32) -> Option<Action> {
+        let (_, entries) = self.entries();
+        match usize::try_from(id)
+            .ok()?
+            .checked_sub(1)
+            .and_then(|index| entries.into_iter().nth(index))?
+        {
+            Entry::Run(action, _) => Some(action),
+            _ => None,
+        }
     }
 }
 
@@ -151,41 +340,45 @@ impl Menu {
 
     #[zbus(out_args("revision", "layout"))]
     fn get_layout(&self, parent_id: i32, recursion_depth: i32, property_names: Vec<String>) -> (u32, Layout) {
-        let mut props = Self::properties(parent_id, &property_names);
+        let (revision, entries) = self.entries();
+        let mut props = self.properties(parent_id, &property_names);
         let mut children = Vec::new();
         if parent_id == 0 {
             props.insert("children-display".into(), Str::from("submenu").into());
             if recursion_depth != 0 {
-                for id in 1..=Action::ITEMS.len() as i32 {
-                    let child: Layout = (id, Self::properties(id, &property_names), Vec::new());
+                for id in 1..=entries.len() as i32 {
+                    let child: Layout = (id, self.properties(id, &property_names), Vec::new());
                     if let Ok(value) = Value::new(child).try_to_owned() {
                         children.push(value);
                     }
                 }
             }
         }
-        (1, (parent_id, props, children))
+        (revision, (parent_id, props, children))
     }
 
     fn get_group_properties(&self, ids: Vec<i32>, property_names: Vec<String>) -> Vec<(i32, Properties)> {
         ids.into_iter()
-            .map(|id| (id, Self::properties(id, &property_names)))
+            .map(|id| (id, self.properties(id, &property_names)))
             .collect()
     }
 
     fn get_property(&self, id: i32, name: String) -> zbus::fdo::Result<OwnedValue> {
-        Self::properties(id, std::slice::from_ref(&name))
+        self.properties(id, std::slice::from_ref(&name))
             .remove(&name)
             .ok_or_else(|| zbus::fdo::Error::InvalidArgs(name))
     }
 
     fn event(&self, id: i32, event_id: &str, _data: Value<'_>, _timestamp: u32) {
         if event_id == "clicked"
-            && let Some((action, _)) = Self::action(id)
+            && let Some(action) = self.action(id)
         {
-            let _ = self.0.send(action);
+            let _ = self.actions.send(action);
         }
     }
+
+    #[zbus(signal)]
+    async fn layout_updated(emitter: &SignalEmitter<'_>, revision: u32, parent: i32) -> zbus::Result<()>;
 
     fn event_group(&self, events: Vec<(i32, String, OwnedValue, u32)>) -> Vec<i32> {
         for (id, event, value, time) in events {
@@ -218,7 +411,18 @@ pub async fn start() -> zbus::Result<Option<(Connection, mpsc::UnboundedReceiver
         pixmaps: icons::tray_pixmaps(),
     };
     connection.object_server().at(ITEM, item).await?;
-    connection.object_server().at(MENU, Menu(send)).await?;
+    let state = Arc::new(Mutex::new(State::default()));
+    connection
+        .object_server()
+        .at(
+            MENU,
+            Menu {
+                actions: send,
+                state: state.clone(),
+            },
+        )
+        .await?;
+    let _ = SHOWN.set((connection.clone(), state));
     watcher.call::<_, _, ()>("RegisterStatusNotifierItem", &(ITEM,)).await?;
     Ok(Some((connection, receive, panel)))
 }
@@ -289,19 +493,54 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(id, 0);
-            assert_eq!(children.len(), 3);
+            assert_eq!(children.len(), 12);
             item_proxy.call::<_, _, ()>("Activate", &(0i32, 0i32)).await.unwrap();
             assert!(matches!(actions.try_recv(), Ok(Action::Open)));
-            for id in [2i32, 3i32] {
+            // The library line only reads; each command runs its action.
+            for (id, expected) in [
+                (1i32, Some(Action::Open)),
+                (2, Some(Action::IbisWindow)),
+                (5, None),
+                (6, Some(Action::ChooseLibrary)),
+                (8, Some(Action::Settings)),
+                (9, Some(Action::About)),
+                (10, Some(Action::CopyDiagnostics)),
+                (12, Some(Action::Quit)),
+            ] {
                 menu_proxy
                     .call::<_, _, ()>("Event", &(id, "clicked", Value::new(0i32), 0u32))
                     .await
                     .unwrap();
-                assert!(matches!(
-                    (id, actions.try_recv()),
-                    (2, Ok(Action::Settings)) | (3, Ok(Action::Quit))
-                ));
+                assert_eq!(actions.try_recv().ok(), expected, "item {id}");
             }
+            let label = |id: i32| {
+                let menu_proxy = menu_proxy.clone();
+                async move {
+                    let value: OwnedValue = menu_proxy.call("GetProperty", &(id, "label")).await.unwrap();
+                    String::try_from(value).unwrap()
+                }
+            };
+            assert_eq!(label(5).await, crate::word("app-tray-no-library"));
+            set_shortcut(Some("Shift+Ctrl+Y"));
+            set_library(Some(Library::Ready {
+                name: "Invented Library".into(),
+                opens: true,
+            }));
+            assert!(label(1).await.contains("Shift+Ctrl+Y"));
+            assert_eq!(label(5).await, "Invented Library");
+            assert_eq!(label(6).await, crate::word("picker-native-open-library"));
+            // A moved library offers to find it, as the Mac's status menu does.
+            set_library(Some(Library::Problem {
+                text: "invented.bib was moved".into(),
+                missing: Some("invented.bib".into()),
+            }));
+            assert_eq!(label(5).await, "invented.bib was moved");
+            assert!(label(6).await.contains("invented.bib"));
+            menu_proxy
+                .call::<_, _, ()>("Event", &(6i32, "clicked", Value::new(0i32), 0u32))
+                .await
+                .unwrap();
+            assert_eq!(actions.try_recv().ok(), Some(Action::LocateLibrary));
         });
     }
 }

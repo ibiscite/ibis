@@ -62,6 +62,10 @@ pub(super) fn check_output() -> Value {
                 }
             },
             "more": {"type": "integer", "description": "Findings left out of this answer."},
+            "set_offers": {"type": "array", "items": {
+                "type": "object", "required": ["action", "key"],
+                "properties": {"action": {"enum": ["mint", "forget"]}, "key": {"type": "string"}}
+            }},
             "file": {"type": "string", "description": "For a refusal: document or set."},
             "reason": {"type": "string", "description": "For a refusal: why it was not read."},
             "source_health": {"type": "object"},
@@ -113,7 +117,7 @@ pub(super) fn check(
         CheckResult::Refused { file, reason } => {
             json!({"outcome": "refused", "settled": false, "file": file, "reason": reason})
         }
-        CheckResult::Checked(DocumentChecked { read }) => {
+        CheckResult::Checked(DocumentChecked { read, set_offers }) => {
             let more = read.findings.len().saturating_sub(MAX_FINDINGS);
             let mut answer = json!({
                 "outcome": "checked",
@@ -127,6 +131,18 @@ pub(super) fn check(
             if more > 0 {
                 answer["more"] = json!(more);
             }
+            if !set_offers.is_empty() {
+                answer["set_offers"] = json!(
+                    set_offers
+                        .iter()
+                        .take(MAX_FINDINGS)
+                        .filter(|offer| match offer {
+                            ibis_engine::SetOffer::Mint { key } | ibis_engine::SetOffer::Forget { key } => keylike(key),
+                            ibis_engine::SetOffer::MintItem { .. } => false,
+                        })
+                        .collect::<Vec<_>>()
+                );
+            }
             answer
         }
     };
@@ -136,21 +152,87 @@ pub(super) fn check(
     Ok(answer)
 }
 
+pub(super) fn bib_input() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "minLength": 1, "description": "The absolute path of a saved .bib file; it is never changed."}
+        },
+        "required": ["path"],
+        "additionalProperties": false
+    })
+}
+
+pub(super) fn bib_output() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "findings": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "code": {"type": "string"},
+                        "line": {"type": "integer"},
+                        "key": {"type": "string"},
+                        "field": {"type": "string"},
+                        "with": {"type": "array", "items": {"type": "string"}}
+                    },
+                    "required": ["code"]
+                }
+            },
+            "more": {"type": "integer", "description": "Findings left out of this answer."},
+            "provenance": {"type": "string"}
+        },
+        "required": ["findings"]
+    })
+}
+
+/// `bib_check`: what is wrong with a `.bib` file, by key, field and line.
+pub(super) fn check_bib(
+    engine: &Engine,
+    _: &Formats,
+    arguments: &Map<String, Value>,
+    cancel: &Cancellation,
+) -> Result<Value, Refusal> {
+    let path = arguments
+        .get("path")
+        .and_then(Value::as_str)
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .ok_or_else(|| Refusal::bad(ToolProblem::BibPath, &[]))?;
+    let request = ibis_engine::request::BibRequest::Check { path };
+    let ibis_engine::write::bibtools::BibResult::Checked { findings } = engine.bib(&request, cancel)? else {
+        return Err(Refusal::bad(ToolProblem::BibPath, &[]));
+    };
+    let shown: Vec<_> = findings
+        .iter()
+        .filter(|finding| finding.key.as_deref().is_none_or(keylike))
+        .take(MAX_FINDINGS)
+        .collect();
+    let mut answer = json!({"findings": shown, "provenance": PROVENANCE});
+    if findings.len() > shown.len() {
+        answer["more"] = json!(findings.len() - shown.len());
+    }
+    Ok(answer)
+}
+
 /// A finding as the agent sees it. A "key" no citation key could be, such as
 /// words inside a broken citation, is manuscript text: its place stands for it.
 fn finding(finding: &Finding) -> Value {
     let mut value = json!(finding);
-    let keylike = |key: &str| {
-        !key.is_empty()
-            && key.chars().count() <= MAX_KEY
-            && !key
-                .chars()
-                .any(|c| c.is_whitespace() || c.is_control() || ibis_core::model::is_hidden(c))
-    };
     if finding.key.as_deref().is_some_and(|key| !keylike(key))
         && let Some(fields) = value.as_object_mut()
     {
         fields.remove("key");
     }
     value
+}
+
+fn keylike(key: &str) -> bool {
+    !key.is_empty()
+        && key.chars().count() <= MAX_KEY
+        && !key
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || ibis_core::model::is_hidden(c))
 }

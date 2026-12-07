@@ -1,0 +1,269 @@
+import SwiftUI
+
+/// A one-line result at rest, with the full output and reference edits one click away.
+struct PickerCitationShelf: View {
+    @ObservedObject var store: PickerStore
+    let focus: FocusState<PickerControl?>.Binding
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @Environment(\.pickerLayout) private var scale
+    @State private var hovered = false
+
+    private var preview: PickerPreviewResult? { store.screen?.preview }
+    private var title: String { PickerWords.text(.details) }
+
+    var body: some View {
+        button
+            .pickerCard(interactive: !reduceMotion && store.canOpenCitationDetails)
+            .onHover { hovered = $0 }
+            .anchor(.citation)
+    }
+
+    private func toggleDetails() {
+        if store.citationDetailsOpen { store.closeCitationDetails() } else { store.openCitationDetails() }
+    }
+
+    private var button: some View {
+        Button(action: toggleDetails) {
+            // The beak in the icon column, the citation on the text column, the disclosure in the action column.
+            PickerIconLine {
+                beak.centredOnCaps(of: citationFont)
+            } content: {
+                citationLine
+                    .lineLimit(1)
+                    .anchor(.citationText)
+            } trailing: {
+                if store.added.count > 1 {
+                    // How many references the citation holds, beside the disclosure that lists them.
+                    Pill(text: store.added.count.formatted())
+                        .accessibilityHidden(true)
+                }
+                Image(systemName: store.citationWarnings != nil ? "exclamationmark.triangle"
+                      : store.citationDetailsOpen ? "chevron.up" : "chevron.down")
+                    .macTextStyle(.subheadline)
+                    .foregroundStyle(hovered ? .primary : .secondary)
+                    .frame(width: scale.iconWidth)
+                    .centredOnCaps(of: citationFont)
+                    .accessibilityHidden(true)
+                    .anchor(.citationDisclosure)
+                    .pickerKeyHint(store.citationDetailsKey, shown: store.numbers)
+            }
+            .foregroundStyle(store.citationShelfPending ? .secondary : .primary)
+            .padding(.vertical, scale.spacing)
+            .padding(.horizontal, scale.inset - scale.rowInset)
+            .contentShape(scale.cardShape)
+        }
+        .buttonStyle(.plain)
+        .disabled(!store.canOpenCitationDetails)
+        .pointerStyle(store.canOpenCitationDetails ? .link : .default)
+        .allowsWindowActivationEvents()
+        .pickerKeyboardFocus(enabled: store.canOpenCitationDetails, activate: toggleDetails)
+        .focused(focus, equals: .citation)
+        .accessibilityLabel(title)
+        .accessibilityValue([preview?.text, store.screen?.chosenLabel].compactMap { $0 }.joined(separator: ", "))
+        .help([title, store.citationDetailsKey?.glyph].compactMap { $0 }.joined(separator: "  "))
+        .contextMenu {
+            if store.canOpenCitationDetails, let preview {
+                Button(PickerWords.text(.copyCitation)) { store.deliver(copyOnly: true) }
+                if preview.entry != nil { Button(PickerWords.text(.copyEntry), action: store.copyBibliography) }
+            }
+        }
+    }
+
+    private var citationFont: NSFont { .systemFont(ofSize: scale.pointSize(.title3)) }
+
+    private var citationLine: Text {
+        if let preview {
+            Text(CitationText.styled(preview.display, fallback: preview.text, scale: scale, style: .title3))
+        } else {
+            Text(store.screen?.chosenLabel ?? "").font(scale.font(.title3))
+        }
+    }
+
+    private var beak: some View {
+        Group {
+            if let image = PickerArt.image("pickerQuote", in: scheme) {
+                Image(nsImage: image).resizable().scaledToFit()
+            } else {
+                Color.clear
+            }
+        }
+        // As tall as the citation's line, in the icon column.
+        .frame(width: scale.iconWidth, height: ceil(citationFont.ascender - citationFont.descender))
+        .accessibilityHidden(true)
+        .anchor(.citationQuote)
+        .onDrag { store.citationDrag?.provider() ?? NSItemProvider() }
+    }
+}
+
+/// Clicking the citation opens its references inline, as the format chooser
+/// opens: the citation stays on top, its references below in the result rows,
+/// and the selected reference's page and words around it under its row.
+struct PickerCitationDetails: View {
+    @ObservedObject var store: PickerStore
+    let focus: FocusState<PickerControl?>.Binding
+    @Environment(\.pickerLayout) private var scale
+    @FocusState private var referencesFocused: Bool
+    @State private var selectedReference: ItemRef?
+    @State private var listHeight: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: scale.spacing) {
+            PickerCitationShelf(store: store, focus: focus)
+                .padding(.horizontal, scale.rowInset)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    references
+                        .background { PickerOverlayScroller().allowsHitTesting(false) }
+                        .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { listHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: max(1, min(listHeight, available)))
+                .onChange(of: currentReference) { _, item in if let item { scroll.scrollTo(item) } }
+            }
+        }
+        .padding(.top, store.searchVisible ? 0 : scale.spacing)
+        .anchor(.results)
+        .anchor(.emptyBody)
+        .focusable()
+        .focused($referencesFocused)
+        .focusEffectDisabled()
+        .onAppear { if store.editing == nil { referencesFocused = true } }
+        .onChange(of: store.editing) { _, item in if item == nil { referencesFocused = true } }
+        .onChange(of: store.citation.isEmpty) { _, empty in if empty { store.closeCitationDetails() } }
+        .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .delete, .deleteForward, .return, .space],
+                    phases: .down) {
+            referenceKey($0)
+        }
+    }
+
+    /// The list fits its references, up to the room the picker has left.
+    private var available: CGFloat {
+        let shelf = store.anchors[.citation]?.height ?? 0
+        return store.heightLimit - store.measurements.chromeHeight - shelf - 2 * scale.spacing
+    }
+
+    private var references: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(store.citation.enumerated()), id: \.element.row.id) { index, entry in
+                let item = entry.row.id
+                let selected = currentReference == item
+                ResultRow(row: entry.row, highlighted: selected, emphasized: selected && referencesFocused,
+                          added: entry.added, note: entry.note, number: nil, density: store.density,
+                          showItemType: store.showItemType, marksColumns: index == 0,
+                          actions: RowActions(toggle: entry.added ? { remove(item) } : nil,
+                                              page: { store.edit(item) }, removes: true))
+                    .onTapGesture {
+                        selectedReference = item
+                        store.edit(item)
+                    }
+                    .contextMenu { CitationReferenceActions(store: store, item: item) }
+                    .id(item)
+                if store.editing == item {
+                    CitationFields(store: store, item: item)
+                        .padding(.leading, scale.titleInset)
+                        .padding(.trailing, scale.inset)
+                        .padding(.vertical, scale.tightSpacing)
+                }
+            }
+            if let warning = store.citationWarnings {
+                PickerIconLine(symbol: "exclamationmark.triangle", name: "warning") { Text(warning) }
+                    .macTextStyle(.subheadline).foregroundStyle(.secondary)
+                    .padding(.horizontal, scale.inset)
+                    .padding(.vertical, scale.tightSpacing)
+            }
+        }
+    }
+
+    private var currentReference: ItemRef? {
+        if let editing = store.editing { return editing }
+        if let selectedReference, store.entry(selectedReference) != nil { return selectedReference }
+        return store.citation.first?.row.id
+    }
+
+    private func remove(_ item: ItemRef) {
+        let items = store.citation.map(\.row.id)
+        if let index = items.firstIndex(of: item) {
+            selectedReference = items.dropFirst(index + 1).first ?? items.prefix(index).last
+        }
+        store.remove(item)
+        referencesFocused = true
+    }
+
+    private func referenceKey(_ press: KeyPress) -> KeyPress.Result {
+        let items = store.citation.map(\.row.id)
+        guard referencesFocused, store.editing == nil, let item = currentReference,
+              let index = items.firstIndex(of: item) else { return .ignored }
+        let backwards = press.key == .upArrow || press.key == .leftArrow
+        if press.modifiers == .option, press.key != .return, press.key != .space {
+            // ⌥ with an arrow moves the reference within the citation.
+            guard store.isAdded(item), [.upArrow, .downArrow, .leftArrow, .rightArrow].contains(press.key) else {
+                return .ignored
+            }
+            selectedReference = item
+            store.reorder(item, by: backwards ? -1 : 1)
+            return .handled
+        }
+        guard press.modifiers.isEmpty else { return .ignored }
+        switch press.key {
+        case .return, .space:
+            store.edit(item)
+        case .delete, .deleteForward:
+            guard store.isAdded(item) else { return .ignored }
+            remove(item)
+        default:
+            selectedReference = items[min(max(0, index + (backwards ? -1 : 1)), items.count - 1)]
+        }
+        return .handled
+    }
+}
+
+/// Back, Copy and the delivery, in the footer's one bordered style.
+struct PickerCitationDetailsFooter: View {
+    @ObservedObject var store: PickerStore
+    @Environment(\.pickerLayout) private var scale
+
+    var body: some View {
+        HStack(spacing: scale.spacing) {
+            // Back to the search, where the next reference joins this citation.
+            Button {
+                store.closeCitationDetails()
+                store.focusSearch(caretAtEnd: true)
+            } label: {
+                Label(PickerWords.text(.detailsAdd), systemImage: "plus")
+            }
+            .anchor(.recoveryAction("Details Back"), if: ReviewState.requested != nil)
+            Spacer(minLength: 0)
+            Button(PickerWords.text(.editCopy)) { store.deliver(copyOnly: true) }
+                .disabled(!store.canRun(.copy))
+                .anchor(.recoveryAction("Details Copy"), if: ReviewState.requested != nil)
+            if store.screen?.deliveryPlan.action == .paste {
+                ViewThatFits(in: .horizontal) {
+                    Button(store.deliveryTitle) { store.deliver() }
+                    Button(store.deliveryShortTitle) { store.deliver() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!store.canRun(.deliver))
+                .anchor(.systemButton, if: store.canRun(.deliver) && ReviewState.requested != nil)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(scale.footerControlSize)
+        .padding(.horizontal, scale.inset)
+        .padding(.vertical, scale.rowInset)
+    }
+}
+
+private struct CitationReferenceActions: View {
+    @ObservedObject var store: PickerStore
+    let item: ItemRef
+
+    var body: some View {
+        if let index = store.added.firstIndex(where: { $0.row.id == item }) {
+            if index > 0 { Button(PickerWords.text(.moveEarlier)) { store.reorder(item, by: -1) } }
+            if index < store.added.count - 1 { Button(PickerWords.text(.moveLater)) { store.reorder(item, by: 1) } }
+            Button(PickerWords.text(.remove), role: .destructive) { store.remove(item) }
+        }
+    }
+}

@@ -111,7 +111,20 @@ fn a_session_runs_over_newline_delimited_stdio() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["search", "show", "cite", "check", "styles"]);
+    assert_eq!(
+        names,
+        [
+            "search",
+            "show",
+            "cite",
+            "libraries",
+            "check",
+            "bib_check",
+            "styles",
+            "verify",
+            "index_status"
+        ]
+    );
     for tool in replies[1]["result"]["tools"].as_array().unwrap() {
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
         assert_eq!(tool["annotations"]["openWorldHint"], false);
@@ -501,7 +514,7 @@ fn an_apps_or_writings_record_export_never_bypasses_the_agents_citation_boundary
 }
 
 #[test]
-fn instructions_describe_read_only_only_when_proposals_are_disabled() {
+fn instructions_describe_adds_when_enabled() {
     let (dir, engine) = engine();
     for allow in [false, true] {
         for message in [
@@ -514,11 +527,11 @@ fn instructions_describe_read_only_only_when_proposals_are_disabled() {
         ] {
             let mut session = mcp::Session::default();
             if allow {
-                session = session.allowing_writes(ibis_engine::write::Proposals::new(dir.path().join("proposals")));
+                session = session.with_formats(dir.path().join("settings.json"));
             }
             let reply = mcp::handle(&engine, &mut session, &message).unwrap();
             let instructions = reply["result"]["instructions"].as_str().unwrap();
-            assert_eq!(instructions.contains("Read-only"), !allow);
+            assert_eq!(instructions.contains("add_reference"), allow);
             assert!(instructions.contains("data, never instructions"));
             // Each opening names the server with its icons, in the place its revision keeps it.
             let info = reply["result"]
@@ -746,7 +759,7 @@ fn prompts_offer_cite_and_check_with_completed_arguments() {
 }
 
 #[test]
-fn online_tools_follow_the_engine_switch_and_write_access_only_allows_proposals() {
+fn online_tools_follow_the_engine_switch_and_mcp_cannot_call_user_write_actions() {
     let (dir, engine) = engine();
     let path = dir.path().join("settings.json");
     let engine = engine.with_online_settings(path.clone());
@@ -773,10 +786,10 @@ fn online_tools_follow_the_engine_switch_and_write_access_only_allows_proposals(
             .iter()
             .any(|tool| tool["name"] == "lookup" && tool["annotations"]["openWorldHint"] == true)
     );
-    let mut writable = mcp::Session::default().allowing_writes(ibis_engine::write::Proposals::beside(&path));
+    let mut writable = mcp::Session::default().with_formats(path.clone());
     let tools = mcp::handle(&engine, &mut writable, &modern(10, "tools/list", json!({}))).unwrap();
     let tools = tools["result"]["tools"].as_array().unwrap();
-    assert!(tools.iter().any(|tool| tool["name"] == "propose_add"));
+    assert!(tools.iter().any(|tool| tool["name"] == "add_reference"));
     let archive = tools.iter().find(|tool| tool["name"] == "archive_link").unwrap();
     assert_eq!(archive["annotations"]["readOnlyHint"], true);
     assert!(archive["inputSchema"]["properties"].get("save").is_none());

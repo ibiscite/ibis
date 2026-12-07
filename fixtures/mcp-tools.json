@@ -12,7 +12,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Find references in the user's library by author, title words, year or key. Every citation needs a ref from here.",
+    "description": "Find references by typing anything known about them, including creators, titles, dates, journals, collections or identifiers. Every citation needs a ref from here.",
     "inputSchema": {
       "additionalProperties": false,
       "anyOf": [
@@ -45,7 +45,7 @@
           "type": "integer"
         },
         "query": {
-          "description": "Words, quoted phrases, or filters. Use a:author, t:title, j:journal, k:key, #tag, y:2019..2021, y:>2018, type:book|article, in:collection, has:pdf, lib:library, -a:smith or sort:-year. A DOI, URL, ISBN or key can select a record directly.",
+          "description": "Ordinary words in any order, dates, quoted phrases or exact identifiers. Optional filters include a:author, #tag, in:collection, type:book, has:pdf and sort:-year.",
           "minLength": 1,
           "type": "string"
         },
@@ -116,6 +116,12 @@
                   },
                   "container": {},
                   "doi": {},
+                  "matched": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "partial": {
                     "type": "boolean"
                   },
@@ -132,7 +138,8 @@
                 "required": [
                   "ref",
                   "partial",
-                  "typo"
+                  "typo",
+                  "matched"
                 ],
                 "type": "object"
               },
@@ -244,6 +251,12 @@
             "authors": {
               "items": {
                 "type": "string"
+              },
+              "type": "array"
+            },
+            "citation_keys": {
+              "items": {
+                "type": "object"
               },
               "type": "array"
             },
@@ -518,6 +531,1303 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
+    "description": "List the libraries Ibis has open, with each one's health and warnings, so an empty search can be explained.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "name": "libraries",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$defs": {
+            "CitationSurface": {
+              "enum": [
+                "bibliography"
+              ],
+              "type": "string"
+            },
+            "ErrorCode": {
+              "enum": [
+                "usage",
+                "bad-input",
+                "not-found",
+                "source-unavailable",
+                "resource-limit",
+                "newer-format",
+                "internal",
+                "cancelled"
+              ],
+              "type": "string"
+            },
+            "ErrorReason": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "online-actions-off",
+                    "online-service",
+                    "online-not-found",
+                    "online-input",
+                    "online-pdf",
+                    "online-zotero",
+                    "online-bib",
+                    "ai-adding-disabled",
+                    "addition-duplicate",
+                    "addition-changed",
+                    "zotero-add-authorization",
+                    "pdf-indexing",
+                    "import-format"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "strict-citation",
+                  "type": "string"
+                },
+                {
+                  "const": "unknown-style",
+                  "type": "string"
+                },
+                {
+                  "const": "unknown-output",
+                  "type": "string"
+                },
+                {
+                  "const": "unknown-locale",
+                  "type": "string"
+                },
+                {
+                  "const": "duplicate-key",
+                  "type": "string"
+                },
+                {
+                  "const": "damaged-entry",
+                  "type": "string"
+                },
+                {
+                  "const": "ambiguous-key",
+                  "type": "string"
+                },
+                {
+                  "const": "missing-key",
+                  "type": "string"
+                },
+                {
+                  "const": "missing-file",
+                  "type": "string"
+                },
+                {
+                  "const": "file-read-timeout",
+                  "type": "string"
+                },
+                {
+                  "const": "online-only-file",
+                  "type": "string"
+                },
+                {
+                  "const": "file-changing",
+                  "type": "string"
+                },
+                {
+                  "const": "file-permission",
+                  "type": "string"
+                },
+                {
+                  "const": "app-missing",
+                  "type": "string"
+                },
+                {
+                  "const": "not-ibis",
+                  "type": "string"
+                },
+                {
+                  "const": "no-answer",
+                  "type": "string"
+                },
+                {
+                  "const": "settings-read-timeout",
+                  "type": "string"
+                },
+                {
+                  "const": "online-service-off",
+                  "type": "string"
+                },
+                {
+                  "const": "unpaywall-email-missing",
+                  "type": "string"
+                },
+                {
+                  "const": "online-offline",
+                  "type": "string"
+                },
+                {
+                  "const": "online-limited",
+                  "type": "string"
+                },
+                {
+                  "const": "no-library-chosen",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-sharing-off",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-profile-needed",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-needs-opening",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-not-found",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-no-space",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-reference-needed",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-pdf-missing",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-pdf-choice-needed",
+                  "type": "string"
+                },
+                {
+                  "const": "csv-template",
+                  "type": "string"
+                },
+                {
+                  "const": "library-cut-short",
+                  "type": "string"
+                },
+                {
+                  "const": "unknown-format",
+                  "type": "string"
+                },
+                {
+                  "const": "duplicate-record",
+                  "type": "string"
+                },
+                {
+                  "const": "rejected-record",
+                  "type": "string"
+                },
+                {
+                  "const": "no-attachment-text",
+                  "type": "string"
+                },
+                {
+                  "const": "no-pdf-text",
+                  "type": "string"
+                },
+                {
+                  "const": "attachment-outside-library",
+                  "type": "string"
+                },
+                {
+                  "const": "no-such-pages",
+                  "type": "string"
+                },
+                {
+                  "const": "quote-not-found",
+                  "type": "string"
+                },
+                {
+                  "const": "quote-needs-pdf",
+                  "type": "string"
+                },
+                {
+                  "const": "quote-multiple-pages",
+                  "type": "string"
+                },
+                {
+                  "const": "page-images-unavailable",
+                  "type": "string"
+                },
+                {
+                  "const": "destination-exists",
+                  "type": "string"
+                },
+                {
+                  "const": "destination-unwritable",
+                  "type": "string"
+                },
+                {
+                  "const": "document-citations",
+                  "type": "string"
+                },
+                {
+                  "const": "no-document-citations",
+                  "type": "string"
+                },
+                {
+                  "const": "source-not-found",
+                  "type": "string"
+                },
+                {
+                  "const": "source-manager-closed",
+                  "type": "string"
+                },
+                {
+                  "const": "source-library-needed",
+                  "type": "string"
+                },
+                {
+                  "const": "source-library-not-found",
+                  "type": "string"
+                },
+                {
+                  "const": "source-permission",
+                  "type": "string"
+                },
+                {
+                  "const": "source-failed",
+                  "type": "string"
+                }
+              ]
+            },
+            "Fingerprint": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "FocusTarget": {
+              "enum": [
+                "format-picker",
+                "library-picker",
+                "source-file",
+                "zotero-sharing-help",
+                "search",
+                "results",
+                "locator",
+                "citation",
+                "citation-form",
+                "session-references",
+                "language",
+                "recovery-action",
+                "project-name",
+                "project-menu",
+                "settings",
+                "request"
+              ],
+              "type": "string"
+            },
+            "HealthStatus": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "ok",
+                    "findings"
+                  ],
+                  "type": "string"
+                }
+              ]
+            },
+            "LibraryId": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            "LibraryInfo": {
+              "properties": {
+                "capabilities": {
+                  "items": {
+                    "$ref": "#/$defs/SourceCapability"
+                  },
+                  "type": "array"
+                },
+                "id": {
+                  "$ref": "#/$defs/LibraryId"
+                },
+                "kind": {
+                  "$ref": "#/$defs/LibraryKind"
+                },
+                "objects": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "refresh_error": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ErrorCode"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "refresh_reason": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ErrorReason"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "revision": {
+                  "$ref": "#/$defs/Fingerprint"
+                },
+                "updated_at_ms": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "warnings": {
+                  "items": {
+                    "$ref": "#/$defs/SourceWarning"
+                  },
+                  "type": "array"
+                },
+                "warnings_total": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "watch_warning": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/WatchWarning"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "zotero": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ZoteroLibrary"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "capabilities",
+                "revision",
+                "objects",
+                "warnings",
+                "warnings_total",
+                "updated_at_ms"
+              ],
+              "type": "object"
+            },
+            "LibraryKind": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "zotero"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "file",
+                  "type": "string"
+                },
+                {
+                  "const": "endnote",
+                  "type": "string"
+                },
+                {
+                  "const": "snapshot",
+                  "type": "string"
+                },
+                {
+                  "const": "adapter",
+                  "type": "string"
+                },
+                {
+                  "const": "folder",
+                  "type": "string"
+                }
+              ]
+            },
+            "Message": {
+              "properties": {
+                "args": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "context": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/CitationSurface"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "args"
+              ],
+              "type": "object"
+            },
+            "NoRecoveryReason": {
+              "enum": [
+                "cancelled",
+                "in-progress"
+              ],
+              "type": "string"
+            },
+            "Recovery": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-output",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-style",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-form",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "locate-file",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-library",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "open-zotero-sharing-help",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "open-zotero",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "retry",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-project",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "rename-project",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "remove-project",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "reopen-project-menu",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "finish-editor-request",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "review-settings",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "edit-citation",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "edit-locator",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "edit-input",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "search-references",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "select-references",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "reduce-selection",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "remove-references",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "close",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-locale",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "review-library",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "free-disk-space",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "upgrade-ibis",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-backup",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "download-file",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-shortcut",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "open-ibis",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "restart-session",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "list-proposals",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "propose-again",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "none",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "$ref": "#/$defs/NoRecoveryReason"
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "SourceCapability": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "bibliographic-records",
+                    "native-citation-keys",
+                    "extra-citation-keys",
+                    "key-aliases",
+                    "key-conflicts"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "attachment-text",
+                  "type": "string"
+                },
+                {
+                  "const": "proposals",
+                  "type": "string"
+                },
+                {
+                  "const": "original-entries",
+                  "type": "string"
+                }
+              ]
+            },
+            "SourceFinding": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "code": {
+                      "const": "refresh-failed",
+                      "type": "string"
+                    },
+                    "error": {
+                      "$ref": "#/$defs/ErrorCode"
+                    },
+                    "focus": {
+                      "$ref": "#/$defs/FocusTarget"
+                    },
+                    "last_successful_read_ms": {
+                      "format": "uint64",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "library": {
+                      "$ref": "#/$defs/LibraryId"
+                    },
+                    "message": {
+                      "$ref": "#/$defs/Message"
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/ErrorReason"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "recovery": {
+                      "$ref": "#/$defs/Recovery"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "library",
+                    "error",
+                    "message",
+                    "recovery",
+                    "focus",
+                    "last_successful_read_ms"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "code": {
+                      "const": "source-warnings",
+                      "type": "string"
+                    },
+                    "count": {
+                      "format": "uint",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "library": {
+                      "$ref": "#/$defs/LibraryId"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "library",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "SourceHealth": {
+              "properties": {
+                "findings": {
+                  "items": {
+                    "$ref": "#/$defs/SourceFinding"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "$ref": "#/$defs/HealthStatus"
+                }
+              },
+              "required": [
+                "status",
+                "findings"
+              ],
+              "type": "object"
+            },
+            "SourceWarning": {
+              "additionalProperties": false,
+              "properties": {
+                "cause": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/WarningCause"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "code": {
+                  "$ref": "#/$defs/WarningCode"
+                },
+                "entry": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "field": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "code"
+              ],
+              "type": "object"
+            },
+            "WarningCause": {
+              "oneOf": [
+                {
+                  "const": "not-closed",
+                  "type": "string"
+                },
+                {
+                  "const": "no-key",
+                  "type": "string"
+                },
+                {
+                  "const": "missing-value",
+                  "type": "string"
+                },
+                {
+                  "const": "unbalanced",
+                  "type": "string"
+                },
+                {
+                  "const": "unexpected-text",
+                  "type": "string"
+                },
+                {
+                  "const": "unknown-type",
+                  "type": "string"
+                },
+                {
+                  "const": "conflicting",
+                  "type": "string"
+                },
+                {
+                  "const": "wrong-cells",
+                  "type": "string"
+                },
+                {
+                  "const": "missing-field",
+                  "type": "string"
+                },
+                {
+                  "const": "no-start",
+                  "type": "string"
+                },
+                {
+                  "const": "string-definition",
+                  "type": "string"
+                },
+                {
+                  "const": "unreadable",
+                  "type": "string"
+                },
+                {
+                  "const": "abbreviation",
+                  "type": "string"
+                },
+                {
+                  "const": "date",
+                  "type": "string"
+                },
+                {
+                  "const": "names",
+                  "type": "string"
+                },
+                {
+                  "const": "role",
+                  "type": "string"
+                },
+                {
+                  "const": "link",
+                  "type": "string"
+                },
+                {
+                  "const": "inheritance",
+                  "type": "string"
+                },
+                {
+                  "const": "inheritance-limit",
+                  "type": "string"
+                },
+                {
+                  "const": "too-large",
+                  "type": "string"
+                },
+                {
+                  "const": "identifier",
+                  "type": "string"
+                },
+                {
+                  "const": "language",
+                  "type": "string"
+                },
+                {
+                  "const": "tex-command",
+                  "type": "string"
+                },
+                {
+                  "const": "unknown-field",
+                  "type": "string"
+                },
+                {
+                  "const": "value",
+                  "type": "string"
+                },
+                {
+                  "const": "keys-not-moved",
+                  "type": "string"
+                }
+              ]
+            },
+            "WarningCode": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "cloud-synced-directory",
+                    "syntax",
+                    "duplicate-key",
+                    "field",
+                    "work-limit",
+                    "invalid-attachment"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-newer-than-tested",
+                  "type": "string"
+                },
+                {
+                  "const": "citation-keys-unavailable",
+                  "type": "string"
+                },
+                {
+                  "const": "pdfs-not-kept",
+                  "type": "string"
+                }
+              ]
+            },
+            "WatchWarning": {
+              "enum": [
+                "live-refresh-off"
+              ],
+              "type": "string"
+            },
+            "ZoteroGroup": {
+              "properties": {
+                "id": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": "object"
+            },
+            "ZoteroLibrary": {
+              "oneOf": [
+                {
+                  "const": "user",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "group": {
+                      "format": "uint64",
+                      "maximum": 9223372036854775807,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "group"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "libraries": {
+              "items": {
+                "$ref": "#/$defs/LibraryInfo"
+              },
+              "type": "array"
+            },
+            "source_health": {
+              "$ref": "#/$defs/SourceHealth"
+            },
+            "zotero_groups": {
+              "items": {
+                "$ref": "#/$defs/ZoteroGroup"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "zotero_installed": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "zotero_profiles": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "libraries",
+            "source_health"
+          ],
+          "title": "Checked"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "List open libraries"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
     "description": "Check the citations in a manuscript's text against the user's library and, with set, a reference set: each key no library holds, damaged citation or changed record, at its line and column.",
     "inputSchema": {
       "additionalProperties": false,
@@ -631,6 +1941,27 @@
             "reason": {
               "type": "string"
             },
+            "set_offers": {
+              "items": {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "mint",
+                      "forget"
+                    ]
+                  },
+                  "key": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "key"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
             "settled": {
               "type": "boolean"
             },
@@ -674,28 +2005,126 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Find CSL style ids by journal or style name, and the locales cite accepts.",
+    "description": "Check a saved .bib file without changing it: duplicate keys, DOIs or titles, missing required fields, damaged entries, capitals a style would lowercase, bytes that are not UTF-8 and keys off the file's pattern. The user fixes them with ibis bib fix.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "path": {
+          "description": "The absolute path of a saved .bib file; it is never changed.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "bib_check",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "findings": {
+              "items": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "field": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "integer"
+                  },
+                  "with": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "more": {
+              "type": "integer"
+            },
+            "provenance": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "findings"
+          ]
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Check a .bib file"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Find CSL style ids by journal or style name, and the locales cite accepts.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "A page of the style list: the curated styles first, then the rest by id.",
+      "properties": {
         "limit": {
-          "default": 25,
-          "maximum": 200,
+          "default": 100,
+          "format": "uint",
+          "maximum": 20000,
           "minimum": 1,
           "type": "integer"
         },
         "offset": {
           "default": 0,
-          "description": "Styles to skip, for the next page.",
+          "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "query": {
-          "description": "Words from a journal or style name.",
-          "maxLength": 1024,
-          "type": "string"
+          "default": null,
+          "description": "Words from a style's title or id; every word must match.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
+      "title": "StylesRequest",
       "type": "object"
     },
     "name": "styles",
@@ -769,7 +2198,1074 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List a reference's attachments by ref, with the ids read, find_in and quote take and whether their text can be read.",
+    "description": "Check citations or a reference list against the user's library. With online enabled, resolve explicit DOIs. A match with problems needs review. Never adds a reference.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "online": {
+          "default": false,
+          "description": "Resolve cited DOIs that are missing locally, if Online actions are enabled.",
+          "type": "boolean"
+        },
+        "text": {
+          "description": "Pasted prose or a reference list, with one entry per line.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "VerifyRequest",
+      "type": "object"
+    },
+    "name": "verify",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$defs": {
+            "CitationKeySource": {
+              "enum": [
+                "bibtex",
+                "csl-json-citation-key",
+                "zotero",
+                "extra",
+                "better-bibtex"
+              ],
+              "type": "string"
+            },
+            "CitationSurface": {
+              "enum": [
+                "bibliography"
+              ],
+              "type": "string"
+            },
+            "ErrorCode": {
+              "enum": [
+                "usage",
+                "bad-input",
+                "not-found",
+                "source-unavailable",
+                "resource-limit",
+                "newer-format",
+                "internal",
+                "cancelled"
+              ],
+              "type": "string"
+            },
+            "ErrorReason": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "online-actions-off",
+                    "online-service",
+                    "online-not-found",
+                    "online-input",
+                    "online-pdf",
+                    "online-zotero",
+                    "online-bib",
+                    "ai-adding-disabled",
+                    "addition-duplicate",
+                    "addition-changed",
+                    "zotero-add-authorization",
+                    "pdf-indexing",
+                    "import-format"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "strict-citation",
+                  "type": "string"
+                },
+                {
+                  "const": "unknown-style",
+                  "type": "string"
+                },
+                {
+                  "const": "unknown-output",
+                  "type": "string"
+                },
+                {
+                  "const": "unknown-locale",
+                  "type": "string"
+                },
+                {
+                  "const": "duplicate-key",
+                  "type": "string"
+                },
+                {
+                  "const": "damaged-entry",
+                  "type": "string"
+                },
+                {
+                  "const": "ambiguous-key",
+                  "type": "string"
+                },
+                {
+                  "const": "missing-key",
+                  "type": "string"
+                },
+                {
+                  "const": "missing-file",
+                  "type": "string"
+                },
+                {
+                  "const": "file-read-timeout",
+                  "type": "string"
+                },
+                {
+                  "const": "online-only-file",
+                  "type": "string"
+                },
+                {
+                  "const": "file-changing",
+                  "type": "string"
+                },
+                {
+                  "const": "file-permission",
+                  "type": "string"
+                },
+                {
+                  "const": "app-missing",
+                  "type": "string"
+                },
+                {
+                  "const": "not-ibis",
+                  "type": "string"
+                },
+                {
+                  "const": "no-answer",
+                  "type": "string"
+                },
+                {
+                  "const": "settings-read-timeout",
+                  "type": "string"
+                },
+                {
+                  "const": "online-service-off",
+                  "type": "string"
+                },
+                {
+                  "const": "unpaywall-email-missing",
+                  "type": "string"
+                },
+                {
+                  "const": "online-offline",
+                  "type": "string"
+                },
+                {
+                  "const": "online-limited",
+                  "type": "string"
+                },
+                {
+                  "const": "no-library-chosen",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-sharing-off",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-profile-needed",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-needs-opening",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-not-found",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-no-space",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-reference-needed",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-pdf-missing",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-pdf-choice-needed",
+                  "type": "string"
+                },
+                {
+                  "const": "csv-template",
+                  "type": "string"
+                },
+                {
+                  "const": "library-cut-short",
+                  "type": "string"
+                },
+                {
+                  "const": "unknown-format",
+                  "type": "string"
+                },
+                {
+                  "const": "duplicate-record",
+                  "type": "string"
+                },
+                {
+                  "const": "rejected-record",
+                  "type": "string"
+                },
+                {
+                  "const": "no-attachment-text",
+                  "type": "string"
+                },
+                {
+                  "const": "no-pdf-text",
+                  "type": "string"
+                },
+                {
+                  "const": "attachment-outside-library",
+                  "type": "string"
+                },
+                {
+                  "const": "no-such-pages",
+                  "type": "string"
+                },
+                {
+                  "const": "quote-not-found",
+                  "type": "string"
+                },
+                {
+                  "const": "quote-needs-pdf",
+                  "type": "string"
+                },
+                {
+                  "const": "quote-multiple-pages",
+                  "type": "string"
+                },
+                {
+                  "const": "page-images-unavailable",
+                  "type": "string"
+                },
+                {
+                  "const": "destination-exists",
+                  "type": "string"
+                },
+                {
+                  "const": "destination-unwritable",
+                  "type": "string"
+                },
+                {
+                  "const": "document-citations",
+                  "type": "string"
+                },
+                {
+                  "const": "no-document-citations",
+                  "type": "string"
+                },
+                {
+                  "const": "source-not-found",
+                  "type": "string"
+                },
+                {
+                  "const": "source-manager-closed",
+                  "type": "string"
+                },
+                {
+                  "const": "source-library-needed",
+                  "type": "string"
+                },
+                {
+                  "const": "source-library-not-found",
+                  "type": "string"
+                },
+                {
+                  "const": "source-permission",
+                  "type": "string"
+                },
+                {
+                  "const": "source-failed",
+                  "type": "string"
+                }
+              ]
+            },
+            "FocusTarget": {
+              "enum": [
+                "format-picker",
+                "library-picker",
+                "source-file",
+                "zotero-sharing-help",
+                "search",
+                "results",
+                "locator",
+                "citation",
+                "citation-form",
+                "session-references",
+                "language",
+                "recovery-action",
+                "project-name",
+                "project-menu",
+                "settings",
+                "request"
+              ],
+              "type": "string"
+            },
+            "HealthStatus": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "ok",
+                    "findings"
+                  ],
+                  "type": "string"
+                }
+              ]
+            },
+            "LibraryId": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            "Message": {
+              "properties": {
+                "args": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "context": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/CitationSurface"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "args"
+              ],
+              "type": "object"
+            },
+            "NoRecoveryReason": {
+              "enum": [
+                "cancelled",
+                "in-progress"
+              ],
+              "type": "string"
+            },
+            "Recovery": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-output",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-style",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-form",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "locate-file",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-library",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "open-zotero-sharing-help",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "open-zotero",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "retry",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-project",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "rename-project",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "remove-project",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "reopen-project-menu",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "finish-editor-request",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "review-settings",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "edit-citation",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "edit-locator",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "edit-input",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "search-references",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "select-references",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "reduce-selection",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "remove-references",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "close",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-locale",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "review-library",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "free-disk-space",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "upgrade-ibis",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-backup",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "download-file",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "choose-shortcut",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "open-ibis",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "restart-session",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "list-proposals",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "propose-again",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "const": "none",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "$ref": "#/$defs/NoRecoveryReason"
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "SourceFinding": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "code": {
+                      "const": "refresh-failed",
+                      "type": "string"
+                    },
+                    "error": {
+                      "$ref": "#/$defs/ErrorCode"
+                    },
+                    "focus": {
+                      "$ref": "#/$defs/FocusTarget"
+                    },
+                    "last_successful_read_ms": {
+                      "format": "uint64",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "library": {
+                      "$ref": "#/$defs/LibraryId"
+                    },
+                    "message": {
+                      "$ref": "#/$defs/Message"
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/ErrorReason"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "recovery": {
+                      "$ref": "#/$defs/Recovery"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "library",
+                    "error",
+                    "message",
+                    "recovery",
+                    "focus",
+                    "last_successful_read_ms"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "code": {
+                      "const": "source-warnings",
+                      "type": "string"
+                    },
+                    "count": {
+                      "format": "uint",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "library": {
+                      "$ref": "#/$defs/LibraryId"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "library",
+                    "count"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "SourceHealth": {
+              "properties": {
+                "findings": {
+                  "items": {
+                    "$ref": "#/$defs/SourceFinding"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "$ref": "#/$defs/HealthStatus"
+                }
+              },
+              "required": [
+                "status",
+                "findings"
+              ],
+              "type": "object"
+            },
+            "VerificationProblem": {
+              "enum": [
+                "ambiguous",
+                "year-mismatch",
+                "doi-mismatch",
+                "title-mismatch",
+                "page-out-of-range",
+                "missing-reference-number",
+                "online-unavailable"
+              ],
+              "type": "string"
+            },
+            "VerificationStatus": {
+              "enum": [
+                "found-in-library",
+                "found-online",
+                "not-found"
+              ],
+              "type": "string"
+            },
+            "VerifiedCitation": {
+              "properties": {
+                "citation": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "key_sources": {
+                  "items": {
+                    "$ref": "#/$defs/CitationKeySource"
+                  },
+                  "type": "array"
+                },
+                "line": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "problems": {
+                  "items": {
+                    "$ref": "#/$defs/VerificationProblem"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "$ref": "#/$defs/VerificationStatus"
+                }
+              },
+              "required": [
+                "line",
+                "citation",
+                "status",
+                "key_sources",
+                "problems"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "citations": {
+              "items": {
+                "$ref": "#/$defs/VerifiedCitation"
+              },
+              "type": "array"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "source_health": {
+              "$ref": "#/$defs/SourceHealth"
+            }
+          },
+          "required": [
+            "citations",
+            "complete",
+            "source_health"
+          ],
+          "title": "Checked"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Check citations"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Check queued, ready and failed PDF text jobs and progress recognizing scanned pages.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "The `outputs` method takes no parameters.",
+      "title": "OutputsRequest",
+      "type": "object"
+    },
+    "name": "index_status",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "failed": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "ocr_page": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "ocr_pages": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "ready": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "waiting": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "waiting",
+            "ready",
+            "failed"
+          ],
+          "title": "IndexProgress"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Show PDF indexing progress"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List a reference's attachments by ref, with the ids read, find and quote take and whether their text can be read.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -783,7 +3279,7 @@
       ],
       "type": "object"
     },
-    "name": "outline",
+    "name": "attachments",
     "outputSchema": {
       "oneOf": [
         {
@@ -859,7 +3355,7 @@
       "additionalProperties": false,
       "properties": {
         "attachment": {
-          "description": "An attachment id from outline.",
+          "description": "An attachment id from attachments.",
           "type": "string"
         },
         "first_page": {
@@ -958,12 +3454,12 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Find a phrase in an attachment using its id from outline. Returns up to 10 passages with their PDF page, any verified citation page, and the exact matched words for the quote tool.",
+    "description": "Find a phrase in an attachment using its id from outline. Returns up to 10 passages in reading order, the parent citekey, zero-based PDF page indices, verified printed page labels, and exact words for quote.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "attachment": {
-          "description": "An attachment id from outline.",
+          "description": "An attachment id from attachments.",
           "type": "string"
         },
         "query": {
@@ -978,13 +3474,19 @@
       ],
       "type": "object"
     },
-    "name": "find_in",
+    "name": "find",
     "outputSchema": {
       "oneOf": [
         {
           "properties": {
             "attachment": {
               "type": "string"
+            },
+            "citekey": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "complete": {
               "type": "boolean"
@@ -1002,6 +3504,7 @@
               "items": {
                 "required": [
                   "pdf_page",
+                  "pdf_page_index",
                   "cite_page",
                   "text",
                   "quote"
@@ -1019,6 +3522,7 @@
           },
           "required": [
             "attachment",
+            "citekey",
             "passages",
             "complete",
             "pages_known",
@@ -1055,6 +3559,127 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Prepare the local PDFs of a reference in the background, including scan recognition where available. Poll index_status for progress.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "description": "A ref from search.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref"
+      ],
+      "type": "object"
+    },
+    "name": "index_pdfs",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$defs": {
+            "IndexProgress": {
+              "properties": {
+                "failed": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "ocr_page": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "ocr_pages": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "ready": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "waiting": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "waiting",
+                "ready",
+                "failed"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "already_queued_or_indexed": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "progress": {
+              "$ref": "#/$defs/IndexProgress"
+            },
+            "queued": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "unavailable": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "queued",
+            "already_queued_or_indexed",
+            "unavailable",
+            "progress"
+          ],
+          "title": "IndexReceipt"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Queue PDF indexing"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "Find exact words on a PDF page and return paste-ready text when the printed page is known. When cite_page is null, ask the user for the printed page and pass it as page. Never use pdf_page as the printed page.",
@@ -1062,7 +3687,7 @@
       "additionalProperties": false,
       "properties": {
         "attachment": {
-          "description": "An attachment id from outline.",
+          "description": "An attachment id from attachments.",
           "type": "string"
         },
         "page": {
@@ -1075,7 +3700,7 @@
           "type": "integer"
         },
         "quote": {
-          "description": "The exact words to quote, or quote from a find_in passage.",
+          "description": "The exact words to quote, or quote from a find passage.",
           "maxLength": 1024,
           "minLength": 1,
           "type": "string"
@@ -1169,44 +3794,52 @@
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Propose a new reference from CSL-JSON fields. The user confirms it in Ibis; nothing is added until then.",
+    "description": "Add a new reference by DOI, arXiv ID, ISBN, or PubMed ID. A verified match is added immediately. Supplied metadata the catalogue cannot verify needs confirmation in Ibis. Existing references never change.",
     "inputSchema": {
       "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "identifier"
+          ]
+        },
+        {
+          "required": [
+            "fields"
+          ]
+        }
+      ],
       "properties": {
         "fields": {
-          "description": "CSL-JSON fields, such as title, author, issued, container-title, page and DOI. No note, file or id.",
-          "minProperties": 1,
-          "required": [
-            "type",
-            "title"
-          ],
+          "description": "Optional CSL-JSON metadata, with a title if no identifier resolves.",
           "type": "object"
+        },
+        "identifier": {
+          "description": "DOI, arXiv ID, ISBN or PubMed ID.",
+          "type": "string"
         },
         "library": {
-          "description": "A library from proposals; needed when several are open.",
+          "description": "A library ID from additions. Required if multiple writable libraries are open.",
           "type": "string"
         }
       },
-      "required": [
-        "fields"
-      ],
       "type": "object"
     },
-    "name": "propose_add",
+    "name": "add_reference",
     "outputSchema": {
       "oneOf": [
         {
           "properties": {
-            "bibtex": {
+            "addition": {
               "type": "string"
             },
-            "next": {
+            "key": {
               "type": "string"
             },
-            "proposal": {
+            "message": {
               "type": "string"
             },
             "provenance": {
@@ -1215,15 +3848,15 @@
             "status": {
               "type": "string"
             },
-            "summary": {
+            "title": {
               "type": "string"
             }
           },
           "required": [
-            "proposal",
+            "addition",
             "status",
-            "summary",
-            "next",
+            "title",
+            "message",
             "provenance"
           ]
         },
@@ -1246,7 +3879,7 @@
       ],
       "type": "object"
     },
-    "title": "Propose adding a reference"
+    "title": "Add a reference"
   },
   {
     "_meta": {
@@ -1255,136 +3888,40 @@
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Propose new values for fields of a reference by ref. The user confirms it in Ibis; nothing changes until then.",
+    "description": "Append a library reference to a saved project's append-enabled .bib file. Use the exact project name, and a ref from search. Ibis asks for confirmation if the record cannot be verified.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
-        "fields": {
-          "description": "CSL-JSON fields, such as title, author, issued, container-title, page and DOI. No note, file or id.",
-          "minProperties": 1,
-          "type": "object"
+        "project": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
         },
         "ref": {
-          "description": "A ref from search.",
           "type": "string"
         }
       },
       "required": [
-        "ref",
-        "fields"
-      ],
-      "type": "object"
-    },
-    "name": "propose_change",
-    "outputSchema": {
-      "oneOf": [
-        {
-          "properties": {
-            "bibtex": {
-              "type": "string"
-            },
-            "next": {
-              "type": "string"
-            },
-            "proposal": {
-              "type": "string"
-            },
-            "provenance": {
-              "type": "string"
-            },
-            "status": {
-              "type": "string"
-            },
-            "summary": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "proposal",
-            "status",
-            "summary",
-            "next",
-            "provenance"
-          ]
-        },
-        {
-          "properties": {
-            "error": {
-              "required": [
-                "code",
-                "message",
-                "recovery",
-                "focus"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "error"
-          ]
-        }
-      ],
-      "type": "object"
-    },
-    "title": "Propose changing a reference"
-  },
-  {
-    "_meta": {
-      "anthropic/maxResultSizeChars": 262144
-    },
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": false,
-      "readOnlyHint": false
-    },
-    "description": "Propose tags to add to or remove from a reference by ref. The user confirms it in Ibis; nothing changes until then.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "add": {
-          "items": {
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 20,
-          "type": "array"
-        },
-        "ref": {
-          "description": "A ref from search.",
-          "type": "string"
-        },
-        "remove": {
-          "items": {
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 20,
-          "type": "array"
-        }
-      },
-      "required": [
+        "project",
         "ref"
       ],
       "type": "object"
     },
-    "name": "propose_tags",
+    "name": "project_append",
     "outputSchema": {
       "oneOf": [
         {
           "properties": {
-            "bibtex": {
+            "addition": {
               "type": "string"
             },
-            "next": {
+            "key": {
               "type": "string"
             },
-            "proposal": {
+            "message": {
               "type": "string"
             },
             "provenance": {
@@ -1393,15 +3930,15 @@
             "status": {
               "type": "string"
             },
-            "summary": {
+            "title": {
               "type": "string"
             }
           },
           "required": [
-            "proposal",
+            "addition",
             "status",
-            "summary",
-            "next",
+            "title",
+            "message",
             "provenance"
           ]
         },
@@ -1424,7 +3961,7 @@
       ],
       "type": "object"
     },
-    "title": "Propose tags for a reference"
+    "title": "Append a reference to a project bibliography"
   },
   {
     "_meta": {
@@ -1436,17 +3973,50 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List the proposals from this app with their status, and the libraries propose_add can name.",
+    "description": "Find the IDs of open writable libraries, and statuses for this connected app's recent addition requests.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {},
       "type": "object"
     },
-    "name": "proposals",
+    "name": "additions",
     "outputSchema": {
       "oneOf": [
         {
           "properties": {
+            "additions": {
+              "items": {
+                "properties": {
+                  "addition": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "provenance": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "addition",
+                  "status",
+                  "title",
+                  "message",
+                  "provenance"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
             "libraries": {
               "items": {
                 "required": [
@@ -1458,23 +4028,12 @@
               },
               "type": "array"
             },
-            "proposals": {
-              "items": {
-                "required": [
-                  "proposal",
-                  "status",
-                  "summary"
-                ],
-                "type": "object"
-              },
-              "type": "array"
-            },
             "provenance": {
               "type": "string"
             }
           },
           "required": [
-            "proposals",
+            "additions",
             "libraries",
             "provenance"
           ]
@@ -1498,7 +4057,141 @@
       ],
       "type": "object"
     },
-    "title": "List your proposals"
+    "title": "List addition targets and statuses"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Send selected references to the Ibis picker for review. The person chooses when and where to insert the citation.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "refs": {
+          "items": {
+            "description": "A ref from search.",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "refs"
+      ],
+      "type": "object"
+    },
+    "name": "propose_insert",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "proposal": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "proposal",
+            "message"
+          ]
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Propose a citation to insert"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Propose a reference pack from selected references. The user confirms and chooses a file in the Ibis picker.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "refs": {
+          "items": {
+            "description": "A ref from search.",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "refs"
+      ],
+      "type": "object"
+    },
+    "name": "propose_export",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "proposal": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "proposal",
+            "message"
+          ]
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Propose an export of references"
   },
   {
     "_meta": {
@@ -1510,13 +4203,14 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": " Look up a DOI, PubMed ID or arXiv ID and format its reference. Sends only the identifier.",
+    "description": "Look up an identifier, public URL or search phrase, or read a pasted citation or reference.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
         "identifier": {
-          "description": "DOI, PMID (digits, pmid: or a PubMed link), or a recognized arXiv ID.",
+          "default": "",
+          "description": "Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record\nor a `CITATION.cff` path), public URL, legal citation, pasted reference, title or search text.\nUse either this or a PDF.",
           "type": "string"
         },
         "style": {
@@ -1537,14 +4231,50 @@
     "outputSchema": {
       "oneOf": [
         {
+          "$defs": {
+            "ItemRef": {
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/RecordId"
+                },
+                "library": {
+                  "$ref": "#/$defs/LibraryId"
+                }
+              },
+              "required": [
+                "library",
+                "key"
+              ],
+              "type": "object"
+            },
+            "LibraryId": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            "RecordId": {
+              "type": "string",
+              "x-ibis-opaque": "RecordId"
+            }
+          },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "properties": {
             "citation": {
               "type": "string"
             },
+            "id": {
+              "$ref": "#/$defs/ItemRef"
+            },
+            "open_pdf": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "record": true
           },
           "required": [
+            "id",
             "record",
             "citation"
           ],
@@ -1569,7 +4299,7 @@
       ],
       "type": "object"
     },
-    "title": "Look up a DOI or PMID"
+    "title": "Look up a reference"
   },
   {
     "_meta": {
@@ -1640,6 +4370,24 @@
               "required": [
                 "scope",
                 "document"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A `.bib` or other library file, read without opening it.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "scope": {
+                  "const": "bib",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "path"
               ],
               "type": "object"
             }
@@ -1846,6 +4594,24 @@
                 "document"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A `.bib` or other library file, read without opening it.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "scope": {
+                  "const": "bib",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "path"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -1887,6 +4653,18 @@
                   "minimum": 0,
                   "type": [
                     "integer",
+                    "null"
+                  ]
+                },
+                "snapshot_date": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "snapshot_url": {
+                  "type": [
+                    "string",
                     "null"
                   ]
                 },
@@ -1997,6 +4775,12 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "properties": {
+            "snapshot_date": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "snapshot_url": {
               "type": [
                 "string",
@@ -2032,5 +4816,895 @@
       "type": "object"
     },
     "title": "Find a Wayback snapshot"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": " Where Unpaywall finds a free copy of a DOI, library or manuscript's works.",
+    "inputSchema": {
+      "$defs": {
+        "CheckScope": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "const": "one",
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "library": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/LibraryId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scope": {
+                  "const": "library",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "document": {
+                  "type": "string"
+                },
+                "scope": {
+                  "const": "manuscript",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "document"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A `.bib` or other library file, read without opening it.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "scope": {
+                  "const": "bib",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "path"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "LibraryId": {
+          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/CheckScope"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "title": "CheckOnlineRequest",
+      "type": "object"
+    },
+    "name": "open_access",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$defs": {
+            "OpenAccess": {
+              "properties": {
+                "is_oa": {
+                  "type": "boolean"
+                },
+                "license": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pdf_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "is_oa"
+              ],
+              "type": "object"
+            },
+            "OpenAccessCheck": {
+              "properties": {
+                "doi": {
+                  "type": "string"
+                },
+                "open_access": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/OpenAccess"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "$ref": "#/$defs/OpenAccessStatus"
+                }
+              },
+              "required": [
+                "doi",
+                "status"
+              ],
+              "type": "object"
+            },
+            "OpenAccessStatus": {
+              "enum": [
+                "found",
+                "not-found",
+                "could-not-check"
+              ],
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "checks": {
+              "items": {
+                "$ref": "#/$defs/OpenAccessCheck"
+              },
+              "type": "array"
+            },
+            "unresolved_citations": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "checks",
+            "unresolved_citations"
+          ],
+          "title": "OpenAccessResult"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Find a free copy with Unpaywall"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": " Check every DOI and ISBN of a library or .bib file and suggest fixes, without writing them.",
+    "inputSchema": {
+      "$defs": {
+        "CheckScope": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "const": "one",
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "library": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/LibraryId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scope": {
+                  "const": "library",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "document": {
+                  "type": "string"
+                },
+                "scope": {
+                  "const": "manuscript",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "document"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A `.bib` or other library file, read without opening it.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "scope": {
+                  "const": "bib",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "path"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "LibraryId": {
+          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/CheckScope"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "title": "CheckOnlineRequest",
+      "type": "object"
+    },
+    "name": "check_identifiers",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$defs": {
+            "EntryChange": {
+              "properties": {
+                "change": {
+                  "$ref": "#/$defs/EntryChangeKind"
+                },
+                "fields": {
+                  "items": {
+                    "$ref": "#/$defs/FieldChange"
+                  },
+                  "type": "array"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "new_key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "change",
+                "key",
+                "fields"
+              ],
+              "type": "object"
+            },
+            "EntryChangeKind": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "added",
+                    "removed",
+                    "changed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "moved",
+                  "type": "string"
+                }
+              ]
+            },
+            "FieldChange": {
+              "properties": {
+                "after": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "before": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "field": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "IdentifierIssue": {
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "problem": {
+                  "$ref": "#/$defs/IdentifierProblem"
+                },
+                "record": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "record",
+                "field",
+                "value",
+                "problem"
+              ],
+              "type": "object"
+            },
+            "IdentifierProblem": {
+              "enum": [
+                "invalid-doi",
+                "invalid-isbn",
+                "doi-not-found"
+              ],
+              "type": "string"
+            },
+            "ItemRef": {
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/RecordId"
+                },
+                "library": {
+                  "$ref": "#/$defs/LibraryId"
+                }
+              },
+              "required": [
+                "library",
+                "key"
+              ],
+              "type": "object"
+            },
+            "LibraryId": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            "RecordId": {
+              "type": "string",
+              "x-ibis-opaque": "RecordId"
+            },
+            "SuggestedChange": {
+              "properties": {
+                "entry": {
+                  "$ref": "#/$defs/EntryChange"
+                },
+                "fields": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "item": {
+                  "$ref": "#/$defs/ItemRef"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item",
+                "label",
+                "fields",
+                "entry",
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "changes": {
+              "items": {
+                "$ref": "#/$defs/SuggestedChange"
+              },
+              "type": "array"
+            },
+            "diff": {
+              "type": "string"
+            },
+            "issues": {
+              "items": {
+                "$ref": "#/$defs/IdentifierIssue"
+              },
+              "type": "array"
+            },
+            "not_checked": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "online": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "changes",
+            "issues",
+            "diff",
+            "online",
+            "not_checked"
+          ],
+          "title": "Suggestions"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Check DOIs and ISBNs"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": " Suggest fuller author names from ORCID for a library or .bib file, without writing them.",
+    "inputSchema": {
+      "$defs": {
+        "CheckScope": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "const": "one",
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "library": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/LibraryId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scope": {
+                  "const": "library",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "document": {
+                  "type": "string"
+                },
+                "scope": {
+                  "const": "manuscript",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "document"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A `.bib` or other library file, read without opening it.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "scope": {
+                  "const": "bib",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "path"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "LibraryId": {
+          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/CheckScope"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "title": "CheckOnlineRequest",
+      "type": "object"
+    },
+    "name": "suggest_names",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "$defs": {
+            "EntryChange": {
+              "properties": {
+                "change": {
+                  "$ref": "#/$defs/EntryChangeKind"
+                },
+                "fields": {
+                  "items": {
+                    "$ref": "#/$defs/FieldChange"
+                  },
+                  "type": "array"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "new_key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "change",
+                "key",
+                "fields"
+              ],
+              "type": "object"
+            },
+            "EntryChangeKind": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "added",
+                    "removed",
+                    "changed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "moved",
+                  "type": "string"
+                }
+              ]
+            },
+            "FieldChange": {
+              "properties": {
+                "after": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "before": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "field": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "IdentifierIssue": {
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "problem": {
+                  "$ref": "#/$defs/IdentifierProblem"
+                },
+                "record": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "record",
+                "field",
+                "value",
+                "problem"
+              ],
+              "type": "object"
+            },
+            "IdentifierProblem": {
+              "enum": [
+                "invalid-doi",
+                "invalid-isbn",
+                "doi-not-found"
+              ],
+              "type": "string"
+            },
+            "ItemRef": {
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/RecordId"
+                },
+                "library": {
+                  "$ref": "#/$defs/LibraryId"
+                }
+              },
+              "required": [
+                "library",
+                "key"
+              ],
+              "type": "object"
+            },
+            "LibraryId": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            "RecordId": {
+              "type": "string",
+              "x-ibis-opaque": "RecordId"
+            },
+            "SuggestedChange": {
+              "properties": {
+                "entry": {
+                  "$ref": "#/$defs/EntryChange"
+                },
+                "fields": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "item": {
+                  "$ref": "#/$defs/ItemRef"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item",
+                "label",
+                "fields",
+                "entry",
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "changes": {
+              "items": {
+                "$ref": "#/$defs/SuggestedChange"
+              },
+              "type": "array"
+            },
+            "diff": {
+              "type": "string"
+            },
+            "issues": {
+              "items": {
+                "$ref": "#/$defs/IdentifierIssue"
+              },
+              "type": "array"
+            },
+            "not_checked": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "online": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "changes",
+            "issues",
+            "diff",
+            "online",
+            "not_checked"
+          ],
+          "title": "Suggestions"
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Suggest author names from ORCID"
   }
 ]

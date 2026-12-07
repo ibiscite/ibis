@@ -125,9 +125,26 @@ pub fn text_in(language: Language, id: &str, attribute: Option<&str>, args: &[(&
     format_in(language, id, attribute, &values)
 }
 
+/// One of the app's own sentences, in a language or, with `None`, the one this
+/// process speaks. The one lookup every module uses; a missing message reads as
+/// its id, which the catalogue test makes impossible.
+pub fn say(language: impl Into<Option<Language>>, id: &str, args: &[(&str, &str)]) -> String {
+    let language = language.into().unwrap_or_else(self::language);
+    text_in(language, id, None, args).unwrap_or_else(|| id.to_owned())
+}
+
 /// [`text`] with numeric `counts`, so Fluent applies the language's plural
 /// categories to them.
 pub fn counted(id: &str, args: &[(&str, &str)], counts: &[(&str, usize)]) -> Option<String> {
+    counted_in(language(), id, args, counts)
+}
+
+pub(crate) fn counted_in(
+    language: Language,
+    id: &str,
+    args: &[(&str, &str)],
+    counts: &[(&str, usize)],
+) -> Option<String> {
     let mut values = FluentArgs::new();
     for (name, value) in args {
         values.set(*name, FluentValue::from(*value));
@@ -135,7 +152,7 @@ pub fn counted(id: &str, args: &[(&str, &str)], counts: &[(&str, usize)]) -> Opt
     for (name, count) in counts {
         values.set(*name, *count);
     }
-    format_in(language(), id, None, &values)
+    format_in(language, id, None, &values)
 }
 
 /// Whether `id`, what every audience is told to do and the app's Settings
@@ -167,8 +184,15 @@ pub fn formats_with(id: &str, args: &[(&str, &str)]) -> bool {
 
 /// A count is numeric so Fluent applies the language's plural categories.
 pub(crate) fn count_in(language: Language, id: &str, count: usize) -> Option<String> {
+    count_with(language, id, count, &[])
+}
+
+pub(crate) fn count_with(language: Language, id: &str, count: usize, args: &[(&str, &str)]) -> Option<String> {
     let mut values = FluentArgs::new();
     values.set("count", count);
+    for (name, value) in args {
+        values.set(*name, *value);
+    }
     format_in(language, id, None, &values)
 }
 
@@ -324,8 +348,8 @@ mod tests {
             let refusal: crate::write::WriteProblem =
                 serde_json::from_value(serde_json::json!(name)).unwrap_or_else(|error| panic!("{error}"));
             problems.push(refusal.problem());
-            problems.push(crate::write::WriteError::about(refusal, "title").into());
         }
+        problems.push(crate::write::WriteError::about("title").into());
         for problem in problems {
             let said = super::problem(&problem, Audience::App);
             assert!(
@@ -387,8 +411,16 @@ mod tests {
             .collect();
         assert!(!refusals.is_empty(), "refusal lists its codes");
         for refusal in refusals {
-            ids.extend([refusal.message_id(false), refusal.message_id(true)]);
+            ids.insert(refusal.problem().info.message.id);
         }
+        ids.insert(
+            crate::write::WriteError::about("title")
+                .problem()
+                .info
+                .message
+                .id
+                .clone(),
+        );
         ids
     }
 

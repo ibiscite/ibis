@@ -8,10 +8,9 @@
 //! replaced. Re-running on the original with another style restyles it.
 
 use super::super::formatting::formatter_error;
-use super::super::{Cancellation, Engine, error, select};
+use super::super::{Cancellation, Engine, error};
 use super::copy::{CopyError, CopyPaths};
-use super::{Problem as KeyProblem, key_problem, stop};
-use crate::request::ItemSelector;
+use super::{Problem as KeyProblem, key_problem, select_cited, stop};
 use ibis_core::contract::{
     CitationError, CitationForm, CitationItem, CitationRequest, EngineError, ErrorCode, OutputSpec, RichText, Script,
     TextRun,
@@ -35,14 +34,52 @@ pub struct FormatRequest {
     pub output_locale: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum FormatResult {
     Written(FormatReport),
     Refused(FormatRefusal),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+impl FormatResult {
+    pub(crate) fn summary(&self, language: ibis_core::contract::Language) -> String {
+        let word = |id| crate::catalogue::text_in(language, id, None, &[]).unwrap_or_else(|| id.to_owned());
+        match self {
+            Self::Written(report) => {
+                let mut text = report.summary(language);
+                if !report.left.is_empty() {
+                    text.push('\n');
+                    text.push_str(&word("home-finish-left"));
+                }
+                text
+            }
+            Self::Refused(refused) => match refused {
+                FormatRefusal::Document(reason) => crate::home::Words(language).document_refusal(*reason),
+                FormatRefusal::Markers(issues) => {
+                    let mut text = word("home-finish-markers");
+                    for problem in issues {
+                        let place = &problem.place;
+                        let detail = match &problem.issue {
+                            Issue::Document(_) => word("home-check-marker"),
+                            Issue::Key { key, problem } => crate::home::Words(language).finding(*problem, key, None),
+                            Issue::Citation { key, .. } | Issue::LocatorNotPrinted { key } => {
+                                crate::catalogue::text_in(language, "home-check-review", None, &[("key", key)])
+                                    .unwrap_or_default()
+                            }
+                        };
+                        text.push_str(&format!("\n{}:{}  {detail}", place.paragraph, place.column));
+                    }
+                    text
+                }
+                FormatRefusal::NoMarkers => word("home-finish-no-markers"),
+                FormatRefusal::NoteStyle | FormatRefusal::StyleCannotWrite => word("home-finish-style"),
+                _ => word("home-finish-destination"),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FormatReport {
     pub kind: Kind,
     /// Citations written.
@@ -59,7 +96,19 @@ pub struct FormatReport {
     pub output_locale: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+impl FormatReport {
+    pub(crate) fn summary(&self, language: ibis_core::contract::Language) -> String {
+        crate::catalogue::counted_in(
+            language,
+            "home-finished",
+            &[],
+            &[("citations", self.citations), ("references", self.references)],
+        )
+        .unwrap_or_default()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "reason", content = "detail", rename_all = "kebab-case")]
 pub enum FormatRefusal {
     /// The document could not be read or written.
@@ -82,13 +131,13 @@ pub enum FormatRefusal {
     OutputUnwritable,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FormatIssue {
     pub place: OfficePlace,
     pub issue: Issue,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Issue {
     /// Text that starts a citation but is not one, or a second `[bibliography]`.
@@ -164,7 +213,7 @@ impl Engine {
             };
             for (item, cite) in cited.cites.iter().enumerate() {
                 cancel.check()?;
-                match select(snapshot, &state.libraries, &ItemSelector::Key(cite.key.clone())) {
+                match select_cited(&state, cite, cited.scan) {
                     Ok(selected) => {
                         cluster.items.push(items.len());
                         places.push((index, item));
@@ -173,8 +222,8 @@ impl Engine {
                             expected_cite: Some(selected.fingerprints.cite.clone()),
                             form: cited.narrative.then_some(CitationForm::Narrative),
                             locator: cite.locator.clone(),
-                            prefix: plain(&cite.prefix),
-                            suffix: plain(&cite.suffix),
+                            prefix: affix(&cite.prefix, cited.scan)?,
+                            suffix: affix(&cite.suffix, cited.scan)?,
                             suppress_author: cite.suppress_author,
                             annotation: None,
                             expected_annotation_cite: None,
@@ -315,6 +364,14 @@ pub(super) fn office_request(style: &str, locale: Option<&str>, items: Vec<Citat
         input_language: None,
         output_locale: locale.map(str::to_owned),
     }
+}
+
+fn affix(text: &str, scan: bool) -> Result<RichText, EngineError> {
+    if scan {
+        return ibis_core::syntax::scannable::affix_runs(text)
+            .ok_or_else(|| EngineError::citation(CitationError::InvalidRichText));
+    }
+    Ok(plain(text))
 }
 
 fn plain(text: &str) -> RichText {

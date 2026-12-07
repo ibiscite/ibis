@@ -14,7 +14,7 @@ use ibis_core::contract::{CitationForm, OutputSpec};
 /// A request head is small; anything larger is not from an editor.
 pub const MAX_HEAD_BYTES: usize = 8 * 1024;
 const MAX_HEADERS: usize = 32;
-const PATH: &str = "better-bibtex/cayw";
+pub(crate) const PATH: &str = "better-bibtex/cayw";
 
 /// Why a request was refused. Fixed text: nothing a client sent is repeated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +29,8 @@ pub enum Refusal {
     TooLarge,
     Format,
     Option,
+    Busy,
+    Unavailable,
 }
 
 impl Refusal {
@@ -39,6 +41,8 @@ impl Refusal {
             Self::NotFound => (404, "Not Found"),
             Self::Method => (405, "Method Not Allowed"),
             Self::TooLarge => (431, "Request Header Fields Too Large"),
+            Self::Busy => (409, "Conflict"),
+            Self::Unavailable => (503, "Service Unavailable"),
         }
     }
     pub const fn message(self) -> &'static str {
@@ -51,6 +55,8 @@ impl Refusal {
             Self::TooLarge => "This request is too large.",
             Self::Format => "Ibis cannot write this format.",
             Self::Option => "Ibis does not support this option.",
+            Self::Busy => "Ibis is already waiting for a citation.",
+            Self::Unavailable => "Open Ibis to choose a citation.",
         }
     }
 }

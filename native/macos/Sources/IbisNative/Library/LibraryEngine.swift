@@ -107,20 +107,64 @@ enum LibraryEvidenceError: LocalizedError {
     }
 }
 
+struct LibraryReferenceMatch: Decodable, Sendable {
+    struct Display: Decodable, Sendable {
+        let title: String
+        let byline: String
+        let matchReasons: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case title, byline
+            case matchReasons = "match_reasons"
+        }
+    }
+
+    let item: ItemRef
+    let display: Display
+
+    init(from decoder: Decoder) throws {
+        struct Hit: Decodable {
+            let display: Display
+            let item: Object
+            struct Object: Decodable {
+                let object: Payload
+                struct Payload: Decodable {
+                    let data: Identity
+                    struct Identity: Decodable { let id: ItemRef }
+                }
+            }
+        }
+        let hit = try Hit(from: decoder)
+        self.item = hit.item.object.data.id
+        self.display = hit.display
+    }
+}
+
 /// The picker connection only accepts picker methods. This connection uses the
 /// bundled engine's public reading API over its standard frame protocol.
 final class LibraryEngine: @unchecked Sendable {
     private let binary: URL
-    private let file: URL
+    private let file: URL?
     private let configuration: URL?
     private let queue = DispatchQueue(label: "Ibis Library engine", qos: .userInitiated)
     private var connection: Connection?
     private var nextID: UInt64 = 0
 
-    init(binary: URL, file: URL, configuration: URL? = nil) {
+    init(binary: URL, file: URL?, configuration: URL? = nil) {
         self.binary = binary
         self.file = file
         self.configuration = configuration
+    }
+
+    func search(_ query: String, language: Language) async throws -> [LibraryReferenceMatch] {
+        struct Search: Encodable, Sendable {
+            let query: String
+            let display: Language
+            let limit = 20
+        }
+        struct Results: Decodable, Sendable { let hits: [LibraryReferenceMatch] }
+        let result: Results = try await call("search", Search(query: query, display: language))
+        return result.hits
     }
 
     func attachments(of source: LibrarySource) async throws -> [LibraryAttachment] {
@@ -146,7 +190,7 @@ final class LibraryEngine: @unchecked Sendable {
             let attachments: [Attachment]
         }
 
-        let result: OutlineResult = try await call("outline", Outline(item: .init(value: source.item)))
+        let result: OutlineResult = try await call("attachments", Outline(item: .init(value: source.item)))
         return result.attachments.compactMap { attachment in
             let text = LibraryAttachmentText(rawValue: attachment.text) ?? .unknown
             guard text.canSearch || attachment.mediaType?.caseInsensitiveCompare("application/pdf") == .orderedSame
@@ -168,7 +212,7 @@ final class LibraryEngine: @unchecked Sendable {
 
         let id = search.attachment.id
         do {
-            let result: FindResult = try await call("find-in", Find(attachment: id, query: search.query))
+            let result: FindResult = try await call("find", Find(attachment: id, query: search.query))
             guard result.attachment == id else { throw DaemonError.invalidFrame }
             return LibraryPassages(matches: result.passages.map { LibraryMatch(passage: $0, search: search) },
                                    complete: result.complete)
@@ -207,25 +251,32 @@ final class LibraryEngine: @unchecked Sendable {
     }
 
     func quote(_ match: LibraryMatch, page: String? = nil) async throws -> LibraryQuote {
+        guard let pdfPage = match.passage.pdfPage else { throw LibraryEvidenceError.noPhysicalPage }
+        let attachment = match.search.attachment
+        return try await quote(attachment: attachment.id, text: match.passage.quote, pdfPage: pdfPage,
+                               page: page, citeFingerprint: attachment.source.citeFingerprint)
+    }
+
+    func quote(attachment: String, text: String, pdfPage: UInt32, page: String?, citeFingerprint: String,
+               style: String? = nil) async throws -> LibraryQuote {
         struct Quote: Encodable {
             let attachment: String
             let quote: String
             let pdfPage: UInt32
             let page: String?
             let expectedCite: String
+            let style: String?
 
             enum CodingKeys: String, CodingKey {
-                case attachment, quote, page
+                case attachment, quote, page, style
                 case pdfPage = "pdf_page"
                 case expectedCite = "expected_cite"
             }
         }
 
-        guard let pdfPage = match.passage.pdfPage else { throw LibraryEvidenceError.noPhysicalPage }
-        let attachment = match.search.attachment
         do {
-            return try await call("quote", Quote(attachment: attachment.id, quote: match.passage.quote,
-                                                pdfPage: pdfPage, page: page, expectedCite: attachment.source.citeFingerprint))
+            return try await call("quote", Quote(attachment: attachment, quote: text, pdfPage: pdfPage,
+                                                page: page, expectedCite: citeFingerprint, style: style))
         } catch let rejection as Rejected where rejection.data?.strictCause?.error == "changed-item" {
             throw LibraryEvidenceError.referenceChanged
         } catch let rejection as Rejected where rejection.attachmentChanged {
@@ -321,9 +372,10 @@ final class LibraryEngine: @unchecked Sendable {
         private let input = Pipe()
         private let output = Pipe()
 
-        init(binary: URL, file: URL, configuration: URL?) throws {
+        init(binary: URL, file: URL?, configuration: URL?) throws {
             process.executableURL = binary
-            process.arguments = ["--file", file.path, "serve", "--stdio"]
+            process.arguments = file.map { ["--file", $0.path, "serve", "--stdio"] }
+                ?? ["serve", "--stdio", "--picker-profile"]
             process.standardInput = input
             process.standardOutput = output
             process.standardError = FileHandle.nullDevice

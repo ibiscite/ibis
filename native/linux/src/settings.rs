@@ -1,3 +1,4 @@
+mod detail;
 mod login;
 mod search;
 mod welcome;
@@ -9,7 +10,9 @@ use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::{PickerActionId, PickerFix};
-use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsFile, SettingsResult};
+use ibis_core::contract::settings::{
+    Preference, PreferenceValue, SettingsEditorEndpoint, SettingsFile, SettingsResult,
+};
 use ibis_core::destination::System;
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, Row};
@@ -28,20 +31,41 @@ pub struct Settings {
     toast: adw::ToastOverlay,
     /// The settings file row, whose line names settings Ibis leaves alone.
     file: Option<(adw::ActionRow, String)>,
-    file_act: Rc<dyn Fn(FileAct)>,
+    editor: Option<Rc<EditorRow>>,
+    settings_act: Rc<dyn Fn(SettingsAct)>,
 }
 
-/// What the Advanced rows ask of the settings file.
+/// Settings actions whose controls do not bind a portable preference.
 #[derive(Clone, Copy)]
-pub enum FileAct {
-    Open,
+pub enum SettingsAct {
+    OpenFile,
     Reset,
     Undo(u64),
+    SetEditorEndpoint(bool),
+    Read,
+    ReloadLibrary,
+    Diagnostics,
 }
 
 pub enum LibraryChoice {
     File(String),
     Zotero,
+}
+
+fn confirm_reset(window: &adw::Window, settings_act: Rc<dyn Fn(SettingsAct)>) {
+    let dialog = adw::AlertDialog::new(
+        Some(&word("settings-reset-all-confirm")),
+        Some(&word("settings-reset-all-confirm-line")),
+    );
+    dialog.add_responses(&[
+        ("cancel", &word("writing-cancel")),
+        ("reset", &word("settings-reset-all-confirm-button")),
+    ]);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
+    dialog.connect_response(Some("reset"), move |_, _| settings_act(SettingsAct::Reset));
+    dialog.present(Some(window));
 }
 
 #[derive(Default)]
@@ -57,7 +81,7 @@ impl Settings {
         select: impl Fn(LibraryChoice) + 'static,
         select_preference: impl Fn(Preference, PreferenceValue) + 'static,
         set_key: impl Fn(PickerActionId, Option<String>) + 'static,
-        file_act: impl Fn(FileAct) + 'static,
+        settings_act: impl Fn(SettingsAct) + 'static,
         allow_paste: impl Fn(&gtk::Window) + 'static,
     ) -> Self {
         let window = adw::Window::builder()
@@ -65,9 +89,10 @@ impl Settings {
             .transient_for(parent)
             .destroy_with_parent(true)
             .hide_on_close(true)
-            .modal(true)
-            .default_width(540)
-            .default_height(420)
+            .default_width(crate::layout_tokens::SETTINGS_WIDTH as i32)
+            .default_height(crate::layout_tokens::SETTINGS_HEIGHT as i32)
+            .width_request(crate::layout_tokens::SETTINGS_MIN_WIDTH as i32)
+            .height_request(crate::layout_tokens::SETTINGS_MIN_HEIGHT as i32)
             .build();
         window.set_application(parent.application().as_ref());
 
@@ -80,9 +105,19 @@ impl Settings {
         let allow_paste = Rc::new(allow_paste);
         let mut keys = Vec::new();
         let mut file = None;
-        let file_act: Rc<dyn Fn(FileAct)> = Rc::new(file_act);
+        let mut editor = None;
+        let settings_act: Rc<dyn Fn(SettingsAct)> = Rc::new(settings_act);
         let text = |id| declaration.words[id].as_str();
         let pages = adw::ViewStack::new();
+        let navigation = adw::NavigationView::new();
+        let detail = detail::Host {
+            window: window.downgrade(),
+            navigation: navigation.downgrade(),
+            pages: pages.downgrade(),
+            declaration: declaration.clone(),
+            select: select.clone(),
+            settings_act: settings_act.clone(),
+        };
         let mut targets = Vec::new();
 
         for page in &declaration.pages {
@@ -92,6 +127,7 @@ impl Settings {
                 .build();
             for group in &page.groups {
                 let section = adw::PreferencesGroup::new();
+                let mut drawn = false;
                 if let Some(title) = group.title {
                     section.set_title(text(title));
                 }
@@ -121,6 +157,23 @@ impl Settings {
                             library = Some(view);
                             rendered
                         }
+                        Control::Detail { button, ref target } => {
+                            let header = action_row(row, &declaration.words);
+                            if let Some(button) = button {
+                                let press = gtk::Button::with_label(text(button));
+                                press.set_valign(gtk::Align::Center);
+                                let (detail, target) = (detail.clone(), target.clone());
+                                press.connect_clicked(move |_| detail.open(target.clone()));
+                                header.add_suffix(&press);
+                                header.set_activatable_widget(Some(&press));
+                            } else {
+                                section.add(&header);
+                                section.add(&detail.inline(target.clone()));
+                                targets.push((Hit { page: page.id, row: row.id }, shown.clone(), header));
+                                continue;
+                            }
+                            header
+                        }
                         Control::Toggle { .. }
                             if matches!(
                                 row.binding,
@@ -141,14 +194,75 @@ impl Settings {
                             preferences.push(preference);
                             rendered
                         }
+                        // A page of its own opens from its whole row, with GNOME's chevron.
+                        Control::Action { .. } if let Some(target) = row.target => {
+                            let shown = action_row(row, &declaration.words);
+                            shown.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+                            shown.set_activatable(true);
+                            let target = declaration
+                                .pages
+                                .iter()
+                                .find(|page| page.id == target)
+                                .map(|page| page.title);
+                            shown.connect_activated(glib::clone!(
+                                #[weak]
+                                pages,
+                                move |_| {
+                                    if let Some(target) = target {
+                                        pages.set_visible_child_name(target);
+                                    }
+                                }
+                            ));
+                            shown
+                        }
+                        // About's actions open native GNOME pieces; they need nothing from the engine.
+                        Control::Action { button } if let Some(key) = AboutAct::of(&row.binding) =>
+                        {
+                            let shown = action_row(row, &declaration.words);
+                            if matches!(key, AboutAct::CopyVersion) {
+                                shown.add_prefix(&crate::icons::welcome_mark());
+                                shown.set_subtitle(&format!(
+                                    "{}\n{}",
+                                    text(row.help_line),
+                                    crate::about::version_line()
+                                ));
+                            }
+                            let press = gtk::Button::builder()
+                                .label(text(button))
+                                .valign(gtk::Align::Center)
+                                .build();
+                            match key {
+                                AboutAct::Links => press.set_action_name(Some("app.about")),
+                                AboutAct::Diagnostics => press.set_action_name(Some("app.copy-diagnostics")),
+                                _ => {}
+                            }
+                            press.connect_clicked(glib::clone!(
+                                #[weak]
+                                window,
+                                move |press| match key {
+                                    AboutAct::CopyVersion => {
+                                        press.clipboard().set_text(&crate::about::version_line());
+                                        if let Some(toast) = window.content().and_downcast::<adw::ToastOverlay>() {
+                                            toast.add_toast(adw::Toast::new(&word("about-version-copied")));
+                                        }
+                                    }
+                                    AboutAct::Licence => crate::about::licence(&window),
+                                    AboutAct::OpenSource => crate::about::open_source(&window),
+                                    _ => {}
+                                }
+                            ));
+                            shown.add_suffix(&press);
+                            shown.set_activatable_widget(Some(&press));
+                            shown
+                        }
                         Control::Action { button } => {
                             let act = match row.binding {
                                 Binding::Action {
                                     key: Action::OpenSettingsFile,
-                                } => FileAct::Open,
+                                } => SettingsAct::OpenFile,
                                 Binding::Action {
                                     key: Action::ResetSettings,
-                                } => FileAct::Reset,
+                                } => SettingsAct::Reset,
                                 _ => continue,
                             };
                             let shown = action_row(row, &declaration.words);
@@ -158,11 +272,24 @@ impl Settings {
                                 .build();
                             shown.add_suffix(&press);
                             shown.set_activatable_widget(Some(&press));
-                            let file_act = Rc::clone(&file_act);
-                            press.connect_clicked(move |_| file_act(act));
-                            if matches!(act, FileAct::Open) {
+                            let settings_act = Rc::clone(&settings_act);
+                            press.connect_clicked(glib::clone!(
+                                #[weak]
+                                window,
+                                move |_| match act {
+                                    SettingsAct::Reset => confirm_reset(&window, Rc::clone(&settings_act)),
+                                    _ => settings_act(act),
+                                }
+                            ));
+                            if matches!(act, SettingsAct::OpenFile) {
                                 file = Some((shown.clone(), text(row.help_line).to_owned()));
                             }
+                            shown
+                        }
+                        Control::EditorEndpoint => {
+                            let endpoint = EditorRow::new(row, &declaration.words, settings_act.clone());
+                            let shown = endpoint.row.clone();
+                            editor = Some(endpoint);
                             shown
                         }
                         Control::Status { .. } if row.id == ibis_engine::settings::declaration::RowId::PasteAccess => {
@@ -171,9 +298,26 @@ impl Settings {
                             paste_access = Some(access);
                             shown
                         }
-                        Control::Status { .. } | Control::Text { .. } => continue,
+                        // A system fact GTK has no live check for shows its line, and opens the page that owns it.
+                        Control::Status { .. } => {
+                            let shown = action_row(row, &declaration.words);
+                            if let Some(target) = row.target
+                                && let Some(target) = declaration.pages.iter().find(|page| page.id == target).map(|page| page.title)
+                            {
+                                shown.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+                                shown.set_activatable(true);
+                                shown.connect_activated(glib::clone!(
+                                    #[weak]
+                                    pages,
+                                    move |_| pages.set_visible_child_name(target)
+                                ));
+                            }
+                            shown
+                        }
+                        Control::Text { .. } => continue,
                     };
                     section.add(&rendered);
+                    drawn = true;
                     if matches!(row.control, Control::Library)
                         && let Some(library) = &library
                     {
@@ -200,22 +344,36 @@ impl Settings {
                                 .title(word(ibis_engine::keys::label_id(redo)))
                                 .build();
                             for binding in keys.iter().filter_map(|key| crate::keys::accelerator(key)) {
-                                let shortcut = gtk::ShortcutLabel::new(&binding);
-                                shortcut.set_valign(gtk::Align::Center);
+                                // A fixed key reads as text, as GTK writes keys in menus.
+                                let shown = gtk::accelerator_parse(&binding)
+                                    .map(|(key, modifiers)| gtk::accelerator_get_label(key, modifiers).to_string())
+                                    .unwrap_or(binding);
+                                let shortcut = gtk::Label::builder()
+                                    .label(shown)
+                                    .valign(gtk::Align::Center)
+                                    .css_classes(["dim-label"])
+                                    .build();
                                 row.add_suffix(&shortcut);
                             }
                             section.add(&row);
                         }
                     }
                 }
-                shown.add(&section);
+                // A heading over rows this window does not draw would stand alone.
+                if drawn {
+                    shown.add(&section);
+                }
             }
-            pages.add_titled_with_icon(&shown, None, text(page.title), page.symbol);
+            pages.add_titled_with_icon(&shown, Some(page.title), text(page.title), page.symbol);
         }
 
         let keys = KeyRows::new(keys, &window, set_key);
         let toast = adw::ToastOverlay::new();
-        toast.set_child(Some(&search::layout(&window, pages, targets, declaration)));
+        navigation.add(&adw::NavigationPage::new(
+            &search::layout(&window, pages, targets, declaration),
+            &word("shortcuts-command-settings"),
+        ));
+        toast.set_child(Some(&navigation));
         window.set_content(Some(&toast));
 
         Self {
@@ -227,7 +385,8 @@ impl Settings {
             keys,
             toast,
             file,
-            file_act,
+            editor,
+            settings_act,
         }
     }
 
@@ -261,6 +420,11 @@ impl Settings {
         self.window.is_visible()
     }
 
+    pub fn copy_diagnostics(&self, text: &str) {
+        self.window.clipboard().set_text(text);
+        self.toast.add_toast(adw::Toast::new(&word("picker-native-diagnostics-copied")));
+    }
+
     pub fn set_shortcut(&self, status: Option<&str>) {
         show_shortcut(&self.shortcut, status);
     }
@@ -273,14 +437,17 @@ impl Settings {
                 .timeout(undo.seconds)
                 .build();
             let token = undo.token;
-            let file_act = Rc::clone(&self.file_act);
-            toast.connect_button_clicked(move |_| file_act(FileAct::Undo(token)));
+            let settings_act = Rc::clone(&self.settings_act);
+            toast.connect_button_clicked(move |_| settings_act(SettingsAct::Undo(token)));
             self.toast.add_toast(toast);
         }
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
         }
         self.keys.saved(state);
+        if let Some(editor) = &self.editor {
+            editor.saved(&state.editor_endpoint);
+        }
         if let Some((row, line)) = &self.file {
             row.set_subtitle(state.file.note.as_deref().unwrap_or(line));
         }
@@ -298,6 +465,12 @@ impl Settings {
             preference.set_enabled(true);
         }
         self.keys.rejected();
+        if let Some(editor) = &self.editor
+            && !editor.toggle.is_sensitive()
+        {
+            editor.show_switch(editor.confirmed.get());
+            editor.row.set_subtitle(&word("settings-choice-failed"));
+        }
     }
 
     pub fn unavailable(&self) {
@@ -305,6 +478,10 @@ impl Settings {
             preference.set_enabled(false);
         }
         self.keys.set_enabled(false);
+        if let Some(editor) = &self.editor {
+            editor.toggle.set_sensitive(false);
+            editor.copy.set_visible(false);
+        }
         self.library.unavailable();
     }
 
@@ -312,6 +489,79 @@ impl Settings {
         if let Some(access) = &self.paste_access {
             access.update(enabled, ready);
         }
+    }
+}
+
+struct EditorRow {
+    row: adw::ActionRow,
+    toggle: gtk::Switch,
+    copy: gtk::Button,
+    address: RefCell<Option<String>>,
+    help: String,
+    applying: Cell<bool>,
+    confirmed: Cell<bool>,
+}
+
+impl EditorRow {
+    fn new(row: &Row, words: &BTreeMap<&'static str, String>, act: Rc<dyn Fn(SettingsAct)>) -> Rc<Self> {
+        let shown = action_row(row, words);
+        let toggle = gtk::Switch::builder()
+            .valign(gtk::Align::Center)
+            .sensitive(false)
+            .build();
+        toggle.update_property(&[gtk::accessible::Property::Label(&words[row.label])]);
+        let copy = gtk::Button::with_label(&words["citations-editor-copy"]);
+        copy.set_valign(gtk::Align::Center);
+        copy.set_tooltip_text(Some(&words["citations-editor-address-description"]));
+        copy.set_visible(false);
+        shown.add_suffix(&copy);
+        shown.add_suffix(&toggle);
+        shown.set_activatable_widget(Some(&toggle));
+        let editor = Rc::new(Self {
+            row: shown,
+            toggle,
+            copy,
+            address: RefCell::default(),
+            help: words[row.help_line].clone(),
+            applying: Cell::new(false),
+            confirmed: Cell::new(false),
+        });
+        editor.toggle.connect_active_notify(glib::clone!(
+            #[weak]
+            editor,
+            move |switch| {
+                if !editor.applying.get() {
+                    switch.set_sensitive(false);
+                    act(SettingsAct::SetEditorEndpoint(switch.is_active()));
+                }
+            }
+        ));
+        editor.copy.connect_clicked(glib::clone!(
+            #[weak]
+            editor,
+            move |button| {
+                if let Some(address) = editor.address.borrow().as_deref() {
+                    button.clipboard().set_text(address);
+                }
+            }
+        ));
+        editor
+    }
+
+    fn show_switch(&self, on: bool) {
+        self.applying.set(true);
+        self.toggle.set_active(on);
+        self.toggle.set_sensitive(true);
+        self.applying.set(false);
+    }
+
+    fn saved(&self, state: &SettingsEditorEndpoint) {
+        self.confirmed.set(state.on);
+        self.show_switch(state.on);
+        self.row
+            .set_subtitle(state.address.as_deref().or(state.note.as_deref()).unwrap_or(&self.help));
+        self.copy.set_visible(state.address.is_some());
+        self.address.replace(state.address.clone());
     }
 }
 
@@ -505,10 +755,14 @@ impl LibraryRow {
 }
 
 fn action_row(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionRow {
+    let help = match &row.settings_key {
+        Some(key) => format!("{}\n{key}", words[row.help]),
+        None => words[row.help].clone(),
+    };
     adw::ActionRow::builder()
         .title(&words[row.label])
         .subtitle(&words[row.help_line])
-        .tooltip_text(&words[row.help])
+        .tooltip_text(&help)
         .use_markup(false)
         .build()
 }
@@ -761,7 +1015,9 @@ impl PreferenceRow {
             }
             Control::Shortcut { .. }
             | Control::Library
+            | Control::Detail { .. }
             | Control::Status { .. }
+            | Control::EditorEndpoint
             | Control::Text { .. }
             | Control::Action { .. } => return None,
         };
@@ -883,6 +1139,32 @@ pub fn choose_file(
     });
 }
 
+/// About's actions, which open native GNOME pieces.
+#[derive(Clone, Copy)]
+enum AboutAct {
+    CopyVersion,
+    Licence,
+    OpenSource,
+    Links,
+    Diagnostics,
+}
+
+impl AboutAct {
+    fn of(binding: &Binding) -> Option<Self> {
+        let Binding::Action { key } = binding else {
+            return None;
+        };
+        Some(match key {
+            Action::CopyVersion => Self::CopyVersion,
+            Action::ViewLicence => Self::Licence,
+            Action::OpenSourceLicences => Self::OpenSource,
+            Action::OpenAboutLinks => Self::Links,
+            Action::CopyDiagnostics => Self::Diagnostics,
+            _ => return None,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -917,8 +1199,19 @@ mod tests {
             |_| panic!("opening Settings acted on the settings file"),
             |_| panic!("opening Settings asked for paste access"),
         );
-        let redo = descendant::<gtk::ShortcutLabel>(settings.window.upcast_ref()).unwrap();
-        assert_eq!(redo.accelerator().as_deref(), Some("<Control><Shift>z"));
+        fn labels(widget: &gtk::Widget, found: &mut Vec<gtk::Label>) {
+            if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+                found.push(label.clone());
+            }
+            let mut child = widget.first_child();
+            while let Some(widget) = child {
+                labels(&widget, found);
+                child = widget.next_sibling();
+            }
+        }
+        let mut found = Vec::new();
+        labels(settings.window.upcast_ref(), &mut found);
+        let redo = found.iter().find(|label| label.text() == "Shift+Ctrl+Z").unwrap();
         assert_eq!(
             redo.ancestor(adw::ActionRow::static_type())
                 .and_downcast::<adw::ActionRow>()
@@ -935,6 +1228,7 @@ mod tests {
                     }
                     Control::Shortcut { .. } => settings.shortcut.title(),
                     Control::Library => settings.library.row.title(),
+                    Control::Detail { .. } => continue,
                     Control::Toggle { .. } if row.id == RowId::LoginItem => {
                         assert!(
                             declaration
@@ -947,6 +1241,7 @@ mod tests {
                     Control::Status { .. } if row.id == RowId::PasteAccess => {
                         settings.paste_access.as_ref().unwrap().row.title()
                     }
+                    Control::EditorEndpoint => settings.editor.as_ref().unwrap().row.title(),
                     Control::Toggle { .. } | Control::Choice { .. } => {
                         let Binding::Preference { key } = row.binding else {
                             panic!("{:?} saves no preference", row.id);
@@ -964,15 +1259,27 @@ mod tests {
                     {
                         settings.file.as_ref().unwrap().0.title()
                     }
-                    Control::Action { .. } => continue,
+                    Control::Action { .. } | Control::Status { .. } => continue,
                     _ => panic!("Linux draws no {:?}", row.id),
                 };
                 assert_eq!(title.as_str(), declaration.words[row.label]);
             }
         }
 
-        let toolbar = settings.toast.child().and_downcast::<adw::ToolbarView>().unwrap();
-        let search = descendant::<gtk::SearchEntry>(toolbar.upcast_ref()).unwrap();
+        let split = settings
+            .toast
+            .child()
+            .and_downcast::<adw::NavigationView>()
+            .and_then(|view| view.visible_page())
+            .and_then(|page| page.child())
+            .and_downcast::<adw::NavigationSplitView>()
+            .unwrap();
+        let search = descendant::<gtk::SearchEntry>(split.upcast_ref()).unwrap();
+        let toolbar = split
+            .content()
+            .and_then(|page| page.child())
+            .and_downcast::<adw::ToolbarView>()
+            .unwrap();
         assert!(gtk::test_accessible_has_property(
             &search,
             gtk::AccessibleProperty::Label
@@ -988,7 +1295,7 @@ mod tests {
         ));
         let content = toolbar.content().and_downcast::<gtk::Stack>().unwrap();
         let file = settings.file.as_ref().unwrap().0.title();
-        search.set_text("configuration");
+        search.set_text(&file);
         let results = descendant::<gtk::ListBox>(&content.visible_child().unwrap()).unwrap();
         let result = results.row_at_index(0).and_downcast::<adw::ActionRow>().unwrap();
         assert_eq!(result.title(), file);
@@ -998,7 +1305,7 @@ mod tests {
         let page = pages.visible_child().and_downcast::<adw::PreferencesPage>().unwrap();
         assert_eq!(page.title(), result.subtitle().unwrap());
 
-        settings.window.set_default_size(550, 320);
+        settings.window.set_default_size(600, 400);
         settings.window.present();
         let ctrl_f = gtk::ShortcutTrigger::parse_string("<Control>f").unwrap().to_str();
         let search_shortcut = settings
@@ -1076,6 +1383,8 @@ mod tests {
             },
             enabled_when: None,
             capability: Capability::Always,
+            settings_key: None,
+            target: None,
         };
         let words: BTreeMap<_, _> = [row.label, row.help_line, row.help]
             .into_iter()

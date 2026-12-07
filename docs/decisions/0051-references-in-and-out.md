@@ -56,15 +56,11 @@ their BibLaTeX EDTF `~` marker; the date model has no uncertainty flag.
 
 ## Writes
 
-Zotero only through Zotero 10's official local write API once Zotero 10 is
-stable, never the Connector endpoints or `zotero.sqlite`, and only to the library
-the person chose. `.bib` files come first: amended on 2026-11-15 with
-[0055](0055-agent-layers-full-text-writes-remote.md), Ibis generates citation
-keys (`authoryearword`, lowercase ASCII, with `a`, `b`, … for one already used)
-and writes a `.bib` file when the person applies a proposal. Every write shows a
-preview and waits for the person's click; Ibis refuses if the target changed,
-edits only the entry it changes, writes atomically, keeps a backup and offers
-Undo.
+AI additions use Zotero 10's official local API for the library the person
+chose, or append to a BibTeX library or an enabled project bibliography.
+Ibis generates BibTeX citation keys, preserves existing entries, writes
+atomically and keeps a backup. The engine confirms unverified additions and
+offers Undo for new entries ([0055, amended 2026-12-06](0055-agent-layers-full-text-writes-remote.md)).
 
 ## Attachments
 
@@ -96,12 +92,8 @@ identify which references were omitted from RIS ([#2145](https://github.com/ibis
 
 ## Agents and the command line
 
-MCP never gets lookup or write tools. Amended on 2026-11-15 with
-[0055](0055-agent-layers-full-text-writes-remote.md): `ibis mcp --allow-writes`
-adds tools that only propose a change, kept for the person, who applies or
-rejects it in the Ibis app; a client's own approval never counts. `ibis lookup`
-exists only while the person has turned lookup on. The command line lists,
-shows and rejects proposals with `ibis proposals`, and cannot apply them.
-Lookup, proposals and apply are kept out of the engine methods the command line
-generates automatically. An agent with a shell can still change settings or run
-`ibis`, and PRIVACY.md says so when lookup ships.
+MCP exposes lookup while Online actions are enabled, and add-only library
+tools while the requesting app may add. `ibis proposals` lists, shows and
+declines AI addition requests. The desktop shell owns confirmation and
+review actions. [Decision 0055](0055-agent-layers-full-text-writes-remote.md)
+describes the policy.

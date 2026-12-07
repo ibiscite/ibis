@@ -19,19 +19,40 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
 {
     [EngineMethods.PickerCapturePolicy.Name] = turn => Decode(EngineMethods.PickerCapturePolicy, turn),
     [EngineMethods.PickerOpen.Name] = turn => Decode(EngineMethods.PickerOpen, turn),
+    [EngineMethods.PickerEditorWait.Name] = turn => Decode(EngineMethods.PickerEditorWait, turn),
     [EngineMethods.PickerPracticeOpen.Name] = turn => Decode(EngineMethods.PickerPracticeOpen, turn),
     [EngineMethods.PickerPractice.Name] = turn => Decode(EngineMethods.PickerPractice, turn),
     [EngineMethods.PickerAct.Name] = turn => Decode(EngineMethods.PickerAct, turn),
     [EngineMethods.PickerFormat.Name] = turn => Decode(EngineMethods.PickerFormat, turn),
+    [EngineMethods.PickerFormatMenu.Name] = turn => Decode(EngineMethods.PickerFormatMenu, turn),
     [EngineMethods.PickerFormatPreview.Name] = turn => Decode(EngineMethods.PickerFormatPreview, turn),
+    [EngineMethods.PickerWhyFormat.Name] = turn => Decode(EngineMethods.PickerWhyFormat, turn),
+    [EngineMethods.PickerPeek.Name] = turn => Decode(EngineMethods.PickerPeek, turn),
     [EngineMethods.PickerChangeFormat.Name] = turn => Decode(EngineMethods.PickerChangeFormat, turn),
     [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
+    [EngineMethods.PickerDeliveryReceipt.Name] = turn => Decode(EngineMethods.PickerDeliveryReceipt, turn),
+    [EngineMethods.PickerProjectUndo.Name] = turn => Decode(EngineMethods.PickerProjectUndo, turn),
     [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
     [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
+    [EngineMethods.SettingsAi.Name] = turn => Decode(EngineMethods.SettingsAi, turn),
+    [EngineMethods.SettingsAiChange.Name] = turn => Decode(EngineMethods.SettingsAiChange, turn),
+    [EngineMethods.SystemAction.Name] = turn => Decode(EngineMethods.SystemAction, turn),
+    [EngineMethods.SystemSpotlightChange.Name] = turn => Decode(EngineMethods.SystemSpotlightChange, turn),
     [EngineMethods.SettingsSearch.Name] = turn => Decode(EngineMethods.SettingsSearch, turn),
     [EngineMethods.SettingsFile.Name] = turn => Decode(EngineMethods.SettingsFile, turn),
+    [EngineMethods.SettingsCatalogue.Name] = turn => Decode(EngineMethods.SettingsCatalogue, turn),
+    [EngineMethods.SettingsDetail.Name] = turn => Decode(EngineMethods.SettingsDetail, turn),
+    [EngineMethods.SettingsLicences.Name] = turn => Decode(EngineMethods.SettingsLicences, turn),
+    [EngineMethods.SettingsImport.Name] = turn => Decode(EngineMethods.SettingsImport, turn),
+    [EngineMethods.SettingsExport.Name] = turn => Decode(EngineMethods.SettingsExport, turn),
+    [EngineMethods.WelcomeLookup.Name] = turn => Decode(EngineMethods.WelcomeLookup, turn),
     [EngineMethods.DiagnosticsReport.Name] = turn => Decode(EngineMethods.DiagnosticsReport, turn),
+    [EngineMethods.HomeModel.Name] = turn => Decode(EngineMethods.HomeModel, turn),
+    [EngineMethods.HomePending.Name] = turn => Decode(EngineMethods.HomePending, turn),
+    [EngineMethods.HomeStart.Name] = turn => Decode(EngineMethods.HomeStart, turn),
+    [EngineMethods.HomePoll.Name] = turn => Decode(EngineMethods.HomePoll, turn),
+    [EngineMethods.HomeCancel.Name] = turn => Decode(EngineMethods.HomeCancel, turn),
 };
 foreach (string method in EngineMethods.Names.Where(method => !decoders.ContainsKey(method)))
     failures.Add($"{method}: the test decodes no generated method of this name");
@@ -71,7 +92,7 @@ var turnsByName = turns.ToDictionary(turn => turn.Name);
 // The capture splits one picker session across several files.
 (string Ticket, string ContentHash) RecordedPreview(string turnName)
 {
-    var preview = turnsByName[turnName].Reply["result"]?["preview"];
+    var preview = turnsByName[turnName].Reply["result"]?["screen"]?["preview"];
     if (preview?["ticket"]?.GetValue<string>() is not string ticket ||
         preview?["content_hash"]?.GetValue<string>() is not string contentHash)
         throw new InvalidDataException($"{turnName}: expected a preview with a ticket and content hash");
@@ -82,10 +103,22 @@ var lanternPreview = RecordedPreview("picker-act.json turn 0");
 var bridgePreview = RecordedPreview("picker-act.type-more.json turn 0");
 var afterDeliveryPreview = RecordedPreview("picker-deliver.json turn 1");
 
+byte[] ChangeAi(long id, JsonObject sent, SettingsAiOperation operation) =>
+    Request(EngineMethods.SettingsAiChange, id,
+        new SettingsAiChangeRequest("codex", operation, (string)sent["revision"]!));
+
 // Each request the shells send, built from the generated records, writes the captured frame.
 // Library paths are the run's own, taken from the frame.
 var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
 {
+    ["home-model.document.json turn 0"] = (id, _) => Request(EngineMethods.HomeModel, id, new HomeReadRequest(Language.EnUS)),
+    ["home-model.document.json turn 1"] = (id, _) => Request(EngineMethods.HomePending, id, new HomeReadRequest(Language.EnUS)),
+    ["home-model.document.json turn 2"] = (id, sent) => Request(EngineMethods.HomeStart, id,
+        new HomeStartRequest(Language: Language.EnUS, LibraryFile: (string)sent["library_file"]!,
+            Work: new HomeWorkCheckDocument((string)sent["work"]!["path"]!))),
+    ["home-model.document.json turn 3"] = (id, sent) => Request(EngineMethods.HomePoll, id, new HomeJobRequest((ulong)sent["id"]!)),
+    ["home-model.document.json turn 4"] = (id, sent) => Request(EngineMethods.HomeCancel, id, new HomeJobRequest((ulong)sent["id"]!)),
+    ["home-model.document.json turn 5"] = (id, _) => Request(EngineMethods.HomePoll, id, new HomeJobRequest(0)),
     ["diagnostics-report.json turn 0"] = (id, _) => Request(EngineMethods.DiagnosticsReport, id, new DiagnosticsRequest(
         new ShellFacts(AppBuild: "1.1-invented", AppVersion: "0.0.1-invented", OsVersion: "26.1", System: ShellSystem.Macos,
             Deliveries: [new DeliveryFact("com.example.writer", DeliveryOutcome.Pasted, AppVersion: "14.2"),
@@ -104,28 +137,39 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         new PickerCapturePolicyRequest(App: "com.example.writer")),
     ["picker-deliver.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
         ContentHash: bridgePreview.ContentHash,
-        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: bridgePreview.Ticket)),
+        Delivery: "0123456789abcdef0123456789abcdef", Intent: new DeliveryIntentCopy(), Ticket: bridgePreview.Ticket)),
     ["picker-deliver.json turn 1"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
     ["picker-deliver.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
         ContentHash: afterDeliveryPreview.ContentHash,
-        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: afterDeliveryPreview.Ticket)),
+        Delivery: "0123456789abcdef0123456789abcdef", Intent: new DeliveryIntentCopy(), Ticket: afterDeliveryPreview.Ticket)),
+    ["picker-delivery-receipt.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliveryReceipt, id,
+        new PickerDeliveryReceiptRequest(AttemptedPaste: true, Effect: new DeliveryEffectPasteSent(),
+            Language: Language.EnUS, TargetLabel: "Invented Writer")),
     ["picker-format.json turn 0"] = (id, _) => Request(EngineMethods.PickerFormat, id, new PickerFormatRequest()),
     ["picker-change-format.json turn 0"] = (id, sent) => Request(EngineMethods.PickerChangeFormat, id,
         new PickerChangeFormatRequestRemember(
             Expected: sent["expected"].Deserialize(EngineContractJson.Default.PickerFormatScope)!,
             Format: (string)sent["format"]!)),
+    ["picker-format-menu.json turn 0"] = (id, sent) => Request(EngineMethods.PickerFormatMenu, id,
+        new PickerFormatMenuRequest(Query: (string)sent["query"]!, Revision: (ulong)sent["revision"]!)),
     ["picker-format-preview.json turn 0"] = (id, sent) => Request(EngineMethods.PickerFormatPreview, id,
         new PickerFormatPreviewRequest((string)sent["id"]!, (ulong)sent["revision"]!)),
+    ["picker-why-format.json turn 0"] = (id, sent) => Request(EngineMethods.PickerWhyFormat, id,
+        new PickerWhyFormatRequest((ulong)sent["revision"]!)),
+    ["picker-peek.json turn 0"] = (id, sent) => Request(EngineMethods.PickerPeek, id,
+        new PickerPeekRequest(sent["item"].Deserialize(EngineContractJson.Default.ItemRef)!, (ulong)sent["revision"]!)),
     ["picker-forms.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: lanternPreview.Ticket)),
     ["picker-forms.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: "unknown")),
     ["picker-open.json turn 0"] = (id, _) => Request(EngineMethods.PickerOpen, id,
         new PickerOpenRequest(Language: Language.EnUS, App: "com.example.writer")),
+    ["picker-editor-wait.json turn 0"] = (id, sent) => Request(EngineMethods.PickerEditorWait, id,
+        new PickerEditorWaitRequest((ulong)sent["after"]!)),
     ["picker-practice.complete.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
     ["picker-practice-open.json turn 0"] = (id, _) => Request(EngineMethods.PickerPracticeOpen, id, new PickerPracticeOpenRequest(Language.EnUS)),
     ["picker-practice.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
-    ["picker-practice.type.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestType("lantern")),
+    ["picker-practice.type.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestType("shannon")),
     ["settings-change.choose-file.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
         new SettingsChangeRequestChooseFile((string)sent["file"]!)),
     ["settings-change.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id, new SettingsChangeRequestSet(
@@ -147,7 +191,21 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
     ["picker-act.notice-shown.json turn 0"] = (id, sent) => Request(EngineMethods.PickerAct, id,
         new PickerIntentNoticeFeedback(NoticeFeedback.Shown, (ulong)sent["opening"]!, NoticePrompt.ActionsTip)),
     ["settings-read.json turn 0"] = (id, _) => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
+    ["settings-ai.connections.json turn 0"] = (id, _) => Request(EngineMethods.SettingsAi, id, new SettingsAiRequest()),
+    ["settings-ai.connections.json turn 1"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Connect),
+    ["settings-ai.connections.json turn 2"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Connect),
+    ["settings-ai.connections.json turn 3"] = (id, sent) => ChangeAi(id, sent, SettingsAiOperation.Remove),
+    ["system-action.json turn 0"] = (id, _) => Request(EngineMethods.SystemAction, id,
+        new SystemActionRequest(new SystemActionSearch("lantern"), Language.EnUS)),
+    ["system-spotlight-change.json turn 0"] = (id, sent) => Request(EngineMethods.SystemSpotlightChange, id,
+        new SpotlightChangeRequest(true, (string)sent["library"]!)),
     ["settings-file.json turn 0"] = (id, _) => Request(EngineMethods.SettingsFile, id, new SettingsFileRequest()),
+    ["settings-catalogue.json turn 0"] = (id, _) => Request(EngineMethods.SettingsCatalogue, id, new SettingsCatalogueRequestStyles()),
+    ["settings-detail.json turn 0"] = (id, _) => Request(EngineMethods.SettingsDetail, id, new SettingsDetailRequest(new SettingsDetailTargetPinnedStyles(), "apa")),
+    ["settings-licences.json turn 0"] = (id, _) => Request(EngineMethods.SettingsLicences, id, new SettingsLicencesRequestList()),
+    ["settings-import.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsImport, id, new SettingsBackupRequest((string)sent["file"]!)),
+    ["settings-export.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsExport, id, new SettingsBackupRequest((string)sent["file"]!)),
+    ["welcome-lookup.json turn 0"] = (id, sent) => Request(EngineMethods.WelcomeLookup, id, new WelcomeLookupRequest((string)sent["doi"]!)),
     ["settings-search.json turn 0"] = (id, _) => Request(EngineMethods.SettingsSearch, id, new SettingsSearchRequest("library")),
 };
 foreach (var turn in turns)
@@ -237,11 +295,13 @@ static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> fa
         "the highlight names exactly one row by value");
     var delivered = Reply(EngineMethods.PickerDeliver, "picker-deliver.json");
     Expect(delivered.Text == "[@lantern; @bridge]", "the delivered text");
-    Expect(!delivered.Paste, "the delivery copies");
+    Expect(delivered.Plan.Action == DeliveryAction.Copy, "the delivery copies");
+    var receipt = Reply(EngineMethods.PickerDeliveryReceipt, "picker-delivery-receipt.json");
+    Expect(receipt.Effect is DeliveryEffectPasteSent && receipt.Text == "Paste sent to Invented Writer.", "the paste receipt");
     var after = Reply(EngineMethods.PickerAct, "picker-deliver.json", turn: 1);
     Expect(after.Citation.Length == 1, "one reference after delivery");
     var practice = Reply(EngineMethods.PickerPractice, "picker-practice.complete.json");
-    Expect(practice.Completed == "(Vale, 2024) [Sample]", "the completed practice citation");
+    Expect(practice.Completed == "(Shannon, 1948) [Sample]", "the completed practice citation");
     Expect(Refusal(() => Reply(EngineMethods.PickerPractice, "picker-practice.refused.json")) == -32602, "practice refusal");
     Expect(Refusal(() => Reply(EngineMethods.PickerAct, "picker-act.refused-in-practice.json")) == -32601, "practice gate refusal");
     Expect(Refusal(() => Reply(EngineMethods.SettingsChange, "settings-change.refused.json")) == -32005, "settings refusal");

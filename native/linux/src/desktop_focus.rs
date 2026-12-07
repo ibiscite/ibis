@@ -2,16 +2,41 @@
 //! keyboard events to the seat, so a grant alone is insufficient to paste.
 use futures_util::StreamExt;
 use gtk::{gdk, glib, prelude::*};
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use ibis_core::destination::CopyReason;
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+    time::Instant,
+};
 use x11rb::{
     connection::Connection as _,
     protocol::{
+        res::{self, ConnectionExt as _},
         xproto::{self, ConnectionExt as _},
         xtest::ConnectionExt as _,
     },
     rust_connection::RustConnection,
 };
 use zbus::{Address, Connection, MatchRule, MessageStream, message::Type};
+
+/// What a paste attempt did: keys sent, nothing sent and why, or keys sent in part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Paste {
+    Sent,
+    Refused(CopyReason),
+    Partial,
+}
+
+/// The app behind a captured window, where its process names it: a Flatpak's
+/// ID, or the program's file name, as Windows names an app by its executable.
+/// Formats and recent citations follow it; paste never depends on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct App {
+    pub id: String,
+    /// What the app's desktop entry calls it; never a window title.
+    pub name: Option<String>,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 enum Target {
@@ -22,17 +47,20 @@ enum Target {
 #[derive(Default)]
 pub struct Focus {
     target: RefCell<Option<Target>>,
+    app: RefCell<Option<App>>,
     wayland: Rc<RefCell<Option<Target>>>,
+    wayland_pid: Rc<Cell<Option<u32>>>,
     monitor: RefCell<Option<glib::JoinHandle<()>>>,
 }
 
 impl Focus {
     pub fn watch_wayland(&self) {
         if self.monitor.borrow().is_none() {
-            let current = Rc::clone(&self.wayland);
+            let (current, pid) = (Rc::clone(&self.wayland), Rc::clone(&self.wayland_pid));
             self.monitor.replace(Some(glib::spawn_future_local(async move {
-                let _ = watch(&current).await;
+                let _ = watch(&current, &pid).await;
                 current.take();
+                pid.take();
             })));
         }
     }
@@ -42,7 +70,9 @@ impl Focus {
             monitor.abort();
         }
         self.target.take();
+        self.app.take();
         self.wayland.take();
+        self.wayland_pid.take();
     }
 
     pub fn capture(&self, window: &impl IsA<gtk::Window>) {
@@ -55,23 +85,35 @@ impl Focus {
             .is_some_and(|app| app.windows().iter().any(|window| window.is_active()))
         {
             self.target.take();
+            self.app.take();
             return;
         }
         let display = gtk::prelude::WidgetExt::display(window);
-        let target = if display.is::<gdk4_x11::X11Display>() {
+        let (target, pid) = if display.is::<gdk4_x11::X11Display>() {
             connect_x11(&display)
-                .and_then(|connection| current_x11(&connection))
-                .map(Target::X11)
-                .filter(|target| {
+                .and_then(|connection| {
+                    let target = current_x11(&connection)?;
+                    Some((target, pid_x11(&connection, target)))
+                })
+                .filter(|(target, _)| {
                     window
                         .surface()
                         .and_downcast::<gdk4_x11::X11Surface>()
-                        .is_none_or(|surface| *target != Target::X11(surface.xid() as u32))
+                        .is_none_or(|surface| *target != surface.xid() as u32)
                 })
+                .map_or((None, None), |(target, pid)| (Some(Target::X11(target)), pid))
         } else {
-            self.wayland.borrow().clone()
+            let target = self.wayland.borrow().clone();
+            let pid = target.is_some().then(|| self.wayland_pid.get()).flatten();
+            (target, pid)
         };
+        self.app.replace(pid.filter(|pid| *pid != std::process::id()).and_then(app_of));
         self.target.replace(target);
+    }
+
+    /// The app this capture can name, if any.
+    pub fn app(&self) -> Option<App> {
+        self.app.borrow().clone()
     }
 
     pub fn captured(&self) -> bool {
@@ -88,12 +130,12 @@ impl Focus {
         keyboard: Option<&crate::portal::Keyboard>,
         until: Instant,
         still_hidden: impl Fn() -> bool,
-    ) -> bool {
+    ) -> Paste {
         let target = self.target.take();
         match target {
             Some(Target::X11(target)) => {
                 let Some(connection) = connect_x11(display) else {
-                    return false;
+                    return Paste::Refused(CopyReason::PasteUnavailable);
                 };
                 // The window manager can move focus after GTK unmaps the picker.
                 while still_hidden() && Instant::now() < until {
@@ -102,10 +144,12 @@ impl Focus {
                     }
                     glib::timeout_future(std::time::Duration::from_millis(15)).await;
                 }
-                false
+                Paste::Refused(CopyReason::TargetChanged)
             }
             Some(target @ Target::Wayland(..)) => {
-                let Some(keyboard) = keyboard else { return false };
+                let Some(keyboard) = keyboard else {
+                    return Paste::Refused(CopyReason::PasteUnavailable);
+                };
                 let until = until - crate::portal::KEYBOARD_WRITE_BUDGET;
                 let focused =
                     || still_hidden() && Instant::now() < until && self.wayland.borrow().as_ref() == Some(&target);
@@ -115,9 +159,9 @@ impl Focus {
                     }
                     glib::timeout_future(std::time::Duration::from_millis(15)).await;
                 }
-                false
+                Paste::Refused(CopyReason::TargetChanged)
             }
-            None => false,
+            None => Paste::Refused(CopyReason::NoTarget),
         }
     }
 }
@@ -148,8 +192,112 @@ fn current_x11(connection: &RustConnection) -> Option<u32> {
     (focus > 1 && !connection.setup().roots.iter().any(|screen| screen.root == focus)).then_some(focus)
 }
 
-fn paste_x11(connection: &RustConnection, target: u32) -> bool {
-    let run = || -> Result<bool, Box<dyn std::error::Error>> {
+/// The process the X server says owns a window, local clients only.
+fn pid_x11(connection: &RustConnection, window: u32) -> Option<u32> {
+    x11rb::connection::RequestConnection::extension_information(connection, res::X11_EXTENSION_NAME).ok()??;
+    let spec = res::ClientIdSpec {
+        client: window,
+        mask: res::ClientIdMask::LOCAL_CLIENT_PID,
+    };
+    let reply = connection.res_query_client_ids(&[spec]).ok()?.reply().ok()?;
+    reply
+        .ids
+        .iter()
+        .find(|id| id.spec.mask == res::ClientIdMask::LOCAL_CLIENT_PID)
+        .and_then(|id| id.value.first().copied())
+}
+
+/// Programs that name no app: an interpreter, a sandbox or bus proxy, a
+/// compatibility layer, or the desktop itself (a shell or window manager
+/// holding focus).
+fn names_no_app(program: &str) -> bool {
+    const HOSTS: &[&str] = &[
+        "bash",
+        "bwrap",
+        "dash",
+        "dotnet",
+        "gjs",
+        "gjs-console",
+        "java",
+        "mono",
+        "node",
+        "perl",
+        "ruby",
+        "sh",
+        "wine",
+        "wine64",
+        "wine-preloader",
+        "wine64-preloader",
+        "xdg-dbus-proxy",
+        "zsh",
+        "gnome-shell",
+        "kwin_wayland",
+        "kwin_x11",
+        "marco",
+        "metacity",
+        "muffin",
+        "mutter",
+        "openbox",
+        "plasmashell",
+        "xfdesktop",
+        "xfwm4",
+    ];
+    HOSTS.contains(&program) || ["python", "electron", "qemu"].iter().any(|host| program.starts_with(host))
+}
+
+fn app_of(pid: u32) -> Option<App> {
+    let process = std::path::PathBuf::from(format!("/proc/{pid}"));
+    let flatpak = std::fs::read_to_string(process.join("root/.flatpak-info"))
+        .ok()
+        .and_then(|info| info.lines().find_map(|line| line.strip_prefix("name=")).map(str::to_owned));
+    let id = match flatpak {
+        Some(id) => id,
+        None => {
+            let program = std::fs::read_link(process.join("exe")).ok()?;
+            let program = program.file_name()?.to_str()?.trim_end_matches(" (deleted)").to_owned();
+            if names_no_app(&program) {
+                return None;
+            }
+            program
+        }
+    };
+    (!id.is_empty() && !id.chars().any(char::is_control)).then(|| App {
+        name: desktop_name(&id),
+        id,
+    })
+}
+
+thread_local! {
+    static NAMES: RefCell<HashMap<String, Option<String>>> = RefCell::default();
+}
+
+/// The name of the desktop entry whose ID or program is `id`.
+fn desktop_name(id: &str) -> Option<String> {
+    if let Some(known) = NAMES.with_borrow(|names| names.get(id).cloned()) {
+        return known;
+    }
+    let program_is = |path: &str| std::path::Path::new(path).file_name().is_some_and(|name| name == id);
+    let name = gtk::gio::AppInfo::all()
+        .into_iter()
+        .find(|app| {
+            app.id()
+                .is_some_and(|desktop| desktop.strip_suffix(".desktop").unwrap_or(&desktop).eq_ignore_ascii_case(id))
+                || app.executable().is_some_and(|program| program_is(&program.to_string_lossy()))
+                || app.commandline().is_some_and(|line| {
+                    line.to_string_lossy()
+                        .split_whitespace()
+                        .filter(|word| !word.contains('='))
+                        .take(2)
+                        .any(program_is)
+                })
+        })
+        .map(|app| app.name().to_string());
+    NAMES.with_borrow_mut(|names| names.insert(id.to_owned(), name.clone()));
+    name
+}
+
+fn paste_x11(connection: &RustConnection, target: u32) -> Paste {
+    let run = || -> Result<Paste, Box<dyn std::error::Error>> {
         let setup = connection.setup();
         let first = setup.min_keycode;
         let mapping = connection
@@ -163,43 +311,49 @@ fn paste_x11(connection: &RustConnection, target: u32) -> bool {
                 .map(|index| first + index as u8)
         };
         let (Some(ctrl), Some(v)) = (code(0xffe3), code(u32::from(b'v'))) else {
-            return Ok(false);
+            return Ok(Paste::Refused(CopyReason::NonstandardShortcut));
         };
         connection.grab_server()?.check()?;
         let paste = (|| {
             if current_x11(connection) != Some(target) {
-                return Ok(false);
+                return Ok(Paste::Refused(CopyReason::TargetChanged));
             }
             let modifiers = connection.query_pointer(target)?.reply()?.mask;
             use xproto::KeyButMask as Mask;
+            // A held key would change what Ctrl+V does, so nothing is sent.
             if u16::from(modifiers & (Mask::SHIFT | Mask::CONTROL | Mask::MOD1 | Mask::MOD3 | Mask::MOD4 | Mask::MOD5))
                 != 0
             {
-                return Ok(false);
+                return Ok(Paste::Refused(CopyReason::PasteUnavailable));
             }
             let pressed = connection.query_keymap()?.reply()?.keys;
             let held = |k: u8| pressed[usize::from(k / 8)] & (1 << (k % 8)) != 0;
             if held(ctrl) || held(v) {
-                return Ok(false);
+                return Ok(Paste::Refused(CopyReason::PasteUnavailable));
             }
             let key = |event, code| -> Result<(), Box<dyn std::error::Error>> {
                 connection.xtest_fake_input(event, code, 0, 0, 0, 0, 0)?.check()?;
                 Ok(())
             };
-            key(xproto::KEY_PRESS_EVENT, ctrl)?;
+            if key(xproto::KEY_PRESS_EVENT, ctrl).is_err() {
+                return Ok(Paste::Refused(CopyReason::PasteUnavailable));
+            }
             let press_v = key(xproto::KEY_PRESS_EVENT, v);
             let release_v = key(xproto::KEY_RELEASE_EVENT, v);
             let release_ctrl = key(xproto::KEY_RELEASE_EVENT, ctrl);
-            press_v.and(release_v).and(release_ctrl)?;
-            Ok(true)
+            Ok(if press_v.and(release_v).and(release_ctrl).is_ok() {
+                Paste::Sent
+            } else {
+                Paste::Partial
+            })
         })();
         connection.ungrab_server()?.check()?;
         paste
     };
-    run().unwrap_or(false)
+    run().unwrap_or(Paste::Refused(CopyReason::PasteUnavailable))
 }
 
-async fn watch(current: &RefCell<Option<Target>>) -> Result<(), Box<dyn std::error::Error>> {
+async fn watch(current: &RefCell<Option<Target>>, pid: &Cell<Option<u32>>) -> Result<(), Box<dyn std::error::Error>> {
     let session = Connection::session().await?;
     let address: String = session
         .call_method(
@@ -237,10 +391,25 @@ async fn watch(current: &RefCell<Option<Target>>) -> Result<(), Box<dyn std::err
         let target = Target::Wayland(sender.to_string(), path.to_string());
         match member.as_str() {
             "Activate" => {
+                // The bus knows which process sent the event; a sandboxed
+                // app's proxy names no app.
+                let process = bus
+                    .call_method(
+                        Some("org.freedesktop.DBus"),
+                        "/org/freedesktop/DBus",
+                        Some("org.freedesktop.DBus"),
+                        "GetConnectionUnixProcessID",
+                        &(sender.as_str(),),
+                    )
+                    .await
+                    .ok()
+                    .and_then(|reply| reply.body().deserialize::<u32>().ok());
                 current.replace(Some(target));
+                pid.set(process);
             }
             "Deactivate" | "Destroy" if current.borrow().as_ref() == Some(&target) => {
                 current.take();
+                pid.take();
             }
             _ => {}
         }

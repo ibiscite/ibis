@@ -58,7 +58,7 @@ fn writing_format_and_bibliography_work_without_inheriting_gui_selection() {
     assert_eq!(citation["data"]["citation"]["text"], "\\cite{vale2024}");
     let (code, ordinary, _) = home.run(&["cite", "vale2024", "--file", bib.to_str().unwrap()]);
     assert_eq!(code, 0, "{ordinary}");
-    assert_eq!(ordinary["data"]["text"], "[@vale2024]");
+    assert_eq!(ordinary["data"]["text"], "(Vale, 2024)");
     let settings_path = home.settings();
     let mut settings: Value = serde_json::from_slice(&std::fs::read(&settings_path).unwrap()).unwrap();
     settings["writing_apps"] = json!({"macos:com.microsoft.word": "Atlas"});

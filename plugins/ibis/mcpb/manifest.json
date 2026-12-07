@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "ibis",
   "display_name": "Ibis",
-  "description": "Cite from your own reference library: search Zotero, BibTeX or CSL-JSON and format citations from real records, read-only and offline.",
+  "description": "Cite from your own reference library: search Zotero, BibTeX or CSL-JSON and format citations from real records or add missing references.",
   "long_description": "Ibis searches the libraries you chose in the Ibis app and formats citations from the records they hold. It never changes a library, never shows notes or annotations, and opens no network connection. Choose your Zotero library or a reference file in Ibis first.",
   "author": { "name": "Ibis contributors", "url": "https://github.com/ibiscite" },
   "homepage": "https://ibiscite.org",
@@ -18,7 +18,7 @@
     "entry_point": "ibis",
     "mcp_config": {
       "command": "${__dirname}/ibis",
-      "args": ["mcp", "--app-libraries"]
+      "args": ["mcp", "--app-libraries", "--settings-client", "claude-desktop"]
     }
   },
   "tools": [

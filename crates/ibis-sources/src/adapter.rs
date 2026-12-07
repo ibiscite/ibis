@@ -19,13 +19,26 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ibis_core::contract::adapter::{
-    ADAPTER_PROTOCOL, AdapterMethod, AdapterRead, AdapterRefusal, AdapterRequest, AdapterResponse, AdapterSkipCause,
+    ADAPTER_PROTOCOL, AdapterMethod, AdapterRead, AdapterRefusal, AdapterRequest, AdapterResponse, AdapterSkip,
+    AdapterSkipCause,
 };
 use ibis_core::contract::{Fingerprint, ItemRef, LibraryKind, LibraryObject, Snapshot, Tag};
 
 use crate::{LoadedLibrary, SourceCapability, SourceWarning, WarningCause, WarningCode};
 
 mod response;
+
+pub(crate) fn skipped_record_warning(skip: &AdapterSkip) -> SourceWarning {
+    let cause = match skip.cause {
+        AdapterSkipCause::UnsupportedType => WarningCause::UnknownType,
+        AdapterSkipCause::MissingField => WarningCause::MissingField,
+        AdapterSkipCause::Conflicting => WarningCause::Conflicting,
+        AdapterSkipCause::Unreadable => WarningCause::Unreadable,
+    };
+    SourceWarning::at(WarningCode::Syntax, None)
+        .for_entry(skip.entry.as_deref())
+        .because(cause, skip.field.as_deref())
+}
 
 /// Answer one bounded request in the built-in adapter's child process.
 pub(crate) fn serve(
@@ -250,17 +263,7 @@ impl SourceAdapter {
         let checked = crate::csl_json::request_raw_records(&library, &read.records, read.keys)
             .map_err(|_| AdapterError::Failed)?;
         let mut warnings = checked.warnings;
-        warnings.extend(read.skipped.into_iter().map(|skip| {
-            let cause = match skip.cause {
-                AdapterSkipCause::UnsupportedType => WarningCause::UnknownType,
-                AdapterSkipCause::MissingField => WarningCause::MissingField,
-                AdapterSkipCause::Conflicting => WarningCause::Conflicting,
-                AdapterSkipCause::Unreadable => WarningCause::Unreadable,
-            };
-            SourceWarning::at(WarningCode::Syntax, None)
-                .for_entry(skip.entry.as_deref())
-                .because(cause, skip.field.as_deref())
-        }));
+        warnings.extend(read.skipped.iter().map(skipped_record_warning));
         // The bookmarks adapter sends each folder path in CSL keyword. It is
         // a single tag, including any commas in the original folder names.
         let mut folders = BTreeMap::<String, Vec<ItemRef>>::new();

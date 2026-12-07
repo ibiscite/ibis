@@ -1,50 +1,105 @@
-//! The Word add-in's loopback-only HTTPS origin. One request per connection.
+//! Ibis in desktop Word: one-step setup (a localhost certificate this account
+//! trusts, and the add-in installed in Word), its status, its removal, and the
+//! pane's loopback-only HTTPS origin. One request per connection.
+//!
+//! The pane reads the libraries the app chose, Zotero included, through the
+//! warm engine the picker shares; it holds the engine only while Word uses it.
 use crate::{Backend, Defaults, Failure};
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ExitCode};
 use ibis_engine::{Cancellation, Engine, Method, protocol};
 use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::pem::PemObject};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     io::{self, BufRead, Read, Write},
-    net::{Ipv4Addr, TcpListener, TcpStream},
+    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
-    sync::Arc,
-    time::{Duration, Instant},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime},
 };
 
 #[cfg(any(target_os = "macos", windows, test))]
 mod certificate;
+#[cfg(any(target_os = "macos", windows))]
+mod desktop;
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+mod document;
+#[cfg(any(target_os = "macos", windows))]
+mod install;
 
 const PORT: u16 = 37477;
 const CERT: &str = "localhost.pem";
 const KEY: &str = "localhost-key.pem";
 const HEADER_LIMIT: usize = 8192;
+/// The engine is let go after this long without a pane request, so the warm
+/// engine can stop when nothing else uses it.
+const IDLE: Duration = Duration::from_secs(120);
+/// A server the app starts waits this long for an older one to let go of the port.
+const BIND_WAIT: Duration = Duration::from_secs(15);
 
-pub(super) fn command() -> Command {
+pub(super) fn command(libraries: [&Arg; 4]) -> Command {
+    let insert = Command::new("insert")
+        .about("Insert a live citation at the cursor in the front Word document")
+        .args(libraries.map(Arg::clone))
+        .arg(
+            Arg::new("key")
+                .value_name("KEY")
+                .num_args(1..)
+                .required_unless_present("with-app")
+                .help("Citation keys of the references to cite"),
+        )
+        .arg(style(
+            "CSL style ID or Ibis format for a document that has none yet, default APA",
+        ))
+        .arg(
+            Arg::new("with-app")
+                .long("with-app")
+                .hide(true)
+                .action(ArgAction::SetTrue)
+                .conflicts_with("key")
+                .help("Started by the picker: read its citation from standard input"),
+        )
+        .arg(
+            Arg::new("demo-document")
+                .long("demo-document")
+                .hide(true)
+                .requires("with-app")
+                .value_parser(clap::value_parser!(PathBuf)),
+        );
     Command::new("word")
-        .about("Serve the Ibis task pane for desktop Word")
+        .about("Cite in desktop Word with the Ibis pane")
         .subcommand_required(true)
         .subcommand(
             Command::new("setup")
-                .about("Create the localhost certificate and sideload manifest")
-                .arg(
-                    Arg::new("trust")
-                        .long("trust")
-                        .action(ArgAction::SetTrue)
-                        .help("Trust the certificate for this user"),
-                ),
+                .about("Set up the Ibis pane in Word: a localhost certificate this account trusts, and the add-in"),
+        )
+        .subcommand(Command::new("status").about("Show whether the Ibis pane is set up in Word and running"))
+        .subcommand(Command::new("remove").about("Remove the Ibis pane from Word, with its certificate"))
+        .subcommand(insert)
+        .subcommand(
+            Command::new("bibliography")
+                .about("Insert the bibliography at the cursor in the front Word document")
+                .args(libraries.map(Arg::clone))
+                .arg(style(
+                    "CSL style ID or Ibis format for a document that has none yet, default APA",
+                )),
+        )
+        .subcommand(
+            Command::new("refresh")
+                .about("Update every citation and the bibliography in the front Word document")
+                .args(libraries.map(Arg::clone))
+                .arg(style("Change the document's style to this CSL style ID or Ibis format")),
         )
         .subcommand(
             Command::new("serve")
-                .about("Serve the task pane over HTTPS on 127.0.0.1:37477")
+                .about("Serve the Ibis pane on 127.0.0.1:37477; the Ibis app runs this for you")
+                .args(libraries.map(Arg::clone))
                 .arg(
-                    Arg::new("file")
-                        .long("file")
-                        .value_name("PATH")
-                        .value_parser(clap::value_parser!(PathBuf))
-                        .action(ArgAction::Append)
-                        .help("Open a local library file; repeat for several"),
+                    Arg::new("with-app")
+                        .long("with-app")
+                        .hide(true)
+                        .action(ArgAction::SetTrue)
+                        .help("Started by the app: wait for the port, and stop when standard input closes"),
                 )
                 .arg(
                     Arg::new("test-certificate")
@@ -57,85 +112,584 @@ pub(super) fn command() -> Command {
         )
 }
 
+fn style(help: &'static str) -> Arg {
+    Arg::new("style").long("style").value_name("STYLE").help(help)
+}
+
+/// Where setup keeps the certificate, its key and the manifest.
+fn folder() -> Result<PathBuf, Failure> {
+    ibis_engine::identity::config_dir()
+        .map(|root| root.join(ibis_engine::settings::Channel::Stable.profile()).join("word"))
+        .ok_or_else(|| unavailable("Ibis could not find its settings folder."))
+}
+
 pub(super) fn run(
     engine: &Engine,
     matches: &ArgMatches,
     args: &ArgMatches,
     defaults: Defaults,
+    input: &mut impl BufRead,
     output: &mut impl Write,
 ) -> Result<ExitCode, Failure> {
     let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
-    let supported = cfg!(any(target_os = "macos", windows));
     let test_certificate = (name == "serve")
         .then(|| action.get_one::<PathBuf>("test-certificate"))
         .flatten();
-    if !supported && test_certificate.is_none() {
+    if !cfg!(any(target_os = "macos", windows)) && test_certificate.is_none() {
         return Err(Failure::new(
             ErrorCode::Usage,
-            "The Word task pane needs desktop Word on Mac or Windows.",
+            "The Word pane needs desktop Word on Mac or Windows.",
         ));
     }
-    let config = || {
-        ibis_engine::identity::config_dir()
-            .map(|root| root.join(ibis_engine::settings::Channel::Stable.profile()).join("word"))
-            .ok_or_else(|| unavailable("Ibis could not find its settings folder."))
-    };
-    if name == "setup" {
+    #[cfg(any(target_os = "macos", windows))]
+    let json = matches.get_flag("json");
+    match name {
         #[cfg(any(target_os = "macos", windows))]
-        certificate::setup(&config()?, action.get_flag("trust"), output)?;
-        return Ok(ExitCode::Ok);
+        "setup" => {
+            let status = install::setup(&folder()?)?;
+            report(&status, json, output)?;
+            Ok(ExitCode::Ok)
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        "status" => {
+            report(&install::status(&folder()?), json, output)?;
+            Ok(ExitCode::Ok)
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        "remove" => {
+            let status = install::remove(&folder()?)?;
+            report(&status, json, output)?;
+            Ok(ExitCode::Ok)
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        "insert" | "bibliography" | "refresh" => edit(engine, matches, args, defaults, json, input, output),
+        "serve" => serve(
+            engine,
+            matches,
+            action.get_flag("with-app"),
+            defaults,
+            test_certificate.map(PathBuf::as_path),
+            input,
+            output,
+        ),
+        _ => Err(EngineError::new(ErrorCode::Usage).into()),
     }
-    let directory = match test_certificate {
-        Some(directory) => directory.clone(),
-        None => config()?,
+}
+
+/// Edits the front Word document: a citation or bibliography at the cursor,
+/// or every field brought up to date. The picker runs `insert --with-app`
+/// with the citation it formatted, and pastes text when nothing was written.
+#[cfg(any(target_os = "macos", windows))]
+fn edit(
+    engine: &Engine,
+    matches: &ArgMatches,
+    args: &ArgMatches,
+    defaults: Defaults,
+    json: bool,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) -> Result<ExitCode, Failure> {
+    use document::{Command, Outcome};
+    let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
+    use ibis_engine::{FieldCite, FieldsResult, request::ItemSelector};
+    let mut style = action.get_one::<String>("style").cloned();
+    let with_app = name == "insert" && action.get_flag("with-app");
+    let command = match name {
+        "insert" if with_app => {
+            let mut text = String::new();
+            input
+                .read_to_string(&mut text)
+                .map_err(|_| EngineError::new(ErrorCode::Usage))?;
+            let citation: ibis_core::contract::picker::PickerWordCitation =
+                serde_json::from_str(&text).map_err(|_| EngineError::new(ErrorCode::Usage))?;
+            style = Some(citation.style);
+            Command::Insert(
+                citation
+                    .references
+                    .into_iter()
+                    .map(|reference| FieldCite {
+                        item: ItemSelector::Id(reference.item),
+                        record: reference.record,
+                        locator: reference.locator,
+                        prefix: reference.prefix,
+                        suffix: reference.suffix,
+                        suppress_author: reference.suppress_author,
+                    })
+                    .collect(),
+            )
+        }
+        "insert" => Command::Insert(
+            action
+                .get_many::<String>("key")
+                .into_iter()
+                .flatten()
+                .map(|key| FieldCite {
+                    item: ItemSelector::Key(key.clone()),
+                    record: None,
+                    locator: None,
+                    prefix: String::new(),
+                    suffix: String::new(),
+                    suppress_author: false,
+                })
+                .collect(),
+        ),
+        "bibliography" => Command::Bibliography,
+        _ => Command::Refresh,
     };
-    let tls = tls(&directory)
-        .map_err(|_| unavailable("Ibis could not load its Word certificate and key. Run ibis word setup first."))?;
-    if matches.get_flag("zotero")
-        || !crate::source_values::<u64>(matches, "zotero-group").is_empty()
-        || !crate::source_values::<String>(matches, "source").is_empty()
-        || !crate::source_values::<String>(matches, "zotero-profile").is_empty()
-    {
-        return Err(Failure::new(
-            ErrorCode::Usage,
-            "Use local library files with ibis word serve.",
-        ));
+    // An Ibis format id, as the picker sends it, names its CSL style.
+    let style = style.map(
+        |style| match ibis_engine::outputs::find(&style).map(|format| format.into_owned().output) {
+            Some(ibis_core::contract::OutputSpec::Csl { style }) => style,
+            _ => style,
+        },
+    );
+    let restyle = name == "refresh" && style.is_some();
+    // A new document takes APA, as the help says; one with a style keeps it.
+    let style = style.or_else(|| (name != "refresh").then(|| "apa".to_owned()));
+    let libraries = Libraries::new(engine, matches, defaults);
+    if name == "insert" && !with_app {
+        let keys: Vec<String> = action
+            .get_many::<String>("key")
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        libraries.check_keys(&keys)?;
     }
-    let mut files = crate::source_values::<PathBuf>(matches, "file");
-    files.extend(action.get_many::<PathBuf>("file").into_iter().flatten().cloned());
-    if matches.get_flag("app-libraries")
-        || (files.is_empty() && defaults == Defaults::App && test_certificate.is_none())
-    {
-        let app = crate::bounded(crate::app_libraries::load)
-            .ok_or_else(|| unavailable("Ibis could not read the app's library settings."))??;
-        if files.is_empty() && app.files.is_empty() {
+    let mut fields = |request: &ibis_engine::FieldsRequest| {
+        let data = libraries
+            .call(&json!({ "method": "fields", "params": request }))
+            .map_err(|_| document::Problem::Engine)?;
+        serde_json::from_value::<FieldsResult>(data).map_err(|_| document::Problem::Engine)
+    };
+    let target = with_app.then(|| action.get_one::<PathBuf>("demo-document")).flatten();
+    #[cfg(target_os = "macos")]
+    let word = desktop::Word::front(target.map(PathBuf::as_path));
+    #[cfg(windows)]
+    let word = if target.is_none() {
+        desktop::Word::front()
+    } else {
+        Err(document::Problem::NoDocument)
+    };
+    let outcome =
+        match word.and_then(|mut word| document::run(&mut word, command, style.as_deref(), restyle, &mut fields)) {
+            // The app says why, so it can offer the setting that lets Ibis in.
+            Err(problem @ document::Problem::InsertUnconfirmed) if with_app => {
+                app_outcome(output, &problem)?;
+                return Ok(ExitCode::Findings);
+            }
+            #[cfg(target_os = "macos")]
+            Err(problem @ document::Problem::Automation) if with_app => {
+                app_outcome(output, &problem)?;
+                return Ok(ExitCode::Findings);
+            }
+            outcome => outcome.map_err(|problem| unavailable(&problem.sentence()))?,
+        };
+    let written = if json || with_app {
+        serde_json::to_string(&outcome)
+            .map_err(|_| EngineError::new(ErrorCode::Internal))
+            .map(|line| writeln!(output, "{line}"))?
+    } else {
+        match outcome {
+            Outcome::Written { kept, changed, .. } => {
+                let done = match name {
+                    "insert" => "Inserted the citation.",
+                    "bibliography" => "Inserted the bibliography.",
+                    _ => "Updated the document.",
+                };
+                writeln!(output, "{done}").and_then(|()| {
+                    if kept + changed == 0 {
+                        return Ok(());
+                    }
+                    writeln!(
+                        output,
+                        "Left {} field(s) as they were: edited by hand or changed meanwhile.",
+                        kept + changed
+                    )
+                })
+            }
+        }
+    };
+    written
+        .and_then(|()| output.flush())
+        .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
+    Ok(ExitCode::Ok)
+}
+
+/// What setup has done on this computer. The app's Settings row reads it as
+/// JSON; people read it as lines.
+#[derive(serde::Serialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Status {
+    /// Desktop Word is on this computer.
+    pub word: bool,
+    /// The certificate and key exist and load.
+    pub certificate: bool,
+    /// This account trusts the certificate.
+    pub trusted: bool,
+    /// Word lists the add-in.
+    pub add_in: bool,
+    /// Something answers on the pane's port.
+    pub serving: bool,
+    /// What answers on the port is not Ibis.
+    pub port_busy: bool,
+    /// The certificate has ended or soon will: setup makes a new one.
+    pub renew: bool,
+    /// Word lists an older add-in than this Ibis serves.
+    pub outdated: bool,
+}
+
+impl Status {
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+    fn ready(self) -> bool {
+        self.certificate && self.trusted && self.add_in && !self.renew && !self.outdated
+    }
+
+    /// The Settings row's state: each one but ready and no-word offers setup,
+    /// which also restarts the app's pane server.
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+    fn state(self) -> &'static str {
+        match self {
+            _ if self.ready() && self.port_busy => "port-busy",
+            _ if self.ready() && !self.serving => "stopped",
+            _ if self.ready() => "ready",
+            Self { word: false, .. } => "no-word",
+            Self { renew: true, .. } => "expired",
+            Self { outdated: true, .. } => "outdated",
+            _ => "needed",
+        }
+    }
+}
+
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Failure> {
+    let written = if json {
+        let mut value = serde_json::to_value(status).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        value["ready"] = status.ready().into();
+        value["state"] = status.state().into();
+        writeln!(output, "{value}")
+    } else {
+        let yes = |done: bool| if done { "yes" } else { "no" };
+        writeln!(
+            output,
+            "Word on this computer: {}\nCertificate: {}\nTrusted by this account: {}\nAdd-in in Word: {}\nPane server running: {}",
+            yes(status.word),
+            yes(status.certificate),
+            yes(status.trusted),
+            yes(status.add_in),
+            yes(status.serving),
+        )
+        .and_then(|()| match (status.ready(), status.word) {
+            (true, _) => writeln!(
+                output,
+                "Restart Word if it is open, then click Ibis on the Home tab."
+            ),
+            (false, false) => writeln!(output, "Install Word, open it once, then run ibis word setup."),
+            (false, true) => writeln!(output, "Run ibis word setup to finish."),
+        })
+    };
+    written
+        .and_then(|()| output.flush())
+        .map_err(|_| unavailable("Ibis could not write to the terminal."))
+}
+
+/// The lock a pane server holds while it serves, beside the setup lock, so
+/// status can tell Ibis on the port from another program.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+fn serve_lock(directory: &Path) -> Option<std::fs::File> {
+    ibis_os::atomic_file::open_private(&directory.parent()?.join("word-serve.lock")).ok()
+}
+
+/// Whether an Ibis pane server holds the port; one Ibis cannot check counts.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+fn ibis_serves(directory: &Path) -> bool {
+    serve_lock(directory).is_none_or(|lock| lock.try_lock().is_err())
+}
+
+/// Whether something already answers on the pane's port.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+fn serving() -> bool {
+    TcpStream::connect_timeout(
+        &SocketAddr::from((Ipv4Addr::LOCALHOST, PORT)),
+        Duration::from_millis(300),
+    )
+    .is_ok()
+}
+
+/// The libraries the pane searches and cites from: the ones named on the
+/// command line, or the app's, through the warm engine when there is one.
+/// They are reopened when the app's library choice changes, and let go after
+/// a quiet spell so the warm engine can stop.
+pub(crate) struct Libraries<'a> {
+    engine: &'a Engine,
+    matches: Option<&'a ArgMatches>,
+    defaults: Defaults,
+    open: Mutex<Option<Opened<'a>>>,
+}
+
+struct Opened<'a> {
+    backend: Backend<'a>,
+    settings: Vec<Option<SystemTime>>,
+    used: Instant,
+}
+
+/// When the app's settings files last changed, so a new library choice reopens.
+fn settings_stamp() -> Vec<Option<SystemTime>> {
+    let Some(root) = ibis_engine::identity::config_dir() else {
+        return Vec::new();
+    };
+    [
+        ibis_engine::settings::Channel::Stable,
+        ibis_engine::settings::Channel::Nightly,
+    ]
+    .iter()
+    .map(|channel| {
+        std::fs::metadata(root.join(channel.profile()).join("settings.json"))
+            .and_then(|file| file.modified())
+            .ok()
+    })
+    .collect()
+}
+
+impl<'a> Libraries<'a> {
+    /// Only what `engine` already holds: for tests.
+    #[cfg(test)]
+    pub(crate) fn local(engine: &'a Engine) -> Self {
+        Self {
+            engine,
+            matches: None,
+            defaults: Defaults::None,
+            open: Mutex::new(None),
+        }
+    }
+
+    fn new(engine: &'a Engine, matches: &'a ArgMatches, defaults: Defaults) -> Self {
+        Self {
+            engine,
+            matches: Some(matches),
+            defaults,
+            open: Mutex::new(None),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Opened<'a>>> {
+        self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn opened(&self) -> Result<Opened<'a>, Failure> {
+        let settings = settings_stamp();
+        let backend = Backend::new(self.engine, self.defaults == Defaults::App);
+        if let Some(matches) = self.matches {
+            crate::open_libraries(&backend, matches, "word", self.defaults)?;
+        }
+        Ok(Opened {
+            backend,
+            settings,
+            used: Instant::now(),
+        })
+    }
+
+    /// Open now, so a library that cannot be read is reported at startup.
+    fn prepare(&self) -> Result<(), Failure> {
+        let opened = self.opened()?;
+        *self.lock() = Some(opened);
+        Ok(())
+    }
+
+    /// Names the first key no library gives, as `ibis cite` does, before
+    /// Word is touched.
+    #[cfg(any(target_os = "macos", windows))]
+    fn check_keys(&self, keys: &[String]) -> Result<(), Failure> {
+        use ibis_engine::request::{ItemSelector, ShowRequest};
+        let Some(matches) = self.matches else {
+            return Ok(());
+        };
+        let mut open = self.lock();
+        if open.is_none() {
+            *open = Some(self.opened()?);
+        }
+        let Some(opened) = open.as_ref() else {
+            return Ok(());
+        };
+        for key in keys {
+            let item = ItemSelector::Key(key.clone());
+            if let Err(error) = opened.backend.show(&ShowRequest { item }) {
+                let any = opened
+                    .backend
+                    .libraries()
+                    .is_ok_and(|result| !result.libraries.is_empty());
+                return Err(crate::key_failure(&opened.backend, matches, key, error, any));
+            }
+        }
+        Ok(())
+    }
+
+    /// Let the warm engine go after a quiet spell. Libraries opened in this
+    /// process stay, since they belong to its own engine.
+    fn release_idle(&self) {
+        let mut open = self.lock();
+        if open
+            .as_ref()
+            .is_some_and(|opened| matches!(opened.backend, Backend::Remote(_)) && opened.used.elapsed() >= IDLE)
+        {
+            *open = None;
+        }
+    }
+
+    fn call(&self, call: &Value) -> Result<Value, Refusal> {
+        let mut open = self.lock();
+        // The same call again once, on a fresh connection, when the warm engine
+        // was replaced or stopped between requests.
+        for attempt in 0..2 {
+            let stale = open
+                .as_ref()
+                .is_none_or(|opened| self.matches.is_some() && opened.settings != settings_stamp());
+            if stale || attempt > 0 {
+                *open = None;
+                *open = Some(
+                    self.opened()
+                        .map_err(|_| refuse("503 Service Unavailable", "library"))?,
+                );
+            }
+            let Some(opened) = open.as_mut() else {
+                return Err(refuse("503 Service Unavailable", "library"));
+            };
+            opened.used = Instant::now();
+            match opened.backend.reply(Method::Call, call, &Cancellation::default()) {
+                Ok(reply) => {
+                    return serde_json::to_value(reply.data).map_err(|_| refuse("500 Internal Server Error", "reply"));
+                }
+                // The pane names why a lookup failed, so it can say what to do.
+                Err(EngineError {
+                    reason: Some(ErrorReason::OnlineActionsOff),
+                    ..
+                }) => {
+                    return Err(refuse(BAD, "online-off"));
+                }
+                Err(EngineError {
+                    reason: Some(ErrorReason::OnlineNotFound),
+                    ..
+                }) => {
+                    return Err(refuse(BAD, "online-not-found"));
+                }
+                Err(EngineError {
+                    reason:
+                        Some(
+                            ErrorReason::OnlineService
+                            | ErrorReason::OnlineOffline
+                            | ErrorReason::OnlineLimited
+                            | ErrorReason::OnlineInput,
+                        ),
+                    ..
+                }) => {
+                    return Err(refuse(BAD, "online-service"));
+                }
+                Err(error) if error.code == ErrorCode::SourceUnavailable && attempt == 0 => {}
+                Err(error) => {
+                    eprintln!("ibis word: the engine refused a request ({:?})", error.code);
+                    return Err(refuse(BAD, "engine-request"));
+                }
+            }
+        }
+        Err(refuse("503 Service Unavailable", "engine"))
+    }
+}
+
+/// Serves the pane from the folder setup made, or from `test_certificate`.
+fn serve(
+    engine: &Engine,
+    matches: &ArgMatches,
+    with_app: bool,
+    defaults: Defaults,
+    test_certificate: Option<&Path>,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) -> Result<ExitCode, Failure> {
+    let own = test_certificate.is_none();
+    let directory = match test_certificate {
+        Some(directory) => directory.to_owned(),
+        None => folder()?,
+    };
+    let directory = directory.as_path();
+    let tls = match tls(directory) {
+        Ok(tls) => tls,
+        // The app starts the server whether or not Word is set up.
+        Err(_) if with_app => return Ok(ExitCode::Ok),
+        Err(_) => {
             return Err(unavailable(
-                "Choose a local library file with ibis word serve --file PATH.",
+                "Ibis could not load its Word certificate and key. Run ibis word setup first.",
             ));
         }
-        files.extend(app.files);
-    }
-    let cancel = Cancellation::default();
-    for file in files {
-        engine
-            .open_file_id(&file, &cancel)
-            .map_err(|error| Failure::explained(error, "Ibis could not open a Word library file."))?;
-    }
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, PORT))
-        .map_err(|_| unavailable("Ibis could not open localhost port 37477."))?;
-    writeln!(
-        output,
-        "Ibis for Word is serving https://localhost:{PORT}/taskpane.html"
-    )
-    .and_then(|()| output.flush())
-    .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
-    std::thread::scope(|scope| {
-        for _ in 0..3 {
-            scope.spawn(|| listen(&listener, engine, &tls));
+    };
+    let libraries = Libraries::new(engine, matches, defaults);
+    if let Err(failure) = libraries.prepare() {
+        // The app's server keeps running: the pane says what to choose.
+        if !with_app {
+            return Err(failure);
         }
-        listen(&listener, engine, &tls);
+    }
+    let deadline = Instant::now() + if with_app { BIND_WAIT } else { Duration::ZERO };
+    let listener = loop {
+        match TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)) {
+            Ok(listener) => break listener,
+            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(250)),
+            // Another server already serves the pane.
+            Err(_) if with_app => return Ok(ExitCode::Ok),
+            Err(_) => {
+                return Err(unavailable(
+                    "Ibis could not open localhost port 37477. Is the Ibis app serving Word already?",
+                ));
+            }
+        }
+    };
+    // Held while this server runs, so status can tell Ibis on the port from
+    // another program. Taken only once the port is Ibis's.
+    let _serving = own
+        .then(|| serve_lock(directory))
+        .flatten()
+        .filter(|lock| lock.try_lock().is_ok());
+    #[cfg(any(target_os = "macos", windows))]
+    if own && with_app {
+        install::refresh(directory);
+    }
+    if !with_app {
+        writeln!(
+            output,
+            "Ibis for Word is serving https://localhost:{PORT}/taskpane.html"
+        )
+        .and_then(|()| output.flush())
+        .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
+    }
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            loop {
+                std::thread::sleep(Duration::from_secs(15));
+                libraries.release_idle();
+            }
+        });
+        for _ in 0..4 {
+            scope.spawn(|| listen(&listener, &libraries, &tls));
+        }
+        if with_app {
+            // The app holds this pipe open while it runs; the server stops with
+            // it. The caller already holds standard input's lock, so this reads
+            // the reader it was given rather than locking it again.
+            let _ = io::copy(input, &mut io::sink());
+            std::process::exit(0);
+        }
     });
     Ok(ExitCode::Ok)
+}
+
+/// `--with-app`: a stop the app acts on, as one line it can read.
+fn app_outcome(output: &mut impl Write, problem: &document::Problem) -> Result<(), Failure> {
+    let outcome = match problem {
+        #[cfg(target_os = "macos")]
+        document::Problem::Automation => "automation",
+        _ => "unconfirmed",
+    };
+    writeln!(output, "{}", json!({ "outcome": outcome }))
+        .and_then(|()| output.flush())
+        .map_err(|_| unavailable("Ibis could not write to the terminal."))
 }
 
 fn unavailable(message: &str) -> Failure {
@@ -153,9 +707,9 @@ fn tls(directory: &Path) -> io::Result<Arc<ServerConfig>> {
     Ok(Arc::new(config))
 }
 
-fn listen(listener: &TcpListener, engine: &Engine, tls: &Arc<ServerConfig>) {
+fn listen(listener: &TcpListener, libraries: &Libraries<'_>, tls: &Arc<ServerConfig>) {
     while let Ok((socket, _)) = listener.accept() {
-        let _ = connection(socket, PORT, engine, tls);
+        let _ = connection(socket, PORT, libraries, tls);
     }
 }
 
@@ -185,7 +739,7 @@ impl Write for Socket {
     }
 }
 
-fn connection(socket: TcpStream, port: u16, engine: &Engine, tls: &Arc<ServerConfig>) -> io::Result<()> {
+fn connection(socket: TcpStream, port: u16, libraries: &Libraries<'_>, tls: &Arc<ServerConfig>) -> io::Result<()> {
     use std::io::BufReader;
     socket.set_write_timeout(Some(Duration::from_secs(3)))?;
     let socket = Socket {
@@ -194,7 +748,7 @@ fn connection(socket: TcpStream, port: u16, engine: &Engine, tls: &Arc<ServerCon
     };
     let tls = ServerConnection::new(Arc::clone(tls)).map_err(io::Error::other)?;
     let mut stream = BufReader::new(StreamOwned::new(tls, socket));
-    let response = response(&mut stream, port, engine);
+    let response = response(&mut stream, port, libraries);
     let output = stream.get_mut();
     match response {
         Ok(Some((kind, body))) => send(output, "200 OK", kind, &body)?,
@@ -214,12 +768,21 @@ fn connection(socket: TcpStream, port: u16, engine: &Engine, tls: &Arc<ServerCon
 }
 
 fn send(output: &mut impl Write, status: &str, kind: &str, body: &[u8]) -> io::Result<()> {
+    // Word's Add-ins list and ribbon load the manifest's PNG icons from
+    // another origin and keep a copy; with same-origin or no-store they fall
+    // back to a generic icon. The icons are public brand marks.
+    let (cache, resource) = if kind == "image/png" {
+        ("max-age=86400", "cross-origin")
+    } else {
+        ("no-store", "same-origin")
+    };
+    // Show Page puts a drawn PDF page in the pane as a data: image.
     write!(
         output,
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
-        Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
-        Cross-Origin-Resource-Policy: same-origin\r\nReferrer-Policy: no-referrer\r\n\
-        Content-Security-Policy: default-src 'self'; script-src 'self' https://appsforoffice.microsoft.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'\r\n\r\n",
+        Connection: close\r\nCache-Control: {cache}\r\nX-Content-Type-Options: nosniff\r\n\
+        Cross-Origin-Resource-Policy: {resource}\r\nReferrer-Policy: no-referrer\r\n\
+        Content-Security-Policy: default-src 'self'; script-src 'self' https://appsforoffice.microsoft.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'\r\n\r\n",
         body.len()
     )?;
     output.write_all(body)
@@ -238,7 +801,19 @@ const BAD: &str = "400 Bad Request";
 const FORBIDDEN: &str = "403 Forbidden";
 type Response = (&'static str, std::borrow::Cow<'static, [u8]>);
 
-fn response(reader: &mut impl io::BufRead, port: u16, engine: &Engine) -> Result<Option<Response>, Refusal> {
+fn search_app() -> ibis_core::destination::AppId {
+    ibis_core::destination::AppId {
+        system: ibis_engine::SYSTEM,
+        id: if cfg!(windows) {
+            "winword.exe"
+        } else {
+            "com.microsoft.word"
+        }
+        .into(),
+    }
+}
+
+fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>) -> Result<Option<Response>, Refusal> {
     let mut head = Vec::new();
     let mut slots = [httparse::EMPTY_HEADER; 64];
     let mut request = httparse::Request::new(&mut slots);
@@ -305,17 +880,34 @@ fn response(reader: &mut impl io::BufRead, port: u16, engine: &Engine) -> Result
         .ok_or_else(|| refuse("413 Content Too Large", "size"))?;
     let mut body = vec![0; length];
     reader.read_exact(&mut body).map_err(|_| refuse(BAD, "transport"))?;
-    let call = protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))?;
-    if !matches!(
-        call.get("method").and_then(serde_json::Value::as_str),
-        Some("fields" | "clues" | "search" | "styles")
-    ) {
-        return Err(refuse(FORBIDDEN, "rpc-method"));
-    }
-    let reply = Backend::Local(engine)
-        .reply(Method::Call, &call, &Cancellation::default())
-        .map_err(|_| refuse(BAD, "engine-request"))?;
-    let encoded = serde_json::to_vec(&json!({"ok":true,"data":reply.data}))
+    let mut call = protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))?;
+    let data = match call.get("method").and_then(Value::as_str) {
+        // What the pane reads: never a method that writes files or settings.
+        Some(name) if ibis_engine::Method::parse(name).is_ok_and(ibis_engine::Method::word_pane) => {
+            libraries.call(&call)?
+        }
+        Some("search") => {
+            let params = call
+                .get_mut("params")
+                .and_then(Value::as_object_mut)
+                .ok_or_else(|| refuse(BAD, "search"))?;
+            let cited = params.remove("cited").unwrap_or_else(|| json!([]));
+            params.insert("context".into(), json!({"app":search_app(), "cited":cited}));
+            params.insert("display".into(), json!("en-US"));
+            libraries.call(&call)?
+        }
+        Some("record-citation") => {
+            let items: Vec<ibis_core::contract::ItemRef> =
+                serde_json::from_value(call["params"]["items"].take()).map_err(|_| refuse(BAD, "citation"))?;
+            libraries
+                .engine
+                .record_search_citation(&search_app(), &items)
+                .map_err(|_| refuse(BAD, "citation"))?;
+            Value::Null
+        }
+        _ => return Err(refuse(FORBIDDEN, "rpc-method")),
+    };
+    let encoded = serde_json::to_vec(&json!({"ok":true,"data":data}))
         .map_err(|_| refuse("500 Internal Server Error", "reply"))?;
     Ok(Some(("application/json", encoded.into())))
 }
@@ -325,6 +917,10 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/" | "/taskpane.html" => (
             "text/html; charset=utf-8",
             include_bytes!("../../../plugins/word/taskpane.html"),
+        ),
+        "/shortcuts.json" => (
+            "application/json",
+            include_bytes!("../../../plugins/word/shortcuts.json"),
         ),
         "/taskpane.css" => (
             "text/css; charset=utf-8",
@@ -371,10 +967,26 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/plain; charset=utf-8",
             include_bytes!("../../../plugins/word/vendor/LICENSE-fluent-system-icons.txt"),
         ),
-        "/favicon-16.png" => ("image/png", include_bytes!("../../../brand/exports/png/favicon-16.png")),
-        "/favicon-32.png" => ("image/png", include_bytes!("../../../brand/exports/png/favicon-32.png")),
-        "/favicon-64.png" => ("image/png", include_bytes!("../../../brand/exports/png/favicon-64.png")),
-        "/favicon-80.png" => ("image/png", include_bytes!("../../../brand/exports/png/favicon-80.png")),
+        "/icon-16.png" => (
+            "image/png",
+            include_bytes!("../../../brand/exports/png/ibis-app-icon-16.png"),
+        ),
+        "/icon-32.png" => (
+            "image/png",
+            include_bytes!("../../../brand/exports/png/ibis-app-icon-32.png"),
+        ),
+        "/icon-48.png" => (
+            "image/png",
+            include_bytes!("../../../brand/exports/png/ibis-app-icon-48.png"),
+        ),
+        "/icon-64.png" => (
+            "image/png",
+            include_bytes!("../../../brand/exports/png/ibis-app-icon-64.png"),
+        ),
+        "/icon-80.png" => (
+            "image/png",
+            include_bytes!("../../../brand/exports/png/ibis-app-icon-80.png"),
+        ),
         _ => return None,
     })
 }

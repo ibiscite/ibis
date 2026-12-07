@@ -1,6 +1,5 @@
 #![cfg(test)]
-//! The proposal tools appear only when the person ran `ibis mcp --allow-writes`,
-//! and a proposal changes nothing until the person applies it in Ibis.
+//! Exercise the MCP add boundary without an online catalogue.
 use ibis::mcp;
 use ibis_engine::write::Proposals;
 use ibis_engine::{Cancellation, Engine};
@@ -11,7 +10,7 @@ use std::path::PathBuf;
 const BIB: &str = "% An invented library\n@string{pub = {Synthetic Press}}\n\n@article{morgan2025,\n  title = {Synthetic noise},\n  author = {Morgan, Ada},\n  journal = pub,\n  year = {2025},\n  keywords = {noise, {Signal Processing}},\n}\n\n@book{taylor2026,\n  title = {Synthetic signals},\n  author = {Taylor, Sam},\n  year = {2026}\n}\n";
 
 struct Fixture {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     bib: PathBuf,
     store: Proposals,
     engine: Engine,
@@ -26,7 +25,7 @@ fn fixture() -> Fixture {
     engine.open_file_observed(&bib, &Cancellation::default()).unwrap();
     let store = Proposals::new(dir.path().join("proposals"));
     Fixture {
-        _dir: dir,
+        dir,
         bib,
         store,
         engine,
@@ -79,65 +78,54 @@ fn listed(engine: &Engine, session: &mut mcp::Session) -> Vec<Value> {
 }
 
 #[test]
-fn proposal_tools_are_offered_only_with_allow_writes() {
+fn a_configured_connection_can_only_add_and_needs_one_confirmation_for_manual_fields() {
     let fixture = fixture();
-    let mut session = mcp::Session::default();
-    initialized(&mut session, &fixture.engine);
-    let names = |tools: &[Value]| {
-        tools
-            .iter()
-            .map(|tool| tool["name"].as_str().unwrap().to_owned())
-            .collect::<Vec<_>>()
-    };
-    assert!(
-        !names(&listed(&fixture.engine, &mut session))
-            .iter()
-            .any(|name| name.starts_with("propose"))
-    );
-    let refused = call(&fixture.engine, &mut session, "propose_add", json!({"fields": paper()}));
-    assert_eq!(refused["error"]["message"], "Unknown tool");
-    assert!(fixture.store.list().unwrap().is_empty());
-
-    let mut session = mcp::Session::default().allowing_writes(fixture.store.clone());
+    let settings = fixture.dir.path().join("settings.json");
+    let mut session = mcp::Session::default().with_formats(settings.clone());
     initialized(&mut session, &fixture.engine);
     let tools = listed(&fixture.engine, &mut session);
-    for name in ["propose_add", "propose_change", "propose_tags", "proposals"] {
-        assert!(names(&tools).contains(&name.to_owned()), "{name}");
-    }
-    assert!(!names(&tools).iter().any(|name| name.contains("apply")));
-    let add = tools.iter().find(|tool| tool["name"] == "propose_add").unwrap();
+    let add = tools.iter().find(|tool| tool["name"] == "add_reference").unwrap();
     assert_eq!(add["annotations"]["readOnlyHint"], false);
     assert_eq!(add["annotations"]["destructiveHint"], false);
-
-    let answer = call(&fixture.engine, &mut session, "propose_add", json!({"fields": paper()}));
+    for name in [
+        "propose_change",
+        "propose_tags",
+        "delete_reference",
+        "approve_addition",
+        "remove_addition",
+    ] {
+        assert!(!tools.iter().any(|tool| tool["name"] == name));
+        assert_eq!(
+            call(&fixture.engine, &mut session, name, json!({}))["error"]["message"],
+            "Unknown tool"
+        );
+    }
+    let answer = call(
+        &fixture.engine,
+        &mut session,
+        "add_reference",
+        json!({"fields": paper()}),
+    );
     let content = &answer["result"]["structuredContent"];
     assert_eq!(answer["result"]["isError"], false, "{answer}");
     assert_eq!(content["status"], "pending");
-    let id = content["proposal"].as_str().unwrap();
-    assert!(
-        content["bibtex"]
-            .as_str()
-            .unwrap()
-            .starts_with("@article{celik2024quiet,")
-    );
+    let id = content["addition"].as_str().unwrap();
     assert!(answer["result"]["content"][0]["text"].as_str().unwrap().contains(id));
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
-    assert_eq!(fixture.store.get(id).unwrap().source.client, "Invented Client");
+    assert_eq!(fixture.store.get(id).unwrap().source.unwrap().name, "Invented Client");
 
-    let mine = call(&fixture.engine, &mut session, "proposals", json!({}));
-    assert_eq!(mine["result"]["structuredContent"]["proposals"][0]["proposal"], id);
-    assert_eq!(mine["result"]["structuredContent"]["libraries"][0]["kind"], "bibtex");
+    fs::write(settings, r#"{"ai_grants":{"manual":{"adding_denied":true}}}"#).unwrap();
+    assert!(
+        !listed(&fixture.engine, &mut session)
+            .iter()
+            .any(|tool| tool["name"] == "add_reference")
+    );
     let refused = call(
         &fixture.engine,
         &mut session,
-        "propose_add",
-        json!({"fields": {"type": "book", "title": "A", "note": "private"}}),
+        "add_reference",
+        json!({"fields":paper()}),
     );
     assert_eq!(refused["result"]["isError"], true);
-    assert!(
-        refused["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("note")
-    );
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 }

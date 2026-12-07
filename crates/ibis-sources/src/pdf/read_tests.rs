@@ -122,3 +122,46 @@ fn damaged_invented_pdfs_never_escape_their_bounds() {
         }
     }
 }
+
+#[test]
+fn explicitly_positioned_parallel_columns_read_down_before_moving_across() {
+    use lopdf::content::Operation;
+
+    let mut document = Document::load_mem(&invented_pdf(&["Placeholder"], None)).unwrap();
+    let page = document.get_pages()[&1];
+    let lines = [
+        (70, 720, "Left one"),
+        (350, 720, "Right one"),
+        (70, 700, "Left two"),
+        (350, 700, "Right two"),
+        (70, 680, "Left three"),
+        (350, 680, "Right three"),
+    ];
+    let mut operations = vec![
+        Operation::new("BT", vec![]),
+        Operation::new("Tf", vec![Object::Name(b"F1".to_vec()), 12.into()]),
+    ];
+    for (x, y, line) in lines {
+        operations.push(Operation::new(
+            "Tm",
+            vec![1.into(), 0.into(), 0.into(), 1.into(), x.into(), y.into()],
+        ));
+        operations.push(Operation::new("Tj", vec![Object::string_literal(line)]));
+    }
+    operations.push(Operation::new("ET", vec![]));
+    let content = Content { operations }.encode().unwrap();
+    let stream = document.add_object(lopdf::Stream::new(Dictionary::new(), content));
+    document
+        .get_object_mut(page)
+        .unwrap()
+        .as_dict_mut()
+        .unwrap()
+        .set("Contents", stream);
+    let mut pdf = Vec::new();
+    document.save_to(&mut pdf).unwrap();
+
+    assert_eq!(
+        extract(&pdf, false).unwrap().text.unwrap(),
+        ["Left one\nLeft two\nLeft three\nRight one\nRight two\nRight three"]
+    );
+}

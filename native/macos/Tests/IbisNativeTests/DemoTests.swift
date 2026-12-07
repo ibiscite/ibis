@@ -1,0 +1,231 @@
+import AppKit
+import XCTest
+@testable import IbisNative
+
+final class DemoTests: XCTestCase {
+    func testCitationsJoinTheTextAsTypingWould() {
+        XCTAssertEqual(DemoDocument.separator(after: "", entry: false), "")
+        XCTAssertEqual(DemoDocument.separator(after: "answers", entry: false), " ")
+        XCTAssertEqual(DemoDocument.separator(after: "end.", entry: false), " ")
+        XCTAssertEqual(DemoDocument.separator(after: "answers~", entry: false), "")
+        XCTAssertEqual(DemoDocument.separator(after: "(", entry: false), "")
+        XCTAssertEqual(DemoDocument.separator(after: "word ", entry: false), "")
+        XCTAssertEqual(DemoDocument.separator(after: "line\n", entry: false), "")
+    }
+
+    func testAnEntryStartsAParagraph() {
+        XCTAssertEqual(DemoDocument.separator(after: "", entry: true), "")
+        XCTAssertEqual(DemoDocument.separator(after: "(Turing, 1950)", entry: true), "\n\n")
+        XCTAssertEqual(DemoDocument.separator(after: "\n", entry: true), "")
+    }
+
+    /// The shell lays out what the engine declares: every document tab pastes somewhere and has a format.
+    func testTheEngineDeclaresEachTabAndStep() {
+        let demo = SettingsDeclaration.onboarding.demo
+        XCTAssertEqual(demo.tabs.map(\.id), [.latex, .markdown, .word, .check, .share, .ai])
+        for tab in demo.tabs where tab.text != nil {
+            XCTAssertNotNil(tab.app, "\(tab.id)")
+            XCTAssertNotNil(tab.format, "\(tab.id)")
+        }
+        XCTAssertEqual(Set(demo.steps.map(\.id)).count, 7)
+    }
+
+    @MainActor
+    func testPresentingRepeatedlyCitesChecksPacksAndResets() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let passes = ProcessInfo.processInfo.environment["IBIS_DEMO_STRESS_PASSES"].flatMap(Int.init) ?? 2
+        let session = try XCTUnwrap(DemoSession.start(binary: fixture.binary))
+        let controller = DemoWindow(session: session, shortcut: { nil }, replace: { _, _ in }, ended: {})
+        controller.showWindow(nil)
+        defer { controller.close() }
+        let check = try XCTUnwrap(session.document.tabs.first { $0.id == .check })
+        let share = try XCTUnwrap(session.document.tabs.first { $0.id == .share })
+
+        for pass in 0..<passes {
+            session.document.presenting = true
+            for tab in session.document.tabs where tab.app != nil {
+                session.document.selected = tab.id
+                session.document.scale = pass.isMultiple(of: 2) ? .presentation : .double
+                let editor = session.document.editor(for: tab)
+                let text = try XCTUnwrap(editor.documentView as? NSTextView)
+                let before = text.string
+                try await eventually { editor.magnification == session.document.scale.multiplier }
+                controller.summon()
+                let store = session.store
+                try await eventually { store.libraryReady && store.settled }
+                store.type("zzqxv")
+                store.type("turing")
+                try await eventually {
+                    store.settled && store.rows.contains { $0.title.localizedCaseInsensitiveContains("Computing Machinery") }
+                }
+                store.deliver()
+                try await eventually { !store.isDelivering && text.string != before }
+                XCTAssertTrue(text.string.hasPrefix(before))
+            }
+            session.document.selected = .check
+            let checked = try await session.runScene(check)
+            guard case let .report(report) = checked.result else { return XCTFail(checked.status) }
+            XCTAssertTrue(report.findings.contains { $0.text.contains("demo-missing-") })
+            session.document.selected = .share
+            let packed = try await session.runScene(share)
+            guard case let .report(pack) = packed.result else { return XCTFail(packed.status) }
+            XCTAssertTrue(pack.files.contains("Reading list.md"))
+            XCTAssertTrue(pack.files.contains("References.bib"))
+            session.reset()
+            XCTAssertEqual(session.document.selected, .latex)
+            XCTAssertTrue(session.tour.done.isEmpty && session.sceneResults.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testPresenterNotesOpenInTheirOwnWindowAndCloseWithTheDemo() throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let session = try XCTUnwrap(DemoSession.start(binary: fixture.binary))
+        let controller = DemoWindow(session: session, shortcut: { nil }, replace: { _, _ in }, ended: {})
+        controller.showWindow(nil)
+        defer { controller.close() }
+        session.document.presenting = true
+
+        controller.toggleNotes()
+        let title = SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.presenterNotes)
+        let notes = try XCTUnwrap(NSApp.windows.first { $0.title == title && $0.isVisible })
+        XCTAssertNil(notes.parent)
+        XCTAssertNotEqual(notes.windowNumber, controller.window?.windowNumber)
+
+        controller.toggleNotes()
+        XCTAssertFalse(notes.isVisible)
+        controller.toggleNotes()
+        XCTAssertTrue(notes.isVisible)
+        controller.close()
+        XCTAssertFalse(notes.isVisible)
+    }
+
+    @MainActor
+    func testAnImportedDemoKeepsTheOriginalAndOtherDemoOpen() async throws {
+        let fixture = try Fixture()
+        let first = try XCTUnwrap(DemoSession.start(binary: fixture.binary))
+        defer { first.end() }
+        let bib = fixture.root.appendingPathComponent("Invented Demo.bib")
+        let original = Data("@book{vale2024, title={An Invented Reading List}, author={Vale, Mira}, year={2024}}\n".utf8)
+        try original.write(to: bib)
+        let imported = await DemoSession.importing(binary: fixture.binary, source: bib)
+        let second = try XCTUnwrap(imported)
+        defer { second.end() }
+        XCTAssertFalse(second.usesSamples)
+        let firstCheck = try XCTUnwrap(first.document.tabs.first { $0.id == .check })
+        let secondCheck = try XCTUnwrap(second.document.tabs.first { $0.id == .check })
+        XCTAssertTrue(first.manuscript(firstCheck)?.contains("shannon1948") == true)
+        XCTAssertTrue(second.manuscript(secondCheck)?.contains("vale2024") == true)
+        XCTAssertEqual(try Data(contentsOf: bib), original)
+    }
+
+    @MainActor
+    func testReplayKeepsTheOtherSceneAndPresentationScale() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let session = try XCTUnwrap(DemoSession.start(binary: fixture.binary))
+        defer { session.end() }
+        let check = try XCTUnwrap(session.document.tabs.first { $0.id == .check })
+        let share = try XCTUnwrap(session.document.tabs.first { $0.id == .share })
+        _ = try await session.runScene(check)
+        let pack = try await session.runScene(share)
+        session.document.selected = .check
+        session.document.presenting = true
+        session.document.scale = .double
+        await session.replayScene()
+        XCTAssertNil(session.sceneResults[.check])
+        XCTAssertEqual(session.sceneResults[.share], pack)
+        XCTAssertEqual(session.document.selected, .check)
+        XCTAssertEqual(session.document.scale, .double)
+        XCTAssertTrue(session.document.presenting)
+    }
+
+    @MainActor
+    func testLiveDemoInsertsAnEditableCitationInInstalledWord() async throws {
+        guard ProcessInfo.processInfo.environment["IBIS_TEST_LIVE_WORD"] == "1",
+              CGSessionCopyCurrentDictionary() != nil else {
+            throw XCTSkip("Opt in on a Mac with Microsoft Word and a free desktop.")
+        }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let session = try XCTUnwrap(DemoSession.start(binary: fixture.binary))
+        let controller = DemoWindow(session: session, shortcut: { nil }, replace: { _, _ in }, ended: {})
+        controller.showWindow(nil)
+        defer { if controller.window?.isVisible == true { controller.close() } }
+        session.document.selected = .word
+        let tab = try XCTUnwrap(session.document.selectedTab)
+        await session.openExternal(tab)
+        try await eventually { session.foregroundWord != nil }
+        let document = session.wordDocument
+        let before = try await liveWord(document, """
+            set r to text object of paragraph 1 of d
+            set p to (end of content of r) - 1
+            select (create range d start p end p)
+            return content of r
+            """)
+        XCTAssertTrue(controller.answersShortcut)
+        controller.togglePicker()
+        let store = session.store
+        try await eventually { store.libraryReady && store.settled }
+        store.type("kahneman, 263")
+        try await eventually {
+            store.settled && store.rows.contains { $0.title.localizedCaseInsensitiveContains("Prospect Theory") }
+        }
+        var receipt: (DeliveryEffect, String)?
+        store.didReceiveDelivery = { text, effect, _ in receipt = (effect, text) }
+        XCTAssertEqual(store.screen?.deliveryPlan.action, .paste)
+        store.deliver()
+        try await eventually { !store.isDelivering && !session.pickerIsOpen }
+        let delivery = try XCTUnwrap(receipt)
+        XCTAssertEqual(delivery.0, .pasteSent, delivery.1)
+        guard delivery.0 == .pasteSent else { return }
+        let after = try await liveWord(document, """
+            if (count of fields of d) is not 1 then error number -1728
+            set f to field 1 of d
+            return (content of field code of f) & linefeed & (content of result range of f)
+            """)
+        XCTAssertTrue(before.contains("Decisions under risk"))
+        XCTAssertTrue(after.contains("CSL_CITATION"))
+        XCTAssertTrue(after.contains("Kahneman") && after.contains("263"))
+        await session.replayScene()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: document.path))
+        await session.openExternal(tab)
+        try await eventually { session.foregroundWord != nil }
+        let fields = try await liveWord(document, "return count of fields of d")
+        XCTAssertEqual(fields.trimmingCharacters(in: .whitespacesAndNewlines), "0")
+        controller.close()
+        try await eventually { !FileManager.default.fileExists(atPath: document.path) }
+    }
+
+    private func liveWord(_ document: URL, _ commands: String) async throws -> String {
+        try await Task.detached {
+            let script = """
+                on run argv
+                  set expectedPath to item 1 of argv
+                  set expectedAlias to ((POSIX file expectedPath) as alias) as text
+                  tell application "Microsoft Word"
+                    set d to active document
+                    set observedPath to full name of d
+                    if observedPath is not expectedPath and observedPath is not expectedAlias then error number -1728
+                    \(commands)
+                  end tell
+                end run
+                """
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", script, document.path]
+            process.standardOutput = output
+            try process.run()
+            let result = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { throw CocoaError(.fileReadUnknown) }
+            return String(decoding: result, as: UTF8.self)
+        }.value
+    }
+}

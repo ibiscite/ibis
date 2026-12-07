@@ -1,6 +1,8 @@
 //! A pack of references (#1953): what the receiver gets, and what never
 //! leaves. Every library, note and file here is invented.
 #![cfg(test)]
+#[path = "support/zotero.rs"]
+mod zotero_fixture;
 use ibis_core::contract::{ErrorCode, ErrorReason};
 use ibis_engine::{Cancellation, Engine, Method, ShareResult};
 use serde_json::{Value, json};
@@ -143,13 +145,15 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
             "Reading list.txt",
             "References.bib",
             "References.ris",
+            "References.json",
+            "References.csv",
             "PDFs/Aster 2026 - Brass lanterns at dusk.pdf",
             // The same name to a system that ignores case, numbered in order.
             "PDFs/Aster 2026 - Brass lanterns at dusk (2).pdf",
         ]
     );
-    assert_eq!(written.not_in_ris, [2]);
-    assert_eq!(files[5].1, ORIGINAL_PDF);
+    assert!(written.not_in_ris.is_empty());
+    assert_eq!(files[7].1, ORIGINAL_PDF);
     let private = [
         "SECRETNOTETEXT",
         "SECRETANNOTATIONTEXT",
@@ -220,6 +224,8 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
     let bib = String::from_utf8_lossy(&files[3].1);
     assert_eq!(bib.matches('@').count(), 3, "{bib}");
     assert!(bib.contains("@article{aster2026lanterns,"), "{bib}");
+    let ris = String::from_utf8_lossy(&files[4].1);
+    assert!(ris.contains("TY  - GEN\r\nTI  - Counting clouds\r\n"), "{ris}");
 }
 
 #[test]
@@ -258,7 +264,9 @@ fn pack_keeps_path_shaped_keys_and_filters_home_paths_in_metadata() {
         }),
     )
     .unwrap();
-    assert!(written.complete(), "{written:?}");
+    // Its title is a home path, which shared metadata leaves out; the CSV
+    // template needs a title.
+    assert_eq!(written.not_in_csv, [0], "{written:?}");
     assert_eq!(
         written.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
         [
@@ -267,6 +275,7 @@ fn pack_keeps_path_shaped_keys_and_filters_home_paths_in_metadata() {
             "Reading list.txt",
             "References.bib",
             "References.ris",
+            "References.json",
             "PDFs/Aster 2026.pdf",
         ]
     );
@@ -290,11 +299,12 @@ fn pdfs_stay_out_until_asked_and_a_folder_holds_the_same_files() {
             "Reading list.md",
             "Reading list.txt",
             "References.bib",
-            "References.ris"
+            "References.ris",
+            "References.json",
+            "References.csv",
         ]
     );
-    assert_eq!(without.not_in_ris, [2]);
-    assert!(!without.complete(), "{without:?}");
+    assert!(without.complete(), "{without:?}");
     let destination = fixture.root.join("pack");
     let written = share(
         &fixture.engine,
@@ -306,6 +316,43 @@ fn pdfs_stay_out_until_asked_and_a_folder_holds_the_same_files() {
         assert_eq!(bytes.len() as u64, file.bytes, "{}", file.path);
     }
     assert_eq!(std::fs::read_dir(destination.join("PDFs")).unwrap().count(), 2);
+}
+
+#[test]
+fn a_live_zotero_pack_includes_the_exact_stored_pdf() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = dir.path().join("storage/PDFA0001");
+    std::fs::create_dir_all(&storage).unwrap();
+    let pdf = storage.join("Invented atlas.pdf");
+    std::fs::write(&pdf, ORIGINAL_PDF).unwrap();
+    let server = zotero_fixture::Server::new();
+    server.attachment.lock().unwrap()["data"]["filename"] = json!("Invented atlas.pdf");
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    let cancel = Cancellation::default();
+    engine
+        .dispatch(Method::Libraries, &json!({"action":"open-zotero"}), &cancel)
+        .unwrap();
+    let item = json!({"by":"key","value":"Synthetic2026"});
+    let outline = engine
+        .dispatch(Method::Outline, &json!({"item":item}), &cancel)
+        .unwrap();
+    assert_eq!(outline.data["attachments"][0]["text"], "available");
+
+    let outside = dir.path().join("Invented atlas.pdf");
+    std::fs::write(&outside, ORIGINAL_PDF).unwrap();
+    *server.attachment_file_url.lock().unwrap() = Some(url::Url::from_file_path(outside).unwrap().into());
+    let preview = share(&engine, json!({"items":[item],"pdfs":true})).unwrap();
+    assert_eq!(preview.without_pdf, [0]);
+
+    *server.attachment_file_url.lock().unwrap() = Some(url::Url::from_file_path(&pdf).unwrap().into());
+    let destination = dir.path().join("pack.zip");
+    let packed = share(&engine, json!({"items":[item],"pdfs":true,"destination":destination})).unwrap();
+    assert!(packed.without_pdf.is_empty());
+    assert!(
+        unzip(&destination)
+            .into_iter()
+            .any(|(name, bytes)| name.starts_with("PDFs/") && bytes == ORIGINAL_PDF)
+    );
 }
 
 #[test]
@@ -470,7 +517,8 @@ fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
             "Reading list.html",
             "Reading list.md",
             "Reading list.txt",
-            "References.ris"
+            "References.ris",
+            "References.csv"
         ]
     );
     let ris = std::fs::read_to_string(directory.path().join("keyless/References.ris")).unwrap();
@@ -516,4 +564,74 @@ fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
     assert!(unsupported.files.iter().all(|file| file.path != "References.ris"));
     assert!(listed.contains("Not included in RIS"), "{listed}");
     assert!(!listed.contains("Import References.ris"), "{listed}");
+}
+
+#[test]
+fn a_source_pack_adds_what_the_last_online_checks_found_and_access_dates() {
+    let fixture = fixture();
+    let settings = fixture.root.join("settings.json");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    std::fs::write(
+        fixture.root.join("online-status.json"),
+        json!({
+            "dois": {"10.5555/lantern.1": {"retraction_checked": now, "retraction": "updates-listed",
+                "updates": [{"kind": "retracted", "is_notice": false, "related_doi": null}]}},
+            "links": {"https://example.org/clouds": {"checked": now, "status": "alive",
+                "snapshot_url": "https://web.archive.org/web/20250102030405/https://example.org/clouds",
+                "snapshot_date": "2025-01-02"}},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_online_settings(settings);
+    engine
+        .dispatch(
+            Method::Libraries,
+            &json!({"action":"open-file","path":fixture.root.join("library/refs.bib")}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    // With nothing to add, a source pack's .bib is the usual one.
+    let plain = fixture.root.join("plain.zip");
+    share(&fixture.engine, json!({"destination": plain})).unwrap();
+    let empty = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_online_settings(fixture.root.join("elsewhere/settings.json"));
+    empty
+        .dispatch(
+            Method::Libraries,
+            &json!({"action":"open-file","path":fixture.root.join("library/refs.bib")}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let unchanged = fixture.root.join("unchanged.zip");
+    share(&empty, json!({"sources": true, "destination": unchanged})).unwrap();
+    let bib = |files: Vec<(String, Vec<u8>)>| files.into_iter().find(|(name, _)| name == "References.bib").unwrap().1;
+    assert_eq!(bib(unzip(&plain)), bib(unzip(&unchanged)));
+
+    let destination = fixture.root.join("sources.zip");
+    share(&engine, json!({"sources": true, "destination": destination})).unwrap();
+    let files = unzip(&destination);
+    let file = |name: &str| {
+        let (_, bytes) = files.iter().find(|(path, _)| path == name).unwrap();
+        String::from_utf8(bytes.clone()).unwrap()
+    };
+    let sources = file("Sources.csv");
+    assert!(sources.starts_with("key,title,DOI,crossref,"));
+    assert!(sources.contains("aster2026lanterns,Brass lanterns at dusk,10.5555/lantern.1,retraction,"));
+    assert!(sources.contains(",https://web.archive.org/web/20250102030405/https://example.org/clouds,2025-01-02,"));
+    // The link was found working, so the access date comes from that check.
+    assert!(file("References.ris").contains("Y2  - "));
+    assert!(file("References.bib").contains("urldate"));
+    for (_, bytes) in &files {
+        let text = String::from_utf8_lossy(bytes);
+        assert!(!text.contains("SECRET") && !text.contains("192.168") && !text.contains("invented-account"));
+    }
 }

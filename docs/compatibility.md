@@ -48,7 +48,7 @@ Operating-system signing and updater signatures are separate; see
   first opening: open it once, choose **Open Anyway** in Privacy & Security,
   confirm with your password or Touch ID, then click **Open** when macOS asks
   once more
-  ([code signing](code-signing.md)).
+  ([code signing](code-signing.md), [first run](first-run.md)).
   Open Ibis from Applications after copying it off the disk image. To allow
   pasting, turn on that copy in **Accessibility**. If it is missing, drag the
   icon from the small Ibis window beside System Settings into the list. If
@@ -64,7 +64,7 @@ Operating-system signing and updater signatures are separate; see
 On macOS, `ibis toggle` opens or hides the picker. To select a specific build,
 pass its bundle path to `ibis toggle --app PATH`.
 
-For native Linux development builds, see the
+For native Linux builds, see the
 [GTK shortcut setup](../native/linux/README.md). Historical installer and
 shortcut instructions are available with [0.3.13](https://github.com/ibiscite/ibis/blob/v0.3.13/docs/compatibility.md).
 
@@ -99,6 +99,7 @@ and at most 64 MiB. Skipped records produce warnings with line numbers.
 | BibTeX/BibLaTeX (`.bib`, `.bibtex`, `.biblatex`) | Entry keys | Duplicate keys make all entries under that key unavailable. |
 | CSL-JSON (`.json`, `.csljson`) | Only `citation-key` | `id` identifies a record, not its citation key. |
 | RIS (`.ris`, `.txt`) | None | Formatted citations only. |
+| [EndNote XML](#endnote) (`.xml`) | None | Formatted citations only. |
 | [CSV template](#csv-template) (`.csv`) | None | Formatted citations only. |
 | [A folder of PDFs](#a-folder-of-pdfs) | Keys Ibis gives each PDF | Its `ibis-references.bib`, once kept. |
 
@@ -117,19 +118,20 @@ first save, Ibis leaves that file in place and asks you to run Keep again.
 Subfolders are read four levels deep. Links and hidden files are left out. A PDF whose details say nothing is still listed and its
 text searchable, but it is not cited until its entry has a title, author or
 editor: any library's reference without one refuses with `missing-details`.
-A DOI printed on a first page is never taken as the PDF's own. The desktop app
-does not open folders yet.
+A DOI printed on a first page is never taken as the PDF's own. Choose the
+folder in the Mac library chooser to keep it. Drop a PDF onto Ibis to match
+its kept entry or a reference in the open library. For an unmatched
+identifier, Ibis asks before looking it up online.
 
 ### EndNote
 
-Ibis reads EndNote 21 through its built-in [source adapter](source-adapters.md#endnote):
-an open library on macOS (`--source endnote=Invented.enl`) or an XML export on
-every system (`--source endnote=export.xml`). Journal articles, books and book
-sections are read; other types are skipped and named. EndNote has no citation
-keys, so citations are formatted, and key outputs refuse. The desktop app does
-not read EndNote yet. On macOS, allow the program running `ibis` to control
-EndNote when asked, or later in System Settings › Privacy & Security ›
-Automation.
+Open an EndNote XML export in the desktop library chooser or with
+`--file export.xml`. Ibis reads journal articles, books and book sections.
+EndNote exports have no citation keys. Use a formatted style or give the
+reference a project key. The built-in [source adapter](source-adapters.md#endnote)
+can also read an open EndNote 21 library on macOS with `--source endnote=Invented.enl`.
+Allow the program running `ibis` to control EndNote when asked or in System
+Settings › Privacy & Security › Automation.
 
 ### RIS from a reference manager
 
@@ -152,11 +154,16 @@ unclosed quotes are skipped.
 | --- | --- |
 | `type`, `title` | CSL type (for example `book` or `article-journal`) and title. |
 | `author`, `editor` | People separated by `;`, as `Family, Given` or a whole organisation name. |
-| `issued` | `2026`, `2026-03` or `2026-03-14`; other text stays literal. |
+| `issued`, `accessed` | `2026`, `2026-03` or `2026-03-14`; other text stays literal. |
 | `container-title`, `collection-title` | Journal/book/site and series. |
 | `volume`, `issue`, `page`, `number`, `edition` | Literal values. |
 | `publisher`, `publisher-place` | Publisher and city. |
 | `DOI`, `ISBN`, `ISSN`, `URL` | Identifiers; invalid DOI values warn and are omitted. |
+
+Ibis writes the same template with `ibis cite KEY --format csv`, in reference
+packs (`References.csv`) and from the app's Export menu. It writes every
+column, with dates as `YYYY-MM-DD`, and puts `'` before a cell that starts
+with `=`, `+`, `-` or `@`, so spreadsheets keep it as text.
 
 ```csv
 type,title,author,issued,container-title,volume,page,DOI
@@ -207,23 +214,28 @@ browser is one app.
 
 ### Word and LibreOffice
 
-Paste gives fixed text that never updates. Insert editable citation keeps
-citations and the bibliography updating.
+Paste gives fixed text that never updates. Editable citations keep the
+citations and the bibliography updating. Ibis writes them in Zotero's own
+format, so Zotero and Ibis can each refresh a document the other wrote.
 
 | What you have | How to insert editable citations |
 | --- | --- |
-| Only a `.bib` file | The Ibis script for Word on Mac writes Zotero fields from your `.bib`. [Script instructions](../plugins/word/README.md) |
-| Zotero | Use Zotero's toolbar in Word or LibreOffice. |
-| Zotero with Better BibTeX | Use the same Zotero toolbar. Better BibTeX supplies keys. Zotero edits the document. |
-
-Zotero's toolbar is the editable route today in Word for Windows and
-LibreOffice. An Ibis client for Word on Windows is in [PR #2649](https://github.com/ibiscite/ibis/pull/2649).
+| Word, any library Ibis reads | Use the Word pane or `ibis word insert`. The Mac picker pastes fixed text; the Mac Demo opens its own editable Word document. [Details](../plugins/word/README.md) |
+| Zotero | The picker, or Zotero's own toolbar in Word or LibreOffice, in the same document. |
+| Zotero with Better BibTeX | The same. Better BibTeX supplies keys. |
+| LibreOffice | Zotero's toolbar today. |
 
 ## Editors (Cite as You Write)
 
-The editor endpoint is planned for the daemon. The
-[0.3.13 guide](https://github.com/ibiscite/ibis/blob/v0.3.13/docs/compatibility.md#editors-cite-as-you-write)
-describes setup for the previous release.
+In **Settings › General**, turn on **Cite from your editor**. Use **Copy
+Address** and paste it into your editor extension's Cite as You Write URL
+setting. The extension requests the citation format in its query. With Ibis
+running, invoke a citation from the editor, choose a reference in the picker
+and press Enter to send it in the editor's format.
+Escape closes the picker and cancels the request.
+
+The address works on this computer. Turning the switch off and back on
+creates a new address. [Supported formats and options](parity.md#better-bibtex-cite-as-you-write).
 
 ## Pandoc, Quarto and Obsidian
 

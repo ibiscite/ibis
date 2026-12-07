@@ -311,6 +311,21 @@ fn a_csv_in_the_template_reads_as_citations_without_keys() {
             }),
         ])
     );
+    // Ibis's own CSV export reads back as the same references.
+    let directory = tempfile::tempdir().unwrap();
+    let mut written = ibis_core::csv::header();
+    for record in records(&loaded) {
+        written.push_str(&ibis_core::csv::record(&CitableFields::new(record.csl.to_map())).unwrap());
+    }
+    let again = copy(directory.path(), "again.csv", &written);
+    // Shared fields put a title on one line.
+    let one_line: Vec<Value> = serde_json::from_str(
+        &serde_json::to_string(&citation_fields(&loaded))
+            .unwrap()
+            .replace("\\n", " "),
+    )
+    .unwrap();
+    assert_eq!(citation_fields(&ibis_sources::load_file(&again).unwrap()), one_line);
     // Spreadsheets set to a comma decimal save with semicolons.
     let directory = tempfile::tempdir().unwrap();
     let semicolons = copy(

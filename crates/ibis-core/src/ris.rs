@@ -25,6 +25,10 @@ enum Kind {
     Chapter,
     ConferencePaper,
     Webpage,
+    Generic,
+    Manuscript,
+    Report,
+    Thesis,
 }
 
 impl Kind {
@@ -37,6 +41,11 @@ impl Kind {
             Some("chapter") => Self::Chapter,
             Some("paper-conference") => Self::ConferencePaper,
             Some("webpage") => Self::Webpage,
+            // Zotero's preprint is an unclassified article in CSL.
+            Some("article" | "document") => Self::Generic,
+            Some("manuscript") => Self::Manuscript,
+            Some("report") => Self::Report,
+            Some("thesis") => Self::Thesis,
             _ => return Err(ExportError::UnsupportedType),
         })
     }
@@ -51,6 +60,10 @@ impl Kind {
             // CONF can mean a whole proceedings volume in some readers.
             Self::ConferencePaper => "CPAPER",
             Self::Webpage => "ELEC",
+            Self::Generic => "GEN",
+            Self::Manuscript => "UNPB",
+            Self::Report => "RPRT",
+            Self::Thesis => "THES",
         }
     }
 }
@@ -91,6 +104,10 @@ pub fn record(fields: &CitableFields) -> Result<String, ExportError> {
             scalar(&mut output, csl, "ISBN", "SN");
         }
         Kind::Webpage => scalar(&mut output, csl, "container-title", "T2"),
+        Kind::Generic | Kind::Manuscript | Kind::Report | Kind::Thesis => {
+            scalar(&mut output, csl, "genre", "M3");
+            scalar(&mut output, csl, "number", "AN");
+        }
     }
     for (name, tag) in [
         ("title-short", "ST"),

@@ -1,0 +1,192 @@
+import AppKit
+import CIbisNative
+import SwiftUI
+
+/// A Settings row whose whole label opens another page.
+struct SettingsDisclosure<Label: View>: View {
+    let action: () -> Void
+    var value: String? = nil
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button(action: action) {
+            LabeledContent {
+                HStack(spacing: MacLayout.spacing) {
+                    if let value { Text(value).macTextStyle(.subheadline).foregroundStyle(.primary) }
+                    Image(systemName: "chevron.forward").macTextStyle(.caption).foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+            } label: {
+                label()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Native controls for the engine's live Settings declaration.
+struct SettingsDetailContents: View {
+    let target: SettingsDetailTarget
+    @ObservedObject var model: SettingsModel
+    let fixLibrary: (PickerFix) -> Void
+    let copyDiagnostics: () -> Void
+    var title: ((String) -> Void)?
+    @State private var detail: SettingsDetailResult?
+    @State private var problem: String?
+    @State private var query = ""
+
+    private struct Read: Equatable {
+        let query: String
+        let revision: Int
+    }
+
+    var body: some View {
+        Group {
+            if let detail {
+                if let prompt = detail.searchPrompt {
+                    NativeTextField(text: query, placeholder: prompt, style: .search, change: { query = $0 })
+                }
+                ForEach(Array(detail.groups.enumerated()), id: \.offset) { _, group in
+                    Section {
+                        ForEach(group.rows, id: \.id) { row($0, brandMark: detail.brandMark == true) }
+                    } header: {
+                        if let title = group.title { Text(title) }
+                    }
+                }
+            } else if problem == nil {
+                ProgressView().controlSize(.small)
+            }
+            if let problem {
+                LabeledContent(problem) {
+                    Button(SettingsDeclaration.text("settings-detail-refresh")) { model.refreshDetails() }
+                }
+            }
+        }
+        .task(id: Read(query: query, revision: model.detailRevision)) {
+            do {
+                if !query.isEmpty { try await Task.sleep(for: .milliseconds(120)) }
+                let reply = try await model.engine.settingsDetail(SettingsDetailRequest(
+                    query: query.isEmpty ? nil : query, target: target
+                ))
+                try Task.checkCancellation()
+                detail = reply
+                title?(reply.title)
+                problem = nil
+            } catch where !Task.isCancelled {
+                problem = pickerError(error)
+            } catch {}
+        }
+    }
+
+    private func row(_ row: SettingsDetailRow, brandMark: Bool) -> some View {
+        Group {
+            if row.controls.count == 1, case let .button(.openLink(address), _) = row.controls.first,
+               let url = URL(string: address) {
+                Link(destination: url) {
+                    LabeledContent {
+                        Image(systemName: "arrow.up.right").imageScale(.small).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    } label: { rowLabel(row) }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else if row.controls.count == 1, case let .button(action, _) = row.controls.first, action.opensSettingsPage {
+                SettingsDisclosure(action: { perform(action) }) { rowLabel(row) }
+            } else {
+                LabeledContent {
+                    ForEach(Array(row.controls.enumerated()), id: \.offset) { _, control in
+                        self.control(control, label: row.label)
+                    }
+                } label: {
+                    if brandMark {
+                        HStack(spacing: MacLayout.columnGap) {
+                            MacBrandMark()
+                            VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {
+                                rowLabel(row, titleStyle: .headline)
+                            }
+                        }
+                    } else {
+                        rowLabel(row)
+                    }
+                }
+            }
+        }
+        .help([row.help, row.settingsKey].compactMap { $0 }.joined(separator: "\n"))
+        .contextMenu {
+            if let key = row.settingsKey {
+                Button(SettingsDeclaration.text("settings-copy-key")) { copy(key) }
+            }
+        }
+    }
+
+    @ViewBuilder private func rowLabel(_ row: SettingsDetailRow, titleStyle: Font.TextStyle = .body) -> some View {
+        Text(row.label).macTextStyle(titleStyle)
+        if let help = row.help { Text(help).macTextStyle(.subheadline).foregroundStyle(settingsSupportingInk) }
+        if let value = row.value {
+            Text(verbatim: value).macTextStyle(.subheadline).foregroundStyle(.primary).textSelection(.enabled)
+        }
+        if let timestamp = row.timestamp {
+            Text(Date(timeIntervalSince1970: TimeInterval(timestamp)), format: .dateTime)
+                .macTextStyle(.caption).foregroundStyle(settingsSupportingInk)
+        }
+    }
+
+    @ViewBuilder private func control(_ control: SettingsDetailControl, label: String) -> some View {
+        switch control {
+        case let .button(action, title):
+            Button(title) { perform(action) }
+        case let .toggle(action, on):
+            Toggle(label, isOn: Binding(get: { on }, set: { _ in
+                if let action { perform(action) }
+            }))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .disabled(action == nil)
+        case let .choice(options, selected):
+            Picker(label, selection: Binding(get: { selected }, set: { id in
+                if let option = options.first(where: { $0.id == id }) { perform(option.action) }
+            })) {
+                ForEach(options, id: \.id) { option in
+                    Text(option.label).tag(option.id)
+                }
+            }
+            .labelsHidden()
+        }
+    }
+
+    private func perform(_ action: SettingsDetailAction) {
+        switch action {
+        case let .navigate(target): model.details.append(target)
+        case let .page(page): model.choose(page)
+        case .refresh: model.refreshDetails()
+        case let .change(request, back): model.applyDetail(request, back: back)
+        case let .agent(request): model.changeAssistant(request)
+        case let .copy(text): copy(text)
+        case .copyDiagnostics: copyDiagnostics()
+        case let .reveal(path):
+            let url = URL(fileURLWithPath: path)
+            if url.hasDirectoryPath { NSWorkspace.shared.open(url) }
+            else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        case let .openLink(url):
+            if let url = URL(string: url) { NSWorkspace.shared.open(url) }
+        case let .library(_, fix): fixLibrary(fix)
+        case let .pickFile(purpose): model.pickFile(purpose)
+        case let .installUserPath(directory): model.apply(.installCli(directory: directory))
+        }
+    }
+
+    private func copy(_ text: String) {
+        _ = withUtf8(text) { ibis_native_copy_text($0) }
+    }
+
+}
+
+private extension SettingsDetailAction {
+    var opensSettingsPage: Bool {
+        switch self {
+        case .navigate, .page: true
+        default: false
+        }
+    }
+}

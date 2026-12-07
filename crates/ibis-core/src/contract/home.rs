@@ -1,0 +1,304 @@
+//! The Ibis window's local shell contract. A job belongs to the connection
+//! that starts it. A later poll carries its progress or its final result.
+
+use super::{ItemRef, Language, Place};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeSection {
+    ThisDocument,
+    Cited,
+    AddedByAi,
+    Share,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeReadRequest {
+    pub language: Language,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct HomeModel {
+    pub sections: Vec<HomeSectionRow>,
+    pub document_extensions: Vec<String>,
+    pub words: HomeWords,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct HomeSectionRow {
+    pub section: HomeSection,
+    pub title: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct HomeWords {
+    pub choose_document: String,
+    pub drop_document: String,
+    pub check_document: String,
+    pub finish_document: String,
+    pub export_references: String,
+    pub export_bibtex: String,
+    pub export_ris: String,
+    pub export_csl_json: String,
+    pub export_csv: String,
+    pub export_cff: String,
+    pub reading_list: String,
+    pub export_html: String,
+    pub export_markdown: String,
+    pub export_text: String,
+    pub citation_style: String,
+    pub default_style: String,
+    pub search_styles: String,
+    pub pack_format: String,
+    pub pack_folder: String,
+    pub share_pack: String,
+    pub open_document: String,
+    pub reveal_file: String,
+    pub archive_snapshot: String,
+    pub recopy: String,
+    pub open_reference: String,
+    pub refresh: String,
+    pub current_draft: String,
+    pub chosen_references: String,
+    pub choose_references: String,
+    pub include_pdfs: String,
+    pub preview_pack: String,
+    pub save_pack: String,
+    pub start_references: String,
+    pub paste_to_add: String,
+    pub reference_input: String,
+    pub add_reference: String,
+    pub references_filename: String,
+    pub finished_suffix: String,
+    pub cancel: String,
+    /// The sidebar's headings: the documents opened here, then the library's lists.
+    pub documents: String,
+    pub library: String,
+    /// The document view's sections, in order.
+    pub needs_attention: String,
+    pub citations: String,
+    pub bibliography: String,
+    pub copy_bibliography: String,
+    pub share: String,
+    pub no_citations: String,
+    /// Review Changes: one view for every change to a library file.
+    pub review_changes: String,
+    pub tidy_file: String,
+    pub show_diff: String,
+    pub change_added: String,
+    pub change_removed: String,
+    pub change_changed: String,
+    pub change_moved: String,
+    pub applied: String,
+    pub undo: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeStartRequest {
+    pub language: Language,
+    /// The same session-only file override the picker can open.
+    pub library_file: Option<String>,
+    pub work: HomeWork,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeJobRequest {
+    pub id: u64,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum HomeWork {
+    ChooseDocument {
+        path: String,
+    },
+    CheckDocument {
+        path: String,
+    },
+    CheckDocumentLocal {
+        path: String,
+    },
+    ExportDocument {
+        path: String,
+        format: HomeExportFormat,
+        destination: String,
+    },
+    FinishDocument {
+        path: String,
+        destination: String,
+        style: Option<String>,
+    },
+    Cited {},
+    CitedSinceOpening {},
+    CopyCitation {
+        items: Vec<ItemRef>,
+        app: Option<String>,
+    },
+    ReviewBibliography {
+        items: Vec<ItemRef>,
+        style: Option<String>,
+    },
+    OpenReference {
+        item: ItemRef,
+    },
+    ExportReferences {
+        items: Vec<ItemRef>,
+        format: HomeExportFormat,
+        destination: String,
+    },
+    Share {
+        source: HomePackSource,
+        pdfs: bool,
+        destination: Option<String>,
+        style: Option<String>,
+        #[serde(default)]
+        folder: bool,
+    },
+    ArchiveLink {
+        url: String,
+    },
+    StartReferences {
+        destination: String,
+    },
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeExportFormat {
+    Bibtex,
+    Ris,
+    CslJson,
+    Csv,
+    CitationCff,
+    ReadingListHtml,
+    ReadingListMarkdown,
+    ReadingListText,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "source", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum HomePackSource {
+    Draft {},
+    Document { path: String },
+    Selection { items: Vec<ItemRef> },
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeJobState {
+    pub id: u64,
+    /// A phase, the cancelling message, or what stopped the job.
+    pub status: String,
+    pub running: bool,
+    pub cancellable: bool,
+    pub result: Option<HomeResult>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+pub enum HomeResult {
+    Document {
+        document: HomeDocument,
+    },
+    Report {
+        report: HomeReport,
+    },
+    Cited {
+        groups: Vec<HomeCitedGroup>,
+        message: String,
+    },
+    Copied {
+        text: String,
+        html: Option<String>,
+        rtf: Option<String>,
+        message: String,
+    },
+    Bibliography {
+        text: String,
+        html: Option<String>,
+        rtf: Option<String>,
+    },
+    Open {
+        uri: String,
+    },
+    Library {
+        path: String,
+        message: String,
+    },
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeDocument {
+    pub path: String,
+    pub name: String,
+    pub finish_extension: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeReport {
+    pub message: String,
+    pub findings: Vec<HomeFinding>,
+    pub files: Vec<String>,
+    pub saved: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_append: Option<super::picker::ProjectAppendUndo>,
+    /// A checked document's citations, in document order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub citations: Vec<HomeCitation>,
+    /// What a check left out, such as the online lookups when they are off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// One citation as the document writes it, where it is, and the references
+/// it names that the library has.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeCitation {
+    pub text: String,
+    /// Such as “Paragraph 12” or “Line 40”.
+    pub place: String,
+    pub items: Vec<ItemRef>,
+    /// The titles of the references it names that the library has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub works: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeFinding {
+    pub kind: HomeFindingKind,
+    pub text: String,
+    pub place: Option<Place>,
+    /// Where the finding is, in the document's own unit, such as “Paragraph 5”.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    /// The selected manuscript, opened by the person to act on the finding.
+    pub document: String,
+    pub archive_url: Option<String>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeFindingKind {
+    Citation,
+    Document,
+    Quote,
+    Link,
+    Retraction,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeCitedGroup {
+    pub app: Option<String>,
+    pub title: String,
+    pub references: Vec<HomeReference>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeReference {
+    pub item: ItemRef,
+    pub title: String,
+}

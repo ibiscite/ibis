@@ -22,11 +22,14 @@ static INTERRUPTED: Mutex<Option<Stop>> = Mutex::new(None);
 pub const GUARD_ARGUMENT: &str = "__guard-parser";
 
 /// Make the service independent of the terminal that invoked its first client.
-pub fn detach(command: &mut Command) {
+pub fn detach(command: &mut Command) -> io::Result<()> {
+    // A daemon outlives the client, including any pipes the client inherited.
+    crate::pdf::inheritance::restrict(command)?;
     // SAFETY: the post-fork callback only makes a session and returns its errno.
     unsafe {
         command.pre_exec(|| nix::unistd::setsid().map(|_| ()).map_err(io::Error::from));
     }
+    Ok(())
 }
 
 /// The daemon enables a parent-death guard for each supervised parser group.

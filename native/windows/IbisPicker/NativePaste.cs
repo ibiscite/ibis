@@ -5,10 +5,10 @@ using System.Text.Json;
 namespace IbisPicker;
 
 /// <summary>The app in front when the picker opened, as the native library captured it.</summary>
-internal sealed record PasteTarget(string App, string? Identity, string? Name, string? Site);
+internal sealed record PasteTarget(string App, string? Identity, string? Name, string? Site, CopyReason? Refusal);
 
 /// <summary>One showing's capture: its generation, and the app to paste into when there was one.</summary>
-internal sealed record NativeCapture(ulong Generation, PasteTarget? Target);
+internal sealed record NativeCapture(ulong Generation, PasteTarget? Target, string? Selection = null);
 
 /// <summary>What became of a delivery; matches <c>IbisDelivery</c> in ibis-native-ffi.</summary>
 internal enum Delivery
@@ -26,6 +26,8 @@ internal enum Delivery
     PastedCtrlHeld = 14,
     PastedVHeld = 15,
     PastedCtrlAndVHeld = 16,
+    PasteExpired = 17,
+    PartialInput = 19,
 }
 
 // The Win32 effects live in Rust (crates/ibis-native-ffi/src/windows.rs): the
@@ -52,8 +54,9 @@ internal static class NativePaste
             if (!root.TryGetProperty("generation", out var generation) || !generation.TryGetUInt64(out ulong value))
                 return null;
             var target = Read("app") is { Length: > 0 } app
-                ? new PasteTarget(app, Read("identity"), Read("name"), Read("site")) : null;
-            return new NativeCapture(value, target);
+                ? new PasteTarget(app, Read("identity"), Read("name"), Read("site"),
+                    CopyReasonConverter.Parse(Read("refusal"))) : null;
+            return new NativeCapture(value, target, Read("selection"));
         }
         catch (JsonException)
         {
@@ -109,12 +112,32 @@ internal static class NativePaste
     /// <summary>After the picker hid: paste into the captured window if every check still holds and
     /// <paramref name="engineHoldsGrant"/> says the engine still holds the delivery, both when the paste decides and
     /// as the keys go out. Waits for the app, so call it off the UI thread.</summary>
-    internal static Delivery Paste(uint receipt, Func<bool> engineHoldsGrant)
+    internal static DeliveryEffect Paste(uint receipt, Func<bool> engineHoldsGrant)
     {
         PeerOpen open = _ => engineHoldsGrant();
         try
         {
-            return (Delivery)ibis_native_paste(receipt, Marshal.GetFunctionPointerForDelegate(open), 0);
+            var result = (Delivery)ibis_native_paste(receipt, Marshal.GetFunctionPointerForDelegate(open), 0);
+            return result switch
+            {
+                Delivery.Pasted => new DeliveryEffectPasteSent(),
+                Delivery.PastedCtrlHeld => new DeliveryEffectUnknown(PasteUncertainty.CtrlHeld),
+                Delivery.PastedVHeld => new DeliveryEffectUnknown(PasteUncertainty.VHeld),
+                Delivery.PastedCtrlAndVHeld => new DeliveryEffectUnknown(PasteUncertainty.CtrlAndVHeld),
+                Delivery.PartialInput => new DeliveryEffectUnknown(PasteUncertainty.PartialInput),
+                _ => new DeliveryEffectCopied(result switch
+                {
+                    Delivery.PasteOff => CopyReason.PasteOff,
+                    Delivery.NoTarget => CopyReason.NoTarget,
+                    Delivery.CopyOnly => CopyReason.CopyOnly,
+                    Delivery.TargetChanged => CopyReason.TargetChanged,
+                    Delivery.SecureField => CopyReason.SecureField,
+                    Delivery.ClipboardChanged => CopyReason.ClipboardChanged,
+                    Delivery.ElevatedApp => CopyReason.ElevatedApp,
+                    Delivery.PasteExpired => CopyReason.PasteExpired,
+                    _ => CopyReason.PasteUnavailable,
+                }),
+            };
         }
         finally
         {

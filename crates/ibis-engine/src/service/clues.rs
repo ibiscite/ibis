@@ -100,6 +100,8 @@ fn resolve(state: &State, text: &str, cancel: &Cancellation) -> Result<Clue, Eng
 fn match_reference(state: &State, text: &str, cancel: &Cancellation) -> Result<ClueReference, EngineError> {
     cancel.check()?;
     let request = SearchRequest {
+        display: None,
+        context: None,
         query: text.to_owned(),
         limit: 5,
         libraries: None,
@@ -107,7 +109,7 @@ fn match_reference(state: &State, text: &str, cancel: &Cancellation) -> Result<C
         collection: None,
         interpret_locator: true,
     };
-    let read = shorthand::read(state, &request, SearchScope::default(), &[], cancel)?;
+    let read = shorthand::read(state, &request, SearchScope::default(), &[], Default::default(), cancel)?;
     let parsed = read.shorthand.as_ref();
     let query = parsed.map_or(text, |read| read.search.as_str());
     let doi = identifier::public_doi(query).is_some();

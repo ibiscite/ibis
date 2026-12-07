@@ -42,6 +42,26 @@ pub struct Kept {
     pub cut_short: bool,
 }
 
+impl Kept {
+    /// Collect every batch in one keep, giving temporarily unreadable PDFs a
+    /// chance on the next run instead of retrying them in the same run.
+    pub fn gather<E>(mut keep: impl FnMut(&BTreeSet<String>) -> Result<Self, E>) -> Result<Self, E> {
+        let mut total = Self::default();
+        let mut skip = BTreeSet::new();
+        loop {
+            let batch = keep(&skip)?;
+            total.kept += batch.kept;
+            total.unread += batch.unread;
+            total.cut_short |= batch.cut_short;
+            skip.extend(batch.retried.iter().cloned());
+            total.retried.extend(batch.retried);
+            if batch.waiting == 0 {
+                return Ok(total);
+            }
+        }
+    }
+}
+
 impl Engine {
     /// Keep up to [`KEEP_BATCH`] of `folder`'s unkept PDFs in its
     /// `ibis-references.bib`, creating the file if it is missing. PDFs are
@@ -80,6 +100,10 @@ impl Engine {
             cut_short: listing.cut_short,
             ..Kept::default()
         };
+        // New keys follow the file's own key style.
+        let style = ibis_sources::load_text(ibis_sources::folder::library_id(&path), LIBRARY_FILE, text)
+            .map(|loaded| super::KeyStyle::infer(loaded.snapshot.objects()))
+            .unwrap_or_default();
         let mut taken = BTreeSet::new();
         let mut entries = Vec::new();
         let mut attempted = 0;
@@ -99,12 +123,13 @@ impl Engine {
                 return Err(WriteProblem::NotWritten.into());
             }
             let fields = details.as_ref().map(csl).unwrap_or_default();
-            let key = super::citation_key(&CitableFields::new(key_fields(&fields, relative)), |key| {
-                file.key_taken(key) || taken.contains(&key.to_lowercase())
-            })
-            .ok_or(WriteProblem::NoFreeKey)?;
+            let key = style
+                .key(&CitableFields::new(key_fields(&fields, relative)), |key| {
+                    file.key_taken(key) || taken.contains(&key.to_lowercase())
+                })
+                .ok_or(WriteProblem::NoFreeKey)?;
             taken.insert(key.to_lowercase());
-            entries.push(entry(&key, fields, relative)?);
+            entries.push(entry(&file, &key, fields, relative)?);
             report.unread += usize::from(details.is_none());
         }
         report.waiting = waiting.len() - attempted;
@@ -235,7 +260,7 @@ impl FolderIdentity {
 }
 
 /// What a PDF said, as CSL fields: only what it stated.
-fn csl(details: &PdfDetails) -> Map<String, Value> {
+pub(crate) fn csl(details: &PdfDetails) -> Map<String, Value> {
     let mut fields = Map::new();
     let kind = if details.container.is_some() {
         "article-journal"
@@ -306,11 +331,11 @@ fn key_fields(fields: &Map<String, Value>, relative: &str) -> Map<String, Value>
 
 /// The entry for the PDF at `relative`: Ibis's BibTeX writer over its
 /// fields, with the `file` field first.
-fn entry(key: &str, mut fields: Map<String, Value>, relative: &str) -> Result<String, WriteError> {
+fn entry(file: &BibFile<'_>, key: &str, mut fields: Map<String, Value>, relative: &str) -> Result<String, WriteError> {
     fields.entry("type").or_insert_with(|| "document".into());
-    let text = bib::entry_text(key, &fields)?;
+    let text = bib::entry_text(file, key, &fields)?;
     let (head, rest) = text.split_once('\n').ok_or(WriteProblem::Invalid)?;
-    Ok(format!("{head}\n  file = {{{}}},\n{rest}", file_value(relative)))
+    Ok(file.style_entry(&format!("{head}\n  file = {{{}}},\n{rest}", file_value(relative))))
 }
 
 #[cfg(test)]

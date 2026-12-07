@@ -16,9 +16,9 @@
 //!
 //! EndNote has no citation keys: its Label field holds whatever a person
 //! typed, so no key is claimed. Attachments, notes and abstracts are not read.
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "endnote"))]
 mod live;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(all(target_os = "macos", feature = "endnote"), test))]
 mod macroman;
 mod mapping;
 mod xml;
@@ -27,11 +27,30 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use ibis_core::contract::Fingerprint;
-use ibis_core::contract::adapter::{AdapterRead, AdapterRefusal, AdapterSkip, AdapterSkipCause};
+use ibis_core::contract::adapter::{AdapterRead, AdapterRefusal, AdapterSkip};
 use serde_json::{Map, Value, json};
 
+pub(crate) fn load_xml(
+    library: &ibis_core::contract::LibraryId,
+    text: &str,
+) -> Result<crate::ParsedLibrary, crate::SourceError> {
+    let records = xml::records(text).map_err(|error| match error {
+        xml::XmlError::Invalid => crate::SourceError::InvalidData,
+        xml::XmlError::TooLarge => crate::SourceError::TooLarge,
+    })?;
+    let (mut kept, skipped) = project(records.iter().map(|record| (None, record)));
+    // Identical exported records have one content identity, as in RIS.
+    kept.dedup();
+    let text = serde_json::to_string(&records_with_ids(kept)).map_err(|_| crate::SourceError::InvalidData)?;
+    let mut parsed = crate::csl_json::load_str(library, &text)?;
+    parsed
+        .warnings
+        .extend(skipped.iter().map(crate::adapter::skipped_record_warning));
+    Ok(parsed)
+}
+
 /// The largest live export: the bound on library files.
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "endnote"))]
 const MAX_FILE_BYTES: u64 = crate::MAX_LIBRARY_BYTES;
 
 /// Answer one request from `input` on `output`; the exit status.
@@ -42,9 +61,9 @@ pub fn serve(input: impl Read, output: impl Write) -> u8 {
 fn answer(library: Option<&str>) -> Result<AdapterRead, AdapterRefusal> {
     match library {
         Some(file) if file.to_ascii_lowercase().ends_with(".xml") => exported(Path::new(file)),
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", feature = "endnote"))]
         library => live::read(library),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(all(target_os = "macos", feature = "endnote")))]
         _ => Err(AdapterRefusal::Unsupported),
     }
 }
@@ -70,7 +89,21 @@ fn exported(path: &Path) -> Result<AdapterRead, AdapterRefusal> {
 /// Mapped records, each with its EndNote record number when that is its
 /// identity; otherwise identified by what it says.
 fn read<'a>(scope: Fingerprint, records: impl Iterator<Item = (Option<String>, &'a xml::XmlRecord)>) -> AdapterRead {
-    let mut kept: Vec<(String, Map<String, Value>)> = Vec::new();
+    let (kept, skipped) = project(records);
+    let revision = Fingerprint::of_bytes(&serde_json::to_vec(&kept).unwrap_or_default());
+    AdapterRead {
+        scope: scope.as_str().to_owned(),
+        revision: revision.as_str().to_owned(),
+        keys: false,
+        records: records_with_ids(kept),
+        skipped,
+    }
+}
+
+type Projected = Vec<(String, Map<String, Value>)>;
+
+fn project<'a>(records: impl Iterator<Item = (Option<String>, &'a xml::XmlRecord)>) -> (Projected, Vec<AdapterSkip>) {
+    let mut kept = Vec::new();
     let mut skipped = Vec::new();
     for (number, record) in records {
         match mapping::csl(record) {
@@ -86,27 +119,23 @@ fn read<'a>(scope: Fingerprint, records: impl Iterator<Item = (Option<String>, &
     }
     // The same records give the same revision, whatever order EndNote lists them in.
     kept.sort_by(|a, b| a.0.cmp(&b.0));
-    let revision = Fingerprint::of_bytes(&serde_json::to_vec(&kept).unwrap_or_default());
-    AdapterRead {
-        scope: scope.as_str().to_owned(),
-        revision: revision.as_str().to_owned(),
-        keys: false,
-        records: kept
-            .into_iter()
-            .map(|(id, mut csl)| {
-                csl.insert("id".into(), json!(id));
-                Value::Object(csl)
-            })
-            .collect(),
-        skipped,
-    }
+    (kept, skipped)
+}
+
+fn records_with_ids(kept: Projected) -> Vec<Value> {
+    kept.into_iter()
+        .map(|(id, mut csl)| {
+            csl.insert("id".into(), json!(id));
+            Value::Object(csl)
+        })
+        .collect()
 }
 
 /// A record the live route cannot place in its library.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(all(target_os = "macos", feature = "endnote"))]
 fn unplaced(record: &xml::XmlRecord) -> AdapterSkip {
     AdapterSkip {
-        cause: AdapterSkipCause::Unreadable,
+        cause: ibis_core::contract::adapter::AdapterSkipCause::Unreadable,
         entry: record.one("titles/title").map(str::to_owned),
         field: Some("rec-number".into()),
     }

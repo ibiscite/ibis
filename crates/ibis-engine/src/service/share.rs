@@ -1,5 +1,5 @@
 //! A pack of references to hand to someone (#1953, decision 0051): a reading
-//! list in HTML, Markdown and plain text, BibTeX and RIS, and, only when asked, the
+//! list in HTML, Markdown and plain text, BibTeX, RIS and Ibis's CSV template, and, only when asked, the
 //! references' PDFs, zipped by default.
 //!
 //! Pack metadata is made from share-safe fields: the reading list by the CSL
@@ -28,6 +28,9 @@ const TEXT_LIST: &str = "Reading list.txt";
 /// The BibTeX file's place in the pack.
 pub const BIBTEX_FILE: &str = "References.bib";
 const RIS_FILE: &str = "References.ris";
+const SET_FILE: &str = "References.json";
+const CSV_FILE: &str = "References.csv";
+const SOURCES_FILE: &str = "Sources.csv";
 const RIS_OMISSION: &str = "Not included in RIS.";
 /// The folder the PDFs go in.
 pub const PDF_FOLDER: &str = "PDFs";
@@ -62,6 +65,12 @@ pub struct ShareResult {
     /// References omitted from RIS: their zero-based places in items.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_in_ris: Vec<usize>,
+    /// References omitted from the CSL-JSON reference set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_in_set: Vec<usize>,
+    /// References omitted from the CSV, which needs a type and a title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_in_csv: Vec<usize>,
     /// With PDFs asked for, references none of whose PDFs could be added: it
     /// has none, or they are outside its library's folder, missing, linked,
     /// not on this computer or over 256 MiB.
@@ -74,6 +83,8 @@ impl ShareResult {
         self.not_in_list.is_empty()
             && self.not_in_bibtex.is_empty()
             && self.not_in_ris.is_empty()
+            && self.not_in_set.is_empty()
+            && self.not_in_csv.is_empty()
             && self.without_pdf.is_empty()
     }
 }
@@ -89,12 +100,45 @@ enum Content {
     Pdf(PackPdf),
 }
 
-struct PackPdf {
-    path: PathBuf,
+pub(super) struct PackPdf {
+    pub(super) path: PathBuf,
+    pub(super) key: String,
     stamp: PdfStamp,
 }
 
 impl Engine {
+    /// The one local PDF a reference can open under the same rules as a pack.
+    pub(crate) fn reference_pdf(&self, item: &ItemRef, cancel: &Cancellation) -> Result<Option<String>, EngineError> {
+        let mut pdfs = self.reference_pdfs(item, cancel)?;
+        Ok(if pdfs.len() == 1 { pdfs.pop() } else { None })
+    }
+
+    pub(crate) fn reference_pdfs(&self, item: &ItemRef, cancel: &Cancellation) -> Result<Vec<String>, EngineError> {
+        Ok(self
+            .reference_pdf_files(item, cancel)?
+            .into_iter()
+            .filter_map(|pdf| url::Url::from_file_path(pdf.path).ok().map(String::from))
+            .collect())
+    }
+
+    pub(super) fn reference_pdf_files(
+        &self,
+        item: &ItemRef,
+        cancel: &Cancellation,
+    ) -> Result<Vec<PackPdf>, EngineError> {
+        let state = self.state()?;
+        let pick = select(
+            state.index.snapshot(),
+            &state.libraries,
+            &ItemSelector::Id(item.clone()),
+        )?;
+        Ok(self
+            .pdfs(&state, &[(0, pick.clone())], cancel)?
+            .into_iter()
+            .flatten()
+            .collect())
+    }
+
     /// Plan the pack for `request`, and write it when it names a destination.
     pub fn share(
         &self,
@@ -170,20 +214,42 @@ impl Engine {
             every_library,
             cancel,
         )?;
+        let kept = request
+            .sources
+            .then(|| self.online_settings.as_deref().map(crate::online::status::read))
+            .map(Option::unwrap_or_default);
+        let mut sources = ibis_core::csv::row(&SOURCE_COLUMNS);
+        let mut dated = false;
         let fields: Vec<CitableFields> = picks
             .iter()
             .map(|(_, pick)| match &pick.object {
-                LibraryObject::Record(record) => CitableFields::for_shared_file(record.csl.to_map()),
+                LibraryObject::Record(record) => {
+                    let mut map = record.csl.to_map();
+                    if let Some(kept) = &kept {
+                        dated |= date_access(&mut map, kept);
+                    }
+                    let fields = CitableFields::for_shared_file(map);
+                    if let Some(kept) = &kept {
+                        sources.push_str(&source_row(record, fields.plain(), kept));
+                    }
+                    fields
+                }
                 _ => CitableFields::for_shared_file(serde_json::Map::new()),
             })
             .collect();
-        let bibtex = match self.prepare_pack_in_state(
+        let dialect = self.bib_dialect(
+            request.dialect,
+            request.document.as_deref(),
+            None,
+            picks.iter().map(|(_, pick)| &pick.object.id().library),
+        );
+        let records = |output: OutputSpec| match self.prepare_pack_in_state(
             &state,
             &CitationRequest {
                 strict: false,
-                items,
+                items: items.clone(),
                 keep_order: true,
-                output: crate::outputs::resolve(&OutputSpec::Preset { name: "bibtex".into() })?,
+                output,
                 form: CitationForm::Normal,
                 input_language: None,
                 output_locale: None,
@@ -191,14 +257,34 @@ impl Engine {
             false,
             cancel,
         ) {
-            Ok(bibtex) => Some(bibtex.value),
-            // No reference has a usable key: the pack goes without a `.bib`.
-            Err(failure) if failure.citation_error.is_some() => None,
-            Err(failure) => return Err(failure),
+            Ok(records) => Ok(Some(records.value)),
+            Err(failure) if failure.citation_error.is_some() => Ok(None),
+            Err(failure) => Err(failure),
         };
+        let reference_set = records(crate::outputs::resolve(&OutputSpec::Preset {
+            name: "csl-json".into(),
+        })?)?;
+        let in_set = reference_set.as_ref().map(rendered).unwrap_or_default();
+        let bibtex = records(dialect.output())?;
         let in_bibtex = bibtex.as_ref().map(rendered).unwrap_or_default();
         let bibtex = bibtex
-            .map(|bibtex| bibtex.text)
+            .map(|bibtex| {
+                if !dated {
+                    return bibtex.text;
+                }
+                // A source pack writes its entries again with the access dates it added.
+                in_bibtex
+                    .iter()
+                    .filter_map(|&at| {
+                        let LibraryObject::Record(record) = &picks[at].1.object else {
+                            return None;
+                        };
+                        let key = record.citation_keys.first()?;
+                        ibis_core::syntax::bib_entry(dialect, &key.value, &fields[at])
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n\n")
+            })
             .filter(|text| !in_bibtex.is_empty() && !text.trim().is_empty())
             .map(|mut text| {
                 if !text.ends_with('\n') {
@@ -213,6 +299,14 @@ impl Engine {
             match ibis_core::ris::record(fields) {
                 Ok(record) => ris.push_str(&record),
                 Err(_) => not_in_ris.push(at),
+            }
+        }
+        let mut csv = ibis_core::csv::header();
+        let mut not_in_csv = Vec::new();
+        for (at, fields) in fields.iter().enumerate() {
+            match ibis_core::csv::record(fields) {
+                Some(row) => csv.push_str(&row),
+                None => not_in_csv.push(picks[at].0),
             }
         }
         let mut pdf_files = Vec::new();
@@ -242,6 +336,15 @@ impl Engine {
         }
         if !ris.is_empty() {
             files.push((RIS_FILE.to_owned(), Content::Bytes(ris.into_bytes())));
+        }
+        if let Some(set) = reference_set.filter(|_| !in_set.is_empty()) {
+            files.push((SET_FILE.to_owned(), Content::Bytes(set.text.into_bytes())));
+        }
+        if not_in_csv.len() < picks.len() {
+            files.push((CSV_FILE.to_owned(), Content::Bytes(csv.into_bytes())));
+        }
+        if kept.is_some() {
+            files.push((SOURCES_FILE.to_owned(), Content::Bytes(sources.into_bytes())));
         }
         files.extend(pdf_files);
         let place = |rendered: &[usize]| -> Vec<usize> {
@@ -274,6 +377,8 @@ impl Engine {
             not_in_list: place(&list.items),
             not_in_bibtex: place(&in_bibtex),
             not_in_ris: not_in_ris.into_iter().map(|at| picks[at].0).collect(),
+            not_in_set: place(&in_set),
+            not_in_csv,
             without_pdf,
         };
         ensure_budget(&result)?;
@@ -305,7 +410,7 @@ impl Engine {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
         };
-        let mut found: Vec<Vec<PathBuf>> = vec![Vec::new(); picks.len()];
+        let mut found: Vec<Vec<(String, PathBuf)>> = vec![Vec::new(); picks.len()];
         let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         for (at, (_, pick)) in picks.iter().enumerate() {
             cancel.check()?;
@@ -313,13 +418,15 @@ impl Engine {
             let Ok(owner) = self.owner(state, pick) else { continue };
             match &owner {
                 Owner::File(path) => by_file.entry(path.clone()).or_default().push(at),
-                Owner::Zotero(reading, _) => {
+                Owner::Zotero(reading, port) => {
+                    let mut zotero = ibis_sources::zotero_source::LocalZotero::on_port(*port);
                     for attachment in self.listed(state, &owner, pick).unwrap_or_default() {
+                        cancel.check()?;
                         if attachment.is_pdf()
                             && !attachment.link_only
-                            && let Ok(Some(path)) = reading.file(&attachment, false)
+                            && let Ok(Some(path)) = reading.file(&mut zotero, pick.object.id(), &attachment, false)
                         {
-                            found[at].push(path);
+                            found[at].push((attachment.key, path));
                         }
                     }
                 }
@@ -349,7 +456,7 @@ impl Engine {
                     if pdf_keys.contains(&key)
                         && let Ok(Some(path)) = file
                     {
-                        found[at].push(path);
+                        found[at].push((key, path));
                     }
                 }
             }
@@ -357,7 +464,7 @@ impl Engine {
         let mut sized = Vec::with_capacity(found.len());
         for paths in found {
             let mut pdfs: Vec<PackPdf> = Vec::new();
-            for path in paths {
+            for (key, path) in paths {
                 cancel.check()?;
                 if pdfs.iter().any(|pdf| pdf.path == path) {
                     continue;
@@ -365,6 +472,7 @@ impl Engine {
                 if let Ok(pdf) = LocalPdf::open(&path, cancelled.clone()) {
                     pdfs.push(PackPdf {
                         path,
+                        key,
                         stamp: pdf.stamp(),
                     });
                 }
@@ -377,6 +485,134 @@ impl Engine {
 }
 
 /// The places in the request of the items a result rendered.
+const SOURCE_COLUMNS: [&str; 11] = [
+    "key",
+    "title",
+    "DOI",
+    "crossref",
+    "crossref_checked",
+    "URL",
+    "link",
+    "link_checked",
+    "snapshot",
+    "snapshot_date",
+    "accessed",
+];
+
+fn day(seconds: u64) -> String {
+    ibis_core::contract::utc_minute(seconds.saturating_mul(1000))[..10].to_owned()
+}
+
+/// Fill a missing `accessed` from the last check that found the link working.
+/// Whether one was added.
+fn date_access(map: &mut serde_json::Map<String, serde_json::Value>, kept: &crate::online::status::Status) -> bool {
+    use crate::online::LinkStatus;
+    let Some(url) = map.get("URL").and_then(serde_json::Value::as_str) else {
+        return false;
+    };
+    if !map.contains_key("accessed")
+        && let Some(entry) = recent_link(kept, url)
+        && matches!(entry.status, Some(LinkStatus::Alive | LinkStatus::Redirected))
+        && let Some(seconds) = entry.checked
+    {
+        let parts: Vec<u32> = day(seconds).split('-').filter_map(|part| part.parse().ok()).collect();
+        map.insert("accessed".into(), serde_json::json!({"date-parts": [parts]}));
+        return true;
+    }
+    false
+}
+
+/// What a link check found, while it is recent enough to show.
+fn recent_link<'a>(
+    kept: &'a crate::online::status::Status,
+    url: &str,
+) -> Option<&'a crate::online::status::LinkRecord> {
+    use crate::online::status::{LINK_TTL, fresh};
+    crate::online::public_link(url)
+        .and_then(|url| kept.links.get(&url))
+        .filter(|entry| fresh(entry.checked, LINK_TTL) || entry.snapshot_url.is_some())
+}
+
+/// One reference's row of Sources.csv, from what the last online checks
+/// found, with only the fields a shared file keeps.
+fn source_row(
+    record: &ibis_core::contract::Record,
+    map: &serde_json::Map<String, serde_json::Value>,
+    kept: &crate::online::status::Status,
+) -> String {
+    use crate::online::{LinkStatus, RetractionStatus};
+    use serde_json::Value;
+    let text = |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or_default().to_owned();
+    let doi = ibis_core::identifier::record_doi(record);
+    let checked = doi
+        .as_ref()
+        .and_then(|doi| kept.dois.get(&doi.to_lowercase()))
+        .filter(|entry| crate::online::status::fresh(entry.retraction_checked, crate::online::status::DOI_TTL));
+    let crossref = checked.map_or_else(String::new, |entry| match entry.retraction {
+        Some(RetractionStatus::UpdatesListed) => entry
+            .updates
+            .iter()
+            .map(|update| {
+                let id = crate::online::update_word(update.kind);
+                crate::catalogue::text(id, None, &[]).unwrap_or_else(|| id.to_owned())
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
+        Some(RetractionStatus::NoUpdatesListed) => "no updates".into(),
+        Some(RetractionStatus::NoCrossrefRecord) => "no record".into(),
+        _ => String::new(),
+    });
+    let url = text(map.get("URL"));
+    let link = recent_link(kept, &url);
+    let accessed = map
+        .get("accessed")
+        .and_then(|value| value.pointer("/date-parts/0"))
+        .and_then(Value::as_array)
+        .map(|parts| {
+            parts
+                .iter()
+                .filter_map(Value::as_u64)
+                .map(|part| format!("{part:02}"))
+                .collect::<Vec<_>>()
+                .join("-")
+        })
+        .unwrap_or_default();
+    // A snapshot stays; a link's status shows only while it is recent.
+    let checked_link =
+        link.filter(|entry| crate::online::status::fresh(entry.checked, crate::online::status::LINK_TTL));
+    let link_status = checked_link
+        .and_then(|entry| entry.status)
+        .map_or("", |status| match status {
+            LinkStatus::Alive => "working",
+            LinkStatus::Redirected => "redirected",
+            LinkStatus::Dead => "dead",
+            LinkStatus::CouldNotCheck | LinkStatus::InvalidUrl => "",
+        });
+    ibis_core::csv::row(&[
+        record
+            .citation_keys
+            .first()
+            .map(|key| key.value.clone())
+            .unwrap_or_default(),
+        text(map.get("title")),
+        doi.unwrap_or_default(),
+        crossref,
+        checked
+            .and_then(|entry| entry.retraction_checked)
+            .map(day)
+            .unwrap_or_default(),
+        url,
+        link_status.to_owned(),
+        checked_link
+            .and_then(|entry| entry.checked)
+            .map(day)
+            .unwrap_or_default(),
+        link.and_then(|entry| entry.snapshot_url.clone()).unwrap_or_default(),
+        link.and_then(|entry| entry.snapshot_date.clone()).unwrap_or_default(),
+        accessed,
+    ])
+}
+
 fn rendered(result: &CitationResult) -> Vec<usize> {
     result
         .outcomes
@@ -548,7 +784,7 @@ fn reading_list(
 }
 
 /// Keep metadata on one line and prevent it from becoming Markdown syntax.
-fn markdown_text(out: &mut String, text: &str) {
+pub(crate) fn markdown_text(out: &mut String, text: &str) {
     let mut leading_digits = true;
     for (index, character) in text.chars().filter(|c| !ibis_core::model::is_hidden(*c)).enumerate() {
         if "\\&*_[`]<>~!#$^@|+-".contains(character) || (leading_digits && index > 0 && matches!(character, '.' | ')'))
@@ -722,7 +958,7 @@ fn unique(stem: &str, taken: &mut HashSet<String>) -> String {
     }
 }
 
-fn written(failure: &std::io::Error) -> EngineError {
+pub(super) fn written(failure: &std::io::Error) -> EngineError {
     EngineError::because(
         ErrorCode::BadInput,
         if failure.kind() == std::io::ErrorKind::AlreadyExists {
@@ -733,7 +969,7 @@ fn written(failure: &std::io::Error) -> EngineError {
     )
 }
 
-fn destination_path(path: &Path) -> Result<PathBuf, EngineError> {
+pub(crate) fn destination_path(path: &Path) -> Result<PathBuf, EngineError> {
     let invalid = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
     let name = path.file_name().ok_or_else(invalid)?;
     if !path.is_absolute() {

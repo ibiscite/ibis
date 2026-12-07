@@ -2,41 +2,82 @@ import AppKit
 import SwiftUI
 
 /// A short notice near the top of the screen, as the system's own volume
-/// and brightness HUDs show one. It never takes focus or clicks, and it
-/// stays longer for VoiceOver to read it.
+/// and brightness HUDs show one. It never takes focus, stays longer for
+/// VoiceOver to read it, and a receipt can offer Undo.
 @MainActor
 final class NoticeHUD {
+    enum Kind { case info, confirmation, copy }
+
     static let shared = NoticeHUD()
     private var panel: NSPanel?
     private var hide: DispatchWorkItem?
+    private var receipt = 0
+    /// The receipt's beaks in window points, for review captures only.
+    var reviewMarks: [Int: CGRect] = [:]
 
-    func show(_ text: String) {
-        let host = NSHostingView(rootView: NoticeView(text: text, symbol: "doc.on.clipboard"))
+    @discardableResult
+    func show(_ text: String, kind: Kind = .info, animate: Bool = false, on display: NSScreen? = nil,
+              undo: (() -> Void)? = nil) -> NSWindow {
+        let notice = NoticeView(text: text, kind: kind, animate: animate, undo: undo.map { action in
+            { [weak self] in
+                self?.hide?.cancel()
+                self?.panel?.orderOut(nil)
+                action()
+            }
+        })
+        return present(notice, spoken: text, on: display, holdsUndo: undo != nil)
+    }
+
+    /// The copy receipt: one line in one pill, "Copied" and then, between the
+    /// beaks, what was copied. VoiceOver hears the engine's whole sentence.
+    @discardableResult
+    func showCopy(_ spoken: String, copied: String?, animate: Bool = false, on display: NSScreen? = nil) -> NSWindow {
+        reviewMarks = [:]
+        return present(CopyReceiptView(copied: copied, animate: animate), spoken: spoken, on: display, holdsUndo: false)
+    }
+
+    private func present(_ notice: some View, spoken text: String, on display: NSScreen?, holdsUndo: Bool) -> NSWindow {
+        let screen = display ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let area = screen?.visibleFrame ?? .zero
+        // As wide as the picker at most, and always inside the screen's edges.
+        let width = max(1, min(CGFloat(LayoutTokens.pickerMacWidth), area.width - 2 * MacLayout.inset))
+        let host = NSHostingController(rootView: notice
+            .padding(MacLayout.tightSpacing)
+            .environment(\.backgroundMaterial, .regular))
         host.safeAreaRegions = []
-        let size = host.fittingSize
+        host.sizingOptions = []
+        let fitting = host.sizeThatFits(in: NSSize(width: width, height: area.height))
+        let size = NSSize(width: min(ceil(fitting.width), width + 2 * MacLayout.tightSpacing), height: ceil(fitting.height))
         let panel = self.panel ?? Self.makePanel()
         self.panel = panel
-        panel.contentView = SystemGlass(content: host, corner: size.height / 2)
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        let area = screen?.visibleFrame ?? .zero
-        panel.setFrame(NSRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 48,
+        panel.contentViewController = host
+        panel.ignoresMouseEvents = !holdsUndo
+        let x = min(max(area.midX - size.width / 2, area.minX), area.maxX - size.width)
+        panel.setFrame(NSRect(x: x, y: area.maxY - size.height - 48,
                               width: size.width, height: size.height), display: true)
         panel.alphaValue = 1
         panel.orderFrontRegardless()
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
         hide?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.fade() }
+        receipt &+= 1
+        let shown = receipt
+        let work = DispatchWorkItem { [weak self] in self?.fade(shown) }
         hide = work
-        let seconds = NSWorkspace.shared.isVoiceOverEnabled ? 4.0 : 1.8
+        let seconds = !holdsUndo ? (NSWorkspace.shared.isVoiceOverEnabled ? 4.0 : 3.0) : 7.0
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        return panel
     }
 
-    private func fade() {
-        guard let panel else { return }
+    private func fade(_ shown: Int) {
+        guard receipt == shown, let panel else { return }
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { panel.orderOut(nil); return }
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; panel.animator().alphaValue = 0 },
-                                             completionHandler: { panel.orderOut(nil) })
+                                             completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                if self?.receipt == shown { panel.orderOut(nil) }
+            }
+        })
     }
 
     private static func makePanel() -> NSPanel {
@@ -55,13 +96,107 @@ final class NoticeHUD {
 
 private struct NoticeView: View {
     let text: String
-    let symbol: String
+    let kind: NoticeHUD.Kind
+    let animate: Bool
+    let undo: (() -> Void)?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var arrived = false
+
+    private var motion: Bool { animate && !reduceMotion && kind != .info }
 
     var body: some View {
-        Label(text, systemImage: symbol)
-            .font(.body.weight(.medium))
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
+        HStack(spacing: MacLayout.spacing) {
+            if let mark = PickerArt.image("pickerQuote", in: scheme) {
+                Image(nsImage: mark).resizable().scaledToFit()
+                    .frame(width: MacLayout.iconWidth, height: MacLayout.iconWidth)
+                    .accessibilityHidden(true)
+            }
+            Text(text).macTextStyle(.body).fontWeight(.medium)
+                .layoutPriority(1)
+            let symbol = Image(systemName: kind == .info ? "info.circle" : "checkmark.circle.fill")
+                .foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)
+            if motion { symbol.symbolEffect(.bounce, value: arrived) }
+            else { symbol }
+            if let undo {
+                Button(PickerWords.text(.undo), action: undo)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .allowsWindowActivationEvents()
+            }
+        }
+        .hudCapsule()
+        .onAppear {
+            if motion { withAnimation(.easeInOut(duration: 0.22)) { arrived = true } }
+        }
+    }
+}
+
+/// "Copied", quiet, then the citation between an opening and a closing beak.
+private struct CopyReceiptView: View {
+    let copied: String?
+    let animate: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var arrived = false
+
+    var body: some View {
+        HStack(spacing: MacLayout.spacing) {
+            // Green confirms on the mark: green text reads under 4.5:1 on light glass.
+            Label {
+                Text(PickerWords.text(.copied))
+            } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+            .macTextStyle(.body)
             .fixedSize()
+            if let copied {
+                HStack(spacing: MacLayout.tightSpacing) {
+                    beak(0)
+                    Self.start(of: copied.replacingOccurrences(of: "\n", with: " "))
+                        .macTextStyle(.body).fontWeight(.medium)
+                    // A closing quotation mark is the opening one turned half a turn.
+                    beak(1).rotationEffect(.degrees(180))
+                }
+            }
+        }
+        .hudCapsule()
+        .scaleEffect(arrived || !animate || reduceMotion ? 1 : 0.96)
+        .onAppear {
+            if animate && !reduceMotion { withAnimation(.easeOut(duration: 0.22)) { arrived = true } }
+        }
+    }
+
+    /// The citation's start, cut after its last whole word that fits.
+    private static func start(of text: String) -> some View {
+        let words = text.split(separator: " ", omittingEmptySubsequences: true)
+        let shorter = (1..<max(1, words.count)).reversed().map { words.prefix($0).joined(separator: " ") + "…" }
+        return ViewThatFits(in: .horizontal) {
+            Text(text).lineLimit(1).fixedSize()
+            ForEach(shorter, id: \.self) { Text($0).lineLimit(1).fixedSize() }
+            Text(text).lineLimit(1).truncationMode(.tail)
+        }
+    }
+
+    /// The beak takes the height of the text beside it.
+    @ViewBuilder private func beak(_ end: Int) -> some View {
+        if let mark = PickerArt.image("pickerQuote", in: scheme) {
+            Image(nsImage: mark).resizable().scaledToFit()
+                .frame(height: NSFont.preferredFont(forTextStyle: .body).pointSize)
+                .accessibilityHidden(true)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    if ReviewState.requested != nil { NoticeHUD.shared.reviewMarks[end] = frame }
+                }
+        }
+    }
+}
+
+private extension View {
+    /// The HUD's one shape: glass in a capsule, as the system's own HUDs draw it.
+    func hudCapsule() -> some View {
+        padding(.horizontal, MacLayout.inset)
+            .padding(.vertical, MacLayout.spacing)
+            .fixedSize(horizontal: false, vertical: true)
+            .glassEffect(.regular, in: .capsule)
     }
 }

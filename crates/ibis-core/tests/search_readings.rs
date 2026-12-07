@@ -87,6 +87,20 @@ fn hangul_readings_share_nfc_nfd_and_romanised_author_queries() {
 }
 
 #[test]
+fn greek_authors_match_their_latin_spelling_both_ways() {
+    let index = SnapshotIndex::new(snapshot(vec![
+        record(
+            "greek",
+            json!({"title": "Invented harbour lights", "author": [{"family": "Παπαδόπουλος", "given": "Θεόδωρος"}]}),
+        ),
+        person("latin", "Eleni Georgiou"),
+    ]));
+    assert_eq!(keys(&index, "Papadopoulos"), ["greek"]);
+    assert_eq!(keys(&index, "a:theodoros"), ["greek"]);
+    assert_eq!(keys(&index, "a:Γεωργίου"), ["latin"]);
+}
+
+#[test]
 fn kana_width_script_and_composed_voicing_share_author_readings() {
     // Family first, one space between name parts; kana-only literal names too.
     for (family, given) in [

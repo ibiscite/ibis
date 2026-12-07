@@ -38,7 +38,7 @@ pub(super) fn run(
     }
     // Named libraries replace the app's, as in every other command.
     let app = (asked || (defaults == Defaults::App && !named)).then(|| {
-        super::bounded(app_libraries::load).unwrap_or_else(|| {
+        super::bounded(|| app_libraries::load(false)).unwrap_or_else(|| {
             Err(Failure::new(
                 ErrorCode::SourceUnavailable,
                 cli("cli-app-settings-timeout", &[]),
@@ -74,7 +74,7 @@ pub(super) fn run(
         "contract_version": Version,
         "cli_version": ibis_core::VERSION,
         "stdout_tty": mode.stdout_terminal(),
-        "capabilities": {"methods":Method::ALL, "key_outputs":key_outputs, "csl_styles":{
+        "capabilities": {"methods":Method::ALL.as_slice(), "key_outputs":key_outputs, "csl_styles":{
             "count":styles.total, "locales":styles.locales.len(),
             "styles_release":styles.styles_release, "locales_release":styles.locales_release,
         }},

@@ -22,13 +22,10 @@ nothing that macOS already draws.
 
 - **Window:** a non-activating `NSPanel`. Like Spotlight it closes when
   focus leaves it, except while its details popover or the library chooser is
-  open. The search field and the footer sit on Liquid Glass and the results on
-  a standard material (the maintainer, 2026-12-03, [0066](../decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)). The material is chosen from a
-  capture over a real wallpaper and a document window, never the review
-  gradient. Reduce Transparency and Increase Contrast are the system's to
-  apply. Corners are concentric with the window. The app targets macOS 26 and later: any
-  API newer than 26 goes through a shared part with an availability check
-  (`SystemGlass`, `.systemGlass(corner:)`), never a screen alone.
+  open. The picker and Peek share AppKit's active popover material and a
+  continuous window corner. Inner surfaces use concentric corners. The
+  system draws anchored popovers. Reduce Transparency and Increase Contrast
+  follow the system. The app targets macOS 26 and later.
 - **Content:** SwiftUI. It uses standard buttons (`.borderedProminent` for
   the one default action, `.bordered` otherwise), `Menu`, `Picker`, popovers, `ProgressView`,
   `ContentUnavailableView`, `Form` with the grouped style and
@@ -37,52 +34,19 @@ nothing that macOS already draws.
 - **Colour and symbols:** semantic system colours and the person's accent.
   Icons are SF Symbols. The bird is the brand's: the menu bar, the app icon
   and, by default, the search field. The search field shows the colour bird by
-  default; Settings › Appearance offers the magnifying glass or none (the
+  default; Settings › Picker offers the magnifying glass or none (the
   maintainer, 2026-11-28, confirmed 2026-12-03). Layout places the icon
   against the search text, on its baseline and optical centre at every text
   size and in both directions, never by offsets tuned to one size. More
   appearance choices later, in the spirit of Alfred's themes.
-- **Menus and keys:** the format is a pop-up of formats only, and Actions
-  (⌘K) a pull-down menu with every command, unavailable ones dimmed. Each
-  command shows its key in its menu, and a control names its key in its help
-  tag; no control draws a key cap (the maintainer, 2026-12-03, [0066](../decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)).
-- **Layout:** the system's text styles, controls and padding set every
-  height and edge; nothing is a fixed point value. Larger Text and ⌘+ scale
-  the picker. On a short display, the
-  results viewport takes the space left after search, status and delivery.
-  After the engine accepts an arrow key move, a clipped row scrolls fully into
-  view at the nearest edge. Moving to a row already in view keeps the scroll position.
-- **Type:** the system text styles (Title 1 for search, then Headline, Body,
-  Callout and Subheadline) in the semantic colours (primary, secondary,
-  tertiary) (the maintainer, 2026-12-03, [0066](../decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)). The system draws text on the selection
-  and on materials. Actions are buttons, never underlined text.
-- **Footer:** the footer stays while a library is ready. The citation uses
-  primary text. Pending references use secondary text, and the count includes
-  added references. The delivery action is the default button, so Return is
-  implied. A click on the citation opens Details for one reference and the
-  references menu for several. The delivery button falls back to one word
-  ("Paste", "Copy") rather than clip, offers Copy Citation (⌥↩) as its Option
-  alternative, and sits beside Actions. Without a citation, the bar shows a
-  disabled Copy Citation action. A removal says "Removed Vale" with Undo for
-  four seconds.
-- **Empty states:** a search that misses keeps the previous results height and
-  offers Clear Search and Open Library. Before a library is chosen, the search
-  field says “Choose a library to search” and typing opens the chooser. When
-  the saved file is unreadable, the picker names it and offers Choose Library.
-  When the file is missing, Find File opens the file chooser for the saved
-  library. A library file dropped from Finder opens as the chooser would open it. Peek
-  follows ↑ and ↓.
-- **Review:** `scripts/native-macos.sh shots --before origin/main` makes one
-  offline [gallery](../../native/macos/README.md) with light and dark captures
-  of the picker, Settings and first run, including Settings at Larger Text,
-  with Increase Contrast, in a right-to-left layout and after a failed engine
-  read. The captures use invented data. The command checks column alignment
-  and measures text from every composited PNG against a 4.5:1 floor. In
-  General it also checks that the Open at login supporting text reaches
-  4.5:1 and stays at or below 70% of its label’s contrast, including with
-  Increase Contrast. See the
-  [departures table](../design.md#where-ibis-departs-from-macos) for any
-  system-drawn text the checker excludes.
+- The picker uses the [shared regions](picker.md#native-macos-app). The Standard frame is 640 pt wide and fits its content up to 432 pt. It grows downward and keeps a 16 pt margin on the usable display. A drag on the header remembers the position for that display. Commands offers **Larger Picker**. Settings has Compact, Standard and Large presets. Text Size scales picker type, rows, symbols and companion surfaces together. Arrow navigation scrolls the highlighted row into view.
+- The search header holds a system search field with Clear and an aligned leading icon. The formatted citation occupies one line in the Liquid Glass shelf beneath the results, with the count by the beak for several chosen references. The shelf opens a popover with the full citation, bibliography entry and reference edits. Format leads the separate footer row. Commands and delivery trail, with Paste prominent when available. Option+Return copies. The command list uses the same window.
+- Picker and Peek use the active system popover material. Metadata Peek keeps the picker focused. An [embedded PDF](inspector-and-reader.md#pdf-in-mac-peek) takes the keyboard when the reader is chosen.
+- Click the shelf, press ⌘I, or Tab to the shelf and press Return. In the popover, arrows reach each reference, Return edits it, Option+Left or Right reorders, and Delete removes it. ⌘L still edits the locator for the current reference from search. ⌘E restores the last confirmed citation, and the menu bar lists up to five citations to re-copy while the engine is running.
+- The current format name opens an inline mode at the same picker width. Search filters the styles, and the citation and bibliography preview sit to the right. **Why this format?** stays in Format Options and Commands. Click **Commands**, press ⌘K or type `>` to open the same list. ⇧⌘F opens Format. ⌘/ opens grouped keyboard help, and holding ⌘ reveals keycaps in place.
+- The engine names a blocked library and provides its recovery. The card owns the window body and hides search and delivery. A failed refresh with usable data appears under search. A citation problem or unexpected copy fallback appears beside the preview. **No matches** keeps its heading. A copy receipt names ⌘V, and a removal offers Undo for eight seconds.
+- Settings opens at 760 × 540 pt with a 560 × 400 pt minimum and a 240 pt sidebar. General, Picker, Citing, Libraries and Connections & Privacy hold the preferences, with About in the bottom section. Welcome opens at 520 × 440 pt.
+- The [review gallery](picker.md#review-scenarios) uses the same ten scenarios and invented library as the shared review list. `--all` also runs the Larger Text, Increase Contrast, right-to-left and engine failure cases. The contrast checker measures the composited PNGs. See the [departures table](../design.md#where-ibis-departs-from-macos) for system-drawn text excluded by the checker.
 
 ### Native app direction
 
@@ -108,16 +72,11 @@ order; this page stays the design they follow.
   teaching the shortcut ([#2363](https://github.com/ibiscite/ibis/issues/2363)). Open at
   Login starts Ibis quietly in the menu bar. If Settings is the main window,
   clicking Ibis in the Dock brings Settings forward.
-- **Settings open on General.** On 2026-11-30 the maintainer chose General as
-  the opening pane. The working shortcut and its status appear on the shortcut
-  row, paste readiness on the paste row, and the current and saved sources on
-  the Library row. General groups the shortcut, paste access and startup
-  choices. Settings has five panes, each added once it has content: General,
-  Citations, Libraries, Appearance, and AI Apps and Command Line. Citations
-  lists the apps and sites Ibis has learned and Libraries lists every library
-  with its status; each app or library is a row in its pane, never a sidebar
-  entry ([0071](../decisions/0071-native-consolidation.md) point 2). Depth
-  sits behind each row's **Details…**, and search finds every option.
+- **Settings opens on General the first time.** The working shortcut and
+  startup choices are on General. Citing shows paste access and the formats
+  remembered for apps and sites. Libraries shows the current and saved
+  sources. An app or library opens its own detail page from its row, and
+  search finds settings across the sidebar. See the [shared Settings layout](layout.md#settings-keeps-every-option-grows-by-drill-down).
 - **Your clipboard comes back:** a pasted citation is marked transient so
   clipboard managers skip it. **Restore the clipboard after pasting**, off by
   default, puts back what you had copied a second after the paste: no signal
@@ -128,24 +87,29 @@ order; this page stays the design they follow.
 - **Selected words start the search:** in a Mac app that can receive Paste,
   a short selection fills the picker's search when it opens. Type to replace
   that query. If you leave it untouched, it clears when the picker closes.
-- **Shortcuts on from the start; Spotlight asked once per library**
-  (the maintainer, 2026-11-28, after Sol and Astra noted that Spotlight makes
-  unpublished titles findable outside Ibis): when a library is first added,
-  one switch asks whether its references show in Spotlight on this Mac.
-  Settings can change it per library.
+- **Shortcuts on from the start.** Spotlight starts off. A switch in Library
+  settings enables it for each library on this Mac.
 - **Checking a document is a line in the picker:** with an empty query, the
   first row reports the document in front (“2 citations aren’t in
   thesis.bib · Fix”); ↩ opens the findings, where each fix is accepted on its
   own, and nothing in the document changes until it is.
-- **Agent suggestions wait in one review list** (optional AI): each with
-  before and after, Accept, Reject and Undo; nothing changes until accepted.
+- **AI additions are visible.** A receipt names the app and reference and
+  offers Undo. Unverified metadata gets one confirmation with the app,
+  reference, reason and destination. The menu bar and Settings › AI Apps
+  show the review count. Keep, Remove and Keep All act on additions that are
+  already citable.
+- **Check Citations** displays clipboard citations in the picker. Rows show
+  whether the citation is in the library, differs from the record, was
+  found online or could not be found. Fix applies the supported correction,
+  Add saves a verified online match, and Copy Corrected Text preserves
+  the surrounding prose.
 - **More ways in:** a Cite control in Control Center, a Services item for
   selected text, and a short glow at the caret after a paste, beside the menu
   bar item.
 - **Three places, three jobs** (finding and reading, the same day): the
-  picker cites, Peek glances, and the Library and reader open only when asked
-  for. Ibis stays in the menu bar until the Library or reader opens; then it
-  shows in the Dock and ⌘-Tab, and leaves again when they close.
+  picker cites, Peek glances, and the Ibis window and reader open when asked
+  for. A titled window brings Ibis to the Dock and ⌘-Tab. Closing the last
+  titled window returns Ibis to the menu bar.
 - **Peek shows everything useful at once:** the first page, the passage that
   matched with its page, the person's own notes and highlights, and where it
   is already cited, read by VoiceOver as one summary.
@@ -156,17 +120,17 @@ order; this page stays the design they follow.
   quote. Pages are drawn in the isolated renderer
   ([0036](../decisions/0036-reader-trust-boundary.md)), never by a PDF parser
   beside the library; Open in Preview stays one click away.
-- **The Library window is a workspace for writing:** lists by job first
-  (This document, Reading now, Added this week, Needs a fix, Suggestions),
-  then each manager's collections and files. Agent suggestions and document
-  reports live there.
+- **The Ibis window is a workspace for writing:** an AppKit split view and
+  toolbar hold [document tasks, Cited and Share](../design.md#the-ibis-window).
+  Add Reference is available from the window toolbar, Welcome, Commands and the menu bar.
 
-The menu bar starts with **Open Ibis** and the working shortcut. It offers a
-route to Shortcuts when registration fails. Its Library section shows the
-confirmed source and offers Open Library when available, Choose Library for
-setup, or one recovery for an unavailable source. The menu bar button speaks
-the same source status. **Allow Paste…** appears when automatic paste is on and
-macOS still needs consent. Settings and About follow, and Quit is last.
+The menu bar starts with **Open Ibis** and the working shortcut, followed by
+**Add Reference…** and **Open Ibis Window**. It offers a route to Shortcuts when
+registration fails. Recent Citations copies the selected citation. Hold Option
+to copy its bibliography entry where available. The Library section names the
+confirmed source and offers Open, Reload, Switch Library, or a recovery action.
+**Allow Paste…** appears when automatic paste still needs consent, and Pause AI
+Access appears when an assistant is connected. Settings and Quit end the menu.
 
 The app menu bar, shown while an Ibis window is open, has the Ibis, Edit,
 Window and Help menus. The Ibis menu offers **Copy Version**, which copies
@@ -183,15 +147,15 @@ placement and focus.
 
 - **Placement:** the picker opens in Spotlight's place on the screen being
   written on; a drag moves it there for that display. Reset Picker Position
-  is in the menu bar menu and on a long press of the bird. If the search
+  is in Commands and on a long press of the search bird. If the search
   field at the saved position falls off screen, the picker opens at the centre.
 - **Click away keeps the draft:** the search, added references and their
   details, selected row and one-time format return if the shortcut is pressed
-  less than 10 minutes after the picker hides. One line says “Where you left
-  off, 3 minutes ago” with Start Over, also in Actions; Start Over has no key. Clicking away, toggling the picker closed, or Esc when nothing
-  remains to close or clear hides it. Closing Peek or the details popover
+  less than ten minutes after the picker hides. Commands offers Start Over,
+  and a changed destination app gets a short Start Over hint. Clicking away,
+  toggling the picker closed or pressing Esc on an empty search hides it. Closing Peek or the details popover
   leaves it open. Start Over or a successful copy or paste clears the draft.
-- **Keep Open** (⌘K): a small floating picker beside the document that stays
+- **Keep Open** (planned): a small floating picker beside the document that stays
   across pastes; ↩ pastes and clears, a pin shows in the field, Esc closes it.
 - **Edit the citation at the caret:** inside `\cite{…}` or on a Word citation
   the picker opens with that citation and ↩ replaces it; inside `\cite{a,|}`
@@ -206,8 +170,8 @@ placement and focus.
 - **Unreadable library:** the last good copy stays searchable and citable,
   under one line naming the cause and the fix (“Zotero is syncing · showing
   the copy from 9:12 · Open Zotero”).
-- **Drag and drop:** a row dragged out drops the citation in the target's
-  format, ⌥ drops the PDF; a PDF, DOI or title dropped in is searched for.
+- **Drag and drop:** drag a row out to drop the citation in the target's
+  format. Hold ⌥ to drop the PDF.
 - **“This page” row:** with a browser in front and an empty search, the page
   (title, site, date read, from the window, nothing fetched) can be added and
   cited. Writing to a manager's local port or any network use waits for the
@@ -233,11 +197,15 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
 - **DOI links in pastes:** in rich-text apps the citation and every
   bibliography entry link to the DOI or URL; plain text and LaTeX stay plain;
   one switch per app.
-- **Pasted DOI lookup** ([0069](../decisions/0069-doi-lookup.md)): a missing
-  DOI gets one “Look up” row, asked once, sending only the DOI to `doi.org`.
+- **Add references** ([0078](../decisions/0078-reference-addition-providers.md)):
+  start with an identifier, web URL, legal citation, reference text, or title
+  in the picker or the Ibis window. Drop a PDF on either window or the menu
+  bar bird. The picker shows the citation, then the exact addition for the selected destination.
+  It offers Cite Existing when that destination already holds the reference,
+  and Undo after saving when the destination supports it.
 - **Share menu:** Share… on a row, the references menu and a document's list
   opens the system share sheet with Reference and link, PDF, or Reading pack,
-  all built on `ibis share`, plus Copy Link.
+  all built on `ibis pack`, plus Copy Link.
 - **Reading packs, clean by default:** PDFs named “Author Year – Title.pdf”,
   `references.bib`, `references.ris` and a contents page; own notes and
   highlights only when ticked.
@@ -270,12 +238,10 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
   state and meaningful accessible names. See [Keyboards](https://developer.apple.com/design/human-interface-guidelines/keyboards).
 - **Follow the person’s appearance and accessibility settings.** Follow the
   system accent, contrast, transparency and motion by default. Ibis offers its
-  own System, Light and Dark appearance choice. **Larger Text scales the whole
-  interface proportionally**, including words, rows, controls, icons and
-  spacing, in the picker and Settings. Apply one scale at the root. Check
-  scrolling, focus and control access at 200% text as well. See the amended
-  answer in [0062](../decisions/0062-closed-parts-owned-space-fitted-layers.md)
-  and Apple’s [Accessibility guidance](https://developer.apple.com/design/human-interface-guidelines/accessibility).
+  own System, Light and Dark appearance choice. **Larger Text** selects larger
+  system styles in the picker and Settings. Controls keep their native metrics.
+  Check that content fits and controls remain reachable at both text sizes.
+  See Apple’s [Accessibility guidance](https://developer.apple.com/design/human-interface-guidelines/accessibility).
 - **VoiceOver follows the picker.** Moving through results reads the title and
   first author. Holding an arrow key reads the latest selection when movement
   settles. VoiceOver reads the result count after typing, new notices and
@@ -284,14 +250,14 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
 - **Updates apply when nobody is using Ibis, and say what they are doing.**
   Sparkle downloads and verifies an update in the background. Ibis installs it
   and relaunches, quietly, once the picker is hidden with no citation in
-  progress and no Settings, Library or About window, shortcut recording or
-  permission guide is open. No update window ever opens. Settings › Updates
+  progress and no Settings or Ibis window, shortcut recording or permission
+  guide is open. No update window ever opens. Settings › General › Updates
   shows the engine's words for each phase (not checked, last checked, checking,
   available, downloading with a progress bar, ready, couldn't check) with its
   one button: Check Now, Install and Relaunch, or Restart to Update. Keep Ibis
   up to date turns automatic downloads off; a found update then waits for
-  Install and Relaunch. The Ibis menu and the menu bar menu carry the same
-  item, Check for Updates… until an update is found. A staged update offers
+  Install and Relaunch. The Ibis menu offers Check for Updates… on demand. The
+  menu bar shows Restart to Update when an update is staged. A staged update offers
   one picker notice. **Restart to Update** applies it at once when the picker
   is closed and no citation is in progress. If macOS dropped the paste permission during the
   update, the permission alert opens after the relaunch, but only when the build

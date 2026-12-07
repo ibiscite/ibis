@@ -90,6 +90,118 @@ impl<'a> BibFile<'a> {
         self.scan.taken(key)
     }
 
+    /// Whether the file is written for biblatex: an entry type or field only
+    /// biblatex reads. Classic BibTeX from Ibis keeps a full `date` (and
+    /// `urldate`) beside `year`, so a `date` counts only without a `year`.
+    pub fn uses_biblatex(&self) -> bool {
+        self.entries.iter().any(|entry| {
+            matches!(
+                entry.kind.as_str(),
+                "online" | "thesis" | "report" | "video" | "audio" | "jurisdiction" | "legislation"
+            ) || ["journaltitle", "location", "eprinttype"]
+                .iter()
+                .any(|field| entry.has(field))
+                || entry.has("date") && !entry.has("year")
+        })
+    }
+
+    /// Match the last multiline entry's whitespace and trailing comma. The
+    /// entry itself comes from the shared writer and is already valid BibTeX.
+    pub fn style_entry(&self, entry: &str) -> String {
+        let Some(example) = self
+            .entries
+            .iter()
+            .rev()
+            .find(|entry| entry.text().lines().count() >= 3)
+        else {
+            return entry.to_owned();
+        };
+        let mut lines = example.text().lines();
+        let header = lines.next().unwrap_or_default();
+        let Some(field) = lines.find(|line| line.trim_start().split_once('=').is_some()) else {
+            return entry.to_owned();
+        };
+        let Some((name, value)) = field.trim_start().split_once('=') else {
+            return entry.to_owned();
+        };
+        let indent = &field[..field.len() - field.trim_start().len()];
+        let before_equals = &name[name.trim_end().len()..];
+        let after_equals = &value[..value.len() - value.trim_start().len()];
+        let trailing = example
+            .text()
+            .lines()
+            .rev()
+            .nth(1)
+            .is_some_and(|line| line.trim_end().ends_with(','));
+        let parenthesized = header
+            .find('(')
+            .is_some_and(|paren| header.find('{').is_none_or(|brace| paren < brace));
+        let mut styled = String::new();
+        let mut lines = entry.lines().peekable();
+        while let Some(line) = lines.next() {
+            if let Some((name, value)) = line.strip_prefix("  ").and_then(|line| line.split_once(" = ")) {
+                styled.push_str(indent);
+                styled.push_str(name);
+                styled.push_str(before_equals);
+                styled.push('=');
+                styled.push_str(after_equals);
+                let last = lines.peek() == Some(&"}");
+                styled.push_str(if last && !trailing {
+                    value.trim_end_matches(',')
+                } else {
+                    value
+                });
+            } else if parenthesized && line.starts_with('@') {
+                styled.push_str(&line.replacen('{', "(", 1));
+            } else if parenthesized && line == "}" {
+                styled.push(')');
+            } else {
+                styled.push_str(line);
+            }
+            if lines.peek().is_some() {
+                styled.push('\n');
+            }
+        }
+        styled
+    }
+
+    /// Every entry, in file order.
+    pub fn entries(&self) -> &[Entry<'a>] {
+        &self.entries
+    }
+
+    /// The whole text as read.
+    pub fn text(&self) -> &'a str {
+        self.text
+    }
+
+    /// The file with entries' blocks replaced, each by index into
+    /// [`Self::entries`]; every byte outside them stays as it was.
+    pub fn with_entries(&self, replaced: &[(usize, String)]) -> String {
+        let mut replaced: Vec<_> = replaced.iter().collect();
+        replaced.sort_by_key(|(index, _)| *index);
+        let mut out = String::with_capacity(self.text.len());
+        let mut from = 0;
+        for (index, text) in replaced {
+            let Some(entry) = self.entries.get(*index) else {
+                continue;
+            };
+            out.push_str(&self.text[from..entry.block.start]);
+            out.push_str(text);
+            from = entry.block.end;
+        }
+        out.push_str(&self.text[from..]);
+        out
+    }
+
+    /// One complete entry, with no surrounding BibTeX directives or text.
+    pub fn single_entry(&self) -> Option<&Entry<'a>> {
+        match self.entries.as_slice() {
+            [entry] if entry.text() == self.text.trim() => Some(entry),
+            _ => None,
+        }
+    }
+
     /// The one entry `key` names.
     pub fn entry(&self, key: &str) -> Result<&Entry<'a>, EditProblem> {
         let mut found = self.entries.iter().filter(|entry| entry.key == key);
@@ -122,6 +234,46 @@ impl<'a> Entry<'a> {
     /// The entry exactly as written.
     pub fn text(&self) -> &'a str {
         &self.text[self.block.clone()]
+    }
+
+    /// The file with this entry alone replaced by the reviewed text.
+    pub fn replaced(&self, text: &str) -> String {
+        let mut file = self.text.to_owned();
+        file.replace_range(self.block.clone(), text);
+        file
+    }
+
+    /// The file with this entry removed.
+    pub fn removed(&self) -> String {
+        self.replaced("")
+    }
+
+    /// The 1-based line the entry starts on.
+    pub fn line(&self) -> usize {
+        self.text[..self.block.start].matches('\n').count() + 1
+    }
+
+    /// Each field's lowercased name and its value as written, delimiters included.
+    pub fn fields(&self) -> impl Iterator<Item = (&str, &'a str)> {
+        self.fields
+            .iter()
+            .map(|field| (field.name.as_str(), &self.text[field.value.clone()]))
+    }
+
+    /// This entry's text with `changes` made, as [`Self::edited`] makes them.
+    pub fn edited_text(&self, changes: &[(&str, Option<String>)]) -> String {
+        let edited = self.edited(changes);
+        // Edits stay inside the block, so its end moves by the change in length.
+        let end = (self.block.end + edited.len()).saturating_sub(self.text.len());
+        edited[self.block.start..end].to_owned()
+    }
+
+    /// This entry's text with its key replaced.
+    pub fn rekeyed(&self, text: &str, key: &str) -> String {
+        let start = self.key_end - self.key.len() - self.block.start;
+        let mut out = text.to_owned();
+        out.replace_range(start..start + self.key.len(), key);
+        out
     }
 
     pub fn has(&self, name: &str) -> bool {

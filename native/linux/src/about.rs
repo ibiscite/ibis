@@ -1,7 +1,146 @@
 use adw::prelude::*;
+use gtk::glib;
+use ibis_core::contract::settings::SettingsLicencesRequest;
 use ibis_engine::about;
 
 const COPY_VERSION: &str = "ibis:copy-version";
+
+/// The version, build commit and channel, as Copy Version gives them.
+pub fn version_line() -> String {
+    let version = ibis_core::VERSION;
+    match about::BUILD_COMMIT {
+        Some(commit) => format!("{} ({commit})", version.strip_suffix(&format!("+{commit}")).unwrap_or(version)),
+        None => version.to_owned(),
+    }
+}
+
+/// Ibis's own licence, read in a native dialog.
+pub fn licence(parent: &impl IsA<gtk::Widget>) {
+    let text = about::licences(SettingsLicencesRequest::Project {})
+        .ok()
+        .and_then(|result| result.text)
+        .unwrap_or_default();
+    let view = adw::NavigationView::new();
+    view.add(&text_page(&crate::word("settings-about-licence"), &text));
+    dialog(&crate::word("settings-about-licence"), &view).present(Some(parent));
+}
+
+/// Every bundled component and its licence: a searchable list, each opening its text.
+pub fn open_source(parent: &impl IsA<gtk::Widget>) {
+    let title = crate::word("settings-about-open-source");
+    let components = about::licences(SettingsLicencesRequest::List {})
+        .map(|result| result.components)
+        .unwrap_or_default();
+    let view = adw::NavigationView::new();
+    let search = gtk::SearchEntry::builder()
+        .placeholder_text(crate::word("settings-licences-search"))
+        .hexpand(true)
+        .build();
+    search.update_property(&[gtk::accessible::Property::Label(&title)]);
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .valign(gtk::Align::Start)
+        .build();
+    for component in components {
+        let row = adw::ActionRow::builder()
+            .title(glib::markup_escape_text(&component.name))
+            .subtitle(glib::markup_escape_text(&format!("{} · {}", component.version, component.expression)))
+            .activatable(true)
+            .build();
+        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let id = component.id.clone();
+        let name = component.name.clone();
+        row.connect_activated(glib::clone!(
+            #[weak]
+            view,
+            move |_| {
+                let text = about::licences(SettingsLicencesRequest::View { component: id.clone() })
+                    .ok()
+                    .and_then(|result| result.text)
+                    .unwrap_or_default();
+                view.push(&text_page(&name, &text));
+            }
+        ));
+        list.append(&row);
+    }
+    list.set_filter_func(glib::clone!(
+        #[weak]
+        search,
+        #[upgrade_or]
+        true,
+        move |row| {
+            let wanted = search.text().to_lowercase();
+            row.downcast_ref::<adw::ActionRow>().is_none_or(|row| {
+                wanted.is_empty()
+                    || row.title().to_lowercase().contains(&wanted)
+                    || row.subtitle().is_some_and(|line| line.to_lowercase().contains(&wanted))
+            })
+        }
+    ));
+    search.connect_search_changed(glib::clone!(
+        #[weak]
+        list,
+        move |_| list.invalidate_filter()
+    ));
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(12)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    content.append(&search);
+    content.append(&list);
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    toolbar.set_content(Some(
+        &gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            .child(&content)
+            .build(),
+    ));
+    view.add(&adw::NavigationPage::builder().title(&title).child(&toolbar).build());
+    let shown = dialog(&title, &view);
+    search.set_key_capture_widget(Some(&shown));
+    shown.present(Some(parent));
+}
+
+fn dialog(title: &str, view: &adw::NavigationView) -> adw::Dialog {
+    adw::Dialog::builder()
+        .title(title)
+        .content_width(560)
+        .content_height(480)
+        .child(view)
+        .build()
+}
+
+fn text_page(title: &str, text: &str) -> adw::NavigationPage {
+    let label = gtk::Label::builder()
+        .label(text)
+        .wrap(true)
+        .selectable(true)
+        .xalign(0.0)
+        .yalign(0.0)
+        .css_classes(["monospace"])
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    toolbar.set_content(Some(
+        &gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            .child(&label)
+            .build(),
+    ));
+    adw::NavigationPage::builder().title(title).child(&toolbar).build()
+}
 
 pub fn show(app: &adw::Application, version: &str, commit: Option<&str>) -> adw::AboutDialog {
     let dialog = adw::AboutDialog::builder()
@@ -15,8 +154,12 @@ pub fn show(app: &adw::Application, version: &str, commit: Option<&str>) -> adw:
         })
         .issue_url(about::PROBLEMS)
         .build();
+    dialog.set_website(about::WEBSITE);
     dialog.add_link(&crate::word("about-source"), about::SOURCE);
     dialog.add_link(&crate::word("app-tray-whats-new"), about::RELEASES);
+    dialog.add_link(&crate::word("settings-about-changelog"), about::CHANGELOG);
+    dialog.add_link(&crate::word("settings-about-privacy"), about::PRIVACY);
+    dialog.add_link(&crate::word("settings-about-trademarks"), about::TRADEMARKS);
     dialog.add_link(&crate::word("about-copy-version"), COPY_VERSION);
     let line = commit.map_or_else(
         || version.to_owned(),

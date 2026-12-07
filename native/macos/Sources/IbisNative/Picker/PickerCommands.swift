@@ -1,5 +1,4 @@
 import AppKit
-import CIbisNative
 
 typealias PickerCommand = PickerActionId
 
@@ -12,9 +11,13 @@ extension PickerStore {
         PickerActionKey(action(id)?.keys.first)
     }
 
+    var citationDetailsKey: PickerActionKey? {
+        key(for: .citationDetails)
+    }
+
     func matchingAction(_ character: String?, modifiers: NSEvent.ModifierFlags) -> PickerActionId? {
         screen?.actions.first { action in
-            (action.group != nil || action.id == .actions)
+            (action.group != nil || action.id == .actions || action.id == .copy || action.id == .rowMenu)
                 && action.keys.contains { PickerActionKey($0)?.matches(character, modifiers: modifiers) == true }
         }?.id
     }
@@ -25,8 +28,11 @@ extension PickerStore {
         return switch id {
         case .focusFooter: searchField?.hasFocus == true
         case .format: !isChangingFormat
+        case .whyFormat: settled && !isChangingFormat
+        case .referenceList: settled && !isChangingFormat && !choosingForHome
+        case .addReference: settled && !inPalette
         case .chooseLibrary, .locateLibrary: !choosingLibrary
-        case .lookupOnline, .retractionCheck, .deadLinkCheck, .archiveLink, .saveArchiveLink,
+        case .lookupOnline, .enableOnlineLookup, .retractionCheck, .deadLinkCheck, .archiveLink, .saveArchiveLink,
              .addLookupBibtex, .addLookupZotero, .undoLookup, .copyOnlineResult: settled
         default: true
         }
@@ -44,24 +50,15 @@ extension PickerStore {
         noticeCommands.filter { canHoldFocus(.notice($0), focused: nil) }
     }
 
-    func noticeHeight(_ grid: PickerGrid) -> CGFloat {
-        guard let text = engineNotice?.text ?? clientProblem else { return 0 }
-        let commands = engineNotice == nil ? [] : shownNoticeCommands
-        // The close button is a symbol, except on the login offer, where it reads Not Now.
-        let dismiss = commands.contains(.dismissNotice) && engineNotice?.prompt != .openAtLogin
-        let recordingChoices = !screenRecordingFixes.isEmpty
-        let titled = commands.filter { $0 != .dismissNotice || !dismiss }.map { title($0) }
-        return PickerNoticeLine.height(text: text, actions: titled, dismiss: dismiss, grid: grid,
-                                       width: panel.map { $0.frame.width > 0 ? $0.frame.width : grid.width } ?? grid.width,
-                                       lineLimit: recordingChoices ? nil : PickerNoticeLine.maximumLines)
-            + (recordingChoices ? grid.status : 0)
-    }
-
     @discardableResult
     func run(_ command: PickerCommand, repeating: Bool = false) -> Bool {
+        if command == .undo, libraryUndo != nil {
+            if !repeating { undoLibraryChoice() }
+            return true
+        }
         guard canRun(command) else { return false }
         if repeating { return true }
-        if NSApp.currentEvent?.type == .keyDown, [.page, .toggle, .actions].contains(command) {
+        if [.page, .toggle, .actions].contains(command), NSApp?.currentEvent?.type == .keyDown {
             reportInput(command, mouse: false)
         }
         if let notice = engineNotice, notice.command == command {
@@ -69,24 +66,44 @@ extension PickerStore {
             return true
         }
         switch command {
-        case .focusFooter: moveKeyboardFocus(to: .actions)
+        case .focusFooter: moveKeyboardFocus(to: canHoldFocus(.delivery, focused: nil) ? .delivery : .actions)
         case .clearSearch: clearSearch()
         case .searchFromScreen: searchFromScreen()
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
         case .toggle: if let highlight { toggle(highlight) }
-        case .page: edit()
-        case .peek: togglePeek()
+        case .page: edit(highlight.flatMap { isAdded($0) ? $0 : nil })
+        case .citationDetails: openCitationDetails()
+        case .peek:
+            togglePeek()
+            panel?.focusPeekWhenReady()
+        case .quickLookPdf:
+            guard let highlight else { return false }
+            send(.rowAction(action: .quickLookPdf, item: highlight))
         case .format: openFormatMenu()
+        case .whyFormat: openWhyFormat()
         case .keepOrder: keepOrder(!(state?.keepOrder ?? false))
         case .undo: undo()
         case .redo: redo()
         case .startOver: startOver()
-        case .library: panel?.openLibrary?()
+        case .reopenLast:
+            send(.reopenLast)
+            focusSearch()
+        case .rowMenu: openRowMenu()
+        case .library: choosePickerLibrary()
+        case .addReference:
+            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { panel?.addReference?() }
+            else { return beginLookup(.lookupText(text: query)) }
+        case .citedSinceOpening: panel?.openCited?()
+        case .keepOpen: keepOpen.toggle()
+        case .resetPosition: panel?.resetPosition()
+        case .openIbisWindow: panel?.openHome?([])
+        case .verifyCitations: panel?.checkClipboardCitations?()
+        case .shareReferences:
+            guard settled else { return false }
+            panel?.openHome?(citation.map { HomeReference(item: $0.row.id, title: $0.row.title) })
         case .openSource: panel?.openSource()
-        case .openReference, .openAtPage, .revealInZotero:
-            guard let uri = state?.palette?.uri, let url = URL(string: uri) else { return false }
-            NSWorkspace.shared.open(url)
+        case .openReference, .openAtPage, .revealInZotero: return false
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()
         case .reload: reload()
@@ -94,33 +111,96 @@ extension PickerStore {
         case .smallerText: changeSize(-1)
         case .resetTextSize: resetSize()
         case .settings: panel?.openSettings?()
-        case .actions: openActionsMenu()
+        case .actions:
+            if inPalette { send(.closePalette) }
+            else { send(.openPalette) }
+            focusSearch()
+        case .sortRelevance: send(.sort(sort: .relevance))
+        case .sortYear: send(.sort(sort: .year))
+        case .sortDateAdded: send(.sort(sort: .dateAdded))
+        case .keyboardHelp: keyboardHelpOpen.toggle()
+        case .largerPicker: panel?.toggleLargerPicker()
         case .practice: startPractice()
-        case .lookupOnline, .retractionCheck, .deadLinkCheck, .archiveLink, .saveArchiveLink,
+        case .lookupOnline, .enableOnlineLookup, .retractionCheck, .deadLinkCheck, .archiveLink, .saveArchiveLink,
              .addLookupBibtex, .addLookupZotero, .undoLookup:
             send(.online(command: command))
         case .copyOnlineResult:
             if let notice = engineNotice, notice.kind == .onlineResult {
-                return withUtf8(notice.text) { ibis_native_copy_text($0) }
+                return copyText(notice.text)
             }
+        case .wordBibliography, .wordRefresh, .wordRestyle:
+            return false
         case .copy: deliver(copyOnly: true)
+        case .deliverBibliography: deliverBibliography()
         case .deliver: deliver()
+        case .referenceList: send(.referenceList)
         case .allowPaste: PermissionHelper.shared.show()
+        case .allowFileAccess: Self.openPrivacy("Privacy_FilesAndFolders")
         }
         return true
     }
 
-    /// The engine supplies the action on the highlighted palette row.
-    func runPalette() -> Bool {
-        guard let palette = state?.palette else { return false }
-        if let action = palette.action {
-            if action == .toggle {
-                send(.runPalette)
-            } else {
-                run(action)
-            }
+    /// Opens one list in System Settings › Privacy & Security.
+    static func openPrivacy(_ anchor: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
+            NSWorkspace.shared.open(url)
         }
+    }
+
+    /// Run the highlighted command, or the row the person explicitly activated.
+    func runPalette(row: ItemRef? = nil) -> Bool {
+        guard inPalette else { return false }
+        if let row {
+            guard state?.query == query, rows.contains(where: { $0.id == row }) else { return true }
+        }
+        send(.runPalette(item: row))
         return true
+    }
+
+    func performPaletteEffect(_ effect: PickerPaletteEffect) {
+        if let uri = effect.uri, let url = URL(string: uri) {
+            if !NSWorkspace.shared.open(url) { reportFailedAction() }
+        } else {
+            run(effect.action)
+        }
+    }
+
+    func performRowEffect(_ effect: PickerRowEffect) {
+        let succeeded = switch effect {
+        case .copy(let text): copyText(text)
+        case .open(let uri): URL(string: uri).map { NSWorkspace.shared.open($0) } ?? false
+        case .quickLook(let uris): panel?.showQuickLook(uris) ?? false
+        case .reveal(let uri):
+            URL(string: uri).map { file in
+                guard file.isFileURL else { return false }
+                NSWorkspace.shared.activateFileViewerSelecting([file])
+                return true
+            } ?? false
+        }
+        if !succeeded { reportFailedAction() }
+    }
+
+    func referenceMenu(for item: ItemRef) -> [(label: String, perform: () -> Void)] {
+        let added = isAdded(item)
+        var actions: [(label: String, perform: () -> Void)] = [
+            (PickerWords.text(added ? .remove : .add), { [weak self] in self?.toggle(item) }),
+            (PickerWords.text(.peek), { [weak self] in self?.togglePeek(item) })
+        ]
+        if entry(item) != nil { actions.insert((PickerWords.text(.editPage), { [weak self] in self?.edit(item) }), at: 1) }
+        for command in screen?.rowMenus.first(where: { $0.item == item })?.commands ?? [] {
+            actions.append((command.label, { [weak self] in self?.send(.rowAction(action: command.id, item: item)) }))
+        }
+        return actions
+    }
+
+    private func openRowMenu() {
+        guard !inPalette, !practicing, let item = highlight else { return }
+        let menu = NSMenu()
+        for action in referenceMenu(for: item) {
+            menu.addItem(PickerMenuItem(action.label, perform: action.perform))
+        }
+        panel?.popUp(menu, at: anchors[.selectedRow])
+        restoreSearchFocus()
     }
 
     func runFix(_ fix: PickerFix?, item: ItemRef? = nil) {
@@ -133,165 +213,51 @@ extension PickerStore {
         case .editLocator, .editCitation: edit(item)
         case .openZotero: panel?.openSource()
         case .allowPaste: PermissionHelper.shared.show()
-        case .allowScreenRecording: ScreenSnip.openSettings()
+        case .allowScreenRecording: allowScreenRecording()
         case .useCopiedScreenshot: useCopiedScreenshot()
+        case .allowAutomation: Self.openPrivacy("Privacy_Automation")
+        case .allowFileAccess: Self.openPrivacy("Privacy_FilesAndFolders")
         case nil: break
         }
     }
 
     /// Return follows the engine's primary action for library and practice screens.
     func resolveLibraryIfNeeded() -> Bool {
-        guard let empty = screen?.empty, empty.returnRunsPrimary, let primary = empty.primary else { return false }
+        guard screen?.enterAction == .recovery, let primary = screen?.empty?.primary else { return false }
         return run(primary.id)
     }
 
-    /// The popover closed itself, by Escape or a click elsewhere.
-    func editingClosed() {
-        guard editing != nil else { return }
-        closeEditing(refocus: false)
+    func returnFromPopover() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, let panel, panel.pickerIsOpen, editing == nil else { return }
-            if panel.isKeyWindow || NSApp.keyWindow == nil { focusSearch() }
-            else if !choosingLibrary { panel.dismiss() }
-        }
-    }
-
-    // MARK: Native menus, opened at the control that owns them
-
-    /// ⌘K: every command that can run now, grouped, with its key equivalent.
-    func openActionsMenu() {
-        guard !isOpening else { return }
-        var selected: PickerCommand?
-        panel?.popUp(actionsMenu { selected = $0 }, at: anchors[.actions])
-        if selected != .reload || panel?.keyboardFocus?.wrappedValue == nil { restoreSearchFocus() }
-        if let selected { run(selected) }
-    }
-
-    func actionsMenu(onSelect: @escaping (PickerCommand) -> Void) -> NSMenu {
-        let menu = NSMenu()
-        var group: String?
-        for action in screen?.actions ?? [] where canRun(action.id) {
-            guard let heading = action.group else { continue }
-            if heading != group {
-                if group != nil { menu.addItem(.separator()) }
-                menu.addItem(.sectionHeader(title: heading))
-                group = heading
-            }
-            let item = PickerMenuItem(action.label) { onSelect(action.id) }
-            if let key = PickerActionKey(action.keys.first) {
-                item.keyEquivalent = key.key
-                item.keyEquivalentModifierMask = key.modifiers
-            }
-            if action.id == .keepOrder { item.state = state?.keepOrder == true ? .on : .off }
-            menu.addItem(item)
-        }
-        return menu
-    }
-
-    /// The references of a citation with several: each one's page, order and removal.
-    func openCitationMenu() {
-        let menu = NSMenu()
-        let entries = citation
-        for (index, entry) in entries.enumerated() {
-            let title = [entry.row.title, entry.note].compactMap { $0 }
-                .joined(separator: " · ")
-            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            let actions = NSMenu()
-            let id = entry.row.id
-            actions.addItem(PickerMenuItem(PickerWords.text(.editPage)) { [weak self] in self?.edit(id) })
-            if entry.added {
-                if index > 0 {
-                    actions.addItem(PickerMenuItem(PickerWords.text(.moveEarlier)) { [weak self] in self?.reorder(id, by: -1) })
+            guard let self, let panel, panel.pickerIsOpen, editing == nil, explainingFormat == nil,
+                  !formatMenuOpen, !citationDetailsOpen else { return }
+            if panel.isKeyWindow || NSApp.keyWindow == nil {
+                if let responder = panel.firstResponder as? NSWindow, responder !== panel {
+                    panel.makeFirstResponder(nil)
                 }
-                if index < entries.count - 1, entries[index + 1].added {
-                    actions.addItem(PickerMenuItem(PickerWords.text(.moveLater)) { [weak self] in self?.reorder(id, by: 1) })
-                }
-                actions.addItem(.separator())
-                actions.addItem(PickerMenuItem(PickerWords.text(.remove)) { [weak self] in self?.remove(id) })
-            }
-            item.submenu = actions
-            item.image = NSImage(systemSymbolName: entry.added ? "checkmark.circle.fill" : entry.row.kind.symbol,
-                                 accessibilityDescription: nil)
-            menu.addItem(item)
+                panel.focusSearch()
+            } else if !choosingLibrary { panel.dismiss() }
         }
-        if canRun(.keepOrder) {
-            menu.addItem(.separator())
-            let keep = PickerMenuItem(title(.keepOrder)) { [weak self] in self?.run(.keepOrder) }
-            keep.state = state?.keepOrder == true ? .on : .off
-            menu.addItem(keep)
-        }
-        if canRun(.undo) {
-            let undo = PickerMenuItem(title(.undo)) { [weak self] in self?.undo() }
-            if let binding = key(for: .undo) {
-                undo.keyEquivalent = binding.key
-                undo.keyEquivalentModifierMask = binding.modifiers
-            }
-            menu.addItem(undo)
-        }
-        panel?.popUp(menu, at: anchors[.citation])
-        if panel?.pickerIsOpen == true { focusSearch() }
     }
 
     func openFormatMenu() {
-        guard canRun(.format), let scope = formatScope, let screen, let formats = catalog?.formats else { return }
-        let preview = settled && !citation.isEmpty ? state?.revision : nil
-        let formatMenu = PickerFormatMenu(revision: preview, store: self)
-        let menu = formatMenu.menu
-        if let context = screen.formatContext { menu.addItem(.sectionHeader(title: context)) }
-        let held = state?.formatHeld == true
-        let remember = scope.project == nil && screen.formatOwner != nil
-        if held {
-            let usual = formats.first { $0.id == scope.format }?.name ?? PickerWords.text(.formatDefault)
-            menu.addItem(PickerMenuItem(PickerWords.text(.formatLibraryUsual, usual)) { [weak self] in
-                self?.useFormatOnce(nil)
-            })
-        }
-        if let owner = screen.rememberedFormatOwner {
-            let forget = PickerMenuItem(PickerWords.text(.formatForget, owner)) { [weak self] in self?.forgetFormat() }
-            if let usual = formats.first(where: { $0.id == scope.usualFormat }) {
-                forget.toolTip = PickerWords.text(.formatLibraryUsual, usual.name)
-            }
-            menu.addItem(forget)
-        }
-        let citations = formats.filter { !$0.onceOnly }
-        let shares = formats.filter(\.onceOnly)
-        let once = PickerFormatMenu(revision: preview, store: self)
-        if remember, let owner = screen.formatOwner {
-            addFormats(citations, to: once, remembering: false)
-            let item = NSMenuItem(title: PickerWords.text(.formatForOne), action: nil, keyEquivalent: "")
-            item.submenu = once.menu
-            menu.addItem(item)
-            menu.addItem(.separator())
-            menu.addItem(.sectionHeader(title: PickerWords.text(.formatRememberFor, owner)))
-        } else {
-            menu.addItem(.separator())
-            menu.addItem(.sectionHeader(title: PickerWords.text(.formatForOne)))
-        }
-        addFormats(citations, to: formatMenu, remembering: remember)
-        if !shares.isEmpty {
-            menu.addItem(.separator())
-            addFormats(shares, to: formatMenu, remembering: false)
-        }
-        withExtendedLifetime((formatMenu, once)) { panel?.popUp(menu, at: anchors[.format]) }
-        if panel?.pickerIsOpen == true { focusSearch() }
+        guard formatMode == nil, canRun(.format) else { return }
+        closeEditing(refocus: false)
+        closeWhyFormat(refocus: false)
+        closeCitationDetails()
+        formatQuery = ""
+        panel?.keyboardFocus?.wrappedValue = nil
+        formatMode = PickerFormatMode(store: self)
+        focusSearch()
     }
 
-    private func addFormats(_ formats: [PickerFormat], to menu: PickerFormatMenu, remembering: Bool) {
-        let held = state?.formatHeld == true
-        var group: String?
-        for option in formats {
-            if option.group != group {
-                group = option.group
-                menu.menu.addItem(.sectionHeader(title: option.group))
-            }
-            let item = PickerMenuItem(option.name) { [weak self] in
-                if remembering { self?.rememberFormat(option.id) } else { self?.useFormatOnce(option.id) }
-            }
-            let current = remembering ? !held : held || screen?.formatOwner == nil
-            item.state = state?.format == option.id && current ? .on : .off
-            menu.add(item, format: option.id)
-        }
+    func closeFormatMenu(refocus: Bool = true) {
+        guard formatMenuOpen else { return }
+        closeWhyFormat(refocus: false)
+        formatMode = nil
+        if refocus { returnFromPopover() }
     }
+
 }
 
 @MainActor

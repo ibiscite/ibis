@@ -240,10 +240,11 @@ def mark(paint, uid, depth=True):
     return doc(side, side, defs, body, (512, 512))
 
 
-def menu_bar(turn, uid):
+def menu_bar(turn, uid, colour="#000000", depth=False):
     """The one-colour bird the system tints, 16 points tall in the 18 point
-    slot. `turn` lowers the beak about the base of the neck for its dip."""
-    box, body = re.fullmatch(r'<svg[^>]* viewBox="([^"]+)">(.*)</svg>\n', mark("#000000", uid, False), re.S).groups()
+    slot. `turn` lowers the beak about the base of the neck for its dip; a
+    gradient `colour` with `depth` "gradient" draws the bird in colour."""
+    box, body = re.fullmatch(r'<svg[^>]* viewBox="([^"]+)">(.*)</svg>\n', mark(colour, uid, depth), re.S).groups()
     x, y, side, _ = (float(value) for value in box.split())
     # The bird's centre sits at (.545, .495) of its export; 0.8 leaves room for the dip.
     frame = f"{x + side * .145:g} {y + side * .095:g} {side * .8:g} {side * .8:g}"
@@ -367,10 +368,10 @@ def card(w, h, uid):
     return doc(w, h, d1 + inner.group(1), body)
 
 
-def beak():
+def beak(dark=False):
     m = 100
     w, h = m * ratio("beak") + 2 * PAD * m, m * (1 + 2 * PAD)
-    defs, body = place("beak", PAD * m, PAD * m, m, GRADIENT, "bk", "gradient")
+    defs, body = place("beak", PAD * m, PAD * m, m, GRADIENT_DARK if dark else GRADIENT, "bk", "gradient")
     return doc(w, h, defs, body, (round(256 * w / h), 256))
 
 
@@ -468,16 +469,20 @@ def png(svg_name, out_name, width, height=None):
     subprocess.run(args + ["--output", str(OUT / "png" / out_name), str(OUT / svg_name)], check=True, env=RENDER_ENV)
 
 
-def ico(svg_name, sizes):
-    entries, payload, images = bytearray(), bytearray(), []
-    for size in sizes:
-        png(svg_name, f"favicon-{size}.png", size)
-        images.append((size, (OUT / "png" / f"favicon-{size}.png").read_bytes()))
+def ico(name, images):
+    entries, payload = bytearray(), bytearray()
     for size, data in images:
         entries += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(data),
                                6 + len(images) * 16 + len(payload))
         payload += data
-    (OUT / "favicon.ico").write_bytes(struct.pack("<HHH", 0, 1, len(images)) + entries + payload)
+    (OUT / name).write_bytes(struct.pack("<HHH", 0, 1, len(images)) + entries + payload)
+
+
+def render_square(svg, size):
+    return subprocess.run(
+        ["rsvg-convert", "--width", str(size), "--height", str(size)],
+        input=svg.encode(), capture_output=True, check=True, env=RENDER_ENV,
+    ).stdout
 
 
 def motion_css():
@@ -616,13 +621,11 @@ def ui_mark(small=False, vector_clip=False):
 
 
 def picker_pdfs():
-    """The native search field's bird, its default glyph. Other icons are SF Symbols (decision 0066)."""
+    """The native search bird and citation quote. Other icons are SF Symbols (decision 0066)."""
     directory = OUT / "macos-picker"
     directory.mkdir(parents=True, exist_ok=True)
 
-    def pdf(name, size, box, body, colour="#000000"):
-        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}pt" height="{size}pt" '
-               f'viewBox="{box}" color="{colour}">{body}</svg>')
+    def pdf(name, svg):
         # Cairo versions choose different default PDF formats. Keep the output
         # at 1.4 and neutralise the producer version without moving xref offsets.
         rendered = subprocess.run(
@@ -638,17 +641,22 @@ def picker_pdfs():
         (directory / f"{name}.pdf").write_bytes(rendered)
 
     bird = ui_mark(small=True, vector_clip=True)
-    for name, colour in (("pickerMark", SCARLET), ("pickerMark-dark", SCARLET_DARK)):
-        pdf(name, SET["picker"]["size"], bird["viewBox"], bird["body"], colour)
+    size = SET["picker"]["size"]
+    for suffix, dark in (("", False), ("-dark", True)):
+        colour = SCARLET_DARK if dark else SCARLET
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}pt" height="{size}pt" '
+               f'viewBox="{bird["viewBox"]}" color="{colour}">{bird["body"]}</svg>')
+        pdf(f"pickerMark{suffix}", svg)
+        pdf(f"pickerQuote{suffix}", beak(dark))
 
 
-def windows_picker_mark():
-    # WinUI BitmapIcon supplies the foreground, including the system contrast colour.
+def picker_pngs():
+    # WinUI supplies the mask's foreground. GTK's entry takes a coloured image.
     bird = ui_mark(small=True, vector_clip=True)
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{bird["viewBox"]}">{bird["body"]}</svg>'
-    subprocess.run(["rsvg-convert", "--width=64", "--height=64", "--output",
-                    str(OUT / "png/ibis-picker-mark-64.png")],
-                   input=svg.encode(), check=True, env=RENDER_ENV)
+    for variant, colour in (("", "#000000"), ("-light", SCARLET), ("-dark", SCARLET_DARK)):
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{bird["viewBox"]}" '
+               f'color="{colour}">{bird["body"]}</svg>')
+        (OUT / f"png/ibis-picker-mark{variant}-64.png").write_bytes(render_square(svg, 64))
 
 
 def main(root=HERE.parent):
@@ -693,7 +701,8 @@ def main(root=HERE.parent):
     (OUT / "video").mkdir(exist_ok=True)
     for name, text in files.items():
         (OUT / name).write_text(text, encoding="utf-8")
-    for size in (1024, 512, 256, 128):
+    # 80 px and under are the Office add-in's icons, as Office asks for them.
+    for size in (1024, 512, 256, 128, 80, 64, 48, 32, 16):
         png("ibis-app-icon.svg", f"ibis-app-icon-{size}.png", size)
     png("ibis-app-icon-dark.svg", "ibis-app-icon-dark-1024.png", 1024)
     # The agent plugin's listing icon is the app icon.
@@ -703,6 +712,11 @@ def main(root=HERE.parent):
     png("ibis-avatar.svg", "ibis-avatar-512.png", 512)
     for name in ("ibis-menu-bar", "ibis-menu-bar-raised", "ibis-menu-bar-dip-1", "ibis-menu-bar-dip-2"):
         png(f"{name}.svg", f"{name}.png", 36)
+    # The colour bird for the Mac menu bar, in the mark's gradients, with the same frames.
+    for theme, paint in (("", GRADIENT), ("-on-dark", GRADIENT_DARK)):
+        for suffix, turn in (("", 0), ("-raised", -8), ("-dip-1", 6), ("-dip-2", 12)):
+            svg = menu_bar(turn, f"mbc{theme}{suffix}", paint, "gradient")
+            (OUT / "png" / f"ibis-menu-bar-colour{theme}{suffix}.png").write_bytes(render_square(svg, 36))
     png("ibis-mark.svg", "ibis-mark-512.png", 512)
     png("ibis-mark-on-dark.svg", "ibis-mark-on-dark-512.png", 512)
     png("ibis-logo.svg", "ibis-logo-800.png", 800, "auto")
@@ -717,15 +731,18 @@ def main(root=HERE.parent):
         png(f"video/{name}.svg", f"video-{name}.png", 1920, 1080)
     png("video/youtube-banner.svg", "video-youtube-banner.png", 2560, 1440)
     png("video/thumbnail-template.svg", "video-thumbnail-template.png", 1280, 720)
-    ico("favicon-png.svg", (16, 32, 48))
-    for size in (64, 80):
+    for size in (16, 32, 48):
         png("favicon-png.svg", f"favicon-{size}.png", size)
+    ico("favicon.ico", [(size, (OUT / "png" / f"favicon-{size}.png").read_bytes()) for size in (16, 32, 48)])
     (OUT / "favicon-png.svg").unlink()
     (OUT / "site.webmanifest").write_text(json.dumps(MANIFEST, indent=2) + "\n", encoding="utf-8")
     write_palette()
     website_tokens(root)
     picker_pdfs()
-    windows_picker_mark()
+    picker_pngs()
+    for theme, colour in (("light", INK), ("dark", INK_DARK)):
+        svg = menu_bar(0, "tray", colour)
+        ico(f"ibis-tray-{theme}.ico", [(size, render_square(svg, size)) for size in (16, 24, 32, 48)])
     subprocess.run([sys.executable, str(HERE / "desktop_icons.py"),
                     "--msix-assets", str(root / "native/windows/package/msix/Assets"),
                     "--mac-icon", str(root / "native/macos/icon.icns")], check=True)

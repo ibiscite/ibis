@@ -1,61 +1,164 @@
-//! The tools `ibis mcp --allow-writes` adds (decision 0055). They only
-//! propose: each answer is a proposal id and what it would change, and no
-//! library changes until the person applies the proposal in Ibis. A client's
-//! own approval of a tool call is never enough. Without the flag they are not
-//! listed and a call is an unknown tool.
+//! Add-only library tools and user-reviewed picker output offers.
 use super::*;
-use ibis_core::contract::{ItemRef, LibraryId};
-use ibis_engine::write::{Proposals, ProposeRequest, Source, Via, WriteError, WriteProblem};
+use crate::mcp::Session;
+use ibis_core::contract::LibraryId;
+use ibis_core::contract::picker::PickerOutputKind;
+use ibis_engine::picker::assistant;
+use ibis_engine::write::{AddReference, Proposal, Proposals};
+use serde::Deserialize;
 
-/// What a server started with `--allow-writes` knows to record a proposal.
-pub(in crate::mcp) struct Writing<'a> {
-    pub proposals: &'a Proposals,
-    /// The name the client gave itself.
-    pub client: &'a str,
-}
-
-/// Said with every proposal, so no agent reports a change as made.
-const NOT_YET: &str =
-    "Nothing has changed yet. Tell the user the proposal id: they review it in Ibis and apply or reject it there.";
-
-pub(in crate::mcp) const WRITING_TOOLS: [Tool; 4] = [
+pub(in crate::mcp) const ADD_TOOLS: [Tool; 3] = [
     Tool {
-        name: "propose_add",
-        title: "Propose adding a reference",
-        description: "Propose a new reference from CSL-JSON fields. The user confirms it in Ibis; nothing is added until then.",
-        input: add_input,
-        output: proposed_output,
+        name: "add_reference",
+        title: "Add a reference",
+        description: "Add a new reference by DOI, arXiv ID, ISBN, or PubMed ID. A verified match is added immediately. Supplied metadata the catalogue cannot verify needs confirmation in Ibis. Existing references never change.",
+        input: || {
+            json!({
+                "type":"object",
+                "properties": {
+                    "identifier":{"type":"string","description":"DOI, arXiv ID, ISBN or PubMed ID."},
+                    "fields":{"type":"object","description":"Optional CSL-JSON metadata, with a title if no identifier resolves."},
+                    "library":{"type":"string","description":"A library ID from additions. Required if multiple writable libraries are open."}
+                },
+                "anyOf":[{"required":["identifier"]},{"required":["fields"]}],
+                "additionalProperties":false
+            })
+        },
+        output: addition_schema,
         reads_library: |_| true,
-        answer: Answer::Proposes(add),
+        answer: Answer::Adds(add_reference),
     },
     Tool {
-        name: "propose_change",
-        title: "Propose changing a reference",
-        description: "Propose new values for fields of a reference by ref. The user confirms it in Ibis; nothing changes until then.",
-        input: change_input,
-        output: proposed_output,
+        name: "project_append",
+        title: "Append a reference to a project bibliography",
+        description: "Append a library reference to a saved project's append-enabled .bib file. Use the exact project name, and a ref from search. Ibis asks for confirmation if the record cannot be verified.",
+        input: || {
+            json!({
+                "type":"object",
+                "properties":{"project":{"type":"string","minLength":1,"maxLength":80},"ref":{"type":"string"}},
+                "required":["project","ref"],
+                "additionalProperties":false
+            })
+        },
+        output: addition_schema,
         reads_library: |_| true,
-        answer: Answer::Proposes(change),
+        answer: Answer::Adds(append_to_project),
     },
     Tool {
-        name: "propose_tags",
-        title: "Propose tags for a reference",
-        description: "Propose tags to add to or remove from a reference by ref. The user confirms it in Ibis; nothing changes until then.",
-        input: tags_input,
-        output: proposed_output,
-        reads_library: |_| true,
-        answer: Answer::Proposes(tags),
-    },
-    Tool {
-        name: "proposals",
-        title: "List your proposals",
-        description: "List the proposals from this app with their status, and the libraries propose_add can name.",
-        input: proposals_input,
-        output: proposals_output,
+        name: "additions",
+        title: "List addition targets and statuses",
+        description: "Find the IDs of open writable libraries, and statuses for this connected app's recent addition requests.",
+        input: || json!({"type":"object","properties":{},"additionalProperties":false}),
+        output: || {
+            json!({
+                "type":"object",
+                "properties": {
+                    "additions":{"type":"array","items":addition_schema()},
+                    "libraries":{"type":"array","items":{"type":"object","required":["library","kind","references"]}},
+                    "provenance":{"type":"string"}
+                },
+                "required":["additions","libraries","provenance"]
+            })
+        },
         reads_library: |_| false,
-        answer: Answer::Lists(proposals),
+        answer: Answer::Lists(additions),
     },
 ];
+
+pub(in crate::mcp) const OUTPUT_TOOLS: [Tool; 2] = [
+    Tool {
+        name: "propose_insert",
+        title: "Propose a citation to insert",
+        description: "Send selected references to the Ibis picker for review. The person chooses when and where to insert the citation.",
+        input: output_input,
+        output: output_reply,
+        reads_library: |_| true,
+        answer: Answer::ProposesOutput(propose_insert),
+    },
+    Tool {
+        name: "propose_export",
+        title: "Propose an export of references",
+        description: "Propose a reference pack from selected references. The user confirms and chooses a file in the Ibis picker.",
+        input: output_input,
+        output: output_reply,
+        reads_library: |_| true,
+        answer: Answer::ProposesOutput(propose_export),
+    },
+];
+
+fn output_input() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "refs": {
+                "type": "array", "minItems": 1, "maxItems": assistant::MAX_ITEMS,
+                "items": {"type": "string", "description": "A ref from search."}
+            }
+        },
+        "required": ["refs"],
+        "additionalProperties": false
+    })
+}
+
+fn output_reply() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "proposal": {"type": "string"},
+            "message": {"type": "string"}
+        },
+        "required": ["proposal", "message"]
+    })
+}
+
+fn propose_insert(
+    engine: &Engine,
+    session: &crate::mcp::Session,
+    arguments: &Map<String, Value>,
+    cancel: &Cancellation,
+) -> Result<Value, Refusal> {
+    propose_output(engine, session, arguments, cancel, PickerOutputKind::Insert)
+}
+
+fn propose_export(
+    engine: &Engine,
+    session: &crate::mcp::Session,
+    arguments: &Map<String, Value>,
+    cancel: &Cancellation,
+) -> Result<Value, Refusal> {
+    propose_output(engine, session, arguments, cancel, PickerOutputKind::Export)
+}
+
+fn propose_output(
+    engine: &Engine,
+    session: &crate::mcp::Session,
+    arguments: &Map<String, Value>,
+    cancel: &Cancellation,
+    kind: PickerOutputKind,
+) -> Result<Value, Refusal> {
+    let (app, path) = session
+        .settings_client
+        .as_deref()
+        .zip(session.access_path())
+        .ok_or_else(|| EngineError::new(ErrorCode::BadInput))?;
+    let refs = arguments
+        .get("refs")
+        .and_then(Value::as_array)
+        .filter(|refs| (1..=assistant::MAX_ITEMS).contains(&refs.len()))
+        .ok_or_else(|| Refusal::bad(ToolProblem::Items, &[]))?;
+    let items = refs
+        .iter()
+        .map(|reference| {
+            let arguments = Map::from_iter([("ref".to_owned(), reference.clone())]);
+            selected(engine, &arguments, cancel).map(|found| found.value.object.id().clone())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let proposal = assistant::propose(engine, path, app, kind, items)?;
+    Ok(json!({
+        "proposal": proposal,
+        "message": ibis_engine::catalogue::text("mcp-proposed-output", None, &[])
+    }))
+}
 
 /// Every tool, as `fixtures/mcp-tools.json` documents them.
 #[cfg(test)]
@@ -64,211 +167,138 @@ pub(super) fn full_list() -> Value {
         TOOLS
             .iter()
             .chain(reading::READING_TOOLS.iter())
-            .chain(WRITING_TOOLS.iter())
+            .chain(ADD_TOOLS.iter())
+            .chain(OUTPUT_TOOLS.iter())
             .chain(online::TOOLS.iter())
             .map(entry)
             .collect(),
     )
 }
 
-fn refused(error: WriteError) -> Refusal {
-    let mut refusal = Refusal::from(error);
-    if let Some(advice) = ibis_engine::catalogue::text("mcp-error-proposal", None, &[("reason", &refusal.advice)]) {
-        refusal.advice = advice.into();
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+    identifier: Option<String>,
+    #[serde(default)]
+    fields: Map<String, Value>,
+    library: Option<LibraryId>,
+}
+
+fn add_reference(
+    engine: &Engine,
+    session: &Session,
+    arguments: &Map<String, Value>,
+    cancel: &Cancellation,
+) -> Result<Value, Refusal> {
+    let Input {
+        identifier,
+        fields,
+        library,
+    } = serde_json::from_value(Value::Object(arguments.clone()))
+        .map_err(|_| Refusal::bad(ToolProblem::Arguments, &[]))?;
+    if identifier.is_none() && fields.is_empty() {
+        return Err(Refusal::bad(ToolProblem::Arguments, &[]));
     }
-    refusal
-}
-
-fn fields_input() -> Value {
-    json!({
-        "type": "object",
-        "description": "CSL-JSON fields, such as title, author, issued, container-title, page and DOI. No note, file or id.",
-        "minProperties": 1
-    })
-}
-
-fn add_input() -> Value {
-    let mut fields = fields_input();
-    fields["required"] = json!(["type", "title"]);
-    json!({
-        "type": "object",
-        "properties": {
-            "fields": fields,
-            "library": {"type": "string", "description": "A library from proposals; needed when several are open."}
+    add(
+        engine,
+        session,
+        AddReference::Library {
+            library,
+            identifier,
+            fields,
         },
-        "required": ["fields"],
-        "additionalProperties": false
-    })
+        cancel,
+    )
 }
 
-fn change_input() -> Value {
+fn append_to_project(
+    engine: &Engine,
+    session: &Session,
+    arguments: &Map<String, Value>,
+    cancel: &Cancellation,
+) -> Result<Value, Refusal> {
+    let project = arguments
+        .get("project")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Refusal::bad(ToolProblem::Arguments, &[]))?
+        .to_owned();
+    let item = selected(engine, arguments, cancel)?.value.object.id().clone();
+    add(engine, session, AddReference::Project { project, item }, cancel)
+}
+
+fn add(engine: &Engine, session: &Session, request: AddReference, cancel: &Cancellation) -> Result<Value, Refusal> {
+    let settings = session
+        .access_path()
+        .ok_or_else(|| Refusal::bad(ToolProblem::Writes, &[]))?;
+    let proposal = engine.add_from_ai(
+        settings,
+        session.settings_client.as_deref(),
+        session.client.as_deref().unwrap_or_default(),
+        request,
+        cancel,
+    )?;
+    Ok(addition(&proposal))
+}
+
+fn addition_schema() -> Value {
     json!({
-        "type": "object",
-        "properties": {"ref": {"type": "string", "description": "A ref from search."}, "fields": fields_input()},
-        "required": ["ref", "fields"],
-        "additionalProperties": false
-    })
-}
-
-fn tags_input() -> Value {
-    let tags = json!({"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": ibis_engine::write::MAX_TAG_CHARS}, "maxItems": ibis_engine::write::MAX_TAGS});
-    json!({
-        "type": "object",
-        "properties": {"ref": {"type": "string", "description": "A ref from search."}, "add": tags, "remove": tags},
-        "required": ["ref"],
-        "additionalProperties": false
-    })
-}
-
-fn proposals_input() -> Value {
-    json!({"type": "object", "properties": {}, "additionalProperties": false})
-}
-
-fn proposed_output() -> Value {
-    json!({
-        "type": "object",
+        "type":"object",
         "properties": {
-            "proposal": {"type": "string"},
-            "status": {"type": "string"},
-            "summary": {"type": "string"},
-            "bibtex": {"type": "string"},
-            "next": {"type": "string"},
-            "provenance": {"type": "string"}
+            "addition":{"type":"string"}, "status":{"type":"string"}, "title":{"type":"string"},
+            "key":{"type":"string"}, "message":{"type":"string"}, "provenance":{"type":"string"}
         },
-        "required": ["proposal", "status", "summary", "next", "provenance"]
+        "required":["addition","status","title","message","provenance"]
     })
 }
 
-fn proposals_output() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "proposals": {"type": "array", "items": {"type": "object", "required": ["proposal", "status", "summary"]}},
-            "libraries": {"type": "array", "items": {"type": "object", "required": ["library", "kind", "references"]}},
-            "provenance": {"type": "string"}
-        },
-        "required": ["proposals", "libraries", "provenance"]
-    })
-}
-
-fn source(writing: &Writing<'_>) -> Source {
-    Source {
-        via: Via::Mcp,
-        client: writing.client.to_owned(),
-    }
-}
-
-fn fields(arguments: &Map<String, Value>) -> Result<Map<String, Value>, Refusal> {
-    match arguments.get("fields") {
-        Some(Value::Object(fields)) if !fields.is_empty() => Ok(fields.clone()),
-        _ => Err(Refusal::bad(ToolProblem::Arguments, &[])),
-    }
-}
-
-/// The record a ref names, as long as search saw it as it is.
-fn item(engine: &Engine, arguments: &Map<String, Value>, cancel: &Cancellation) -> Result<ItemRef, Refusal> {
-    Ok(selected(engine, arguments, cancel)?.value.object.id().clone())
-}
-
-/// A proposal as an agent reads it: what it changes in words, never the
-/// library file's own text.
-fn proposed(engine: &Engine, writing: &Writing<'_>, request: ProposeRequest) -> Result<Value, Refusal> {
-    let proposal = engine
-        .propose(writing.proposals, source(writing), request)
-        .map_err(refused)?;
-    let mut answer = json!({
-        "proposal": proposal.id,
-        "status": proposal.status,
-        "summary": ibis_engine::catalogue::message(&ibis_engine::write::summary(&proposal), ibis_engine::catalogue::Audience::Agent),
-        "next": NOT_YET,
-        "provenance": PROVENANCE,
+fn addition(proposal: &Proposal) -> Value {
+    use ibis_engine::write::Status;
+    let message = match proposal.status {
+        Status::Pending => "ai-add-mcp-pending",
+        Status::Writing => "ai-add-mcp-writing",
+        Status::Applied | Status::Kept => "ai-add-mcp-added",
+        Status::Rejected => "ai-add-mcp-rejected",
+        Status::Undone => "ai-add-mcp-removed",
+    };
+    let mut reply = json!({
+        "addition":proposal.id, "status":proposal.status, "title":proposal.title(),
+        "message":ibis_engine::catalogue::text(message, None, &[]), "provenance":PROVENANCE
     });
-    if let ibis_engine::write::Change::Add { key, fields } = &proposal.change
-        && let Some(entry) = ibis_core::syntax::bibtex_entry(key, &CitableFields::new(fields.clone()))
+    if matches!(proposal.status, Status::Applied | Status::Kept)
+        && let Some(key) = proposal.receipt.as_ref().and_then(|receipt| receipt.bibtex_key())
     {
-        answer["bibtex"] = json!(entry);
+        reply["key"] = json!(key);
     }
-    Ok(answer)
+    reply
 }
 
-fn add(
-    engine: &Engine,
-    writing: &Writing<'_>,
-    arguments: &Map<String, Value>,
-    _: &Cancellation,
-) -> Result<Value, Refusal> {
-    let library = match arguments.get("library") {
-        None => None,
-        Some(Value::String(library)) => {
-            Some(LibraryId::new(library).map_err(|_| refused(WriteProblem::UnknownLibrary.into()))?)
-        }
-        Some(_) => return Err(Refusal::bad(ToolProblem::Arguments, &[])),
+fn additions(engine: &Engine, session: &Session, _: &Map<String, Value>, _: &Cancellation) -> Result<Value, Refusal> {
+    let settings = session
+        .access_path()
+        .ok_or_else(|| Refusal::bad(ToolProblem::Writes, &[]))?;
+    // An unbound session has no trusted app identity to list by.
+    let mine: Vec<_> = if let Some(app) = &session.settings_client {
+        Proposals::beside(settings)
+            .list()?
+            .iter()
+            .filter(|proposal| proposal.source.as_ref().is_some_and(|source| &source.app == app))
+            .take(MAX_LIST)
+            .map(addition)
+            .collect()
+    } else {
+        vec![]
     };
-    let fields = fields(arguments)?;
-    proposed(engine, writing, ProposeRequest::Add { library, fields })
-}
-
-fn change(
-    engine: &Engine,
-    writing: &Writing<'_>,
-    arguments: &Map<String, Value>,
-    cancel: &Cancellation,
-) -> Result<Value, Refusal> {
-    let item = item(engine, arguments, cancel)?;
-    let fields = fields(arguments)?;
-    proposed(engine, writing, ProposeRequest::Fields { item, fields })
-}
-
-fn tags(
-    engine: &Engine,
-    writing: &Writing<'_>,
-    arguments: &Map<String, Value>,
-    cancel: &Cancellation,
-) -> Result<Value, Refusal> {
-    let list = |name: &str| -> Result<Vec<String>, Refusal> {
-        match arguments.get(name) {
-            None => Ok(Vec::new()),
-            Some(Value::Array(tags)) => tags
-                .iter()
-                .map(|tag| tag.as_str().map(str::to_owned))
-                .collect::<Option<Vec<_>>>()
-                .ok_or_else(|| Refusal::bad(ToolProblem::Arguments, &[])),
-            Some(_) => Err(Refusal::bad(ToolProblem::Arguments, &[])),
-        }
-    };
-    let (add, remove) = (list("add")?, list("remove")?);
-    let item = item(engine, arguments, cancel)?;
-    proposed(engine, writing, ProposeRequest::Tags { item, add, remove })
-}
-
-fn proposals(
-    engine: &Engine,
-    writing: &Writing<'_>,
-    _: &Map<String, Value>,
-    _: &Cancellation,
-) -> Result<Value, Refusal> {
-    let mine: Vec<Value> = writing
-        .proposals
-        .list()
-        .map_err(Refusal::from)?
-        .into_iter()
-        .filter(|proposal| proposal.source.client == ibis_engine::write::client_name(writing.client))
-        .take(MAX_HITS)
-        .map(|proposal| {
-            json!({
-                "proposal": proposal.id,
-                "status": proposal.status,
-                "summary": ibis_engine::catalogue::message(&ibis_engine::write::summary(&proposal), ibis_engine::catalogue::Audience::Agent),
-            })
-        })
-        .collect();
-    let libraries: Vec<Value> = engine
+    let libraries: Vec<_> = engine
         .libraries()?
         .libraries
         .into_iter()
-        // Only libraries that can take a proposal, by kind, never by file name.
-        .filter(|library| engine.proposal_target(&library.id).is_ok_and(|target| target.is_some()))
-        .map(|library| json!({"library": library.id, "kind": "bibtex", "references": library.objects}))
+        .filter(|library| {
+            library.zotero.is_some()
+                || library
+                    .capabilities
+                    .contains(&ibis_sources::SourceCapability::Proposals)
+        })
+        .map(|library| json!({"library":library.id,"kind":library.kind,"references":library.objects}))
         .collect();
-    Ok(json!({"proposals": mine, "libraries": libraries, "provenance": PROVENANCE}))
+    Ok(json!({"additions":mine,"libraries":libraries,"provenance":PROVENANCE}))
 }

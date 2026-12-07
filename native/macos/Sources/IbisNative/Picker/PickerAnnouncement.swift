@@ -10,7 +10,9 @@ struct PickerAnnouncement: Equatable {
 
     static func between(_ previous: PickerState?, _ next: PickerState, after intent: PickerIntent? = nil,
                         pending: Self? = nil) -> Self? {
-        let notice = next.notice.flatMap { $0.text != previous?.notice?.text ? $0 : nil }
+        let notice = next.screen.notice.flatMap { $0.text != previous?.screen.notice?.text ? $0 : nil }
+        let commandFeedback: String? = if case .runPalette? = intent, next.palette == nil { next.readsAs } else { nil }
+        let spokenNotice = commandFeedback ?? notice?.text
         let citation = citationChanges(from: previous, to: next, after: intent, notice: notice)
         let countChanged = previous?.query != next.query || previous?.countLabel != next.countLabel
         let selectionChanged = previous?.highlight != next.highlight
@@ -19,9 +21,9 @@ struct PickerAnnouncement: Equatable {
         let count = addedWithTab ? nil : (countChanged ? next.countLabel : pending?.count)
         let speaksSelection = !addedWithTab && (selectionChanged || pending?.selection != nil)
         let selection = speaksSelection ? selectedRow(in: next) : nil
-        guard !citation.isEmpty || notice != nil || count != nil || selection != nil else { return nil }
+        guard !citation.isEmpty || spokenNotice != nil || count != nil || selection != nil else { return nil }
         let delay: Duration
-        if !citation.isEmpty || notice != nil {
+        if !citation.isEmpty || spokenNotice != nil {
             delay = .zero
         } else if countChanged || count != nil {
             delay = .milliseconds(500)
@@ -30,7 +32,7 @@ struct PickerAnnouncement: Equatable {
         } else {
             delay = .milliseconds(120)
         }
-        return Self(query: next.query, citation: citation, notice: notice?.text, count: count,
+        return Self(query: next.query, citation: citation, notice: spokenNotice, count: count,
                     selection: selection, delay: delay)
     }
 
@@ -43,7 +45,7 @@ struct PickerAnnouncement: Equatable {
 
     private static func selectedRow(in state: PickerState) -> String? {
         guard let highlight = state.highlight,
-              let row = state.sections.lazy.flatMap(\.rows).first(where: { $0.id == highlight }) else { return nil }
+              let row = state.screen.sections.lazy.flatMap(\.rows).first(where: { $0.id == highlight }) else { return nil }
         return [row.title, row.authors.first ?? row.firstAuthor]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
@@ -68,7 +70,7 @@ struct PickerAnnouncement: Equatable {
         let replayedEdit = (intent == .undo && previous.canUndo && !next.canUndo)
             || (intent == .redo && previous.canRedo && !next.canRedo)
         if messages.isEmpty, replayedEdit,
-           let restored = next.preview?.text, !restored.isEmpty, restored != previous.preview?.text {
+           let restored = next.screen.preview?.text, !restored.isEmpty, restored != previous.screen.preview?.text {
             messages.append(restored)
         }
         return messages

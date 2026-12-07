@@ -137,8 +137,13 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
     if let Ok(mut pending) = PENDING.lock() {
         *pending = None;
     }
+    let mut selected = None;
     let (front, replaced) = site::read(own, || {
-        let (front, window) = windows::capture();
+        let (mut front, window) = windows::capture();
+        selected = front
+            .as_mut()
+            .and_then(|front| front.search.take())
+            .map(capture::SelectedText::into_search);
         let captured = capture::captured(System::Windows, front, own);
         let replaced = captured.is_some();
         TARGET.publish_capture(captured, window, generation, || GENERATION.load(Ordering::Acquire));
@@ -155,6 +160,11 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
             describe_capture(generation, captured, site)
         })
         .unwrap_or_else(|| describe_capture(generation, None, None));
+    let mut described = described;
+    // One short line selected in the app in front seeds the search; it is not kept.
+    if let Some(selected) = selected {
+        described["selection"] = selected.into();
+    }
     // SAFETY: The caller's buffer contract is passed on.
     unsafe { give(&described.to_string(), out, capacity) }
 }
@@ -182,6 +192,13 @@ fn describe_capture(generation: u64, captured: Option<&Captured>, site: Option<&
         described["app"] = app.id.clone().into();
         described["identity"] = captured.app_identity.clone().into();
         described["name"] = captured.name.clone().into();
+        described["refusal"] = if captured.target.elevated {
+            serde_json::json!(CopyReason::ElevatedApp)
+        } else if captured.target.secure_field {
+            serde_json::json!(CopyReason::SecureField)
+        } else {
+            serde_json::Value::Null
+        };
         if let Some(site) = site {
             described["site"] = site.into();
         }
@@ -232,9 +249,9 @@ pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
 }
 
 /// Write a citation the engine granted for `request`, from `ibis_native_begin`.
-/// With `paste`, the write keeps a ticket for `ibis_native_paste`; either way
-/// it retires any earlier ticket. Returns the write's receipt, or 0 when the
-/// clipboard was not written.
+/// A granted paste with an attempt writes a transient citation and can leave
+/// a ticket for `ibis_native_paste`. Every write retires any earlier ticket.
+/// Returns the write's receipt, or 0 when the clipboard was not written.
 ///
 /// # Safety
 ///
@@ -267,10 +284,13 @@ pub unsafe extern "C" fn ibis_native_write(
         return 0;
     };
     let content = ClipboardContent { text, html, rtf };
+    let attempt = attempt.filter(|_| paste);
+    let transient = attempt.is_some();
     TARGET
-        .write_copy(attempt.filter(|_| paste), || {
-            Ok(windows::write(owner, content)?.map(i64::from))
-        })
+        .write_copy(
+            attempt,
+            || Ok(windows::write(owner, content, transient)?.map(i64::from)),
+        )
         .unwrap_or(0)
 }
 
@@ -309,6 +329,8 @@ pub enum IbisDelivery {
     PastedCtrlHeld = 14,
     PastedVHeld = 15,
     PastedCtrlAndVHeld = 16,
+    PasteExpired = 17,
+    PartialInput = 19,
 }
 
 impl From<CopyReason> for IbisDelivery {
@@ -326,12 +348,13 @@ impl From<CopyReason> for IbisDelivery {
             CopyReason::SecureField | CopyReason::SecureInput => Self::SecureField,
             CopyReason::ClipboardChanged => Self::ClipboardChanged,
             CopyReason::ElevatedApp => Self::ElevatedApp,
+            CopyReason::PasteExpired => Self::PasteExpired,
             CopyReason::NoPermission
             | CopyReason::AccessibilityRequired
             | CopyReason::SelectionNotShown
             | CopyReason::CitationNotSelected
             | CopyReason::UnsupportedSystem
-            | CopyReason::PasteExpired
+            | CopyReason::PriorPaste
             | CopyReason::PasteUnavailable => Self::PasteUnavailable,
         }
     }
@@ -362,7 +385,7 @@ pub extern "C" fn ibis_native_paste(receipt: u32, peer_open: Option<IbisPeerOpen
         } => reason.into(),
         Delivered::Copied {
             reason: CopiedReason::Delivery(_),
-        } => IbisDelivery::PasteUnavailable,
+        } => IbisDelivery::PartialInput,
     }
 }
 

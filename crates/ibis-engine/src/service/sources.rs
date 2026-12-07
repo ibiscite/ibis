@@ -156,6 +156,7 @@ pub(super) fn zotero_error(failure: ZoteroError) -> EngineError {
         detail: failure.schema_table().map(|table| ErrorDetail { table }),
         strict_cause: None,
         citation_error: None,
+        refusal: None,
     }
 }
 
@@ -946,16 +947,27 @@ impl Engine {
             None => source.libraries(),
         };
         let profile = profile.or(source.profile()).map(str::to_owned);
-        let mut chosen = (source.libraries() != wanted || source.profile() != profile.as_deref())
+        let better_bibtex = self
+            .online_settings
+            .as_ref()
+            .map(|path| crate::settings::load(path))
+            .and_then(|loaded| loaded.cites().ok()?.device.zotero_better_bibtex)
+            .unwrap_or(true);
+        let mut chosen = (source.libraries() != wanted
+            || source.profile() != profile.as_deref()
+            || source.better_bibtex() != better_bibtex)
             .then(|| {
                 source
                     .choosing(&wanted)
-                    .map(|new| new.with_profile(profile))
+                    .map(|new| new.with_profile(profile).with_better_bibtex(better_bibtex))
                     .map_err(|_| error(ErrorCode::BadInput))
             })
             .transpose()?;
         let read = match read {
-            ZoteroRead::Refresh(reload) => ZoteroRead::Refresh(reload || !self.state()?.zotero_ready),
+            ZoteroRead::Refresh(reload) => {
+                let state = self.state()?;
+                ZoteroRead::Refresh(reload || !state.zotero_ready || state.zotero_reread)
+            }
             ZoteroRead::SavedProfile => ZoteroRead::SavedProfile,
         };
         let mut guard_error = None;
@@ -1002,7 +1014,15 @@ impl Engine {
                         (info, &loaded.snapshot)
                     })
                     .collect();
-                self.shared.publish(entries, |old| old.kind == LibraryKind::Zotero)?;
+                let port = self
+                    .resources
+                    .zotero_port
+                    .unwrap_or(ibis_sources::zotero_source::DEFAULT_PORT);
+                self.shared.publish(
+                    entries,
+                    |old| old.kind == LibraryKind::Zotero,
+                    Some((target.reading(), port)),
+                )?;
                 if let Some(chosen) = chosen {
                     *source = chosen;
                 }
@@ -1012,9 +1032,9 @@ impl Engine {
             Err(failure) => {
                 let failure = zotero_error(failure);
                 let code = failure.code;
-                // Any failed read retires prepared Zotero copies until a read
-                // succeeds, even when only a new choice failed: its full read
-                // already began, and the copy guard does not tell them apart.
+                // Any failed read retires the Zotero copies prepared before it,
+                // even when only a new choice failed: its full read already
+                // began, and the copy guard does not tell them apart.
                 if code != ErrorCode::Cancelled {
                     if !began {
                         on_begin()?;
@@ -1026,6 +1046,9 @@ impl Engine {
                             let _ = self.shared.failed(&previous.library, failure);
                         }
                     }
+                    // Zotero being closed or refusing never blocks citing:
+                    // the last successful read stays, and its age shows.
+                    self.shared.keep_zotero_read()?;
                 }
                 Err(failure)
             }
@@ -1035,11 +1058,13 @@ impl Engine {
     /// Zotero answers on while it runs.
     pub(crate) fn zotero_reading(&self) -> Result<(ibis_sources::zotero_source::ZoteroReading, u16), EngineError> {
         let reading = self.resources.zotero.recover_lock().reading();
-        let port = self
-            .resources
+        Ok((reading, self.zotero_port()))
+    }
+    /// The port Zotero answers on while it runs.
+    pub(crate) fn zotero_port(&self) -> u16 {
+        self.resources
             .zotero_port
-            .unwrap_or(ibis_sources::zotero_source::DEFAULT_PORT);
-        Ok((reading, port))
+            .unwrap_or(ibis_sources::zotero_source::DEFAULT_PORT)
     }
     /// The Zotero profiles here by name, for a choice while Zotero is closed.
     pub(super) fn zotero_profiles(&self) -> Result<Vec<String>, EngineError> {
@@ -1047,11 +1072,8 @@ impl Engine {
     }
     /// Group libraries by name. Zotero answers while it runs; a closed Zotero
     /// has only what its last read listed, which never starts another read.
-    pub(super) fn zotero_groups(&self) -> Result<Vec<ZoteroGroup>, EngineError> {
-        let port = self
-            .resources
-            .zotero_port
-            .unwrap_or(ibis_sources::zotero_source::DEFAULT_PORT);
+    pub(crate) fn zotero_groups(&self) -> Result<Vec<ZoteroGroup>, EngineError> {
+        let port = self.zotero_port();
         let groups = match ibis_sources::zotero_source::live_groups(port) {
             Ok(groups) => groups,
             Err(ZoteroError::Live(LiveError::Transport(TransportError::Unreachable))) => {
@@ -1065,6 +1087,7 @@ impl Engine {
                     detail: None,
                     strict_cause: None,
                     citation_error: None,
+                    refusal: None,
                 });
             }
         };
@@ -1099,15 +1122,28 @@ impl Owners {
                 return target.refresh_saved_profile(Arc::new(cancelled));
             }
         };
-        if let Some(port) = self.zotero_port {
+        let port = self.zotero_port.unwrap_or(ibis_sources::zotero_source::DEFAULT_PORT);
+        let mut read = || {
             #[cfg(test)]
             if let Some((found, cache)) = &self.zotero_discovery {
-                return target.refresh_discovered(port, Ok(found), Some(cache), reload, Arc::new(cancelled), on_full);
+                return target.refresh_discovered(
+                    port,
+                    Ok(found),
+                    Some(cache),
+                    reload,
+                    Arc::new(cancelled.clone()),
+                    on_full,
+                );
             }
-            target.refresh_observed(port, reload, &cancelled, on_full)
-        } else {
-            target.refresh_native(reload, Arc::new(cancelled), on_full)
-        }
+            if self.zotero_port.is_some() {
+                target.refresh_observed(port, reload, &cancelled, on_full)
+            } else {
+                target.refresh_native(reload, Arc::new(cancelled.clone()), on_full)
+            }
+        };
+        let loaded = read()?;
+        target.prepare_search(port, &cancelled);
+        Ok(loaded)
     }
 }
 impl Shared {

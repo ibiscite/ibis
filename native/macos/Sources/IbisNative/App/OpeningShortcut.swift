@@ -209,7 +209,7 @@ struct OpeningShortcut: Equatable {
     private static let keys = printableKeys + functionKeys + keypad + [
         Key(kVK_Space, "Space", " ", display: "␣"),
         Key(kVK_Return, "Enter", "\r", display: "↩"), Key(kVK_Tab, "Tab", "\t", display: "⇥"),
-        Key(kVK_Escape, "Escape", "\u{1b}", display: "⎋"),
+        Key(kVK_Escape, "Escape", "\u{1b}", display: "esc"),
         Key(kVK_Delete, "Backspace", "\u{8}", display: "⌫"),
         Key(kVK_ForwardDelete, "Delete", functionCharacter(NSDeleteFunctionKey), display: "⌦"),
         Key(kVK_UpArrow, "ArrowUp", functionCharacter(NSUpArrowFunctionKey), display: "↑"),

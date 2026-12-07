@@ -1,0 +1,854 @@
+//! Resolve evidence in pasted citations without turning it into library records.
+use super::{Cancellation, DispatchResult, Engine, health};
+use crate::online;
+use ibis_core::contract::system_actions::{
+    CitationCorrection, CitationReview, CitationReviewRow, CitationReviewStatus,
+};
+use ibis_core::contract::{
+    CitationKeySource, EngineError, ErrorCode, ExitCode, Language, LocatorTerm, Record, TextKind, usable_citation_key,
+};
+use ibis_core::identifier::{Identifier, dois_in, public_doi, record_doi};
+use ibis_core::search::normalize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+pub const MAX_VERIFY_BYTES: usize = 64 * 1024;
+const MAX_CITATIONS: usize = 100;
+const MAX_ONLINE: usize = 8;
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyRequest {
+    /// Pasted prose or a reference list, with one entry per line.
+    pub text: String,
+    /// Resolve cited DOIs that are missing locally, if Online actions are enabled.
+    #[serde(default)]
+    pub online: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct Verification {
+    pub citations: Vec<VerifiedCitation>,
+    /// False when any citation could not be read or the citation limit was reached.
+    pub complete: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct VerifiedCitation {
+    pub line: usize,
+    pub citation: String,
+    pub status: VerificationStatus,
+    pub key: Option<String>,
+    pub key_sources: Vec<CitationKeySource>,
+    pub problems: Vec<VerificationProblem>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    fix: Vec<CitationCorrection>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    online_identifier: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum VerificationStatus {
+    FoundInLibrary,
+    FoundOnline,
+    NotFound,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum VerificationProblem {
+    Ambiguous,
+    YearMismatch,
+    DoiMismatch,
+    TitleMismatch,
+    PageOutOfRange,
+    MissingReferenceNumber,
+    OnlineUnavailable,
+}
+
+#[derive(Clone, Default)]
+struct Evidence<'a> {
+    line: usize,
+    shown: &'a str,
+    key: Option<&'a str>,
+    doi: Option<String>,
+    author: Option<String>,
+    year: Option<u16>,
+    written_year: Option<&'a str>,
+    title: Option<&'a str>,
+    written_doi: Option<&'a str>,
+    page_clause: Option<&'a str>,
+    page: Option<&'a str>,
+    number: Option<u32>,
+}
+
+#[derive(Clone)]
+struct Metadata<'a> {
+    author: Option<String>,
+    year: Option<u16>,
+    title: Option<String>,
+    written_title: Option<&'a str>,
+    doi: Option<String>,
+    pages: Option<&'a Value>,
+}
+
+impl<'a> Metadata<'a> {
+    fn read(get: impl Fn(&str) -> Option<&'a Value>, doi: Option<String>) -> Self {
+        let author = get("author").or_else(|| get("editor")).and_then(|names| names.get(0));
+        Self {
+            author: author
+                .and_then(|name| name.get("family").or_else(|| name.get("literal")))
+                .and_then(Value::as_str)
+                .map(normalize),
+            year: get("issued")
+                .and_then(|date| date.pointer("/date-parts/0/0"))
+                .and_then(Value::as_u64)
+                .and_then(|year| year.try_into().ok()),
+            title: get("title").and_then(Value::as_str).map(title_words),
+            written_title: get("title").and_then(Value::as_str),
+            doi,
+            pages: get("page"),
+        }
+    }
+
+    fn matches_title(&self, evidence: &Evidence<'_>) -> bool {
+        evidence
+            .title
+            .is_some_and(|title| Some(title_words(title)) == self.title)
+    }
+
+    fn problems(&self, evidence: &Evidence<'_>) -> Vec<VerificationProblem> {
+        use VerificationProblem::*;
+        let mut problems = Vec::new();
+        if evidence
+            .year
+            .zip(self.year)
+            .is_some_and(|(claimed, year)| claimed != year)
+        {
+            problems.push(YearMismatch);
+        }
+        if evidence
+            .doi
+            .as_ref()
+            .zip(self.doi.as_ref())
+            .is_some_and(|(claimed, doi)| claimed != doi)
+        {
+            problems.push(DoiMismatch);
+        }
+        if evidence.title.is_some() && self.title.is_some() && !self.matches_title(evidence) {
+            problems.push(TitleMismatch);
+        }
+        if evidence
+            .page
+            .zip(self.pages)
+            .is_some_and(|(page, pages)| outside(page, pages))
+        {
+            problems.push(PageOutOfRange);
+        }
+        problems
+    }
+
+    fn corrections(
+        &self,
+        text: &str,
+        evidence: &Evidence<'_>,
+        problems: &[VerificationProblem],
+    ) -> Vec<CitationCorrection> {
+        use VerificationProblem::*;
+        let edit = |old: &str, replacement: String| {
+            let start = old.as_ptr().addr().checked_sub(text.as_ptr().addr())?;
+            let end = start.checked_add(old.len())?;
+            text.get(start..end)?;
+            Some(CitationCorrection {
+                start,
+                end,
+                text: replacement,
+            })
+        };
+        problems
+            .iter()
+            .filter_map(|problem| match problem {
+                YearMismatch => edit(evidence.written_year?, self.year?.to_string()),
+                DoiMismatch => {
+                    let written = evidence.written_doi?;
+                    let doi = self.doi.as_ref()?;
+                    let replacement = if written.contains("://") || written.starts_with("doi.org/") {
+                        Identifier::new("doi", doi.clone()).public_link()?
+                    } else if let Some((prefix, _)) = written.split_once(':') {
+                        format!("{prefix}:{doi}")
+                    } else {
+                        doi.clone()
+                    };
+                    edit(written, replacement)
+                }
+                TitleMismatch => edit(evidence.title?, ibis_core::model::strip_markup(self.written_title?)),
+                PageOutOfRange => edit(evidence.page_clause?, String::new()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+fn title_words(title: &str) -> String {
+    normalize(&ibis_core::model::strip_markup(title))
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Check only complete decimal ranges. Abbreviated ranges and edition-specific
+/// labels cannot establish a contradiction.
+fn outside(locator: &str, pages: &Value) -> bool {
+    fn ranges(text: &str) -> Option<Vec<(u64, u64)>> {
+        text.split(',')
+            .map(|range| {
+                let (first, last) = range
+                    .split_once(['-', '–', '—'])
+                    .map_or((range, range), |(first, last)| (first, last.trim_start_matches('-')));
+                let first = first.trim().parse().ok()?;
+                let last = last.trim().parse().ok()?;
+                (first <= last).then_some((first, last))
+            })
+            .collect()
+    }
+    let pages = pages.to_string();
+    let Some(allowed) = ranges(pages.trim_matches('"')) else {
+        return false;
+    };
+    let Some(claimed) = ranges(locator) else { return false };
+    claimed.into_iter().any(|(first, last)| {
+        !allowed
+            .iter()
+            .any(|&(low, high)| (low..=high).contains(&first) && (low..=high).contains(&last))
+    })
+}
+
+impl Engine {
+    pub(crate) fn verify(
+        &self,
+        request: &VerifyRequest,
+        cancel: &Cancellation,
+    ) -> Result<health::Checked<Verification>, EngineError> {
+        if request.text.len() > MAX_VERIFY_BYTES || request.text.trim().is_empty() {
+            return Err(ErrorCode::BadInput.into());
+        }
+        if request.online {
+            self.check_online_actions(cancel)?;
+        }
+        let (snapshot, libraries) = self.health()?;
+        let mut evidence = Vec::new();
+        let mut complete = true;
+        let mut manuscript = None;
+        if request.text.contains('@') {
+            let reader = self.documents.as_ref().ok_or(ErrorCode::SourceUnavailable)?;
+            let scan = reader
+                .scan_text(TextKind::Markdown, &request.text, &|| cancel.is_cancelled())
+                .map_err(|_| ErrorCode::BadInput)?;
+            cancel.check()?;
+            complete = scan.complete();
+            manuscript = Some(scan);
+        }
+        if let Some(scan) = &manuscript {
+            let lines: Vec<_> = request.text.lines().collect();
+            for cited in &scan.citations {
+                for (index, cite) in cited.cites.iter().enumerate() {
+                    let page = cite
+                        .locator
+                        .as_ref()
+                        .filter(|locator| locator.term == LocatorTerm::Page);
+                    let page_clause = page.filter(|_| cite.suffix.is_empty()).and_then(|locator| {
+                        let line = lines.get(cited.place.line.checked_sub(1)?)?;
+                        let column = line.char_indices().nth(cited.place.column.checked_sub(1)?)?.0;
+                        let (inside, _) = line[column..].strip_prefix('[')?.split_once(']')?;
+                        let part = inside.split(';').nth(index)?;
+                        let (_, clause) = part.split_once(&format!("@{}", cite.key))?;
+                        let clause = clause.trim_end();
+                        let locator_text = page_locator(clause).or_else(|| clause.strip_prefix(',').map(str::trim))?;
+                        (locator_text == locator.value).then_some(clause)
+                    });
+                    evidence.push(Evidence {
+                        line: cited.place.line,
+                        shown: &cite.key,
+                        key: Some(&cite.key),
+                        page: page.map(|locator| locator.value.as_str()),
+                        page_clause,
+                        ..Evidence::default()
+                    });
+                }
+            }
+        }
+        parse_text(&request.text, &mut evidence, cancel)?;
+        evidence.sort_by_key(|item| item.line);
+        complete &= evidence.len() <= MAX_CITATIONS;
+        evidence.truncate(MAX_CITATIONS);
+        let mut records = Vec::new();
+        if evidence.iter().any(|item| item.key.is_none() && item.number.is_none()) {
+            for object in snapshot.objects() {
+                cancel.check()?;
+                if let Some(record) = object.object.as_record() {
+                    records.push((
+                        record,
+                        Metadata::read(|field| record.csl.get(field), record_doi(record)),
+                    ));
+                }
+            }
+        }
+        let mut citations = Vec::new();
+        let mut online = BTreeMap::new();
+        for item in evidence {
+            cancel.check()?;
+            let mut result = VerifiedCitation {
+                line: item.line,
+                citation: item
+                    .shown
+                    .chars()
+                    .filter(|ch| !ch.is_control() && !ibis_core::model::is_hidden(*ch))
+                    .take(200)
+                    .collect(),
+                status: VerificationStatus::NotFound,
+                key: None,
+                key_sources: vec![],
+                problems: vec![],
+                fix: Vec::new(),
+                online_identifier: None,
+            };
+            let mut best = 0;
+            let mut found: Option<(&Record, Metadata<'_>)> = None;
+            let mut other_years = 0;
+            if item.number.is_some() {
+                result.problems.push(VerificationProblem::MissingReferenceNumber);
+            } else if let Some(key) = item.key {
+                if usable_citation_key(key) && snapshot.has_key(key) {
+                    best = 4;
+                    found = snapshot
+                        .unique_key_owner(key)
+                        .and_then(|id| snapshot.get(id))
+                        .and_then(|object| object.object.as_record())
+                        .map(|record| {
+                            (
+                                record,
+                                Metadata::read(|field| record.csl.get(field), record_doi(record)),
+                            )
+                        });
+                }
+            } else {
+                let title = item.title.map(title_words);
+                for (record, metadata) in &records {
+                    cancel.check()?;
+                    let author_matches = item.author.is_some() && item.author == metadata.author;
+                    if author_matches
+                        && item
+                            .year
+                            .zip(metadata.year)
+                            .is_some_and(|(given, actual)| given != actual)
+                    {
+                        other_years += 1;
+                    }
+                    let score = if author_matches && title.is_some() && title == metadata.title {
+                        3
+                    } else if item.doi.is_some() && item.doi == metadata.doi {
+                        2
+                    } else if author_matches && item.year.is_some() && item.year == metadata.year {
+                        1
+                    } else {
+                        0
+                    };
+                    if score > best {
+                        best = score;
+                        found = Some((record, metadata.clone()));
+                    } else if score != 0
+                        && score == best
+                        && !found.as_ref().is_some_and(|(other, _)| {
+                            record
+                                .citation_key()
+                                .ok()
+                                .flatten()
+                                .is_some_and(|key| record.same_work_as(other, key))
+                        })
+                    {
+                        found = None;
+                    }
+                }
+            }
+            if let Some((record, metadata)) = found {
+                result.status = VerificationStatus::FoundInLibrary;
+                result.problems = metadata.problems(&item);
+                result.fix = metadata.corrections(&request.text, &item, &result.problems);
+                if let Ok(Some(key)) = record.citation_key()
+                    && snapshot.unique_key_owner(key).is_some()
+                {
+                    result.key = Some(key.into());
+                    result.key_sources = record.citation_keys.iter().map(|claim| claim.source).collect();
+                }
+            } else if best > 0 {
+                result.problems.push(VerificationProblem::Ambiguous);
+            } else if other_years == 1 && item.title.is_none() && item.doi.is_none() {
+                result.problems.push(VerificationProblem::YearMismatch);
+            } else if request.online
+                && let Some(doi) = &item.doi
+            {
+                if !online.contains_key(doi) && online.len() < MAX_ONLINE {
+                    let looked_up = online::lookup_record(self, &Identifier::new("doi", doi.clone()), cancel);
+                    online.insert(doi.clone(), looked_up);
+                }
+                match online.get(doi) {
+                    Some(Ok(record)) => {
+                        let metadata =
+                            Metadata::read(|field| record.get(field), record["DOI"].as_str().and_then(public_doi));
+                        result.problems = metadata.problems(&item);
+                        if metadata.doi.as_ref() == Some(doi)
+                            && !result.problems.contains(&VerificationProblem::TitleMismatch)
+                        {
+                            result.status = VerificationStatus::FoundOnline;
+                            result.fix = metadata.corrections(&request.text, &item, &result.problems);
+                            result.online_identifier = Some(doi.clone());
+                        } else if metadata.doi.as_ref() != Some(doi)
+                            && !result.problems.contains(&VerificationProblem::DoiMismatch)
+                        {
+                            result.problems.push(VerificationProblem::DoiMismatch);
+                        }
+                    }
+                    Some(Err(error)) if error.code == ErrorCode::NotFound => {}
+                    _ => result.problems.push(VerificationProblem::OnlineUnavailable),
+                }
+            }
+            citations.push(result);
+        }
+        cancel.check()?;
+        Ok(health::Checked {
+            value: Verification { citations, complete },
+            source_health: health::SourceHealth::of(libraries.iter()),
+        })
+    }
+}
+
+fn parse_text<'a>(text: &'a str, citations: &mut Vec<Evidence<'a>>, cancel: &Cancellation) -> Result<(), EngineError> {
+    let mut definitions = BTreeMap::new();
+    for (index, line) in text.lines().enumerate() {
+        cancel.check()?;
+        if citations.len() > MAX_CITATIONS {
+            break;
+        }
+        let line = line.trim();
+        let at = index + 1;
+        let (number, rest) = numbered(line).unwrap_or((0, line));
+        let list = reference(rest).or_else(|| {
+            if number == 0 {
+                return None;
+            }
+            let [doi]: [String; 1] = dois_in(rest).try_into().ok()?;
+            Some(Evidence {
+                doi: Some(doi),
+                ..Evidence::default()
+            })
+        });
+        if number != 0
+            && let Some(item) = list
+        {
+            let item = Evidence {
+                line: at,
+                shown: line,
+                ..item
+            };
+            definitions
+                .entry(number)
+                .and_modify(|entry| *entry = None)
+                .or_insert_with(|| Some(item.clone()));
+            citations.push(item);
+            continue;
+        }
+        if let Some(item) = list {
+            citations.push(Evidence {
+                line: at,
+                shown: line,
+                ..item
+            });
+            continue;
+        }
+        for doi in dois_in(line) {
+            citations.push(Evidence {
+                line: at,
+                shown: line,
+                doi: Some(doi),
+                ..Evidence::default()
+            });
+        }
+        let mut remainder = line;
+        while let Some((before, rest)) = remainder.split_once('(') {
+            let Some((inside, after)) = rest.split_once(')') else {
+                break;
+            };
+            for (position, part) in inside.split(';').enumerate() {
+                let part = part.trim();
+                if let Some((name, year, written_year, tail)) = author_year(part, (position == 0).then_some(before))
+                    && let Some(author) = author_name(name)
+                {
+                    citations.push(Evidence {
+                        line: at,
+                        shown: part,
+                        author: Some(author),
+                        year: Some(year),
+                        written_year: Some(written_year),
+                        page_clause: Some(tail),
+                        page: page_locator(tail).or_else(|| tail.strip_prefix(',').map(str::trim)),
+                        ..Evidence::default()
+                    });
+                }
+            }
+            remainder = after;
+        }
+        let mut remainder = line;
+        while let Some((_, rest)) = remainder.split_once('[') {
+            let Some((inside, after)) = rest.split_once(']') else {
+                break;
+            };
+            if let Some((numbers, page)) = numbers(inside) {
+                citations.extend(numbers.into_iter().map(|number| Evidence {
+                    line: at,
+                    shown: inside,
+                    number: Some(number),
+                    page,
+                    page_clause: page.and_then(|_| inside.find(',').map(|start| &inside[start..])),
+                    ..Evidence::default()
+                }));
+            }
+            remainder = after;
+        }
+    }
+    for item in citations.iter_mut() {
+        if let Some(number) = item.number
+            && let Some(Some(definition)) = definitions.get(&number)
+        {
+            *item = Evidence {
+                line: item.line,
+                shown: item.shown,
+                page: item.page,
+                page_clause: item.page_clause,
+                ..definition.clone()
+            };
+        }
+    }
+    Ok(())
+}
+
+fn numbered(line: &str) -> Option<(u32, &str)> {
+    let (number, rest) = if let Some(line) = line.strip_prefix('[') {
+        line.split_once(']')?
+    } else {
+        line.split_once(['.', ')'])?
+    };
+    let rest = rest.strip_prefix(char::is_whitespace)?.trim_start();
+    Some((number.parse().ok()?, rest))
+}
+
+fn numbers(inside: &str) -> Option<(Vec<u32>, Option<&str>)> {
+    let (inside, page) = inside.split_once(',').map_or((inside, None), |(n, tail)| {
+        page_locator(tail).map_or((inside, None), |page| (n, Some(page)))
+    });
+    let mut numbers = Vec::new();
+    for term in inside.split(',') {
+        let (start, end) = term.split_once(['-', '–']).unwrap_or((term, term));
+        let start: u32 = start.trim().parse().ok()?;
+        let end: u32 = end.trim().parse().ok()?;
+        if start == 0 || start > end || end - start > MAX_CITATIONS as u32 {
+            return None;
+        }
+        numbers.extend(start..=end);
+        if numbers.len() > MAX_CITATIONS {
+            return None;
+        }
+    }
+    Some((numbers, page))
+}
+
+fn reference(text: &str) -> Option<Evidence<'_>> {
+    let (before, year, written_year, tail) = author_year(text, None)?;
+    // An unnumbered line must look like a bibliographic entry (the year closes
+    // a date or author statement, then a title starts).
+    let title = tail.strip_prefix(").").or_else(|| tail.strip_prefix(". "))?.trim();
+    let title = title
+        .split_once(". ")
+        .map_or(title, |(title, _)| title)
+        .trim_matches(['"', '“', '”', '*', '.']);
+    if title.is_empty()
+        || ["http:", "https:", "doi:"]
+            .iter()
+            .any(|prefix| title.starts_with(prefix))
+    {
+        return None;
+    }
+    let doi = dois_in(text).into_iter().next();
+    let written_doi = doi.as_ref().and_then(|doi| {
+        text.split_whitespace()
+            .map(|word| {
+                word.trim_matches(['<', '>', '"', '[', ']'])
+                    .trim_end_matches(['.', ',', ';'])
+            })
+            .find(|word| public_doi(word).as_ref() == Some(doi))
+    });
+    Some(Evidence {
+        doi,
+        written_doi,
+        written_year: Some(written_year),
+        author: Some(author_name(before)?),
+        year: Some(year),
+        title: Some(title),
+        ..Evidence::default()
+    })
+}
+
+fn author_year<'a>(text: &'a str, before: Option<&'a str>) -> Option<(&'a str, u16, &'a str, &'a str)> {
+    for (at, _) in text.char_indices() {
+        let rest = &text[at..];
+        let Some(year) = rest.get(..4).and_then(|digits| digits.parse::<u16>().ok()) else {
+            continue;
+        };
+        let name = text[..at].trim_end_matches([' ', ',', '(']);
+        let tail = &rest[4..];
+        if !(1000..=2999).contains(&year)
+            || text[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric())
+            || tail.starts_with(|c: char| c.is_alphanumeric())
+        {
+            continue;
+        }
+        if name.is_empty() {
+            let name = before?.split_whitespace().next_back()?;
+            return Some((name, year, &rest[..4], tail));
+        }
+        return Some((name, year, &rest[..4], tail));
+    }
+    None
+}
+
+fn author_name(text: &str) -> Option<String> {
+    let text = text
+        .split_once(" et al.")
+        .or_else(|| text.split_once(" and "))
+        .or_else(|| text.split_once(" & "))
+        .or_else(|| text.split_once(','))
+        .map_or(text, |(first, _)| first)
+        .trim_matches(|c: char| !c.is_alphabetic());
+    (text.len() <= 80
+        && text.chars().next().is_some_and(char::is_uppercase)
+        && text
+            .chars()
+            .all(|c| c.is_alphabetic() || matches!(c, ' ' | '-' | '\'' | '’'))
+        && text.split_whitespace().count() <= 4)
+        .then(|| normalize(text))
+}
+
+fn page_locator(text: &str) -> Option<&str> {
+    let text = text.trim_start_matches([',', ' ']);
+    let page = ["pp.", "p.", "pages ", "page "]
+        .into_iter()
+        .find_map(|label| text.strip_prefix(label))?;
+    let page = page.trim();
+    (!page.is_empty()).then_some(page)
+}
+
+pub(crate) fn answer(
+    engine: &Engine,
+    request: VerifyRequest,
+    cancel: &Cancellation,
+) -> Result<DispatchResult<health::Checked<Verification>>, EngineError> {
+    let data = engine.verify(&request, cancel)?;
+    let text = data.value.report(Language::default());
+    let findings = !data.value.complete
+        || data.value.citations.is_empty()
+        || data
+            .value
+            .citations
+            .iter()
+            .any(|row| row.status == VerificationStatus::NotFound || !row.problems.is_empty());
+    DispatchResult {
+        source_findings: !data.source_health.is_ok() && !data.source_health.findings.is_empty(),
+        data,
+        text: Some(text),
+        exit_code: if findings { ExitCode::Findings } else { ExitCode::Ok },
+    }
+    .bounded()
+}
+
+impl Verification {
+    pub(crate) fn picker_review(
+        self,
+        language: Language,
+        library: Option<ibis_core::contract::LibraryId>,
+    ) -> CitationReview {
+        use CitationReviewStatus::*;
+        let report = self.report(language);
+        let message = if self.citations.is_empty() {
+            Some("verify-empty")
+        } else if !self.complete {
+            Some("verify-incomplete")
+        } else {
+            None
+        };
+        let rows = self
+            .citations
+            .into_iter()
+            .map(|row| {
+                let (status, label) = match row.status {
+                    VerificationStatus::FoundInLibrary if row.problems.is_empty() => (InLibrary, "verify-in-library"),
+                    VerificationStatus::FoundInLibrary => (Mismatch, "verify-mismatch"),
+                    VerificationStatus::FoundOnline => (FoundOnline, "verify-online"),
+                    VerificationStatus::NotFound => (NotFound, "verify-not-found"),
+                };
+                CitationReviewRow {
+                    citation: row.citation,
+                    label: crate::catalogue::say(language, label, &[]),
+                    detail: problem_labels(language, &row.problems).join(" · "),
+                    status,
+                    fix: row.fix,
+                    identifier: row.online_identifier,
+                }
+            })
+            .collect();
+        CitationReview {
+            rows,
+            message: message.map(|id| crate::catalogue::say(language, id, &[])),
+            report,
+            library,
+        }
+    }
+
+    pub(crate) fn report(&self, language: Language) -> String {
+        let word = |id| crate::catalogue::say(language, id, &[]);
+        let mut lines = Vec::new();
+        for citation in &self.citations {
+            let status = word(match citation.status {
+                VerificationStatus::FoundInLibrary => "verify-in-library",
+                VerificationStatus::FoundOnline => "verify-online",
+                VerificationStatus::NotFound => "verify-not-found",
+            });
+            let key = citation
+                .key
+                .as_ref()
+                .map(|key| format!(" (@{key})"))
+                .unwrap_or_default();
+            let problems = problem_labels(language, &citation.problems);
+            let problems = if problems.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", problems.join(" · "))
+            };
+            lines.push(format!(
+                "{} · {} · {status}{key}{problems}",
+                citation.line, citation.citation
+            ));
+        }
+        if lines.is_empty() {
+            lines.push(word("verify-empty"));
+        }
+        if !self.complete {
+            lines.push(word("verify-incomplete"));
+        }
+        lines.join("\n")
+    }
+}
+
+fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<String> {
+    use VerificationProblem::*;
+    problems
+        .iter()
+        .map(|problem| {
+            crate::catalogue::say(
+                language,
+                match problem {
+                    Ambiguous => "verify-ambiguous",
+                    YearMismatch => "verify-year",
+                    DoiMismatch => "verify-doi",
+                    TitleMismatch => "verify-title",
+                    PageOutOfRange => "verify-page",
+                    MissingReferenceNumber => "verify-number",
+                    OnlineUnavailable => "verify-online-unavailable",
+                },
+                &[],
+            )
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verifies_pasted_citations_and_flags_conflicting_evidence() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("lanterns.bib");
+        std::fs::write(&path, "@article{vale2024, title={Invented lanterns}, author={Vale, Nora}, year={2024}, pages={4--12}, doi={10.5555/invented.1}}").unwrap();
+        let engine = Engine::new()
+            .unwrap()
+            .with_documents_in_process()
+            .without_file_watches();
+        let cancel = Cancellation::default();
+        engine.open_file(&path, &cancel).unwrap();
+        let result = engine.verify(&VerifyRequest {
+            text: "A lantern [@vale2024, p. 18].\nA second mention (Vale 2024, 16).\nA citation [1, p. 16] and [9].\n\n[1] Vale, N. (2023). Invented lanterns. doi:10.5555/invented.other\nVale, N. (2024). Other lanterns. doi:10.5555/invented.1\n10.5555/invented.1\n@missing\nSee [2].\n[2] N. Vale, “Invented lanterns,” 2024, doi:10.5555/invented.1".into(),
+            online: false,
+        }, &cancel).unwrap();
+        let rows = result.value.citations;
+        let on = |line| rows.iter().filter(|row| row.line == line).collect::<Vec<_>>();
+        use VerificationProblem::*;
+        use VerificationStatus::*;
+        assert_eq!(on(1)[0].problems, [PageOutOfRange]);
+        assert_eq!(on(2)[0].key.as_deref(), Some("vale2024"));
+        assert_eq!(on(2)[0].problems, [PageOutOfRange]);
+        assert_eq!(on(3)[0].problems, [YearMismatch, DoiMismatch, PageOutOfRange]);
+        assert_eq!(on(3)[1].problems, [MissingReferenceNumber]);
+        assert_eq!(on(6)[0].problems, [TitleMismatch]);
+        assert_eq!(on(7)[0].key_sources, [CitationKeySource::Bibtex]);
+        assert_eq!(on(8)[0].status, NotFound);
+        assert_eq!(on(9)[0].key.as_deref(), Some("vale2024"));
+        assert_eq!(on(10).len(), 1);
+        assert!(result.value.complete);
+        assert_eq!(engine.snapshot().unwrap().objects().len(), 1);
+    }
+    #[test]
+    fn picker_verification_edits_only_supported_spans_in_the_original_text() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("lanterns.bib");
+        std::fs::write(&path, "@article{vale2024,title={Invented lanterns},author={Vale, Nora},year={2024},pages={4--12},doi={10.5555/invented.1}}").unwrap();
+        let engine = Engine::new()
+            .unwrap()
+            .with_documents_in_process()
+            .without_file_watches();
+        let cancel = Cancellation::default();
+        engine.open_file(&path, &cancel).unwrap();
+        let text = "A café [1, p. 18] and [@missing].\n\n[1] Vale, N. (2023). Old lanterns. doi:10.5555/invented.1\n";
+        let verified = engine
+            .verify(
+                &VerifyRequest {
+                    text: text.into(),
+                    online: false,
+                },
+                &cancel,
+            )
+            .unwrap();
+        let review = verified
+            .value
+            .picker_review(Language::default(), engine.default_add_library());
+        assert!(matches!(
+            review.rows[0].status,
+            CitationReviewStatus::NotFound | CitationReviewStatus::Mismatch
+        ));
+        let mut corrections: Vec<_> = review.rows.into_iter().flat_map(|row| row.fix).collect();
+        corrections.sort_by_key(|edit| std::cmp::Reverse(edit.start));
+        corrections.dedup_by(|a, b| a.start == b.start && a.end == b.end && a.text == b.text);
+        let mut corrected = text.to_owned();
+        for edit in corrections {
+            corrected.replace_range(edit.start..edit.end, &edit.text);
+        }
+        assert_eq!(
+            corrected,
+            "A café [1] and [@missing].\n\n[1] Vale, N. (2024). Invented lanterns. doi:10.5555/invented.1\n"
+        );
+    }
+}

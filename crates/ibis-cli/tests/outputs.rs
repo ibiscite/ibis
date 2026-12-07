@@ -88,7 +88,7 @@ fn format_takes_every_listed_id_and_writes_its_output() -> Result {
     }
     // Without --format, the listed default.
     let (_, default, _) = run(&["cite", "key", "--json"])?;
-    let (_, named, _) = run(&["cite", "key", "--format", outputs::DEFAULT, "--json"])?;
+    let (_, named, _) = run(&["cite", "key", "--format", outputs::DEFAULT_STYLE, "--json"])?;
     assert_eq!(
         citation_without_read_times(&default)?,
         citation_without_read_times(&named)?

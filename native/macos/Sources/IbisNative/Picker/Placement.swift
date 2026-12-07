@@ -28,6 +28,7 @@ struct PickerPlacement {
     private let defaults: PreferenceStore?
     private var saved: [String: [Double]]
     private var dragAnchor: CGPoint?
+    private var defaultTop: CGFloat?
     private(set) var display: Display?
 
     init(defaults: PreferenceStore? = nil) {
@@ -35,30 +36,42 @@ struct PickerPlacement {
         saved = defaults?.dictionary(forKey: Self.defaultsKey) as? [String: [Double]] ?? [:]
     }
 
-    mutating func open(on display: Display, size: CGSize, header: CGFloat, restore: Bool = true) -> CGRect {
+    mutating func open(on display: Display, size: CGSize, header: CGFloat, restore: Bool = true, inset: CGFloat = 0) -> CGRect {
         self.display = display
         dragAnchor = nil
-        let area = display.visible
-        let size = Self.fitted(size, in: area)
+        let area = Self.inset(display.visible, by: inset)
+        defaultTop = min(area.maxY, display.visible.maxY - display.visible.height / 4 + header / 2)
+        let size = Self.fitted(size, in: area.size)
         if restore, let offset = saved[display.id], offset.count == 2, offset.allSatisfy(\.isFinite) {
             let anchor = CGPoint(x: display.bounds.minX + offset[0], y: display.bounds.maxY - offset[1])
             let searchHeight = min(header, size.height)
             let searchBand = CGRect(x: anchor.x, y: anchor.y - searchHeight, width: size.width, height: searchHeight)
-            guard area.contains(searchBand) else { return Self.center(size, in: area) }
+            guard area.contains(searchBand) else {
+                let frame = Self.center(size, in: area)
+                defaultTop = frame.maxY
+                return frame
+            }
             dragAnchor = anchor
-            return Self.clampedFrame(size, at: anchor, in: area)
+            return Self.anchoredFrame(size, at: anchor, in: area)
         }
         // Spotlight sits a quarter down the display and grows downward.
-        let top = min(area.maxY - 8, area.maxY - area.height / 4 + header)
-        return Self.clampedFrame(size, at: CGPoint(x: area.midX - size.width / 2, y: top), in: area)
+        let top = defaultTop ?? area.maxY
+        return Self.anchoredFrame(size, at: CGPoint(x: area.midX - size.width / 2, y: top), in: area)
     }
 
     /// Resizing keeps the top edge still as far as the available space allows.
-    func fit(_ frame: CGRect, size: CGSize) -> CGRect? {
-        guard let area = display?.visible else { return nil }
-        let size = Self.fitted(size, in: area)
-        let anchor = dragAnchor ?? CGPoint(x: area.midX - size.width / 2, y: frame.maxY)
-        return Self.clampedFrame(size, at: anchor, in: area)
+    func fit(_ frame: CGRect, size: CGSize, inset: CGFloat = 0) -> CGRect? {
+        guard let visible = display?.visible else { return nil }
+        let area = Self.inset(visible, by: inset)
+        let size = Self.fitted(size, in: area.size)
+        let anchor = dragAnchor ?? CGPoint(x: area.midX - size.width / 2, y: defaultTop ?? frame.maxY)
+        return Self.anchoredFrame(size, at: anchor, in: area)
+    }
+
+    private static func anchoredFrame(_ size: CGSize, at anchor: CGPoint, in area: CGRect) -> CGRect {
+        let top = min(area.maxY, max(anchor.y, area.minY + min(size.height, MacLayout.initialHeight)))
+        let height = min(size.height, top - area.minY)
+        return clampedFrame(CGSize(width: size.width, height: height), at: CGPoint(x: anchor.x, y: top), in: area)
     }
 
     private static func clampedFrame(_ size: CGSize, at anchor: CGPoint, in area: CGRect) -> CGRect {
@@ -67,10 +80,11 @@ struct PickerPlacement {
                width: size.width, height: size.height)
     }
 
-    mutating func remember(_ frame: CGRect, on display: Display, size: CGSize) -> CGRect {
+    mutating func remember(_ frame: CGRect, on display: Display, size: CGSize, inset: CGFloat = 0) -> CGRect {
         self.display = display
-        let size = Self.fitted(size, in: display.visible)
-        let frame = Self.clampedFrame(size, at: CGPoint(x: frame.minX, y: frame.maxY), in: display.visible)
+        let area = Self.inset(display.visible, by: inset)
+        let size = Self.fitted(size, in: area.size)
+        let frame = Self.clampedFrame(size, at: CGPoint(x: frame.minX, y: frame.maxY), in: area)
         dragAnchor = CGPoint(x: frame.minX, y: frame.maxY)
         saved[display.id] = [frame.minX - display.bounds.minX, display.bounds.maxY - frame.maxY]
         defaults?.set(saved, forKey: Self.defaultsKey)
@@ -82,20 +96,31 @@ struct PickerPlacement {
         defaults?.set(saved, forKey: Self.defaultsKey)
     }
 
-    mutating func screensChanged(_ displays: [Display], size: CGSize, header: CGFloat) -> CGRect? {
+    mutating func screensChanged(_ displays: [Display], size: CGSize, header: CGFloat, inset: CGFloat = 0) -> CGRect? {
         guard let previous = display else { return nil }
         if let current = displays.first(where: { $0.id == previous.id }) {
             guard current != previous else { return nil }
-            return open(on: current, size: size, header: header)
+            return open(on: current, size: size, header: header, inset: inset)
         }
         guard let remaining = displays.first else { return nil }
         display = remaining
         dragAnchor = nil
-        return Self.center(Self.fitted(size, in: remaining.visible), in: remaining.visible)
+        let area = Self.inset(remaining.visible, by: inset)
+        let frame = Self.center(Self.fitted(size, in: area.size), in: area)
+        defaultTop = frame.maxY
+        return frame
     }
 
-    private static func fitted(_ size: CGSize, in area: CGRect) -> CGSize {
-        CGSize(width: min(size.width, area.width * 0.9), height: min(size.height, area.height * 0.8))
+    static func openingLimit(in area: CGRect, inset: CGFloat) -> CGSize {
+        Self.inset(area, by: inset).size
+    }
+
+    private static func inset(_ area: CGRect, by margin: CGFloat) -> CGRect {
+        area.insetBy(dx: min(margin, area.width / 4), dy: min(margin, area.height / 4))
+    }
+
+    private static func fitted(_ size: CGSize, in area: CGSize) -> CGSize {
+        CGSize(width: min(size.width, area.width), height: min(size.height, area.height))
     }
 
     private static func center(_ size: CGSize, in area: CGRect) -> CGRect {

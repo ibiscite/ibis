@@ -25,7 +25,7 @@ or [Intel](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS
 2. Open it from Applications. It is signed with Ibis's own certificate, not
    Apple's, so macOS blocks the first opening. Choose System Settings ›
    Privacy & Security › Open Anyway and confirm with your password or Touch
-   ID. When macOS asks once more, click **Open**.
+   ID. When macOS asks once more, click **Open**. [Step by step](docs/first-run.md).
 3. The picker opens. Choose Zotero or a library file. If Ibis finds no
    library, press Return to practise with sample references.
 4. Your first real paste asks for Accessibility: turn on Ibis Nightly in the
@@ -106,7 +106,9 @@ ibis cite vale2024lanterns --file refs.bib --style apa
 See the [CLI reference](docs/cli.md) for installation, JSON, projects,
 JSON-RPC and the [agent plugin](docs/cli.md#ai-agents-mcp).
 Connect the AI apps on your computer in **Settings › AI Apps** or with
-`ibis agents setup` (the same actions and settings), or follow the
+`ibis agents setup`. The app can add and label verified references, and Ibis
+asks before adding an unverified one. Review additions or turn off an app’s
+adding permission in the same settings pane. For setup details, follow the
 [setup guide](https://ibiscite.org/setup), or paste this prompt:
 
 ```text

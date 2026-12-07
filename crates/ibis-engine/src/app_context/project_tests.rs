@@ -145,10 +145,10 @@ fn a_new_bibliography_must_finish_reading_before_a_citation_can_be_prepared() {
     let ticket = slot.choose(Some(path)).unwrap();
     let output = Some(super::super::output::stored(Some("pandoc")));
     assert!(
-        slot.capture(None, output).is_err(),
+        slot.capture(None, output.clone()).is_err(),
         "an unowned request cannot prepare a citation"
     );
-    assert!(slot.capture(Some(slot.version()), output).is_err());
+    assert!(slot.capture(Some(slot.version()), output.clone()).is_err());
     assert!(
         slot.capture(Some(slot.version()), Some(super::super::output::stored(Some("apa"))))
             .is_ok(),

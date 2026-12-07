@@ -127,7 +127,8 @@ and Quarto take it as `bibliography:`, Zotero imports it.
   before a minted key is emitted. The library never changes. Without a
   project, key outputs refuse as today, with the reason "choose a project".
 - **Appending to the project's `.bib`** (0059): a project field
-  `append_to_bibliography`, off by default. When on, an emitted key missing
+  `append_to_bibliography`, on by default when a bibliography is set
+  (updated 2026-12-06). When on, an emitted key missing
   from the `.bib` adds that record's entry at the end, written by
   `write::bib` with the proposals' atomic write and backups; nothing else in
   the file changes. The answer carries an undo token; Undo restores the backup

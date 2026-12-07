@@ -34,7 +34,10 @@ fn success_without_a_tty_reports_versions_capabilities_and_freshness_without_con
     assert_eq!(report["contract_version"], 1);
     assert_eq!(report["cli_version"], ibis_core::VERSION);
     assert_eq!(report["stdout_tty"], false);
-    assert_eq!(report["capabilities"]["methods"], json!(ibis_engine::Method::ALL));
+    assert_eq!(
+        report["capabilities"]["methods"],
+        json!(ibis_engine::Method::ALL.as_slice())
+    );
     assert!(
         report["capabilities"]["key_outputs"]
             .as_array()

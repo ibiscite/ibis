@@ -21,6 +21,7 @@ pub struct Marker {
     pub end: usize,
     /// `@key`, the author as part of the sentence.
     pub narrative: bool,
+    pub scan: bool,
     pub cites: Vec<Cite>,
 }
 
@@ -40,21 +41,30 @@ pub enum Found {
 /// Every marker and marker problem in `text`, in order. Linear in `text`:
 /// a pathological text stops with one [`ScanProblem::TooLong`].
 pub fn markers(text: &str) -> impl Iterator<Item = Found> + '_ {
+    markers_in(text, false)
+}
+
+/// Office documents can also contain Zotero's five-field Scan markers.
+pub fn office_markers(text: &str) -> impl Iterator<Item = Found> + '_ {
+    markers_in(text, true)
+}
+
+fn markers_in(text: &str, scan: bool) -> impl Iterator<Item = Found> + '_ {
     let mut work = Work::new(text.len().max(MAX_MARKER_BYTES), &|| false);
     let mut at = 0;
-    std::iter::from_fn(move || next(text, &mut at, &mut work))
+    std::iter::from_fn(move || next(text, &mut at, &mut work, scan))
 }
 
 /// [`markers`] on one allowance shared with the caller's other reading, so a
 /// whole document is linear in its length and stops when cancelled.
 pub(crate) fn read<'a>(text: &'a str, work: &'a mut Work<'_>) -> impl Iterator<Item = Found> + 'a {
     let mut at = 0;
-    std::iter::from_fn(move || next(text, &mut at, work))
+    std::iter::from_fn(move || next(text, &mut at, work, false))
 }
 
 /// Read only the next marker, so callers can stop at their own count bound
 /// without allocating the rest of a paragraph's markers.
-fn next(text: &str, at: &mut usize, work: &mut Work<'_>) -> Option<Found> {
+fn next(text: &str, at: &mut usize, work: &mut Work<'_>, scan: bool) -> Option<Found> {
     while let Some(c) = text[*at..].chars().next() {
         let read = match c {
             '\\' => {
@@ -63,6 +73,7 @@ fn next(text: &str, at: &mut usize, work: &mut Work<'_>) -> Option<Found> {
                 continue;
             }
             '[' => bracket(text, *at, work),
+            '{' if scan => super::scannable::read_marker(&text[*at..], *at),
             '@' if pandoc_key_start(&text[..*at]) => narrative(text, *at, work).map(Found::Marker),
             _ => None,
         };
@@ -191,6 +202,7 @@ fn bracket(text: &str, start: usize, work: &mut Work<'_>) -> Option<Found> {
         });
     }
     Some(Found::Marker(Marker {
+        scan: false,
         start,
         end,
         narrative: false,
@@ -207,6 +219,7 @@ fn narrative(text: &str, start: usize, work: &mut Work<'_>) -> Option<Marker> {
     }
     let used = if after.starts_with('{') { token } else { key.len() };
     let mut marker = Marker {
+        scan: false,
         start,
         end: start + 1 + used,
         narrative: true,

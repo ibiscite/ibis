@@ -16,7 +16,7 @@ case "$mode" in
       '       scripts/native-macos.sh package-app TARGET NOTICES SPARKLE_ARCHIVE VERSION  build only the Nightly app' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
-      '       scripts/native-macos.sh shots [DIR] [--only STATE] [--before REF]  build the review gallery' >&2
+      '       scripts/native-macos.sh shots [DIR] [--all | --only STATE ...] [--before REF]  build the review gallery' >&2
     exit 2
     ;;
 esac
@@ -47,12 +47,13 @@ if [[ -z "$identity" && -z "${CI:-}" && -n "${HOME:-}" ]]; then
 fi
 identity=${identity:--}
 if [[ "$mode" == shots ]]; then
-  out='' only='' before=''
+  out='' only='' before='' all_states=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --all) all_states=true; shift ;;
       --only|--before)
         [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { printf 'Provide a value for %s.\n' "$1" >&2; exit 2; }
-        if [[ "$1" == --only ]]; then only=$2; else before=$2; fi
+        if [[ "$1" == --only ]]; then only+="$2"$'\n'; else before=$2; fi
         shift 2
         ;;
       -*) printf 'Unknown shots option: %s\n' "$1" >&2; exit 2 ;;
@@ -83,7 +84,9 @@ deployment=26.0
 # SwiftPM records the deployment target as the SDK version. Record the SDK the
 # app is really built with, so macOS applies that SDK's behaviour.
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
-link_sdk=(-Xlinker -platform_version -Xlinker macos -Xlinker "$deployment" -Xlinker "$sdk_version")
+arch=$(uname -m)
+link_platform=(-Xlinker -platform_version -Xlinker macos -Xlinker "$deployment" -Xlinker "$sdk_version")
+link_sdk=("${link_platform[@]}")
 swift_build=(--package-path "$package")
 swift_package=("${swift_build[@]}")
 scratch="$package/.build"
@@ -190,7 +193,9 @@ if [[ "$mode" == test ]]; then
   exit "$test_status"
 fi
 
-swift build "${swift_build[@]}" --jobs 3 "${link_sdk[@]}"
+swift build "${swift_build[@]}" --product IbisNative --jobs 3 "${link_sdk[@]}"
+swift build "${swift_build[@]}" --product IbisControls --jobs 3 "${link_platform[@]}"
+swift build "${swift_build[@]}" --product IbisOCR --jobs 3 "${link_platform[@]}"
 swift_bin=$(swift build "${swift_build[@]}" --show-bin-path "${link_sdk[@]}")
 # Spotlight would register this build copy as a second app; keep it unindexed.
 mkdir -p "$(dirname "$app")"
@@ -202,31 +207,44 @@ cp "$package/Info.plist" "$app/Contents/Info.plist"
 plist="$app/Contents/Info.plist"
 plutil -insert CFBundleShortVersionString -string "$version" "$plist"
 plutil -insert IbisBuildCommit -string "${commit:0:7}" "$plist"
-cp "$swift_bin/IbisNative" "$app/Contents/MacOS/IbisNative"
+# Give the signed executables fresh inodes. The previous engine can still be
+# serving its review profile while a new gallery build replaces the bundle.
+cp "$swift_bin/IbisNative" "$app/Contents/MacOS/IbisNative.new"
+mv -f "$app/Contents/MacOS/IbisNative.new" "$app/Contents/MacOS/IbisNative"
 # The daemon handshake uses the CLI binary's size and modification time.
-cp -p "$rust_bin/ibis" "$app/Contents/MacOS/ibis"
+cp -p "$rust_bin/ibis" "$app/Contents/MacOS/ibis.new"
+mv -f "$app/Contents/MacOS/ibis.new" "$app/Contents/MacOS/ibis"
+cp "$swift_bin/IbisOCR" "$app/Contents/MacOS/IbisMacOCR.new"
+mv -f "$app/Contents/MacOS/IbisMacOCR.new" "$app/Contents/MacOS/IbisMacOCR"
 cp "$root/native/macos/icon.icns" "$app/Contents/Resources/"
-cp "$root/brand/exports/png/ibis-menu-bar.png" "$app/Contents/Resources/"
+cp "$root/brand/exports/png/"ibis-menu-bar{,-raised,-dip-1,-dip-2}.png "$app/Contents/Resources/"
+cp "$root/brand/exports/png/"ibis-menu-bar-colour{,-on-dark}{,-raised,-dip-1,-dip-2}.png "$app/Contents/Resources/"
+cp "$root/brand/exports/png/"ibis-mark{,-on-dark}-512.png "$app/Contents/Resources/"
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
 if [[ "$mode" == package || "$mode" == package-app ]]; then
   plutil -replace CFBundleIdentifier -string "$identifier" "$plist"
   plutil -replace CFBundleName -string "$product" "$plist"
   plutil -replace CFBundleDisplayName -string "$product" "$plist"
+  for service in 0 1; do
+    plutil -replace "NSServices.$service.NSPortName" -string "$product" "$plist"
+  done
   mkdir "$app/Contents/Resources/notices"
   for file in LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt; do
     cp "$notices/$file" "$app/Contents/Resources/notices/"
   done
   if [[ -n "$sparkle_dir" ]]; then
-    # Use the same commit timestamp as the Nightly version for Sparkle's build.
+    # Use the commit timestamp from the Nightly version for Sparkle’s build.
     plutil -replace CFBundleVersion -string "${version##*.}" "$plist"
     rm -rf -- "$app/Contents/Frameworks"
     mkdir "$app/Contents/Frameworks"
     ditto "$sparkle_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
     cp "$sparkle_dir/LICENSE" "$app/Contents/Resources/notices/Sparkle-LICENSE"
+    python3 scripts/native-licences.py sparkle "$app/Contents/Resources/notices" "$(bash scripts/sparkle.sh version)"
     if [[ "${IBIS_PUBLISHABLE_NIGHTLY:-0}" == 1 ]]; then
       /usr/libexec/PlistBuddy -c "Merge \"$package/NightlyUpdate.plist\"" "$plist"
       feed=$(plutil -extract SUFeedURL raw -o - "$plist")
-      plutil -replace SUFeedURL -string "${feed/arm64.xml/$arch.xml}" "$plist"
+      feed=${feed/arm64.xml/$arch.xml}
+      plutil -replace SUFeedURL -string "$feed" "$plist"
       notes=$(git log --first-parent -2 --format=%s "$commit" | node --input-type=module -e '
         import { readFileSync } from "node:fs";
         console.log(JSON.stringify(readFileSync(0, "utf8").trimEnd().split("\n")));
@@ -235,7 +253,60 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
     fi
   fi
   codesign --force --sign "$identity" "$app/Contents/MacOS/ibis"
+  codesign --force --sign "$identity" "$app/Contents/MacOS/IbisMacOCR"
 fi
+
+# SwiftPM does not run Xcode's App Intents extraction step. Compile the
+# constant values of each module and put its metadata in the owning bundle.
+intents="$scratch/ibis-intents"
+mkdir -p "$intents"
+toolchain=$(dirname "$(dirname "$(dirname "$(xcrun --find swiftc)")")")
+sdk=$(xcrun --sdk macosx --show-sdk-path)
+triple="$arch-apple-macosx$deployment"
+protocols="$toolchain/usr/share/swift/SwiftConstantValues/AppIntents.json"
+if ! plutil -extract constValueProtocols json -o "$intents/protocols.json" "$protocols" 2>/dev/null; then
+  cp "$protocols" "$intents/protocols.json"
+fi
+xcode_version=$(xcodebuild -version | awk 'NR == 2 { print $3 }')
+extract_intents() {
+  local module=$1 resources=$2 source
+  local sources=() compiler_flags=() metadata_flags=()
+  if [[ "$module" != IbisPickerAction ]]; then
+    metadata_flags=(--static-metadata-file-list "$intents/shared-metadata")
+  fi
+  if [[ "$module" == IbisNative && -n "$sparkle_dir" ]]; then compiler_flags=(-F "$sparkle_dir"); fi
+  mkdir -p "$resources"
+  find "$package/Sources/$module" -type f -name '*.swift' -print | LC_ALL=C sort > "$intents/$module.sources"
+  while IFS= read -r source; do sources+=("$source"); done < "$intents/$module.sources"
+  xcrun swiftc -swift-version 5 -sdk "$sdk" -target "$triple" -module-name "$module" \
+    -I "$intents" -I "$package/Sources/CIbisNative" ${compiler_flags[@]+"${compiler_flags[@]}"} \
+    -parse-as-library -whole-module-optimization -emit-module -emit-module-path "$intents/$module.swiftmodule" \
+    -const-gather-protocols-list "$intents/protocols.json" -emit-const-values-path "$intents/$module.swiftconstvalues" \
+    "${sources[@]}"
+  printf '%s\n' "$intents/$module.swiftconstvalues" > "$intents/$module.constants"
+  xcrun appintentsmetadataprocessor --output "$resources" \
+    --toolchain-dir "$toolchain" --module-name "$module" --sdk-root "$sdk" \
+    --xcode-version "$xcode_version" --platform-family macOS \
+    --deployment-target "$deployment" --target-triple "$triple" \
+    --source-file-list "$intents/$module.sources" --swift-const-vals-list "$intents/$module.constants" \
+    ${metadata_flags[@]+"${metadata_flags[@]}"}
+  test -s "$resources/Metadata.appintents/extract.actionsdata"
+}
+
+controls="$app/Contents/PlugIns/IbisControls.appex/Contents"
+mkdir -p "$controls/MacOS"
+cp "$swift_bin/IbisControls" "$controls/MacOS/IbisControls"
+cp "$package/Controls.plist" "$controls/Info.plist"
+bundle_id=$(plutil -extract CFBundleIdentifier raw -o - "$plist")
+bundle_version=$(plutil -extract CFBundleVersion raw -o - "$plist")
+plutil -insert CFBundleIdentifier -string "$bundle_id.controls" "$controls/Info.plist"
+plutil -insert CFBundleVersion -string "$bundle_version" "$controls/Info.plist"
+plutil -insert CFBundleShortVersionString -string "$version" "$controls/Info.plist"
+extract_intents IbisPickerAction "$intents/shared"
+printf '%s\n' "$intents/shared/Metadata.appintents/extract.actionsdata" > "$intents/shared-metadata"
+extract_intents IbisNative "$app/Contents/Resources"
+extract_intents IbisControls "$controls/Resources"
+codesign --force --sign "$identity" --entitlements "$package/Controls.entitlements" "${controls%/Contents}"
 codesign --force --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 printf 'Built %s\n' "$app"
@@ -300,7 +371,8 @@ fi
 if [[ "$mode" == shots ]]; then
   mkdir -p "$out"
   out=$(cd "$out" && pwd)
-  config=$(mktemp -d)
+  config=$(mktemp -d "$CARGO_TARGET_DIR/native-macos/review.XXXXXX")
+  mkdir -p "$config/contrast-regions"
   pid='' baseline=''
   cleanup_shots() {
     if [[ -n "$pid" ]]; then
@@ -320,7 +392,9 @@ if [[ "$mode" == shots ]]; then
 
   manifest() {
     local deadline=$((SECONDS + 15)) result=0
-    IBIS_CONFIG_DIR="$config/list" "$1/Contents/MacOS/IbisNative" --list-review-states > "$2" &
+    local scenarios=''
+    if [[ "$1" == "$app" ]]; then scenarios="$review_scenarios"; fi
+    IBIS_CONFIG_DIR="$config/list" IBIS_REVIEW_SCENARIOS="$scenarios" "$1/Contents/MacOS/IbisNative" --list-review-states > "$2" &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
       if (( SECONDS >= deadline )); then
@@ -357,6 +431,7 @@ if [[ "$mode" == shots ]]; then
         args=(--state "$state" --appearance "$appearance" -AppleLanguages '(en)')
         case "$fixture" in
           library) args+=(--file "$library");;
+          pdf) args+=(--file "$root/fixtures/native-macos/Tidal Notebook.bib");;
           none) ;;
           missing) args+=(--file "$config/Missing.csljson");;
           unreadable) args+=(--file "$config/Unreadable.csljson");;
@@ -371,11 +446,15 @@ if [[ "$mode" == shots ]]; then
           standard) ;;
           increase-contrast) args+=(-increaseContrast YES);;
           right-to-left) args+=(-AppleTextDirection YES -NSForceRightToLeftWritingDirection YES);;
+          differentiate) args+=(-differentiateWithoutColor YES);;
+          reduce-transparency) args+=(-reduceTransparency YES);;
           *) printf 'Unknown display variant for %s: %s\n' "$state" "$display" >&2; exit 1;;
         esac
         picture="$destination/$appearance-$state.png"
         rm -f -- "$picture"
-        IBIS_CONFIG_DIR="$config_dir" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
+        local scenarios=''
+        if [[ "$bundle" == "$app" ]]; then scenarios="$review_scenarios"; fi
+        IBIS_CONFIG_DIR="$config_dir" IBIS_REVIEW_SCENARIOS="${scenarios:-}" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
         pid=$!
         for _ in $(seq 450); do
           grep -q '^ready ' "$profile/run.log" && break
@@ -395,8 +474,12 @@ if [[ "$mode" == shots ]]; then
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
         pid=
-        grep '^columns' "$profile/error.log" >&2 || true
-        if [[ ! -s "$picture" ]]; then status=1; fi
+        grep -E '^(columns|geometry) ' "$profile/error.log" >&2 || true
+        if [[ ! -s "$picture" ]]; then
+          status=1
+        elif [[ "$bundle" == "$app" ]]; then
+          awk '/^contrast-region / {print $2}' "$profile/run.log" > "$config/contrast-regions/${picture##*/}"
+        fi
       done
     done < "$states"
   }
@@ -483,10 +566,31 @@ HTML
   }
 
   printf '%s\n' 'This invented library is invalid CSL JSON.' > "$config/Unreadable.csljson"
+  review_scenarios="$root/fixtures/review-scenarios.json"
+  node -e 'const review = require(process.argv[1]); console.log(review.fixture); for (const state of review.scenarios) console.log(state.id)' \
+    "$review_scenarios" > "$config/shared"
+  review="$root/$(head -n 1 "$config/shared")"
+  tail -n +2 "$config/shared" > "$config/shared-names"
   manifest "$app" "$config/states"
-  select_states() { ONLY="$only" awk -F '\t' 'ENVIRON["ONLY"] == "" || $1 == ENVIRON["ONLY"]' "$1"; }
+  select_states() {
+    if [[ -n "$only" ]]; then
+      ONLY="$only" awk -F '\t' 'BEGIN { n = split(ENVIRON["ONLY"], names, "\n"); for (i = 1; i < n; i++) wanted[names[i]] = 1 } $1 in wanted' "$1"
+    elif [[ "$all_states" == true ]]; then
+      cat "$1"
+    else
+      awk -F '\t' 'NR == FNR { ids[++n] = $1; next } { rows[$1] = $0 } END { for (i = 1; i <= n; i++) if (ids[i] in rows) print rows[ids[i]] }' \
+        "$config/shared-names" "$1"
+    fi
+  }
   select_states "$config/states" > "$config/selected"
-  [[ -s "$config/selected" ]] || { printf 'Unknown review state: %s\n' "$only" >&2; exit 2; }
+  if [[ -z "$only" && "$all_states" == false ]] && [[ $(wc -l < "$config/shared-names") != $(wc -l < "$config/selected") ]]; then
+    printf '%s\n' 'A shared review scenario has no Mac capture state.' >&2
+    exit 1
+  fi
+  if [[ -n "$only" ]]; then
+    unknown=$(LC_ALL=C comm -23 <(printf '%s' "$only" | LC_ALL=C sort -u) <(cut -f 1 "$config/selected" | LC_ALL=C sort -u))
+    [[ -z "$unknown" ]] || { printf 'Unknown review state:\n%s\n' "$unknown" >&2; exit 2; }
+  fi
   awk -F '\t' 'BEGIN { OFS = FS } !seen[$2]++ { print $2, $6 }' "$config/selected" > "$config/surfaces"
   status=0
   if [[ -n "$before" ]]; then
@@ -522,7 +626,7 @@ HTML
     done
   done < "$config/selected"
   xcrun swiftc -O scripts/native-macos-contrast.swift -o "$config/contrast"
-  "$config/contrast" ${pictures[@]+"${pictures[@]}"} || status=1
+  "$config/contrast" --regions "$config/contrast-regions" ${pictures[@]+"${pictures[@]}"} || status=1
   gallery > "$config/gallery.html"
   mv -f -- "$config/gallery.html" "$out/gallery.html"
   printf 'Review gallery in %s/gallery.html\n' "$out"

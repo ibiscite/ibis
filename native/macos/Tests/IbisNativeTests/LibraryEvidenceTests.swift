@@ -17,7 +17,11 @@ final class LibraryEvidenceTests: XCTestCase {
         """.write(to: library, atomically: true, encoding: .utf8)
 
         try fixture.identifyDaemon()
-        let picker = PickerStore(engine: fixture.client(), file: library)
+        var delivery: PickerDeliverResult?
+        let picker = PickerStore(engine: fixture.client(), file: library, writeCitation: {
+            delivery = $0
+            return 0
+        })
         picker.present(app: nil)
         try await eventually { picker.libraryReady }
         picker.type("Invented Atlas")
@@ -61,6 +65,26 @@ final class LibraryEvidenceTests: XCTestCase {
         let citation = try await engine.quote(match)
         XCTAssertEqual(citation.text, "“holds a brass lantern” (Lee, 2026, p. 2)")
         XCTAssertEqual(citation.notice, "Found on PDF page 3, printed page 2.")
+
+        picker.togglePeek()
+        try await eventually { picker.renderedPeek?.pdf != nil }
+        let preview = try XCTUnwrap(picker.renderedPeek?.pdf)
+        XCTAssertEqual(URL(string: preview.uri)?.standardizedFileURL, pdf.standardizedFileURL)
+        XCTAssertEqual(preview.attachment, attachment.id)
+        let row = try XCTUnwrap(picker.peekRow)
+        let reader = try XCTUnwrap(PeekPDFReader(row: row, source: preview, store: picker))
+        reader.setLocator("2")
+        XCTAssertEqual(reader.printedPage, "2")
+        try await eventually { picker.settled && picker.screen?.preview?.text.contains("p. 2") == true }
+        XCTAssertEqual(picker.query, "Invented Atlas")
+        XCTAssertEqual(picker.state?.query, picker.query)
+        let drag = try XCTUnwrap(picker.citationDrag)
+        XCTAssertTrue(drag.html != nil || drag.rtf != nil)
+        reader.cite()
+        try await eventually { delivery != nil && !picker.isDelivering }
+        XCTAssertEqual(delivery?.text, drag.text)
+        XCTAssertEqual(delivery?.html, drag.html)
+        XCTAssertEqual(delivery?.rtf, drag.rtf)
 
         let oldSource = LibrarySource(item: source.item, title: source.title, citeFingerprint: String(repeating: "0", count: 64))
         let oldAttachments = try await engine.attachments(of: oldSource)

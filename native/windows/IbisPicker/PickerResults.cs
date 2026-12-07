@@ -1,15 +1,42 @@
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 
 namespace IbisPicker;
 
-public sealed class PickerResult(PickerRow row) : INotifyPropertyChanged
+public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null, string? note = null) : INotifyPropertyChanged
 {
     public PickerRow Row { get; } = row;
-    public Visibility BylineVisibility => string.IsNullOrWhiteSpace(Row.Byline) ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>A palette row's byline is its command's key, which sits at the row's end as Ctrl+Shift+F, as in a menu.</summary>
+    private readonly string? key = row.Byline is { Length: > 0 } byline &&
+        commands?.FirstOrDefault(action => action.Id.ToString() == row.Id.Key) is { } command &&
+        command.Keys.FirstOrDefault() == byline ? PickerKeys.Shown(byline) : null;
+    public string Byline => key is null ? Row.Byline ?? "" : "";
+    public string Trailing => key ?? Row.DateText ?? "";
+
+    /// <summary>The engine's bylines, longest first, with the reference's page note after each, as the Mac adds it.</summary>
+    public string[] Bylines => key is not null ? [] : (Row.Bylines.Length == 0 && Note is not null ? [""] : Row.Bylines)
+        .Select(byline => Note is null ? byline : byline.Length == 0 ? Note : $"{byline} · {Note}").ToArray();
+    public string[] Reasons => key is null ? Row.MatchReasons : [];
+    public Visibility BylineVisibility => Bylines.Any(byline => !string.IsNullOrWhiteSpace(byline)) || Reasons.Length > 0
+        ? Visibility.Visible : Visibility.Collapsed;
+    internal string? Note { get; } = note;
     public string AddedLabel => SettingsDeclaration.Text("cited");
     public Visibility AddedVisibility { get; private set; } = Visibility.Collapsed;
+    /// <summary>The active row's accent pill, drawn over the Fluent selection fill.</summary>
+    public Visibility ActiveVisibility { get; private set; } = Visibility.Collapsed;
+    /// <summary>A reference row can be added or removed with the mouse; a command row cannot.</summary>
+    internal bool Toggles { get; } = commands is null;
+    private bool hovered;
+    /// <summary>Add or Remove shows on the active row, and on a row under the pointer or with focus.</summary>
+    public double ToggleOpacity => Toggles && (hovered || ActiveVisibility == Visibility.Visible) ? 1 : 0;
+    public string ToggleLabel => SettingsDeclaration.Text(AddedVisibility == Visibility.Visible ? "remove" : "add");
+    public string ToggleGlyph => AddedVisibility == Visibility.Visible ? "" : "";
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void MarkAdded(bool added)
@@ -18,19 +45,150 @@ public sealed class PickerResult(PickerRow row) : INotifyPropertyChanged
         if (AddedVisibility == visibility)
             return;
         AddedVisibility = visibility;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AddedVisibility)));
+        Changed(nameof(AddedVisibility), nameof(ToggleLabel), nameof(ToggleGlyph));
     }
 
-    internal bool Matches(PickerRow next) => Row.Id == next.Id && Row.Title == next.Title &&
-        Row.Byline == next.Byline && Row.DateText == next.DateText;
+    internal void MarkActive(bool active)
+    {
+        var visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        if (ActiveVisibility == visibility)
+            return;
+        ActiveVisibility = visibility;
+        Changed(nameof(ActiveVisibility), nameof(ToggleOpacity));
+    }
+
+    internal void MarkHovered(bool value)
+    {
+        if (hovered == value)
+            return;
+        hovered = value;
+        Changed(nameof(ToggleOpacity));
+    }
+
+    private void Changed(params string[] names)
+    {
+        foreach (string name in names)
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+
+    internal bool Matches(PickerRow next, string? nextNote) => Row.Id == next.Id && Row.Title == next.Title &&
+        Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) &&
+        Row.DateText == next.DateText && Note == nextNote;
 }
 
-public sealed class PickerResultGroup(PickerSection section) : List<PickerResult>(section.Rows.Select(row => new PickerResult(row)))
+/// <summary>
+/// One byline line: the longest of the engine's bylines that fits whole, then the match reasons in italics,
+/// which give way first, as the Mac's row fits them.
+/// </summary>
+public sealed partial class RowByline : Panel
+{
+    private readonly TextBlock byline = Line(italic: false);
+    private readonly TextBlock reasons = Line(italic: true);
+
+    public RowByline()
+    {
+        Children.Add(byline);
+        Children.Add(reasons);
+    }
+
+    public static readonly DependencyProperty OptionsProperty = DependencyProperty.Register(
+        nameof(Options), typeof(string[]), typeof(RowByline), new PropertyMetadata(Array.Empty<string>(), Changed));
+    public static readonly DependencyProperty ReasonsProperty = DependencyProperty.Register(
+        nameof(Reasons), typeof(string[]), typeof(RowByline), new PropertyMetadata(Array.Empty<string>(), Changed));
+    public static readonly DependencyProperty ForegroundProperty = DependencyProperty.Register(
+        nameof(Foreground), typeof(Brush), typeof(RowByline), new PropertyMetadata(null, ForegroundChanged));
+
+    public string[] Options
+    {
+        get => (string[])GetValue(OptionsProperty);
+        set => SetValue(OptionsProperty, value);
+    }
+
+    public string[] Reasons
+    {
+        get => (string[])GetValue(ReasonsProperty);
+        set => SetValue(ReasonsProperty, value);
+    }
+
+    public Brush? Foreground
+    {
+        get => (Brush?)GetValue(ForegroundProperty);
+        set => SetValue(ForegroundProperty, value);
+    }
+
+    private static TextBlock Line(bool italic) => new()
+    {
+        MaxLines = 1,
+        TextWrapping = TextWrapping.NoWrap,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        FontStyle = italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal,
+        Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+        FontSize = 13,
+    };
+
+    private static void Changed(DependencyObject owner, DependencyPropertyChangedEventArgs args)
+    {
+        var panel = (RowByline)owner;
+        string[] reasons = panel.Reasons ?? [];
+        // Each reason is isolated, so the separators stay between them in either direction.
+        panel.reasons.Text = reasons.Length == 0 ? "" :
+            (panel.Options is { Length: > 0 } ? "  " : "") + string.Join(" · ", reasons.Select(reason => $"⁨{reason}⁩"));
+        string full = string.Join("\n", (panel.Options ?? []).Append(panel.reasons.Text));
+        ToolTipService.SetToolTip(panel, full.Trim().Length == 0 ? null : full.Trim());
+        panel.InvalidateMeasure();
+    }
+
+    private static void ForegroundChanged(DependencyObject owner, DependencyPropertyChangedEventArgs args)
+    {
+        var panel = (RowByline)owner;
+        panel.byline.Foreground = panel.reasons.Foreground = args.NewValue as Brush;
+    }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        var unbounded = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        reasons.Measure(unbounded);
+        double reasonsWidth = reasons.DesiredSize.Width;
+        string[] options = Options ?? [];
+        // The reasons give way to at least the shortest byline.
+        string? shortest = options.LastOrDefault();
+        byline.Text = shortest ?? "";
+        byline.Measure(unbounded);
+        double room = Math.Max(available.Width - reasonsWidth, Math.Min(byline.DesiredSize.Width, available.Width));
+        foreach (string option in options)
+        {
+            byline.Text = option;
+            byline.Measure(unbounded);
+            if (byline.DesiredSize.Width <= room)
+                break;
+        }
+        byline.Measure(new Size(room, available.Height));
+        reasons.Measure(new Size(Math.Max(0, available.Width - byline.DesiredSize.Width), available.Height));
+        return new Size(Math.Min(available.Width, byline.DesiredSize.Width + reasons.DesiredSize.Width),
+            Math.Max(byline.DesiredSize.Height, reasons.DesiredSize.Height));
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        double width = Math.Min(final.Width, byline.DesiredSize.Width);
+        byline.Arrange(new Rect(0, 0, width, final.Height));
+        reasons.Arrange(new Rect(width, 0, Math.Max(0, final.Width - width), final.Height));
+        return final;
+    }
+}
+
+public sealed class PickerResultGroup(PickerSection section, PickerAction[]? commands = null,
+    IReadOnlyDictionary<ItemRef, string>? notes = null)
+    : List<PickerResult>(section.Rows.Select(row => new PickerResult(row, commands, notes?.GetValueOrDefault(row.Id))))
 {
     private PickerSectionKind Kind { get; } = section.Kind;
 
-    public string Label => SettingsDeclaration.Text(Kind switch
+    /// <summary>The palette lists commands, so it takes the Actions heading rather than a match kind.</summary>
+    public string Label => commands?.FirstOrDefault(action => action.Id == PickerActionId.Actions)?.Label is { } actions
+        ? actions.TrimEnd('…', '.')
+        : SettingsDeclaration.Text(Kind switch
     {
+        PickerSectionKind.Chosen => "chosenReferences",
         PickerSectionKind.Best => "best",
         PickerSectionKind.Closest => "closest",
         PickerSectionKind.CitedHere => "citedHere",
@@ -39,23 +197,33 @@ public sealed class PickerResultGroup(PickerSection section) : List<PickerResult
         _ => throw new ArgumentOutOfRangeException(nameof(Kind)),
     });
 
-    internal bool Matches(PickerSection next) => Kind == next.Kind && Count == next.Rows.Length &&
-        this.Zip(next.Rows, (result, row) => result.Matches(row)).All(matches => matches);
+    internal bool Matches(PickerSection next, IReadOnlyDictionary<ItemRef, string> notes) => Kind == next.Kind &&
+        Count == next.Rows.Length &&
+        this.Zip(next.Rows, (result, row) => result.Matches(row, notes.GetValueOrDefault(row.Id))).All(matches => matches);
 }
 
 public sealed partial class PickerWindow
 {
     private readonly CollectionViewSource resultsView = new() { IsSourceGrouped = true };
     private PickerResultGroup[] resultGroups = [];
+    private bool showingCommands;
+    // The Zotero highlight card shows until the person types, as on the Mac.
+    private bool highlightCardHidden;
+    private PickerPresentation? lastPresentation;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? highlightPoll;
 
     private void ShowResults(PickerState state)
     {
         // Keep the native containers, focus and scroll position while the engine moves the highlight.
-        bool changed = resultGroups.Length != state.Sections.Length ||
-            resultGroups.Where((group, index) => !group.Matches(state.Sections[index])).Any();
+        var commands = state.Palette is null ? null : state.Screen.Actions;
+        var notes = state.Citation.Where(entry => entry.Note is not null)
+            .GroupBy(entry => entry.Row.Id).ToDictionary(group => group.Key, group => group.First().Note!);
+        bool changed = resultGroups.Length != state.Screen.Sections.Length || showingCommands != (commands is not null) ||
+            resultGroups.Where((group, index) => !group.Matches(state.Screen.Sections[index], notes)).Any();
         if (changed)
         {
-            resultGroups = state.Sections.Select(section => new PickerResultGroup(section)).ToArray();
+            showingCommands = commands is not null;
+            resultGroups = state.Screen.Sections.Select(section => new PickerResultGroup(section, commands, notes)).ToArray();
             resultsView.Source = resultGroups;
             Results.ItemsSource = resultsView.View;
         }
@@ -65,6 +233,7 @@ public sealed partial class PickerWindow
         foreach (var row in resultGroups.SelectMany(group => group))
         {
             row.MarkAdded(added.Contains(row.Row.Id));
+            row.MarkActive(row.Row.Id == state.Highlight);
             if (row.Row.Id == state.Highlight)
                 selected = row;
         }
@@ -82,5 +251,104 @@ public sealed partial class PickerWindow
         resultGroups = [];
         Results.ItemsSource = null;
         resultsView.Source = null;
+        ShowHighlightCard(null);
+    }
+
+    /// <summary>The latest Zotero PDF highlight, and while Zotero is still reading it, a quiet poll for it.</summary>
+    private void ShowHighlightCard(PickerState? state)
+    {
+        var card = highlightCardHidden || opening || Practicing ? null : state?.ZoteroHighlight;
+        HighlightCard.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
+        if (card is not null)
+        {
+            HighlightExcerpt.Text = card.Excerpt;
+            HighlightSource.Text = string.Join(" · ", new[] { card.Page, card.Citation }.Where(part => !string.IsNullOrEmpty(part)));
+            HighlightCite.Content = card.ActionLabel;
+            AutomationProperties.SetName(HighlightCite, card.ActionLabel);
+            AutomationProperties.SetHelpText(HighlightCite, card.Excerpt);
+        }
+        bool waiting = !highlightCardHidden && !opening && state?.ZoteroHighlightPending == true && lastPresentation is not null;
+        if (!waiting)
+        {
+            highlightPoll?.Stop();
+            return;
+        }
+        if (highlightPoll is null)
+        {
+            highlightPoll = dispatcher.CreateTimer();
+            highlightPoll.Interval = TimeSpan.FromMilliseconds(100);
+            highlightPoll.IsRepeating = false;
+            highlightPoll.Tick += (_, _) => PollHighlight();
+        }
+        highlightPoll.Start();
+    }
+
+    private void PollHighlight()
+    {
+        if (highlightCardHidden || opening || !AppWindow.IsVisible || lastPresentation is not { } presentation ||
+            InputPending || shownState?.ZoteroHighlightPending != true)
+            return;
+        long source = libraryRevision;
+        long input = inputRevision;
+        Enqueue(engine => IsCurrent(source, input) && !highlightCardHidden
+            ? Act(engine, new PickerIntentPresentation(presentation), source, input)
+            : Task.CompletedTask);
+    }
+
+    /// <summary>
+    /// Alt+1 to 9: highlight that visible row and deliver it, as the Mac's Command+number does. Rows count
+    /// from the top of the list as it is scrolled.
+    /// </summary>
+    private bool QuickPick(int number)
+    {
+        if (!Search.IsEnabled || palette is not null || Practicing || Results.Visibility != Visibility.Visible ||
+            Results.ItemsPanelRoot is not { } panel)
+            return false;
+        var visible = panel.Children.OfType<ListViewItem>()
+            .Select(item => (Item: item, Top: item.TransformToVisual(Results).TransformPoint(default).Y))
+            .Where(row => row.Top >= -1 && row.Top + row.Item.ActualHeight <= Results.ActualHeight + 1 &&
+                row.Item.Content is PickerResult { Toggles: true })
+            .OrderBy(row => row.Top).Select(row => (PickerResult)row.Item.Content).ToList();
+        if (number > visible.Count)
+            return false;
+        var chosen = visible[number - 1].Row.Id;
+        if (shownState?.Highlight != chosen)
+            SubmitAct(new PickerIntentHighlight(chosen));
+        long input = inputRevision;
+        long source = libraryRevision;
+        Enqueue(engine => Copy(engine, source, input, copyOnly: false, waiting: true, chosen, shownState?.Screen.DeliveryPlan));
+        return true;
+    }
+    /// <summary>A row's Add or Remove target, at the trailing edge, for the mouse; search keeps the keyboard.</summary>
+    private void RowToggleClicked(object sender, RoutedEventArgs args)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not PickerResult { Toggles: true } result || !Search.IsEnabled)
+            return;
+        SubmitAct(new PickerIntentToggle(result.Row.Id));
+        Search.Focus(FocusState.Programmatic);
+    }
+
+    private readonly HashSet<ListViewItem> hoverRows = [];
+
+    /// <summary>The target shows while the pointer is over the row or the row has focus, as well as on the active row.</summary>
+    private void TrackRowHover(ListViewItem container)
+    {
+        if (!hoverRows.Add(container))
+            return;
+        TrackRowMenu(container);
+        bool over = false;
+        void Show() => (container.Content as PickerResult)?.MarkHovered(over || container.FocusState != FocusState.Unfocused);
+        container.PointerEntered += (_, _) => { over = true; Show(); };
+        container.PointerExited += (_, _) => { over = false; Show(); };
+        container.PointerCanceled += (_, _) => { over = false; Show(); };
+        container.GotFocus += (_, _) => Show();
+        container.LostFocus += (_, _) => Show();
+    }
+    private void HighlightCiteClicked(object sender, RoutedEventArgs args)
+    {
+        if (shownState?.ZoteroHighlight is null || !Search.IsEnabled)
+            return;
+        SubmitAct(new PickerIntentCiteHighlight());
+        Search.Focus(FocusState.Programmatic);
     }
 }

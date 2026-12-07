@@ -18,6 +18,16 @@ pub struct Writing {
     pub format: OutputSpec,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bibliography: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_append: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub append_to_bibliography: Option<bool>,
+}
+
+impl Writing {
+    pub fn appends(&self) -> bool {
+        self.bibliography.is_some() && self.append_to_bibliography.unwrap_or(true)
+    }
 }
 
 mod format {
@@ -139,6 +149,8 @@ pub fn create(
         name,
         format,
         bibliography,
+        allow_append: false,
+        append_to_bibliography: None,
     };
     let mut proposed = settings.device.writings.clone();
     proposed.push(writing.clone());
@@ -171,6 +183,7 @@ pub fn update(
     name: &str,
     format: OutputSpec,
     bibliography: Option<PathBuf>,
+    append: Option<bool>,
 ) -> Result<Writing, WritingError> {
     let mut proposed = settings.device.writings.clone();
     let writing = proposed
@@ -178,11 +191,29 @@ pub fn update(
         .find(|writing| writing.name == name)
         .ok_or(WritingError::NotFound)?;
     writing.format = format;
+    if writing.bibliography != bibliography {
+        writing.allow_append = false;
+    }
     writing.bibliography = bibliography;
+    writing.append_to_bibliography = append.or(writing.append_to_bibliography);
     let updated = writing.clone();
     validate(&proposed)?;
     settings.device.writings = proposed;
     Ok(updated)
+}
+
+pub(super) fn set_append(settings: &mut Settings, name: &str, enabled: bool) -> Result<(), WritingError> {
+    let project = settings
+        .device
+        .writings
+        .iter_mut()
+        .find(|project| project.name == name)
+        .ok_or(WritingError::NotFound)?;
+    if enabled && project.bibliography.is_none() {
+        return Err(WritingError::Invalid);
+    }
+    project.allow_append = enabled;
+    Ok(())
 }
 pub fn remove(settings: &mut Settings, name: &str) -> Result<Writing, WritingError> {
     let writing = find(settings, name)?.clone();

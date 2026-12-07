@@ -1,0 +1,138 @@
+import SwiftUI
+
+/// One calm card for every state the picker explains: the day's tip, the
+/// sample library, no matches, a library that cannot be read. The engine
+/// supplies the words and the one action; the card sits on the rows' edge.
+struct PickerStateCard: View {
+    struct Action {
+        let title: String
+        var enabled = true
+        var key: PickerActionKey?
+        let perform: () -> Void
+    }
+
+    @Environment(\.pickerLayout) private var scale
+    let symbol: String
+    let title: String
+    var line: String?
+    var primary: Action?
+    var link: Action?
+    var showsKeys = false
+    /// The keyboard can move to the primary action from search.
+    var focus: FocusState<PickerControl?>.Binding?
+    var primaryControl: PickerControl?
+    /// A card that owns the panel takes the footer's control size for its actions.
+    var controlSize: ControlSize?
+    var dismiss: (() -> Void)?
+
+    var body: some View {
+        PickerCardLayout(symbol: symbol, name: title, controlSize: controlSize, dismiss: dismiss) {
+            Text(title).macTextStyle(.headline).lineLimit(1).truncationMode(.middle)
+                .measured("card.title \(title)")
+                .accessibilityAddTraits(.isHeader)
+            if let line {
+                // Primary ink: secondary text on glass within glass falls below 4.5:1.
+                Text(line).macTextStyle(.subheadline).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(line)
+            }
+            if primary != nil || link != nil {
+                HStack(spacing: scale.spacing) {
+                    if let primary {
+                        primaryButton(primary)
+                            .anchor(.recoveryAction(primary.title), if: ReviewState.requested != nil)
+                            .pickerKeyHint(primary.key, shown: showsKeys && primary.enabled)
+                    }
+                    if let link {
+                        // With two actions, the second is a bordered secondary beside the default.
+                        Button(link.title, action: link.perform)
+                            .buttonStyle(.bordered)
+                            .disabled(!link.enabled)
+                            .anchor(.recoveryAction(link.title), if: ReviewState.requested != nil)
+                            .pickerKeyHint(link.key, shown: showsKeys && link.enabled)
+                    }
+                }
+                .lineLimit(1)
+                .padding(.top, scale.tightSpacing)
+            }
+        }
+    }
+
+    /// The default when a secondary action stands beside it.
+    @ViewBuilder private func primaryButton(_ primary: Action) -> some View {
+        if link == nil {
+            focusable(Button(primary.title, action: primary.perform).buttonStyle(.bordered), primary)
+        } else {
+            focusable(Button(primary.title, action: primary.perform).buttonStyle(.borderedProminent), primary)
+        }
+    }
+
+    @ViewBuilder private func focusable(_ button: some View, _ primary: Action) -> some View {
+        let button = button.disabled(!primary.enabled)
+        if let focus, let primaryControl {
+            button.pickerKeyboardFocus(enabled: primary.enabled, activate: primary.perform)
+                .focused(focus, equals: primaryControl)
+        } else {
+            button
+        }
+    }
+}
+
+/// A card on the picker's columns: its symbol in the icon column, set in the
+/// title's style and on its baseline; its words and controls in the text
+/// column; a dismiss × in the action column. In-content controls take the
+/// card size, a step quieter than the footer's.
+struct PickerCardLayout<Content: View>: View {
+    @Environment(\.pickerLayout) private var scale
+    let symbol: String
+    let name: String
+    var controlSize: ControlSize?
+    var dismiss: (() -> Void)?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        PickerIconLine {
+            PickerSymbol(name: symbol)
+                .macTextStyle(.headline)
+                .foregroundStyle(.secondary)
+                .measured("card.icon \(name)")
+        } content: {
+            VStack(alignment: .leading, spacing: scale.tightSpacing) { content }
+        } trailing: {
+            if let dismiss {
+                RowButton(symbol: "xmark", label: .dismissNotice, ink: .secondary, animatesSymbol: false, perform: dismiss)
+            }
+        }
+        .controlSize(controlSize ?? scale.cardControlSize)
+        .padding(.vertical, scale.spacing)
+        .padding(.horizontal, scale.inset - scale.rowInset)
+        .pickerCard()
+        .measured("card \(name)")
+        .padding(.horizontal, scale.rowInset)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// The one picker card: glass at the rows' corner, for state cards, the
+    /// citation shelf and the addition card. It sits on the rows' edge.
+    func pickerCard(interactive: Bool = false) -> some View {
+        modifier(PickerCard(interactive: interactive))
+    }
+}
+
+private struct PickerCard: ViewModifier {
+    let interactive: Bool
+    @Environment(\.pickerLayout) private var scale
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            // Solid, as the system draws its own surfaces when transparency is reduced.
+            content.background(Color(nsColor: .controlBackgroundColor), in: scale.cardShape)
+                .overlay { scale.cardShape.strokeBorder(Color(nsColor: .separatorColor)) }
+        } else {
+            content.glassEffect(.regular.interactive(interactive), in: scale.cardShape)
+        }
+    }
+}

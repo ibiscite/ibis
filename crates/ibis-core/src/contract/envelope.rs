@@ -199,11 +199,24 @@ pub enum ErrorReason {
     /// The app's library settings did not finish loading in time.
     SettingsReadTimeout,
     OnlineActionsOff,
+    /// The online service a request needs is switched off.
+    OnlineServiceOff,
+    /// Unpaywall is switched on but has no email address to send.
+    UnpaywallEmailMissing,
     OnlineService,
+    /// The online service could not be reached: no connection, or no answer in time.
+    OnlineOffline,
+    /// The online service is limiting requests for now.
+    OnlineLimited,
     OnlineNotFound,
     OnlineInput,
+    OnlinePdf,
     OnlineZotero,
     OnlineBib,
+    AiAddingDisabled,
+    AdditionDuplicate,
+    AdditionChanged,
+    ZoteroAddAuthorization,
     /// No library was named, and the Ibis app here has none chosen.
     NoLibraryChosen,
     /// Zotero is running but does not let other applications read it.
@@ -238,11 +251,13 @@ pub enum ErrorReason {
     NoAttachmentText,
     /// The PDF has no searchable text.
     NoPdfText,
+    PdfIndexing,
+    ImportFormat,
     /// The resolved attachment file is outside its library's folder, and
     /// this computer has not explicitly allowed reading it.
     AttachmentOutsideLibrary,
     /// The attachment has no text for the pages asked for, or its pages are
-    /// not known; `outline` says which.
+    /// not known; `attachments` says which.
     NoSuchPages,
     /// The words were not found together on a PDF page.
     QuoteNotFound,
@@ -250,6 +265,8 @@ pub enum ErrorReason {
     QuoteNeedsPdf,
     /// The words occur on more than one PDF page.
     QuoteMultiplePages,
+    /// This computer has no helper that draws PDF pages: only the Mac app has one.
+    PageImagesUnavailable,
     /// Something is already where a pack of references was to be written;
     /// Ibis never replaces it.
     DestinationExists,
@@ -360,6 +377,9 @@ pub struct EngineError {
     pub strict_cause: Option<StrictCause>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub citation_error: Option<super::CitationError>,
+    /// Why a write to a library refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<super::write::WriteProblem>,
 }
 #[derive(Serialize, JsonSchema)]
 struct PresentedError {
@@ -372,6 +392,8 @@ struct PresentedError {
     strict_cause: Option<StrictCause>,
     #[serde(skip_serializing_if = "Option::is_none")]
     citation_error: Option<super::CitationError>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refusal: Option<super::write::WriteProblem>,
     #[serde(flatten)]
     info: super::RecoveryInfo,
 }
@@ -383,6 +405,7 @@ impl From<EngineError> for PresentedError {
             detail: error.detail,
             strict_cause: error.strict_cause,
             citation_error: error.citation_error,
+            refusal: error.refusal,
             info: error.recovery_info(),
         }
     }
@@ -403,6 +426,7 @@ impl EngineError {
             detail: None,
             strict_cause: None,
             citation_error: None,
+            refusal: None,
         }
     }
     pub const fn because(code: ErrorCode, reason: ErrorReason) -> Self {
@@ -412,6 +436,7 @@ impl EngineError {
             detail: None,
             strict_cause: None,
             citation_error: None,
+            refusal: None,
         }
     }
     pub const fn citation(error: super::CitationError) -> Self {
@@ -428,6 +453,14 @@ impl EngineError {
             },
             citation_error: Some(error),
             ..Self::new(ErrorCode::BadInput)
+        }
+    }
+}
+impl From<super::write::WriteProblem> for EngineError {
+    fn from(refusal: super::write::WriteProblem) -> Self {
+        Self {
+            refusal: Some(refusal),
+            ..Self::new(refusal.code())
         }
     }
 }

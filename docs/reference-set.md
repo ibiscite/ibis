@@ -74,6 +74,20 @@ ignored, private and local links are removed, `file` is dropped unread. Two
 records with one `citation-key` make that key unavailable: Ibis never guesses
 between them.
 
+## Giving a reference a project key
+
+Use `ibis reference-set references.json --mint KEY` to save a library
+reference under its existing key. For a reference without a library key,
+pass `--id` with the item ID from `search --json`. Ibis mints a key for
+this set alone. If the project has a `.bib`, pass it with `--bibliography`
+to use its key style and reserve its keys. Ibis writes the key to the set.
+
+Ibis keeps the pin on this computer and checks its record identity against
+the library. An identity or key change is a finding. Use
+`ibis reference-set references.json --forget OLD_KEY` to remove the old
+entry, then save the reference again and update the manuscript. A forgotten
+minted key stays reserved for this set.
+
 ## Checking against a set
 
 A check reads a manuscript, looks up each key it cites in the person's
@@ -87,11 +101,14 @@ libraries, and compares those records with the set by key:
 | `changed` | The library's record for the key differs from the set's. |
 | `twice-in-set` | The set holds the key twice, as a merge can leave it. |
 | `uncompared` | Ibis could not write the set's record to compare it. |
+| `project-key-changed` | A minted key's pinned library record changed identity or acquired another key. |
 
 Each is named once, at the key's first citation, beside what the manuscript
 itself has wrong (a key no library holds, a damaged citation). A key the
 library has renamed is compared under its current name. Any finding means the
-check does not pass.
+check does not pass. The report offers `mint` for resolved keys missing from
+the set and `forget` for old keys held by the set. The check leaves the set
+as it was.
 
 A record is **changed** when it differs after both sides pass through the
 same writer of the running Ibis: the set's record is read and written again,

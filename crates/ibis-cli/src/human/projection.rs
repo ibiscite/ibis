@@ -1,17 +1,15 @@
 //! Convert engine data to identity-free presentation before rendering.
 use super::record::{Key, Row};
-use ibis_core::contract::{LibraryObject, Record};
+use ibis_core::contract::{LibraryObject, ModelError, Record};
 use ibis_core::{model::strip_markup, summary::RecordSummary};
 use serde_json::Value;
 pub(super) fn row(record: &Record, partial: bool, typo: bool) -> Row {
     let csl = &record.csl;
-    let keys = &record.citation_keys;
-    let first = keys.first().map(|key| key.value.as_str());
-    let key = match first {
-        None => Key::Missing,
-        Some(key) if key.is_empty() || key.chars().any(|c| c.is_whitespace() || c.is_control()) => Key::Invalid,
-        Some(key) if keys.iter().any(|other| other.value != key) => Key::Conflicting,
-        Some(key) => Key::Present(key.into()),
+    let key = match record.citation_key() {
+        Ok(None) => Key::Missing,
+        Ok(Some(key)) => Key::Present(key.into()),
+        Err(ModelError::ConflictingCitationKeys) => Key::Conflicting,
+        Err(_) => Key::Invalid,
     };
     let text = |name| csl.get(name).and_then(Value::as_str).map(strip_markup);
     let number = |name| {
@@ -31,12 +29,40 @@ pub(super) fn row(record: &Record, partial: bool, typo: bool) -> Row {
             ("Pages", number("page")),
             ("DOI", text("DOI")),
             ("URL", text("URL")),
+            (
+                "Citation key source",
+                (!record.citation_keys.is_empty()).then(|| {
+                    record
+                        .citation_keys
+                        .iter()
+                        .filter_map(|claim| ibis_engine::catalogue::text(claim.source.label_id(), None, &[]))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                }),
+            ),
         ],
     }
 }
 pub(super) fn hit(hit: &ibis_engine::SearchHit) -> Option<Row> {
     match &hit.item.object {
-        LibraryObject::Record(record) => Some(row(record, hit.partial, hit.typo)),
+        LibraryObject::Record(record) => {
+            let mut row = row(record, hit.partial, hit.typo);
+            let updates = hit
+                .updates
+                .iter()
+                .map(|update| {
+                    let id = ibis_engine::online::update_word(update.kind);
+                    ibis_engine::catalogue::text(id, None, &[]).unwrap_or_else(|| id.to_owned())
+                })
+                .collect::<Vec<_>>();
+            if !updates.is_empty() {
+                row.details.push(("Crossref lists", Some(updates.join(", "))));
+            }
+            if hit.dead_link {
+                row.details.push(("Link", Some("dead at the last check".into())));
+            }
+            Some(row)
+        }
         _ => None,
     }
 }

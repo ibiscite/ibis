@@ -137,7 +137,7 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
             read.bibliography.get_or_insert(index);
             continue;
         }
-        for found in marker::markers(&paragraph.text) {
+        for found in marker::office_markers(&paragraph.text) {
             // Bound every collection in the child, including diagnostics and
             // markers outside the body, before allocating the next result.
             markers_left = markers_left.checked_sub(1).ok_or(Refusal::TooLarge)?;
@@ -152,6 +152,7 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
                     read.scan.citations.push(OfficeCited {
                         place: place(marker.start, marker.end),
                         narrative: marker.narrative,
+                        scan: marker.scan,
                         cites: marker.cites,
                         // Pandoc markers sit in prose, as in Markdown.
                         quote: ibis_core::syntax::manuscript::quote_before(

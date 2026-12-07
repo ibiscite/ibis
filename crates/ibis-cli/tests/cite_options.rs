@@ -50,7 +50,7 @@ fn picked(key: &str, options: &Value) -> Result<Value> {
 
 #[test]
 fn strict_prints_only_complete_lossless_citations_and_json_errors_have_no_text() -> Result {
-    let (code, text, errors) = run(&["cite", "--strict", "taylor2026"], b"")?;
+    let (code, text, errors) = run(&["cite", "--strict", "--format", "pandoc", "taylor2026"], b"")?;
     assert_eq!((code, text.as_str(), errors.as_str()), (0, "[@taylor2026]\n", ""));
     let (code, text, errors) = run(
         &["cite", "--strict", "--format", "keys", "taylor2026", "--locator", "12"],
@@ -131,8 +131,12 @@ fn per_key_flags_match_the_picker_request_in_every_output() -> Result {
             ("morgan2025", &["--omit-author"], json!({"suppress_author":true})),
         ],
     ];
-    let outputs: [(&[&str], Value); 6] = [
-        (&[], json!({"kind":"key","syntax":"pandoc","command":null})),
+    let outputs: [(&[&str], Value); 7] = [
+        (&[], json!({"kind":"csl","style":"apa"})),
+        (
+            &["--format", "pandoc"],
+            json!({"kind":"key","syntax":"pandoc","command":null}),
+        ),
         (
             &["--format", "autocite"],
             json!({"kind":"key","syntax":"biblatex","command":"autocite"}),

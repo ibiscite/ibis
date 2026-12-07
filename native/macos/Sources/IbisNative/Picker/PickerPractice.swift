@@ -12,33 +12,40 @@ extension PickerIntent {
 }
 
 /// Practice has a preview and an in-app result, with no copy or paste control.
+/// The footer names the sample library once, as the menu that leaves it.
 struct PickerPracticeLine: View {
+    @Environment(\.pickerLayout) private var scale
     @ObservedObject var store: PickerStore
-    let grid: PickerGrid
 
     var body: some View {
-        HStack(spacing: 12 * grid.s) {
+        HStack(spacing: scale.spacing) {
             let result = store.practiceResult
-            Text(PickerWords.text(result?.completed == nil ? .sampleReferences : .practiceResult))
-                .pickerText(.quiet, grid)
+            Menu(PickerWords.text(.sampleReferences)) {
+                Button(PickerWords.text(.useOwnLibrary)) { store.choosePickerLibrary() }
+            }
+            .menuStyle(.button)
+            .fixedSize()
+            .anchor(.recoveryAction("Sample References"), if: ReviewState.requested != nil)
             if let citation = result?.completed ?? result?.preview?.text {
                 Text(citation)
+                    .measured("practice.citation")
                     .lineLimit(1)
+                    .foregroundStyle(result?.completed == nil ? .primary : .secondary)
+                    .help(PickerWords.text(.practiceResult))
             }
             Spacer(minLength: 0)
             if result?.preview != nil, result?.completed == nil {
-                PickerTextAction(PickerWords.text(.practiceConfirm), grid: grid, style: .prominent) {
+                Button(PickerWords.text(.practiceConfirm)) {
                     store.deliver()
                 }
+                .buttonStyle(.borderedProminent)
+                .anchor(.systemButton, if: ReviewState.requested != nil)
                 .help(PickerWords.text(.practiceConfirm) + "  ↩")
                 .disabled(result?.state.query != store.query)
                 .accessibilityHint(PickerWords.text(.returnKey))
             }
-            PickerTextAction(PickerWords.text(.ownLibrary), grid: grid) { store.choosePickerLibrary() }
         }
-        .pickerText(.body, grid)
-        .padding(.leading, grid.edge)
-        .padding(.trailing, grid.trailing)
-        .frame(height: grid.footer)
+        .buttonStyle(.bordered)
+        .controlSize(scale.footerControlSize)
     }
 }

@@ -1,9 +1,14 @@
 //! A native picker can remember a format only for its captured destination.
 use crate::format::{self, FormatFrom};
+use crate::outputs;
 use crate::settings::{Owner, Settings, SettingsError};
-use ibis_core::contract::picker::{PickerChangeFormatRequest, PickerFormatScope};
-use ibis_core::contract::{EngineError, ErrorCode};
-use ibis_core::destination::AppId;
+use ibis_core::contract::picker::{
+    PickerChangeFormatRequest, PickerFormatChoices, PickerFormatGroup, PickerFormatMenu, PickerFormatOption,
+    PickerFormatScope,
+};
+use ibis_core::contract::{EngineError, ErrorCode, Language};
+use ibis_core::destination::{AppId, FormatKind};
+use std::collections::BTreeSet;
 
 /// Whether a scope still describes the saved settings for its destination.
 pub fn scope_is_current(
@@ -12,15 +17,30 @@ pub fn scope_is_current(
     app: Option<&AppId>,
     site: Option<&AppId>,
 ) -> bool {
-    if scope.requires_bibliography {
+    if scope.from == FormatFrom::Editor {
         return false;
     }
     let defaults = Settings::default();
     *scope == for_destination(saved.unwrap_or(&defaults), app, site)
 }
 
+pub(super) fn for_editor(request: &super::editors::Request) -> PickerFormatScope {
+    PickerFormatScope {
+        format: Some(request.format.id.clone()),
+        from: FormatFrom::Editor,
+        kind: format::kind_of(&request.format.output),
+        usual_format: Some(request.format.id.clone()),
+        usual_suggested: false,
+        remembers_for: None,
+        remembered_for: None,
+        project: None,
+        requires_bibliography: false,
+    }
+}
+
 pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> PickerFormatScope {
     let choice = format::choose_at(saved, app, site);
+    let usual = format::usual_at(saved, app, site);
     let project = choice.writing.map(|writing| writing.name);
     let requires_bibliography = project.as_ref().is_some_and(|name| {
         saved
@@ -32,7 +52,9 @@ pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Optio
     PickerFormatScope {
         format: choice.id,
         from: choice.from,
-        usual_format: format::usual_at(saved, app, site).id,
+        kind: usual.kind,
+        usual_format: usual.id,
+        usual_suggested: usual.from == FormatFrom::Suggestion,
         remembers_for: format::remembers_for(app, site).map(|owner| owner.id),
         remembered_for: (choice.from == FormatFrom::App)
             .then(|| format::remembered_for(saved, app, site).map(|owner| owner.id.clone()))
@@ -42,11 +64,192 @@ pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Optio
     }
 }
 
+pub(super) fn can_remember(entry: &outputs::OutputInfo) -> bool {
+    !entry.exports_records && !entry.zotero_items
+}
+
+pub(crate) fn is_picker_format(entry: &outputs::OutputInfo) -> bool {
+    !entry.zotero_items
+}
+
+pub(crate) fn set_format_pin(owner: &Owner, format: String, pinned: bool) -> Result<Settings, EngineError> {
+    if !outputs::find(&format).as_deref().is_some_and(is_picker_format) {
+        return Err(ErrorCode::BadInput.into());
+    }
+    let (saved, ()) = owner
+        .change(|saved| {
+            let pins = &mut saved.portable.pinned_styles;
+            if pinned {
+                if !pins.contains(&format) {
+                    pins.push(format);
+                }
+            } else {
+                pins.retain(|id| id != &format);
+            }
+            Ok::<_, SettingsError>(())
+        })
+        .map_err(|error| error.code())?;
+    Ok(saved)
+}
+
+pub(super) fn menu_choices(
+    language: Language,
+    app: Option<&AppId>,
+    site: Option<&AppId>,
+    recent: &[String],
+    pinned: &[String],
+) -> PickerFormatChoices {
+    let suggested = format::usual_at(&Settings::default(), app, site).id;
+    let recent = recent
+        .iter()
+        .filter(|id| Some(*id) != suggested.as_ref() && !pinned.contains(id))
+        .take(3)
+        .cloned()
+        .collect();
+    PickerFormatChoices {
+        suggested,
+        pinned: pinned.to_vec(),
+        pinned_label: crate::catalogue::say(language, "settings-pinned-styles", &[]),
+        recent,
+        suggested_label: crate::catalogue::say(language, "picker-why-suggested-label", &[]),
+        recent_label: crate::catalogue::say(language, "palette-recent", &[]),
+        more_label: crate::catalogue::say(language, "picker-formats-more", &[]),
+    }
+}
+
+pub(super) fn menu(
+    language: Language,
+    query: &str,
+    choices: PickerFormatChoices,
+    scope: &PickerFormatScope,
+    saved: &Settings,
+    can_select_project: bool,
+) -> PickerFormatMenu {
+    use ibis_core::search::normalize;
+    let mut groups: Vec<PickerFormatGroup> = Vec::new();
+    let mut formats = super::picker_formats(language);
+    for id in choices.pinned.iter().chain(&choices.recent).chain(&scope.format) {
+        if !formats.iter().any(|format| &format.id == id)
+            && let Some(entry) = outputs::find(id).filter(|entry| is_picker_format(entry))
+        {
+            formats.push(ibis_core::contract::picker::PickerFormat {
+                id: id.clone(),
+                name: super::output_name(&entry, language),
+                forms: entry.forms.clone(),
+                group: crate::catalogue::say(language, "picker-formatted-styles", &[]),
+                once_only: entry.exports_records,
+            });
+        }
+    }
+    let rank = |id: &str| {
+        if scope.project.is_some() && scope.format.as_deref() == Some(id) {
+            (0, 0)
+        } else if let Some(index) = choices.pinned.iter().position(|pinned| pinned == id) {
+            (1, index)
+        } else if let Some(index) = choices.recent.iter().position(|recent| recent == id) {
+            (2, index)
+        } else if choices.suggested.as_deref() == Some(id) {
+            (3, 0)
+        } else {
+            (4, 0)
+        }
+    };
+    formats.sort_by_key(|format| rank(&format.id));
+    let can_remember_for_app = scope.remembers_for.is_some() && scope.project.is_none();
+    let terms = normalize(query);
+    let bundled: Vec<_> = outputs::search_styles(query).collect();
+    let mut seen = BTreeSet::new();
+    let mut push = |label, option| {
+        if groups.last().is_none_or(|group| group.label != label) {
+            groups.push(PickerFormatGroup {
+                label,
+                formats: Vec::new(),
+            });
+        }
+        if let Some(group) = groups.last_mut() {
+            group.formats.push(option);
+        }
+    };
+    for format in formats {
+        let text = normalize(&format!("{} {}", format.name, format.id));
+        if !terms.split_whitespace().all(|term| text.contains(term))
+            && !bundled.iter().any(|style| style.id == format.id)
+        {
+            continue;
+        }
+        let label = match rank(&format.id).0 {
+            0 => crate::catalogue::say(
+                language,
+                "picker-format-active-project",
+                &[("name", scope.project.as_deref().unwrap_or_default())],
+            ),
+            1 => choices.pinned_label.clone(),
+            2 => choices.recent_label.clone(),
+            3 => choices.suggested_label.clone(),
+            _ => format.group,
+        };
+        push(
+            label,
+            PickerFormatOption {
+                pinned: choices.pinned.contains(&format.id),
+                can_remember: can_remember_for_app && !format.once_only,
+                id: format.id.clone(),
+                name: format.name,
+            },
+        );
+        seen.insert(format.id);
+    }
+    for style in bundled {
+        // A common style can match its full CSL title instead of its short name.
+        if !seen.contains(&style.id) {
+            push(
+                choices.more_label.clone(),
+                PickerFormatOption {
+                    pinned: choices.pinned.contains(&style.id),
+                    can_remember: can_remember_for_app,
+                    id: style.id,
+                    name: style.title,
+                },
+            );
+        }
+    }
+    PickerFormatMenu {
+        groups,
+        projects: if can_select_project {
+            saved
+                .device
+                .writings
+                .iter()
+                .map(|project| project.name.clone())
+                .collect()
+        } else {
+            Vec::new()
+        },
+        project_label: crate::catalogue::say(language, "settings-project-name", &[]),
+        no_project_label: crate::catalogue::say(language, "settings-project-none", &[]),
+        locales: crate::settings::native::settings_catalogue(
+            ibis_core::contract::settings::SettingsCatalogueRequest::Locales {
+                query: Some(query.into()),
+            },
+        )
+        .map_or_else(|_| Vec::new(), |catalogue| catalogue.options),
+        locale_label: crate::catalogue::say(language, "settings-citation-locale", &[]),
+        default_locale_label: crate::catalogue::say(language, "settings-citation-style-default", &[]),
+        remembered_format: scope
+            .remembered_for
+            .as_ref()
+            .and(scope.format.as_ref())
+            .and_then(|id| outputs::find(id).map(|format| super::output_name(&format, language))),
+        remember_label: can_remember_for_app
+            .then(|| crate::catalogue::say(language, "picker-format-remember-app", &[])),
+    }
+}
+
 /// The format scope the captured destination has now.
 pub fn read_format(owner: &Owner, app: Option<&AppId>, site: Option<&AppId>) -> Result<PickerFormatScope, EngineError> {
     let saved = owner.read();
     Ok(for_destination(
-        saved.cites().map_err(crate::settings_backup::settings_code)?,
+        saved.cites().map_err(crate::settings::SettingsError::code)?,
         app,
         site,
     ))
@@ -61,31 +264,58 @@ pub fn change_format(
     site: Option<&AppId>,
 ) -> Result<PickerFormatScope, EngineError> {
     let scope = |saved: &Settings| for_destination(saved, app, site);
-    let target = format::remembers_for(app, site).ok_or(ErrorCode::BadInput)?;
-    let (expected, remember) = match request {
-        PickerChangeFormatRequest::Remember { expected, format } => {
-            crate::outputs::find(&format)
-                .filter(|entry| !entry.exports_records && !entry.zotero_items)
-                .ok_or(ErrorCode::BadInput)?;
-            (expected, Some(format))
+    use PickerChangeFormatRequest::*;
+    let target = format::remembers_for(app, site);
+    let eligible = |id| outputs::find(id).filter(|entry| can_remember(entry));
+    if let Pin { format, pinned } = request {
+        return set_format_pin(owner, format, pinned).map(|settings| scope(&settings));
+    }
+    let expected = match &request {
+        Remember { expected, format } if target.is_some() && eligible(format).is_some() => expected,
+        Forget { expected } if target.is_some() && expected.remembered_for.is_some() => expected,
+        MakeUsual { expected, format }
+            if target.is_none()
+                && eligible(format).is_some_and(|entry| format::kind_of(&entry.output) == expected.kind) =>
+        {
+            expected
         }
-        PickerChangeFormatRequest::Forget { expected } => (expected, None),
+        SelectProject { expected, .. } if app.is_some_and(|app| app.system != ibis_core::destination::System::Web) => {
+            expected
+        }
+        _ => return Err(ErrorCode::BadInput.into()),
     };
     let (_, next) = owner
         .change(|saved| {
             let current = scope(saved);
-            if current != expected || current.project.is_some() {
+            if &current != expected || (current.project.is_some() && !matches!(request, SelectProject { .. })) {
                 return Ok::<_, SettingsError>(None);
             }
-            if let Some(id) = remember {
-                saved.remember_app_output(&target, id);
-            } else if current.remembered_for.is_some() {
-                format::forget_at(saved, app, site);
-            } else {
-                return Ok(None);
+            match (&target, &request) {
+                (Some(target), Remember { format, .. }) => saved.remember_app_output(target, format.clone()),
+                (_, Forget { .. }) => format::forget_at(saved, app, site),
+                (_, MakeUsual { format, .. }) => {
+                    let usual = match current.kind {
+                        FormatKind::Documents => &mut saved.portable.output,
+                        FormatKind::Keys => &mut saved.portable.key_output,
+                    };
+                    *usual = Some(format.clone());
+                }
+                (_, SelectProject { project, .. }) => {
+                    let Some(app) = app else { return Ok(None) };
+                    let binding = crate::app_context::app_key(app);
+                    if let Some(project) = project {
+                        if crate::settings::writings::find(saved, project).is_err() {
+                            return Ok(None);
+                        }
+                        saved.device.writing_apps.insert(binding, project.clone());
+                    } else {
+                        saved.device.writing_apps.remove(&binding);
+                    }
+                }
+                _ => return Ok(None),
             }
             Ok(Some(scope(saved)))
         })
-        .map_err(|error| crate::settings_backup::settings_code(&error))?;
+        .map_err(|error| error.code())?;
     next.ok_or_else(|| ErrorCode::BadInput.into())
 }

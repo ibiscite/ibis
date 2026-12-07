@@ -1,3 +1,4 @@
+import AppKit
 import CIbisNative
 import Foundation
 
@@ -22,7 +23,7 @@ extension SettingsPreferences {
 /// Reads may reconnect and replay the opening. Picker intents and clipboard
 /// writes never replay.
 final class EngineClient: @unchecked Sendable {
-    private let binary: URL
+    let binary: URL
     private let configuration: URL?
     private let queue = DispatchQueue(label: "Ibis engine", qos: .userInitiated)
     private let encoder = JSONEncoder()
@@ -36,15 +37,110 @@ final class EngineClient: @unchecked Sendable {
     /// For Copy Diagnostics: why the last connection failed, and the latest deliveries.
     private var lastConnectionError: String?
     private var deliveries = Diagnostics.DeliveryLog()
+    /// What sends the paste a granted delivery wrote: the system's, or the Demo's own document.
+    private let nativePaste: NativePaste
+    private let insertWord: (@Sendable (PickerWordCitation, String?) -> WordPane.Insertion)?
 
-    init(binary: URL, configuration: URL? = nil) {
+    init(binary: URL, configuration: URL? = nil, nativePaste: @escaping NativePaste = ibis_native_paste,
+         insertWord: (@Sendable (PickerWordCitation, String?) -> WordPane.Insertion)? = nil) {
         self.binary = binary
         self.configuration = configuration
+        self.nativePaste = nativePaste
+        self.insertWord = insertWord
     }
 
-    /// The same daemon, with a private picker session for the sample exercise.
-    func practiceConnection() -> EngineClient {
-        EngineClient(binary: binary, configuration: configuration)
+    /// An independent ordered stream to the same daemon, separate from the picker session.
+    func separateConnection() -> EngineClient {
+        EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, insertWord: insertWord)
+    }
+
+    func libraryReader(file: URL?) -> LibraryEngine {
+        LibraryEngine(binary: binary, file: file, configuration: configuration)
+    }
+
+    func systemAction(_ request: SystemActionRequest) async throws -> SystemActionResult {
+        try await onQueue { try self.read(SystemActionMethod.self, request, restoring: false) }
+    }
+
+    func changeSpotlight(_ request: SpotlightChangeRequest) async throws {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            _ = try self.homeTurn(SystemSpotlightChangeMethod.self, request, on: link)
+        }
+    }
+
+    func homeModel(_ language: Language) async throws -> HomeModel {
+        try await onQueue {
+            try self.read(HomeModelMethod.self, HomeReadRequest(language: language), restoring: false)
+        }
+    }
+
+    func changeReference(_ request: SystemReferenceChange) async throws {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            _ = try self.homeTurn(SystemReferenceChangeMethod.self, request, on: link)
+        }
+    }
+
+    func undoProjectAppend(_ append: ProjectAppendUndo, language: Language) async throws -> ProjectUndoResult {
+        try await onQueue {
+            let request = ProjectUndoRequest(language: language, project: append.project, token: append.token)
+            return try self.exchange(PickerProjectUndoMethod.self, request, on: self.connect(restoring: false))
+        }
+    }
+
+    /// Previews, applies or undoes one change to a `.bib` file.
+    func bib(_ request: BibRequest) async throws -> BibResult {
+        try await onQueue {
+            try self.exchange(BibRunMethod.self, request, on: self.connect(restoring: false))
+        }
+    }
+
+    func startHome(_ request: HomeStartRequest) async throws -> HomeJobState {
+        try await onQueue {
+            try self.homeTurn(HomeStartMethod.self, request, on: self.connect(restoring: false))
+        }
+    }
+
+    func homeJob(_ id: UInt64, cancel: Bool) async throws -> HomeJobState {
+        try await onQueue {
+            guard let socket = self.socket else { throw DaemonError.changed }
+            let request = HomeJobRequest(id: id)
+            return try cancel
+                ? self.homeTurn(HomeCancelMethod.self, request, on: socket)
+                : self.homeTurn(HomePollMethod.self, request, on: socket)
+        }
+    }
+
+    func closeHome() async {
+        try? await onQueue(cancellable: false) { self.socket = nil }
+    }
+
+    private func homeTurn<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters, on socket: any EngineLink) throws -> M.Reply {
+        do {
+            return try exchange(method, request, on: socket)
+        } catch let error as Rejected {
+            throw error
+        } catch {
+            self.socket = nil
+            throw error
+        }
+    }
+
+    func waitForEditor(after generation: UInt64) async throws -> PickerEditorWaitResult {
+        try await onQueue {
+            do {
+                return try self.read(PickerEditorWaitMethod.self, PickerEditorWaitRequest(after: generation),
+                                     restoring: false)
+            } catch {
+                self.socket = nil
+                throw error
+            }
+        }
+    }
+
+    func closeEditorWait() async {
+        try? await onQueue(cancellable: false) { self.socket = nil }
     }
 
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
@@ -52,7 +148,8 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
-        try await onQueue {
+        // A dismissal queued behind this opening must reach its request.
+        try await onQueue(cancellable: request.editor == nil) {
             self.lastOpening = request
             self.practicing = false
             let opened = try self.read(PickerOpenMethod.self, request, restoring: false)
@@ -126,21 +223,12 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    /// The menu tracks on its own run loop. A hover reads the live session
-    /// once and never reconnects or restores a different citation.
-    func previewFormat(_ request: PickerFormatPreviewRequest, reply: @escaping @Sendable (String?) -> Void) {
-        queue.async {
-            guard let socket = self.socket, !self.restoredSession else { reply(nil); return }
-            do {
-                reply(try self.exchange(PickerFormatPreviewMethod.self, request, on: socket).text)
-            } catch is Rejected {
-                reply(nil)
-            } catch {
-                self.socket = nil
-                self.lastConnectionError = Diagnostics.connectionCode(error)
-                reply(nil)
-            }
-        }
+    func formatMenu(_ request: PickerFormatMenuRequest) async throws -> PickerFormatMenu {
+        try await readShown(PickerFormatMenuMethod.self, request)
+    }
+
+    func previewFormat(_ request: PickerFormatPreviewRequest) async throws -> PickerFormatPreviewResult {
+        try await readShown(PickerFormatPreviewMethod.self, request)
     }
 
     func changeFormat(_ request: PickerChangeFormatRequest, for opening: PickerOpenRequest) async throws -> PickerState {
@@ -157,8 +245,39 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// These read the revision on screen, so reconnecting to a new session cannot answer them.
+    func whyFormat(_ request: PickerWhyFormatRequest) async throws -> PickerWhyFormat {
+        try await readShown(PickerWhyFormatMethod.self, request)
+    }
+
+    func peek(_ request: PickerPeekRequest) async throws -> PickerPeek {
+        try await readShown(PickerPeekMethod.self, request)
+    }
+
+    private func readShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
+        try await onQueue {
+            guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
+            do {
+                return try self.exchange(method, request, on: socket)
+            } catch let error as Rejected {
+                throw error
+            } catch {
+                self.socket = nil
+                self.lastConnectionError = Diagnostics.connectionCode(error)
+                throw error
+            }
+        }
+    }
+
     func forms(_ request: PickerFormsRequest) async throws -> FormDetails {
         try await onQueue { try self.read(PickerFormsMethod.self, request) }
+    }
+
+    func citationFormats(matching query: String, includingKeys: Bool = false) async throws -> [SettingsCatalogueOption] {
+        try await onQueue {
+            let request: SettingsCatalogueRequest = includingKeys ? .appFormats(query: query) : .formats(query: query)
+            return try self.read(SettingsCatalogueMethod.self, request).options
+        }
     }
 
     /// The engine's diagnostics report with this app's facts, as plain text.
@@ -181,6 +300,51 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
     }
 
+    func welcomeLookup(_ doi: String) async throws -> String {
+        try await onQueue {
+            try self.read(WelcomeLookupMethod.self, WelcomeLookupRequest(doi: doi), restoring: false).citation
+        }
+    }
+
+    func settingsDetail(_ request: SettingsDetailRequest) async throws -> SettingsDetailResult {
+        try await onQueue {
+            try self.read(SettingsDetailMethod.self, request, restoring: false)
+        }
+    }
+
+    func backupSettings(_ file: URL, importing: Bool) async throws -> String {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            let request = SettingsBackupRequest(file: file.path)
+            if importing {
+                return try self.exchange(SettingsImportMethod.self, request, on: link).message
+            }
+            return try self.exchange(SettingsExportMethod.self, request, on: link).message
+        }
+    }
+
+    func searchSettings(_ query: String) async throws -> [SettingsHit] {
+        try await onQueue {
+            try self.read(SettingsSearchMethod.self, SettingsSearchRequest(query: query), restoring: false).hits
+        }
+    }
+
+    func readAiSettings() async throws -> SettingsAiResult {
+        try await onQueue { try self.read(SettingsAiMethod.self, SettingsAiRequest(), restoring: false) }
+    }
+
+    func changeAiSettings(_ request: SettingsAiChangeRequest) async throws -> SettingsAiResult {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            do {
+                return try self.exchange(SettingsAiChangeMethod.self, request, on: link)
+            } catch {
+                self.socket = nil
+                throw error
+            }
+        }
+    }
+
     func setPreference(_ key: SettingsPreference, _ value: PreferenceValue) async throws -> SettingsResult {
         try await changeSettings(.set(key: key, value: value), confirming: { $0.preferences.value(key) == value })
     }
@@ -192,6 +356,12 @@ final class EngineClient: @unchecked Sendable {
     /// A refused key comes back with `keyRefusal` and changes nothing.
     func setKey(_ command: PickerActionId, _ binding: String?) async throws -> SettingsResult {
         try await changeSettings(.setKey(binding: binding, command: command))
+    }
+
+    func setAppDelivery(_ app: String, _ choice: AppPaste?) async throws -> SettingsResult {
+        try await changeSettings(.setAppDelivery(app: app, choice: choice), confirming: {
+            $0.appDeliveries.first { $0.app == app }?.choice == choice
+        })
     }
 
     func discoverZotero() async throws -> SettingsResult {
@@ -212,11 +382,17 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func resetSettings() async throws -> SettingsResult { try await changeSettings(.resetAll) }
+    func setEditorEndpoint(_ on: Bool) async throws -> SettingsResult {
+        try await changeSettings(.setEditorEndpoint(on: on), confirming: { $0.editorEndpoint.on == on })
+    }
+    func setUnpaywallEmail(_ email: String?) async throws -> SettingsResult {
+        try await changeSettings(.setUnpaywallEmail(email: email), confirming: { $0.unpaywallEmail == email })
+    }
     func undoSettingsReset(_ token: UInt64) async throws -> SettingsResult {
         try await changeSettings(.undoReset(token: token))
     }
 
-    private func changeSettings(
+    func changeSettings(
         _ request: SettingsChangeRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
     ) async throws -> SettingsResult {
         try await onQueue {
@@ -239,28 +415,94 @@ final class EngineClient: @unchecked Sendable {
 
     /// A nonzero write receipt is reported to the daemon even when paste is
     /// refused. The shell holds the daemon's grant through copy and paste.
+    ///
+    /// A paste into Word that can be a live citation is held: `write` gets the
+    /// grant first and only closes the picker (`WordPane.held`), the daemon is
+    /// told it can release the turn, and then the citation goes into the document.
+    /// Word insertion can ask the daemon for the field. A refused insertion
+    /// sends plain text and reports that outcome separately.
     func deliver(
         _ request: PickerDeliverRequest,
-        write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32
-    ) async throws -> IbisDelivery? {
+        write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32,
+        paste: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32 = { _ in 0 }
+    ) async throws -> DeliveryReceipt? {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
             let app = self.lastOpening?.app
             do {
-                let delivered = try socket.withDeliveryFence {
+                let facts: PickerDeliveryReceiptRequest? = try socket.withDeliveryFence {
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
                     let receipt = DispatchQueue.main.sync { socket.peerIsOpen ? write(grant) : 0 }
-                    let result: IbisDelivery? = receipt == 0 ? nil : (grant.paste ? Self.paste(receipt, on: socket) : IbisCopied)
+                    let pasting = grant.plan.action == .paste
+                    let held = receipt == WordPane.held
+                    var wordFallback = false
+                    var automationDenied = false
+                    var unconfirmedWord = false
+                    var result: IbisDelivery? = receipt == 0 || held ? nil
+                        : (pasting ? Self.paste(receipt, on: socket, native: self.nativePaste) : IbisCopied)
                     do {
                         try socket.send(Data((receipt != 0 ? "true" : "false").utf8))
                     } catch {
                         // The effect already happened. Reconnect on the next read.
                         self.socket = nil
+                        if grant.editor != nil { throw error }
                     }
-                    return result
+                    if grant.editor != nil {
+                        let completed = try Self.reply(Bool.self, id: self.nextID, from: socket.receive(), decoder: self.decoder)
+                        guard completed else { throw DaemonError.invalidFrame }
+                        self.lastOpening = nil
+                        return nil
+                    }
+                    // A held Word citation goes in after the acknowledgement, when the
+                    // engine is free for `ibis word insert` to ask it.
+                    if held, let citation = grant.word, let insertWord = self.insertWord, socket.peerIsOpen {
+                        let wordInFront = DispatchQueue.main.sync {
+                            NSWorkspace.shared.frontmostApplication?.bundleIdentifier?.lowercased() == app?.lowercased()
+                        }
+                        let insertion = wordInFront ? insertWord(citation, self.lastOpening?.file) : .refused
+                        switch insertion {
+                        case .written:
+                            result = IbisPasted
+                        case .unconfirmed:
+                            unconfirmedWord = true
+                        case .refused, .denied:
+                            wordFallback = true
+                            automationDenied = insertion == .denied
+                            let plain = PickerDeliverResult(editor: nil, giveBack: grant.giveBack, html: nil,
+                                plan: grant.plan, projectAppend: nil, projectNotice: nil, rtf: nil, text: grant.text, word: nil)
+                            let late = DispatchQueue.main.sync { paste(plain) }
+                            result = late == 0 ? nil : Self.paste(late, on: socket, native: self.nativePaste)
+                        }
+                    }
+                    self.deliveries.record(app: app, result: result)
+                    let effect: DeliveryEffect
+                    switch result {
+                    case nil where unconfirmedWord: effect = .unknown(uncertainty: .wordField)
+                    case nil: effect = .writeFailed
+                    case IbisPasted: effect = .pasteSent
+                    case let result?:
+                        effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : grant.plan.reason)
+                    }
+                    return PickerDeliveryReceiptRequest(attemptedPaste: pasting, effect: effect,
+                                                        language: self.lastOpening?.language ?? PickerWords.language,
+                                                        targetLabel: grant.plan.targetLabel, wordAutomationDenied: automationDenied,
+                                                        wordFallback: wordFallback)
                 }
-                self.deliveries.record(app: app, result: delivered)
-                return delivered
+                guard let facts else { return nil }
+                // Only the words are retryable. The clipboard and paste
+                // effects have ended, and the restart fence has been released.
+                do {
+                    return try self.read(PickerDeliveryReceiptMethod.self, facts, restoring: false)
+                } catch where facts.wordFallback == true || facts.effect == .unknown(uncertainty: .wordField) {
+                    let word: PickerWord = switch facts.effect {
+                    case .pasteSent: .wordPastedText
+                    case .copied: .wordCopiedText
+                    case .writeFailed: .wordInsertFailed
+                    case .unknown(.wordField): .wordFieldUnconfirmed
+                    case .unknown: .wordPasteUncertain
+                    }
+                    return DeliveryReceipt(countsForLogin: false, effect: facts.effect, fix: nil, text: PickerWords.text(word))
+                }
             } catch is Rejected {
                 self.deliveries.record(app: app, result: nil)
                 throw DaemonError.changed
@@ -291,8 +533,8 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func onQueue<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
-        try Task.checkCancellation()
+    private func onQueue<T>(cancellable: Bool = true, _ body: @escaping @Sendable () throws -> T) async throws -> T {
+        if cancellable { try Task.checkCancellation() }
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { continuation.resume(with: Result(catching: body)) }
         }
@@ -349,10 +591,12 @@ final class EngineClient: @unchecked Sendable {
 
     private func attach(_ connected: any EngineLink, restoring: Bool) throws -> any EngineLink {
         if let socket { return socket }
-        if restoring, let opening = lastOpening {
+        if restoring, let opening = lastOpening, opening.editor == nil {
             // The same opening continues, so the new engine takes back the saved citation.
-            let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
-                                              language: opening.language, reload: opening.reload, resume: true,
+            let continued = PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: nil, file: opening.file,
+                                              historyDocument: opening.historyDocument, identity: opening.identity,
+                                              language: opening.language, presentation: opening.presentation,
+                                              reload: opening.reload, resume: true,
                                               site: opening.site, summoned: false)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)
             restoredSession = true
@@ -393,7 +637,12 @@ final class EngineClient: @unchecked Sendable {
     /// The reply frame to request `id`; the contract fixture tests decode through it too.
     static func reply<M: PickerRPC>(_ method: M.Type, id: UInt64, from frame: Data,
                                     decoder: JSONDecoder = JSONDecoder()) throws -> M.Reply {
-        let reply = try decoder.decode(Reply<M.Reply>.self, from: frame)
+        try reply(M.Reply.self, id: id, from: frame, decoder: decoder)
+    }
+
+    private static func reply<T: Decodable>(_ resultType: T.Type, id: UInt64, from frame: Data,
+                                             decoder: JSONDecoder) throws -> T {
+        let reply = try decoder.decode(Reply<T>.self, from: frame)
         guard reply.jsonrpc == "2.0", reply.id == id else { throw DaemonError.invalidFrame }
         if let error = reply.error { throw error }
         guard let result = reply.result else { throw DaemonError.invalidFrame }

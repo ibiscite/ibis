@@ -10,6 +10,12 @@ The regions that unfold beside the list ([the model](../design.md#the-model), de
 
 The citation's page, text before, text after and Show as open in one popover from the footer (⌘L or a click on the citation); [Picker › Native macOS app](picker.md#native-macos-app) is the spec.
 
+### PDF in Mac Peek
+
+Peek embeds the first local PDF approved by the same resolver as Quick Look. When there is no local PDF, it shows publication details and rendered output. Click the PDF or invoke Peek with ⌘Y to give the reader the keyboard. Arrows and Page Up or Down move through the pages, Return cites the selected page, and Escape returns the keyboard to search. Quick Look opens the full document. ⌘F finds text through PDFKit, and the search controls offer previous and next matches. With citation history enabled, Peek lists the recent documents or apps that cited this reference.
+
+PDFKit displays the pages and thumbnails. The engine binds printed labels and quotation evidence to the resolved attachment. A physical page number alone is never a citation locator. If the label is unknown, enter the printed page. Changing to a known page in the active reader or typing a label updates the shelf and keeps the search in place. Copying selected text with its citation uses the engine's quote command, including its citation fingerprint and physical-page checks.
+
 ## Native Mac Library
 
 In the native picker, highlight a reference in a file-backed library and

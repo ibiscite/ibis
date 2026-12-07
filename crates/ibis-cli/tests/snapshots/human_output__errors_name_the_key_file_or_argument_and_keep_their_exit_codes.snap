@@ -48,7 +48,7 @@ stderr|   For more information, try '--help'.
 
 $ ibis call invented
 exit 2
-stderr| ibis: there is no method 'invented'; choose one of: libraries, search, show, zotero-link, cite, lookup, add-lookup, undo-lookup, retraction-check, dead-link-check, archive-link, records, project, check, entry, outline, read, find-in, quote, share, fields, clues, styles, outputs, schema, call
+stderr| ibis: there is no method 'invented'; choose one of: libraries, search, show, zotero-link, cite, lookup, add, undo, retraction-check, dead-link-check, archive-link, open-access, check-identifiers, suggest-names, records, project, bib, check, verify, import-preview, format, reference-set, entry, attachments, read, find, index, index-status, quote, page-image, pack, export-bib, fields, clues, styles, outputs, schema, call
 
 $ ibis call search --params {
 exit 3

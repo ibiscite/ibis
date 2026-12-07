@@ -1,10 +1,12 @@
 //! The online actions' transport. No redirect, proxy, cookie or referrer is
-//! implicit. Only the connector route can connect to loopback in production.
-use super::{input, service};
+//! implicit. Nothing connects to loopback in production.
+use super::{input, offline, service};
 use ibis_core::citable::{PublicUrl, is_global_address};
+use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use std::collections::BTreeSet;
+use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -16,12 +18,16 @@ use ureq::unversioned::{
 use ureq::{Agent, Body, config::Config};
 use url::Url;
 
-const ZOTERO: &str = "http://127.0.0.1:23119/connector/saveItems";
 const MAX_BODY: u64 = 1024 * 1024;
 pub(super) const REDIRECTS: usize = 5;
 
+#[derive(Clone)]
 pub(crate) struct Http {
     agent: Agent,
+    /// The services switched on for this request; [`Http::endpoint`] refuses the rest.
+    services: BTreeSet<OnlineService>,
+    /// The email Unpaywall asks for, when one is set.
+    email: Option<String>,
     #[cfg(test)]
     local: Option<Url>,
 }
@@ -56,9 +62,40 @@ impl Http {
         );
         Self {
             agent,
+            services: BTreeSet::new(),
+            email: None,
             #[cfg(test)]
             local,
         }
+    }
+
+    /// This client, allowed to reach only `services`.
+    pub(crate) fn allowing(&self, services: BTreeSet<OnlineService>, email: Option<String>) -> Self {
+        Self {
+            services,
+            email,
+            ..self.clone()
+        }
+    }
+
+    /// Refuse when `service` is switched off.
+    pub(crate) fn require(&self, service: OnlineService) -> Result<(), EngineError> {
+        if self.services.contains(&service) {
+            Ok(())
+        } else {
+            Err(EngineError::because(
+                ErrorCode::SourceUnavailable,
+                ErrorReason::OnlineServiceOff,
+            ))
+        }
+    }
+
+    pub(crate) fn allows(&self, service: OnlineService) -> bool {
+        self.services.contains(&service)
+    }
+
+    pub(super) fn email(&self) -> Option<&str> {
+        self.email.as_deref()
     }
 
     #[cfg(test)]
@@ -68,6 +105,9 @@ impl Http {
 
     pub(super) fn endpoint(&self, base: &str) -> Result<Url, EngineError> {
         let url = Url::parse(base).map_err(|_| service())?;
+        if let Some(service) = host_service(url.host_str()) {
+            self.require(service)?;
+        }
         #[cfg(test)]
         if let Some(local) = &self.local {
             return local.join(url.path()).map_err(|_| service());
@@ -85,14 +125,24 @@ impl Http {
     }
 
     pub(super) fn get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
+        #[cfg(test)]
+        let local = self.local.as_ref().map(|local| {
+            let mut local = local.clone();
+            local.set_path(url.path());
+            local.set_query(url.query());
+            local
+        });
+        #[cfg(test)]
+        let url = local.as_ref().unwrap_or(url);
         self.agent
             .get(url.as_str())
             .header("Accept", accept)
             .call()
-            .map_err(|_| service())
+            .map_err(unreached)
     }
 
     pub(super) fn probe(&self, url: &Url, get: bool, remaining: Duration) -> Result<Response<Body>, EngineError> {
+        self.require(OnlineService::Websites)?;
         let request = if get {
             self.agent.get(url.as_str())
         } else {
@@ -105,29 +155,45 @@ impl Http {
             .call()
             .map_err(|_| service())
     }
-
-    pub(super) fn zotero(&self, items: &Value) -> Result<(), EngineError> {
-        let failed = || EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::OnlineZotero);
-        let endpoint = self.endpoint(ZOTERO)?;
-        let bytes = serde_json::to_vec(items).map_err(|_| failed())?;
-        let response = self
-            .agent
-            .post(endpoint.as_str())
-            .header("Content-Type", "application/json")
-            .header("X-Zotero-Connector-API-Version", "3")
-            .send(bytes.as_slice())
-            .map_err(|_| failed())?;
-        response.status().is_success().then_some(()).ok_or_else(failed)
-    }
 }
 
-pub(super) fn json<T: DeserializeOwned>(mut response: Response<Body>) -> Result<T, EngineError> {
-    let bytes = response
+fn host_service(host: Option<&str>) -> Option<OnlineService> {
+    Some(match host? {
+        "doi.org" | "api.crossref.org" | "data.crosscite.org" | "api.datacite.org" => OnlineService::Crossref,
+        "api.ncbi.nlm.nih.gov" | "eutils.ncbi.nlm.nih.gov" => OnlineService::Pubmed,
+        "export.arxiv.org" => OnlineService::Arxiv,
+        "openlibrary.org" => OnlineService::OpenLibrary,
+        "api.openalex.org" => OnlineService::Openalex,
+        "archive.org" | "web.archive.org" => OnlineService::Wayback,
+        "api.unpaywall.org" => OnlineService::Unpaywall,
+        "pub.orcid.org" => OnlineService::Orcid,
+        _ => return None,
+    })
+}
+
+pub(super) fn body(mut response: Response<Body>) -> Result<Vec<u8>, EngineError> {
+    response
         .body_mut()
         .with_config()
         .limit(MAX_BODY)
         .read_to_vec()
+        .map_err(|_| service())
+}
+
+/// Web metadata normally appears near the beginning, even on large pages.
+pub(super) fn page_prefix(mut response: Response<Body>) -> Result<Vec<u8>, EngineError> {
+    let mut bytes = Vec::new();
+    response
+        .body_mut()
+        .as_reader()
+        .take(MAX_BODY)
+        .read_to_end(&mut bytes)
         .map_err(|_| service())?;
+    Ok(bytes)
+}
+
+pub(super) fn json<T: DeserializeOwned>(response: Response<Body>) -> Result<T, EngineError> {
+    let bytes = body(response)?;
     if bytes.is_empty() {
         return Err(EngineError::because(ErrorCode::NotFound, ErrorReason::OnlineNotFound));
     }
@@ -143,7 +209,7 @@ pub(super) fn location(response: &Response<Body>, name: &str, base: &Url) -> Opt
         .and_then(|value| base.join(value).ok())
 }
 
-pub(super) fn link(value: &str) -> Result<Url, EngineError> {
+pub(crate) fn link(value: &str) -> Result<Url, EngineError> {
     let value = value.trim();
     if value.len() > 8192 || value.chars().any(char::is_control) {
         return Err(input());
@@ -165,17 +231,10 @@ struct PublicResolver {
 impl Resolver for PublicResolver {
     fn resolve(&self, uri: &Uri, config: &Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
         let resolved = DefaultResolver::default().resolve(uri, config, timeout)?;
-        let loopback = uri.host() == Some("127.0.0.1")
-            && (uri.port_u16() == Some(23119) && uri.path() == "/connector/saveItems" || {
-                #[cfg(test)]
-                {
-                    self.local.is_some() && uri.port_u16() == self.local
-                }
-                #[cfg(not(test))]
-                {
-                    false
-                }
-            });
+        #[cfg(test)]
+        let loopback = uri.host() == Some("127.0.0.1") && self.local.is_some() && uri.port_u16() == self.local;
+        #[cfg(not(test))]
+        let loopback = false;
         let mut allowed = self.empty();
         for &address in &resolved {
             if is_global_address(address.ip()) || loopback && address.ip() == IpAddr::V4(Ipv4Addr::LOCALHOST) {
@@ -186,5 +245,14 @@ impl Resolver for PublicResolver {
             return Err(ureq::Error::HostNotFound);
         }
         Ok(allowed)
+    }
+}
+
+/// A request that reached no server at all, not even its name, reads as
+/// offline; anything the server itself said stays the service's.
+fn unreached(error: ureq::Error) -> EngineError {
+    match error {
+        ureq::Error::Io(_) | ureq::Error::ConnectionFailed => offline(),
+        _ => service(),
     }
 }

@@ -17,7 +17,7 @@
         },
         {
           "outcome": "Check for updates on demand and see whether Ibis is current.",
-          "macos": {"state": "open"},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsView.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
@@ -29,7 +29,7 @@
         },
         {
           "outcome": "Find the version, release notes, source, licences and problem-report link.",
-          "macos": {"state": "open", "note": "The menu opens About. The complete set of links still needs an equivalent."},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsDetails.swift"},
           "windows": {"state": "open", "note": "Settings shows the engine version."},
           "linux": {"state": "kept", "path": "native/linux/src/about.rs"}
         },
@@ -101,7 +101,7 @@
         },
         {
           "outcome": "Keep the picker open while working in another window.",
-          "macos": {"state": "open"},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerPanel.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
@@ -148,13 +148,13 @@
         },
         {
           "outcome": "Choose personal and group Zotero libraries, then narrow a search to some of them.",
-          "macos": {"state": "open", "note": "The picker can connect to Zotero. Choosing and filtering groups needs an equivalent."},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsDetails.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
         {
           "outcome": "Choose a Zotero profile and use a saved copy when live sharing is unavailable.",
-          "macos": {"state": "open"},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsDetails.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
@@ -172,7 +172,7 @@
         },
         {
           "outcome": "Drop a bibliography file onto the picker to connect a library.",
-          "macos": {"state": "open", "note": "The Mac picker accepts a file drop during setup. Replacing an open library by dropping a file is open."},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
@@ -208,7 +208,7 @@
         },
         {
           "outcome": "Show recent citations and recently added references when search is empty.",
-          "macos": {"state": "open", "note": "The picker can show recent citations. Recently added references need an equivalent."},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerView.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
@@ -220,13 +220,13 @@
         },
         {
           "outcome": "Clear recent citation history.",
-          "macos": {"state": "open"},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsDetails.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
         {
           "outcome": "Turn off recent citations so Ibis stops keeping citation history.",
-          "macos": {"state": "open"},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsView.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
@@ -250,13 +250,13 @@
         },
         {
           "outcome": "Open a reference at its Zotero entry, link or local attachment.",
-          "macos": {"state": "open", "note": "The picker opens the library source. Opening the selected reference at its own target remains open."},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
         {
           "outcome": "Reveal the library or attachment in the file manager.",
-          "macos": {"state": "open"},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         }
@@ -411,33 +411,33 @@
         },
         {
           "outcome": "Review and forget saved app and site formats from Settings.",
-          "macos": {"state": "open", "note": "The picker handles the current app or site. Settings has no list of saved formats yet."},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsDetails.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
         {
           "outcome": "Keep a named writing project and its own citation format.",
-          "macos": {"state": "open"},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsProjects.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
         {
           "outcome": "Connect a project bibliography, check that a key is present and copy a missing entry.",
-          "macos": {"state": "open"},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsProjects.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
         {
           "outcome": "Review, edit, copy or export the references cited since opening as a styled bibliography.",
-          "macos": {"state": "open"},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Home/HomeViews.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
         {
           "outcome": "Answer a Cite as You Write request from a configured editor with the citation you choose.",
-          "macos": {"state": "open"},
-          "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/EditorRequests.swift"},
+          "windows": {"state": "open", "note": "The native picker uses the editor wait and delivery contract. A Windows run is pending."},
+          "linux": {"state": "open", "note": "The native picker uses the editor wait and delivery contract. A GTK run is pending."}
         }
       ]
     },

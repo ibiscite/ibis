@@ -100,6 +100,8 @@ pub enum BackupError {
 pub fn export(settings: &Settings, version: &str) -> Result<String, BackupError> {
     let mut portable = settings.portable.clone();
     portable.online_actions = None;
+    portable.online_services.clear();
+    portable.unpaywall_email = None;
     let backup = serde_json::json!({
         MARKER: FORMAT,
         "made_by": version,
@@ -317,6 +319,8 @@ pub fn plan(current: &Settings, backup: &Backup, exists: impl FnOnce(&Path) -> b
     };
     restored.portable.schema_version = SCHEMA_VERSION;
     restored.portable.online_actions = current.portable.online_actions;
+    restored.portable.online_services = current.portable.online_services.clone();
+    restored.portable.unpaywall_email = current.portable.unpaywall_email.clone();
     let mut notes = Vec::new();
     // Each system keeps its own shortcut unless the backup has one for it.
     let mut shortcuts: BTreeMap<System, String> = current.portable.shortcut.by_system().clone();

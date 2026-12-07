@@ -102,8 +102,8 @@ pub fn extract(bytes: &[u8], labels_only: bool) -> Result<Extracted, Refusal> {
     })
 }
 
-/// The text a page shows, in content order, one line per text line. A page
-/// that cannot be decoded gives what was read of it, or nothing.
+/// The text a page shows, one line per text line. Explicitly positioned
+/// parallel columns read down before moving across the page.
 pub(crate) fn page_text(document: &Document, page: ObjectId) -> String {
     let fonts: BTreeMap<_, _> = document
         .get_page_fonts(page)
@@ -139,6 +139,9 @@ pub(crate) fn page_text(document: &Document, page: ObjectId) -> String {
     };
     let mut text = String::new();
     let mut encoding = None;
+    let mut position = None;
+    let mut coordinates = Vec::new();
+    let mut upright = true;
     let line = |text: &mut String| {
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
@@ -153,26 +156,102 @@ pub(crate) fn page_text(document: &Document, page: ObjectId) -> String {
                     .and_then(|font| font.as_name().ok())
                     .and_then(|font| encodings.get(font));
             }
-            "Tj" | "TJ" => show(&mut text, encoding, operands),
+            "BT" => position = None,
+            "Tj" | "TJ" => {
+                let at_start = text.is_empty() || text.ends_with('\n');
+                let before = text.len();
+                show(&mut text, encoding, operands);
+                if at_start && text.len() > before {
+                    coordinates.push(position);
+                }
+            }
             "'" => {
+                upright = false;
                 line(&mut text);
                 show(&mut text, encoding, operands);
             }
             "\"" => {
+                upright = false;
                 line(&mut text);
                 show(&mut text, encoding, operands.get(2..).unwrap_or_default());
             }
             // A move down starts a line; a move along the same line is a space.
-            "Td" | "TD" => match operands.get(1).and_then(number) {
-                Some(down) if down != 0.0 => line(&mut text),
-                _ if !text.is_empty() && !text.ends_with([' ', '\n']) => text.push(' '),
-                _ => (),
-            },
-            "T*" | "Tm" | "ET" => line(&mut text),
+            "Td" | "TD" => {
+                if let [dx, dy] = operands
+                    && let (Some(dx), Some(dy)) = (number(dx), number(dy))
+                {
+                    let (x, y) = position.unwrap_or((0.0, 0.0));
+                    position = Some((x + dx, y + dy));
+                    if dy != 0.0 || dx.abs() >= 110.0 {
+                        line(&mut text);
+                    } else if !text.is_empty() && !text.ends_with([' ', '\n']) {
+                        text.push(' ');
+                    }
+                }
+            }
+            "Tm" => {
+                line(&mut text);
+                upright &= operands.get(1).and_then(number) == Some(0.0)
+                    && operands.get(2).and_then(number) == Some(0.0)
+                    && operands.first().and_then(number).is_some_and(|a| a > 0.0)
+                    && operands.get(3).and_then(number).is_some_and(|d| d > 0.0);
+                position = operands.get(4).and_then(number).zip(operands.get(5).and_then(number));
+            }
+            "T*" => {
+                upright = false;
+                line(&mut text);
+            }
+            "cm" => upright = false,
+            "ET" => line(&mut text),
             _ => (),
         }
     }
-    clean(text.trim_end())
+    let text = text.trim_end();
+    let ordered = upright.then(|| column_order(text, &coordinates)).flatten();
+    clean(ordered.as_deref().unwrap_or(text))
+}
+
+fn column_order(text: &str, coordinates: &[Option<(f64, f64)>]) -> Option<String> {
+    let mut lines = text
+        .lines()
+        .zip(coordinates)
+        .map(|(line, point)| {
+            let (x, y) = (*point)?;
+            (x.is_finite() && y.is_finite()).then_some((x, y, line))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    if lines.len() != text.lines().count() || lines.len() != coordinates.len() || lines.len() < 6 {
+        return None;
+    }
+    lines.sort_by(|left, right| left.0.total_cmp(&right.0));
+    let (split, gutter) = lines
+        .windows(2)
+        .enumerate()
+        .map(|(index, pair)| (index + 1, pair[1].0 - pair[0].0))
+        .max_by(|left, right| left.1.total_cmp(&right.1))?;
+    let width = lines.last()?.0 - lines.first()?.0;
+    if split < 3 || lines.len() - split < 3 || gutter < 110.0 || gutter < width * 0.65 {
+        return None;
+    }
+    let (left, right) = lines.split_at_mut(split);
+    for column in [&mut *left, &mut *right] {
+        column.sort_by(|before, after| after.1.total_cmp(&before.1));
+    }
+    // Require strongly overlapping columns. Indented lists and separate
+    // blocks of text keep the content stream order.
+    let top = left.first()?.1.min(right.first()?.1);
+    let bottom = left.last()?.1.max(right.last()?.1);
+    let height = left.first()?.1.max(right.first()?.1) - left.last()?.1.min(right.last()?.1);
+    if top - bottom < (height * 0.65).max(12.0) {
+        return None;
+    }
+    Some(
+        lines
+            .into_iter()
+            .map(|(_, _, line)| line)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
 }
 
 /// Without a PDF /Encoding, Type 1 fonts use their embedded encoding vector.

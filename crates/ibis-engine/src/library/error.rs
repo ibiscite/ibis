@@ -34,13 +34,16 @@ impl LoadError {
     ));
     const ZOTERO_UNAVAILABLE: Self = Self::Zotero(EngineError::new(ErrorCode::SourceUnavailable));
 
+    /// The failure as a problem, whose message is the one `message_id` names.
     pub fn problem(self) -> Problem {
+        let id = self.message_id();
         match self {
             Self::File(error) | Self::FileRefresh(error) => {
                 let mut problem: Problem = error.into();
                 if error.reason.is_none() && matches!(error.code, ErrorCode::BadInput | ErrorCode::ResourceLimit) {
                     problem.info = RecoveryInfo::new(&problem.info.message.id, R::ChooseLibrary);
                 }
+                problem.info.message.id = id.into();
                 problem
             }
             Self::Zotero(error) => {
@@ -48,6 +51,7 @@ impl LoadError {
                 if error.reason.is_none() && error.code == ErrorCode::NotFound {
                     problem.info = RecoveryInfo::new(&problem.info.message.id, R::ChooseLibrary);
                 }
+                problem.info.message.id = id.into();
                 problem
             }
             Self::NotLocal => Problem {
@@ -96,7 +100,11 @@ impl LoadError {
     pub(super) fn with_snapshot_context(self, has_references: bool, zotero: bool) -> String {
         if self.retains(has_references, zotero) {
             // A reason is a whole sentence; here it leads into the rest.
-            words("app-library-kept", &[("error", self.to_string().trim_end_matches('.'))])
+            crate::catalogue::say(
+                None,
+                "app-library-kept",
+                &[("error", self.to_string().trim_end_matches('.'))],
+            )
         } else {
             self.to_string()
         }
@@ -150,14 +158,8 @@ impl LoadError {
 
 impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&words(self.message_id(), &[]))
+        f.write_str(&crate::catalogue::say(None, self.message_id(), &[]))
     }
-}
-
-/// One of the app's own sentences from the catalogue. A missing message reads
-/// as its id, which the tests make impossible.
-pub fn words(id: &str, args: &[(&str, &str)]) -> String {
-    crate::catalogue::text(id, None, args).unwrap_or_else(|| id.to_owned())
 }
 
 #[cfg(test)]
@@ -215,7 +217,11 @@ mod tests {
         ));
         assert_eq!(
             moved.with_snapshot_context(true, false),
-            words("app-library-kept", &[("error", &words("app-library-file-moved", &[]))])
+            crate::catalogue::say(
+                None,
+                "app-library-kept",
+                &[("error", &crate::catalogue::say(None, "app-library-file-moved", &[]))]
+            )
         );
     }
 

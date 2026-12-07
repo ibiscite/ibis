@@ -4,20 +4,50 @@ use std::{fs, path::PathBuf};
 
 const THEME: &str = "/org/ibiscite/Ibis/icons";
 pub const SYMBOLIC_NAME: &str = concat!(env!("IBIS_GTK_APPLICATION_ID"), "-symbolic");
+const MARK: &[u8] = include_bytes!("../../../brand/exports/png/ibis-mark-512.png");
+const MARK_ON_DARK: &[u8] = include_bytes!("../../../brand/exports/png/ibis-mark-on-dark-512.png");
 
 pub fn register() {
     gio::resources_register_include!("icons.gresource").expect("register Ibis icon resource");
     let display = gdk::Display::default().expect("GTK has a display");
     gtk::IconTheme::for_display(&display).add_resource_path(THEME);
+    let style = gtk::CssProvider::new();
+    style.load_from_string(include_str!("style.css"));
+    gtk::style_context_add_provider_for_display(&display, &style, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     gtk::Window::set_default_icon_name(crate::application_id());
 }
 
+pub fn welcome_mark() -> gtk::Image {
+    // An image draws its paintable at icon size unless told the mark's own size.
+    let image = gtk::Image::builder()
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .pixel_size(52)
+        .build();
+    let style = adw::StyleManager::default();
+    let update = |image: &gtk::Image, dark| {
+        let artwork = if dark { MARK_ON_DARK } else { MARK };
+        let texture = gdk::Texture::for_pixbuf(&scale_mark(artwork, 52));
+        image.set_paintable(Some(&texture));
+    };
+    update(&image, style.is_dark());
+    style.connect_dark_notify(glib::clone!(
+        #[weak]
+        image,
+        move |style| update(&image, style.is_dark())
+    ));
+    image
+}
+
+fn scale_mark(artwork: &'static [u8], size: i32) -> Pixbuf {
+    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(artwork));
+    Pixbuf::from_stream_at_scale(&stream, size, size, true, gio::Cancellable::NONE).expect("load embedded Ibis mark")
+}
+
 pub fn tray_pixmaps() -> Vec<(i32, i32, Vec<u8>)> {
-    let path = format!("{THEME}/512x512/apps/{}.png", crate::application_id());
     [16, 22, 24, 32, 48]
         .into_iter()
         .map(|size| {
-            let pixbuf = Pixbuf::from_resource_at_scale(&path, size, size, true).expect("load Ibis mark");
+            let pixbuf = scale_mark(MARK, size);
             assert!(pixbuf.has_alpha(), "the embedded Ibis mark is RGBA");
             let pixels = pixbuf.read_pixel_bytes();
             // GdkPixbuf stores RGBA with row padding. StatusNotifierItem uses packed, network-order ARGB32.

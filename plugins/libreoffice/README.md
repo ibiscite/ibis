@@ -14,7 +14,7 @@ Windows the runner looks in LibreOffice’s standard `program` folder. Set
 for a different installation.
 
 `--at N` inserts after the text of body paragraph N, counting from 1 and skipping
-the bibliography. The default is the last such paragraph. A bibliography starts
+empty paragraphs and the bibliography. The default is the last such paragraph. A bibliography starts
 on its own paragraph. Use `read` to find the field ID for `edit`. Main text fields
 are numbered `b1`, `b2` and so on. Footnote fields use `n<note>.<field>`.
 The first citation needs `--style`. Use `refresh --style STYLE` to change it.

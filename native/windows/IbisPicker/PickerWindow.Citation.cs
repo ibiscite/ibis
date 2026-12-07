@@ -10,8 +10,8 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    private readonly MenuFlyout referencesMenu = new() { Placement = FlyoutPlacementMode.Bottom };
-    private readonly Flyout detailsFlyout = new() { Placement = FlyoutPlacementMode.Bottom };
+    private readonly MenuFlyout referencesMenu = new() { Placement = FlyoutPlacementMode.TopEdgeAlignedRight };
+    private readonly Flyout detailsFlyout = new() { Placement = FlyoutPlacementMode.Top };
     private CitationDetailsEditor? editor;
     private PickerFormsRequest? requestedForms;
 
@@ -40,7 +40,7 @@ public sealed partial class PickerWindow
         if (added > 1)
         {
             string label = SettingsDeclaration.Text("referenceCount", added.ToString(CultureInfo.CurrentCulture));
-            ReferencesButton.Content = label;
+            ReferencesLabel.Text = label;
             AutomationProperties.SetName(ReferencesButton, label);
         }
         ShowPreview(state);
@@ -50,42 +50,62 @@ public sealed partial class PickerWindow
 
     private void ShowPreview(PickerState? state)
     {
-        if (state is null || state.Preview is not { Text.Length: > 0 } rendered)
+        if (state is null || state.Screen.Preview is not { Text.Length: > 0 } rendered)
         {
             CitationPreviewButton.Visibility = Visibility.Collapsed;
             Preview.Text = "";
+            ShowStatusLine();
             return;
         }
 
         CitationPreviewButton.Visibility = Visibility.Visible;
+        ShowStatusLine();
         AutomationProperties.SetName(CitationPreviewButton, SettingsDeclaration.Text("token", rendered.Text));
-        ToolTipService.SetToolTip(CitationPreviewButton, rendered.Text);
-        if (!rendered.Display.Nodes.Any(node => node.Content.Length > 0))
+        var warnings = string.Join("\n", rendered.Warnings.Select(warning => warning.Text));
+        ToolTipService.SetToolTip(CitationPreviewButton, warnings.Length == 0 ? rendered.Text : $"{rendered.Text}\n{warnings}");
+        AutomationProperties.SetHelpText(CitationPreviewButton, warnings);
+        ShowDisplay(Preview, rendered.Display, rendered.Text, singleLine: true,
+            quiet: index => index < (ulong)state.Citation.Length && !state.Citation[(int)index].Added, quietBrush: ReadsAs.Foreground);
+    }
+
+    /// <summary>
+    /// The engine's rich runs as text, with italics, bold, small caps, underline and superscripts kept, as the
+    /// Mac draws them. Runs of a reference not yet added take the quiet brush.
+    /// </summary>
+    internal static void ShowDisplay(TextBlock target, DisplayTree display, string fallback, bool singleLine,
+        Func<ulong, bool>? quiet = null, Microsoft.UI.Xaml.Media.Brush? quietBrush = null)
+    {
+        target.Inlines.Clear();
+        if (!display.Nodes.Any(node => node.Content.Length > 0))
         {
-            Preview.Text = rendered.Text;
+            target.Text = singleLine ? fallback.Replace('\n', ' ') : fallback;
             return;
         }
-
-        Preview.Inlines.Clear();
-        foreach (var node in rendered.Display.Nodes)
+        foreach (var node in display.Nodes)
         {
-            bool provisional = node.Item is { } index && index < (ulong)state.Citation.Length && !state.Citation[(int)index].Added;
+            bool provisional = quiet is not null && node.Item is { } index && quiet(index);
             foreach (var part in node.Content)
             {
-                var run = new Run { Text = part.Text.Replace('\n', ' ') };
-                if (provisional)
-                    run.Foreground = ReadsAs.Foreground;
-                if (part.Bold == true)
-                    run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
-                if (part.Italic == true)
-                    run.FontStyle = FontStyle.Italic;
-                if (part.Underline == true)
-                    run.TextDecorations = TextDecorations.Underline;
-                if (part.SmallCaps == true)
-                    Typography.SetCapitals(run, FontCapitals.SmallCaps);
-                if (part.Script is Script.Superscript or Script.Subscript)
-                    Typography.SetVariants(run, part.Script == Script.Superscript ? FontVariants.Superscript : FontVariants.Subscript);
-                Preview.Inlines.Add(run);
+                string[] lines = singleLine ? [part.Text.Replace('\n', ' ')] : part.Text.Split('\n');
+                for (int line = 0; line < lines.Length; line++)
+                {
+                    if (line > 0)
+                        target.Inlines.Add(new LineBreak());
+                    var run = new Run { Text = lines[line] };
+                    if (provisional && quietBrush is not null)
+                        run.Foreground = quietBrush;
+                    if (part.Bold == true)
+                        run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
+                    if (part.Italic == true)
+                        run.FontStyle = FontStyle.Italic;
+                    if (part.Underline == true)
+                        run.TextDecorations = TextDecorations.Underline;
+                    if (part.SmallCaps == true)
+                        Typography.SetCapitals(run, FontCapitals.SmallCaps);
+                    if (part.Script is Script.Superscript or Script.Subscript)
+                        Typography.SetVariants(run, part.Script == Script.Superscript ? FontVariants.Superscript : FontVariants.Subscript);
+                    target.Inlines.Add(run);
+                }
             }
         }
     }
@@ -179,12 +199,12 @@ public sealed partial class PickerWindow
         }
 
         var current = state.Citation[index].Details.Form ?? CitationForm.Normal;
-        if (state.Preview is not { Ticket.Length: > 0 } rendered || state.Forms.Length < 2)
+        if (state.Screen.Preview is not { Ticket.Length: > 0 } rendered || state.Forms.Length < 2)
         {
             requestedForms = null;
             // An invalid form can prevent the engine from issuing a ticket for examples.
             // Its edit fix can still return this reference to the format's default form.
-            editing.ShowForms(state.Preview?.Problem is { Cause: PickerProblemKind.InvalidCitation, Fix: PickerFix.EditCitation } problem &&
+            editing.ShowForms(state.Screen.Notice?.Status is { Cause: PickerProblemKind.InvalidCitation, Fix: PickerFix.EditCitation } problem &&
                 problem.Item == editing.Item && state.Forms.Contains(CitationForm.Normal)
                 ? choices.Forms.Where(option => option.Form == current || option.Form == CitationForm.Normal).ToArray()
                 : []);

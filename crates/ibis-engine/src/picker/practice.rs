@@ -1,12 +1,11 @@
-//! One picker connection's practice exercise over the bundled invented records.
+//! One picker connection's practice exercise over the bundled sample records.
 use super::PickerSession;
 use crate::{Cancellation, Engine};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use std::sync::Arc;
 
-// Keep the same records that the desktop app bundles and the website exercises.
-const SAMPLES: &str = include_str!("../../resources/samples.csljson");
+use crate::demo::SAMPLES;
 
 /// An engine with no saved source or access to the normal picker's tickets.
 pub struct PickerPractice {
