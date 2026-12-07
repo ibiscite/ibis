@@ -25,9 +25,8 @@ Enable squash auto-merge once **Checks** passes.
 
 Run `bash scripts/check.sh` for format, Clippy, nextest and script tests.
 For a focused Rust test, run `cargo nextest run -p CRATE FILTER`.
-Use `node scripts/gen.mjs` after a shared contract change. Run the changed
-app or CLI against invented data. Fix the smallest reproducible failure
-and rerun it. Quick check runs on Linux. A PR that touches a native folder
+Regenerate shared bindings with `node scripts/gen.mjs` after a contract change.
+Run the changed path with invented data and rerun the smallest failing case. Quick check runs on Linux. A PR that touches a native folder
 also builds that app on its own system. **Checks** requires all selected jobs
 to pass. Release also runs the longer test suite before publishing.
 
@@ -39,9 +38,11 @@ own branch and checkout, tests locally, and lands small PRs. Any lane can
 change the shared engine or contract in its own small PR. Land it first and
 have the lanes pull main. GitHub is the only handoff.
 
-Windows and Linux Nightlies wait until that app matches the Mac feature for
-feature. For each Windows or Linux change, capture the affected screens on
-all three systems and show them side by side in the PR. Before maintainer
+Windows and Linux Nightlies can ship after the
+[first-citation check](docs/compatibility.md#first-citation-check).
+The [parity ledger](docs/native-parity.md) tracks shared workflows and optional
+platform features. For each Windows or Linux change, capture the affected
+screens on all three systems and show them side by side in the PR. Before maintainer
 review, use an available reviewer such as Claude Haiku or Codex Terra to
 review every affected screen and layer. Fix findings and repeat until a
 review finds nothing new. Each PR names the root cause, fixes it at its

@@ -1,8 +1,9 @@
 # Compatibility and limits
 
-On macOS and Windows, Enter attempts to paste into the previous app. If the
-target or permission cannot be verified, Ibis copies and says why. Linux
-copies; paste it yourself. Clipboard managers may retain copied text; on the
+With automatic paste on, Enter attempts to paste into the previous app
+from a native picker. If the target or permission cannot be verified, Ibis
+copies and says why. Linux 0.3.13 uses manual paste. Clipboard managers may
+retain copied text. On the
 Mac they skip a pasted citation, which stays on the clipboard unless
 Settings › General › Pasting restores what was copied before.
 
@@ -19,20 +20,41 @@ style’s language, and text in any script or direction displays as written.
 A passing build does not establish keyboard, display or accessibility
 behaviour on another desktop.
 
-Ibis supports macOS 26 and 27, Windows 10 22H2 and the latest Windows 11, and
-Ubuntu 26.04 LTS. Other Linux distributions with Ubuntu 26.04's glibc or newer
-may work but are not tested. The window is deliberately narrow before the
-beta and will widen later ([0074](decisions/0074-latest-os-first.md)). The
-latest version of each comes first: macOS 27, Windows 11 and Ubuntu 26.04 with
-GNOME.
+The native builds target macOS 26 and 27, Windows 10 22H2 and Windows 11,
+and Ubuntu 26.04 LTS. Other Linux distributions with Ubuntu 26.04's glibc
+or newer may work. See [0074](decisions/0074-latest-os-first.md) for the support policy.
 
-| Platform | Current scope | Automated native checks |
+| Platform | Current native build | Evidence |
 | --- | --- | --- |
-| macOS | Apple silicon on macOS 26 and 27. Intel on macOS 26. | Installed Nightly journey on Apple silicon. The Intel build is cross-built and verified from its package. |
-| Windows | [WinUI development build](../native/windows/README.md) | Build and engine contract checks on Windows Server 2025. See [qualification](../native/windows/qualification/README.md) for desktop evidence. |
-| Linux | [GTK development build](../native/linux/README.md) | GTK picker and clipboard checks on Ubuntu 26.04. |
+| macOS | Apple silicon Nightly | Release verifies the signed package, runs bundled CLI search and citation, and starts the app. |
+| Windows | [WinUI development build](../native/windows/README.md) | CI builds WinUI. See [qualification](../native/windows/qualification/README.md) for desktop results. |
+| Linux | [GTK development build](../native/linux/README.md) | CI builds GTK. The runbook covers X11 checks and Wayland desktop qualification. |
 
 Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+
+## Cross-platform behavior
+
+Core workflows must give the same results, settings behavior and recovery
+options across macOS, Windows and Linux. Each app uses its platform's controls
+and shortcuts. Platform-only conveniences extend the shared workflow.
+
+Start testing with a local bibliography and a plain editor. Check formatted
+output and citation keys using the same invented references on each platform.
+When an integration changes, repeat its handoff with the optional app set up
+and unavailable. Check that Ibis explains any missing capability and offers
+the available path. Keep app-specific choices scoped so they do not change
+the rest of the user's workflow.
+
+## First-citation check
+
+Before a platform's first public test build, install or unpack the candidate
+on that desktop and open it from the launcher with a fresh Ibis profile.
+Use Welcome to choose `fixtures/website/sample.bib`. Open the picker, find
+`vale2024lanterns`, and preview and deliver `(Vale, 2024)` in APA to a blank
+editor. Verify the platform's supported copy or paste path. If automatic
+paste requires permission, deny it once and check that manual paste works.
+Reopen Ibis and confirm it remembers the library. Record the OS, candidate
+commit and result with the release notes.
 
 ## Installation blocks
 

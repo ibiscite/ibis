@@ -2,7 +2,7 @@
 
 # Native cutover parity
 
-Track what each native shell still needs before release. Kept outcomes link to their implementation. For the previous desktop release, see [0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).
+Track remaining work for native parity. Kept outcomes link to their implementation. Public test builds use the [first-citation check](compatibility.md#first-citation-check). For the previous desktop release, see [0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).
 
 ## Install, update and open Ibis
 
@@ -17,7 +17,7 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | Open the Share an Idea form in your browser. | Open | Open | Open |
 | Open Ibis at login and keep the shortcut ready. | [Kept](../native/macos/Sources/IbisNative/Settings/LoginItem.swift) | [Kept](../native/windows/IbisPicker/WindowsLoginItem.cs) | [Kept](../native/linux/src/settings/login.rs) |
 | Open Ibis from the application launcher. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | [Kept](../native/windows/IbisPicker/App.xaml.cs) | [Kept](../native/linux/src/main.rs) |
-| Open the picker or Settings, or quit from the menu bar or tray while the picker is hidden. | [Kept](../native/macos/Sources/IbisNative/App/StatusItemMenu.swift) | Open. The development picker has no tray menu. | [Kept](../native/linux/src/tray.rs) |
+| Open the picker or Settings, or quit from the menu bar or tray while the picker is hidden. | [Kept](../native/macos/Sources/IbisNative/App/StatusItemMenu.swift) | [Kept](../native/windows/IbisPicker/NotificationArea.cs) | [Kept](../native/linux/src/tray.rs) |
 | Show or hide the Ibis icon in the macOS menu bar. | Open | Dropped. This setting applies to macOS. | Dropped. This setting applies to macOS. |
 | Summon the picker over the active app with a system-wide shortcut. | [Kept](../native/macos/Sources/IbisNative/App/OpeningShortcut.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Popup.cs) | [Kept](../native/linux/src/shortcut.rs) |
 | See the current shortcut, change it, or recover from a conflict. | [Kept](../native/macos/Sources/IbisNative/App/OpeningShortcuts.swift) | Open | Open. Settings shows the Wayland portal’s assigned shortcut. The full change and fallback flow remains open. |
