@@ -71,4 +71,4 @@ nix build .#ibis
 
 The CLI uses `rustPlatform.buildRustPackage` with `Cargo.lock`.
 The [Nix workflow](../.github/workflows/nix.yml) builds and runs it on Ubuntu
-and macOS after relevant merges and on the weekly schedule.
+and macOS when a maintainer starts it by hand.

@@ -51,7 +51,7 @@ For macOS, choose the Apple silicon or Intel disk image from the
 [latest numbered release](https://github.com/ibiscite/ibis/releases/latest).
 Move Ibis to Applications before opening it.
 
-Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the native Windows and Linux apps match the Mac app.
+Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until their native Nightlies are available.
 
 ## First use
 

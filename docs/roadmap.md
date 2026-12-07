@@ -32,7 +32,7 @@ qualification on all three platforms.
 
 ### M0 Stable main
 
-Small changes land after Quick check. Run Nightly by hand. Publication
+Small changes land when the required Checks job passes. Run Nightly by hand. Publication
 requires the installed Mac app to launch. The [guide](../GUIDE.md#release)
 owns the procedure.
 
@@ -76,12 +76,12 @@ Bring the same citation, library, document and agent workflows to WinUI 3
 and GTK 4. Record desktop-specific limits in the compatibility guide.
 Publish each platform after installation, launch and citation pass.
 
-- **Windows:** qualify current Windows 11, per-user installation and updates,
-  paste and accessibility. Timebox one Windows 10 22H2 build and native test
-  before committing to support. Qualify the installer, Store and winget on
-  the systems each package supports.
-- **Linux:** qualify X11 and GNOME and KDE Wayland paste, clipboard fallback
-  on other desktops, Orca and Flathub. Record when Wayland can name a target.
+- **Windows:** qualify the direct download, launcher, paste and accessibility
+  on Windows 11. Timebox one Windows 10 22H2 build and native test before
+  committing to support. Qualify Store and winget after the direct download.
+- **Linux:** qualify the Ubuntu package first. Check X11 and GNOME and KDE
+  Wayland paste, clipboard fallback and Orca. Record when Wayland can name a
+  target. Qualify Flathub after the direct download.
 - **Both:** check ARM64, input methods, non-US layouts, sleep and wake, and
   slow or unavailable library storage.
 
