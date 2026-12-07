@@ -1130,17 +1130,7 @@ impl PickerSession {
         }
         let links = input
             .map(|input| {
-                let page = palette::page_input(input).1.or_else(|| {
-                    entries
-                        .last()?
-                        .details
-                        .locator
-                        .as_ref()
-                        .filter(|locator| locator.term == LocatorTerm::Page)?
-                        .value
-                        .parse()
-                        .ok()
-                });
+                let (_, page) = palette::page_input(input);
                 palette::Links::for_reference(engine, self.highlight.as_ref(), page)
             })
             .unwrap_or_default();

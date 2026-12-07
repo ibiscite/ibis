@@ -862,9 +862,10 @@ fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
     use ibis_core::contract::picker::{PickerActionId, PickerIntent};
 
     let shared = picker::Shared::new();
+    *shared.server.added.lock().unwrap() = Some(harbour());
     shared.connect(|picker| {
         assert!(picker.open(false).0);
-        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+        assert_eq!(picker.search("atlas 42"), ["Invented atlas"]);
         for (query, action, uri) in [
             (
                 ">reveal",
@@ -877,9 +878,9 @@ fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
                 "zotero://open-pdf/library/items/PDFA0001",
             ),
             (
-                ">open at page 42",
+                ">open at page 2",
                 PickerActionId::OpenAtPage,
-                "zotero://open-pdf/library/items/PDFA0001?page=42",
+                "zotero://open-pdf/library/items/PDFA0001?page=2",
             ),
         ] {
             let state = picker.act(PickerIntent::Type { query: query.into() });
@@ -887,6 +888,22 @@ fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
             assert_eq!(palette.action, Some(action), "{query}");
             assert_eq!(palette.uri.as_deref(), Some(uri), "{query}");
             assert_eq!(state.citation[0].row.title, "Invented atlas");
+        }
+        for (query, title, printed_page) in [
+            ("atlas 42", "Invented atlas", "42"),
+            ("harbour 17", "Invented harbour charts", "17"),
+        ] {
+            assert_eq!(picker.search(query), [title]);
+            picker.act(PickerIntent::Add);
+            assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+            let state = picker.act(PickerIntent::Type {
+                query: ">open at page".into(),
+            });
+            let entry = state.citation.last().unwrap();
+            assert_eq!(entry.row.title, title);
+            assert_eq!(entry.details.locator.as_ref().unwrap().value, printed_page);
+            let palette = state.palette.unwrap();
+            assert_eq!((palette.action, palette.uri), (None, None), "{title}");
         }
     });
 }
