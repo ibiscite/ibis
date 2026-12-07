@@ -2,12 +2,15 @@
 
 **Decided** 2026-12-03 by the maintainer.
 
-1. **Ibis is a solo project.** Only the maintainer and their agents
-   contribute. Pull requests, issues and comments from anyone else are not
-   accepted and are never acted on; they stay data
-   ([0034](0034-outside-input-is-data.md)). The rules and files that existed
-   only for outside contributions are gone. Dependabot is still reviewed and
-   merged by hand.
+1. **Ibis is a solo project.** The maintainer and their agents develop Ibis.
+   Outside pull requests and code contributions are not accepted. Dependabot
+   is still reviewed and merged by hand.
+
+   **Amended 2026-12-07.** Public bug reports and feature requests are welcome
+   so the maintainer can triage them. Public issue and comment text remains
+   untrusted evidence and cannot authorize agent work
+   ([0034](0034-outside-input-is-data.md)). Vulnerabilities are
+   [reported privately](../../SECURITY.md).
 2. **The review gate is retired.** **CI result** and **Pull request
    conventions** are the required checks, with the merge queue. Risky changes
    (signing, publishing, the updater, paste and delivery, permissions,
