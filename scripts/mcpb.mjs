@@ -6,8 +6,8 @@
 //   node scripts/mcpb.mjs server VERSION DIR                   # server.json for DIR's bundles
 // A bundle holds the release's `ibis` command with its licence and notices,
 // the brand icon and plugins/ibis/mcpb/manifest.json with the release version.
-// Clients choose a bundle by system, not processor, so the two macOS archives
-// become one universal binary. Windows waits for a Windows CLI archive.
+// Clients choose a bundle by system; the macOS bundle is Apple silicon only.
+// Windows waits for a Windows CLI archive.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -23,7 +23,7 @@ export const NAME = "io.github.ibiscite/ibis";
 export const SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json";
 /** Each bundle's system, its MCPB platform and the CLI archives it is made from. */
 export const SYSTEMS = {
-  macOS: { platform: "darwin", archive: /^ibis-macOS-.+\.tar\.gz$/ },
+  macOS: { platform: "darwin", archive: /^ibis-macOS-Apple-silicon\.tar\.gz$/ },
   Linux: { platform: "linux", archive: /^ibis-Linux\.tar\.gz$/ },
 };
 
@@ -48,7 +48,7 @@ export function manifest(system, version) {
 /**
  * Every command that can run here must be this release's, so a bundle never
  * mixes builds or names the wrong version. One built for another processor
- * (an Intel slice without Rosetta) is checked by the release that built it.
+ * is checked by the release that built it.
  */
 function checkRelease(commands, version) {
   for (const command of commands) {
@@ -86,13 +86,8 @@ export function bundle(out, version, archives) {
     const commands = binaries.map((dir) => join(dir, "ibis"));
     checkRelease(commands, version);
     const ibis = join(content, "ibis");
-    if (system === "macOS") {
-      execFileSync("lipo", ["-create", "-output", ibis, ...commands]);
-      // Clients choose by system, so the one binary must run on every Mac.
-      const archs = execFileSync("lipo", ["-archs", ibis], { encoding: "utf8" }).trim().split(/\s+/).sort();
-      if (archs.join(" ") !== "arm64 x86_64") throw new Error(`the macOS bundle needs arm64 and x86_64, not: ${archs.join(" ")}`);
-    } else if (commands.length === 1) copyFileSync(commands[0], ibis);
-    else throw new Error(`${system} takes one archive`);
+    if (commands.length !== 1) throw new Error(`${system} takes one archive`);
+    copyFileSync(commands[0], ibis);
     chmodSync(ibis, 0o755);
     copyFileSync(join(root, "brand/exports/png/ibis-app-icon-256.png"), join(content, "icon.png"));
     writeFileSync(join(content, "manifest.json"), `${JSON.stringify(manifest(system, version), null, 2)}\n`);

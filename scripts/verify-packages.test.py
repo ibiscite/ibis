@@ -154,8 +154,8 @@ class Packages(unittest.TestCase):
         self.assertFails(self.write("ibis-Linux.tar.gz", buffer.getvalue()), "holds a link")
 
     def test_a_program_of_another_system_or_a_longer_version_fails(self):
-        # A Linux program as the Intel macOS command line.
-        self.assertFails(self.write("ibis-macOS-Intel.tar.gz", cli_tar()), "is a ELF program, not Mach-O", "x86_64-apple-darwin")
+        # A Linux program as the macOS command line.
+        self.assertFails(self.write("ibis-macOS-Apple-silicon.tar.gz", cli_tar()), "is a ELF program, not Mach-O", "aarch64-apple-darwin")
         # The build is read from its one delimited field, wherever it sits.
         self.assertTrue(verify.embeds(b"fe200f1b2394\nIbis-Build: 0.4.1\nZotero", "0.4.1"))
         self.assertFalse(verify.embeds(b"\nIbis-Build: 0.4.10\n and 0.4.1 elsewhere", "0.4.1"))

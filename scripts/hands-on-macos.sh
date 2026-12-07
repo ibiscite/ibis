@@ -5,7 +5,10 @@
 # --journey drives TextEdit and Terminal. The terminal and Ibis Nightly each
 # need Accessibility access.
 # Each mode accepts a local package directory from a checkout. The app,
-# profile and evidence live in a new test folder on the desktop.
+# profile and evidence live in a new test folder in this user's private
+# temporary folder: a synced folder such as an iCloud Desktop adds file
+# provider attributes to the app's nested bundles, which fail its strict
+# signature check.
 set -euo pipefail
 set +x
 umask 077
@@ -71,8 +74,7 @@ choose_assets() {
   if [ "$(sysctl -in sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then chip=arm64; fi
   case "$chip" in
     arm64) system=macOS-Apple-silicon target=aarch64-apple-darwin ;;
-    x86_64) system=macOS-Intel target=x86_64-apple-darwin ;;
-    *) fail "Unsupported Mac architecture." ;;
+    *) fail "Ibis needs an Apple silicon Mac." ;;
   esac
 }
 
@@ -172,13 +174,20 @@ manual_check() {
   cat "$dir/results.txt"
 }
 
+# The canonical private temporary folder (/var is an alias of /private/var).
+test_base() {
+  local temp
+  temp=$(getconf DARWIN_USER_TEMP_DIR) && [ -n "$temp" ] || { fail "macOS has no temporary folder for this user."; return 1; }
+  (cd "$temp" && pwd -P)
+}
+
 reuse_staged_app() {
-  local fixture=$1 desktop=$2 staged
-  no_links "$desktop" && no_links "$fixture" || return 1
-  desktop=$(cd "$desktop" && pwd -P) || return 1
+  local fixture=$1 base=$2 staged
+  base=$(cd "$base" && pwd -P) || return 1
+  no_links "$base" && no_links "$fixture" || return 1
   fixture=$(cd "$fixture" && pwd -P) || return 1
-  if [[ "${fixture%/*}" != "$desktop" || "${fixture##*/}" != ibis-test-????????-??????.?????? ]]; then
-    fail "Retry needs a generated test folder on the desktop."
+  if [[ "${fixture%/*}" != "$base" || "${fixture##*/}" != ibis-test-????????-??????.?????? ]]; then
+    fail "Retry needs a generated test folder in the temporary folder this check printed."
     return 1
   fi
   staged="$fixture/check/Ibis Nightly.app"
@@ -208,7 +217,8 @@ esac
 if [ "$mode" = --retry ]; then
   [ "$#" -eq 2 ] || fail "Supply the generated test folder to retry."
   scripts=$(cd "$(dirname "$0")" && pwd)
-  reuse_staged_app "$2" "$HOME/Desktop"
+  base=$(test_base)
+  reuse_staged_app "$2" "$base"
   arm_cleanup
   run_journey
   echo "Evidence is in $dir."
@@ -225,8 +235,9 @@ fi
 [ "$mode" != --manual ] || exec 3</dev/tty
 
 choose_assets
-no_links "$HOME/Desktop"
-dir=$(mktemp -d "$HOME/Desktop/ibis-test-$(date +%Y%m%d-%H%M%S).XXXXXX")
+base=$(test_base)
+no_links "$base"
+dir=$(mktemp -d "$base/ibis-test-$(date +%Y%m%d-%H%M%S).XXXXXX")
 arm_cleanup
 cd "$dir"
 for file in "Ibis-$system.dmg" "ibis-$system.tar.gz" "SHA256SUMS-$target.txt"; do

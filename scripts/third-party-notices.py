@@ -24,7 +24,6 @@ ROOT = Path(__file__).resolve().parent.parent
 # The targets covered by the app and CLI notices.
 TARGETS = [
     "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu",
     "x86_64-unknown-linux-musl",

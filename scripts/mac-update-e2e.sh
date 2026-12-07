@@ -27,10 +27,7 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-case "$(uname -m)" in
-  arm64) target=aarch64-apple-darwin; arch=arm64; platform=Apple-silicon ;;
-  x86_64) target=x86_64-apple-darwin; arch=x86_64; platform=Intel ;;
-esac
+target=aarch64-apple-darwin arch=arm64 platform=Apple-silicon
 rustup target add "$target"
 mkdir "$work/notices" "$work/Applications" "$work/dist" "$work/feed"
 cp LICENSE NOTICE.md "$work/notices/"

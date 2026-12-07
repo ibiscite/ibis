@@ -109,7 +109,6 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
   target=$1 notices=$2
   case "$target" in
     aarch64-apple-darwin) arch=arm64 ;;
-    x86_64-apple-darwin) arch=x86_64 ;;
     *) echo "Unknown native macOS target: $target" >&2; exit 2 ;;
   esac
   product='Ibis Nightly'

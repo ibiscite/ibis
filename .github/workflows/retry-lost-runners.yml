@@ -1,13 +1,13 @@
 name: Retry lost runners
 
 # A job GitHub never started, or whose runner it lost, says nothing about the
-# code. When that is the only failure in a first attempt of CI or Nightly
-# qualification on main (scripts/ci-lost-runner.sh), the lost job and the jobs
-# that need it, its result among them, run once more; several lost jobs rerun
-# the whole run, since a run takes one rerun at a time. Any other failure stands.
+# code. When that is the only failure in a first attempt of CI, Nightly
+# qualification or Preview on main (scripts/ci-lost-runner.sh), the lost job
+# and the jobs that need it run once more; several lost jobs rerun the whole
+# run, since a run takes one rerun at a time. Any other failure stands.
 on:
   workflow_run:
-    workflows: [CI, Nightly qualification]
+    workflows: [CI, Nightly qualification, Preview builds]
     types: [completed]
     branches: [main]
 

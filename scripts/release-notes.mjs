@@ -13,12 +13,10 @@ import { fileURLToPath } from "node:url";
 
 const DOWNLOADS = [
   ["macOS, Apple silicon (M1 and later)", "Ibis-macOS-Apple-silicon.dmg"],
-  // Checked before publishing but never started: no Intel Mac runs the release (#227).
-  ["macOS, Intel", "Ibis-macOS-Intel.dmg", " (built and checked, but not run on an Intel Mac before release)"],
 ];
 
 // The command line on its own, for people, scripts and AI agents.
-const COMMAND_LINE = ["ibis-macOS-Apple-silicon.tar.gz", "ibis-macOS-Intel.tar.gz"];
+const COMMAND_LINE = ["ibis-macOS-Apple-silicon.tar.gz"];
 
 const GITHUB_RELEASE_BODY_LIMIT = 125_000;
 

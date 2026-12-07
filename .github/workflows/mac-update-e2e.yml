@@ -1,17 +1,10 @@
 name: Native Mac installed update
 
-# Rehearse the installed update after main changes that can reach the app.
-# Prose and website copy do not affect the two disposable signed builds.
+# Rehearse the installed update once a day from main's head, off the path
+# of every merge, with two disposable signed builds.
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'PRIVACY.md'
-      - 'README.md'
-      - 'docs/**/*.md'
-      - 'website/README.md'
-      - 'website/content/**'
-      - 'website/pages/**'
+  schedule:
+    - cron: "47 5 * * *"
   workflow_dispatch:
 
 permissions:

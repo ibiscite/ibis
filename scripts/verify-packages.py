@@ -38,7 +38,6 @@ MARKERS = {
 # target: (download name, processor and executable format it is built for)
 PLATFORMS = {
     "aarch64-apple-darwin": ("macOS-Apple-silicon", "arm64", "Mach-O"),
-    "x86_64-apple-darwin": ("macOS-Intel", "x86_64", "Mach-O"),
     "x86_64-pc-windows-msvc": ("Windows", "x86_64", "PE"),
     "x86_64-unknown-linux-gnu": ("Linux", "x86_64", "ELF"),
 }
@@ -311,7 +310,7 @@ class Check:
     def reports_version(self, binary, what):
         """Start a command line this computer can run and require its version."""
         if not runs_here(binary.read_bytes()):
-            return  # Cross-built (Intel on Apple silicon): checked from its header only.
+            return  # Built for another system: checked from its header only.
         # A disk image mounts read-only; its programs already carry the bit.
         if not os.access(binary, os.X_OK):
             binary.chmod(0o755)
@@ -552,7 +551,7 @@ def main():
         parser.error("--previous-build and --sparkle-config require --native-updater")
     try:
         if options.native_updater:
-            if (options.target not in ("aarch64-apple-darwin", "x86_64-apple-darwin") or
+            if (options.target != "aarch64-apple-darwin" or
                     options.product != "Ibis Nightly" or options.identifier != NATIVE_IDENTIFIER):
                 raise Failure("--native-updater requires the native Mac Nightly identity and target")
             updater_build(options.version, options.previous_build)

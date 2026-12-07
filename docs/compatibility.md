@@ -28,7 +28,7 @@ GNOME.
 
 | Platform | Current scope | Automated native checks |
 | --- | --- | --- |
-| macOS | Apple silicon on macOS 26 and 27. Intel on macOS 26. | Installed Nightly journey on Apple silicon. The Intel build is cross-built and verified from its package. |
+| macOS | Apple silicon on macOS 26 and 27. Intel Macs are not supported. | Installed Nightly journey on Apple silicon. |
 | Windows | [WinUI development build](../native/windows/README.md) | Build and engine contract checks on Windows Server 2025. See [qualification](../native/windows/qualification/README.md) for desktop evidence. |
 | Linux | [GTK development build](../native/linux/README.md) | GTK picker and clipboard checks on Ubuntu 26.04. |
 

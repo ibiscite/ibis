@@ -39,3 +39,12 @@ deleted. Numbered releases still build every platform, Linux on point 4's
 Ubuntu 22.04 image; moving that image is a separate change.
 
 The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).
+
+2026-12-07 (maintainer): Ibis supports Apple silicon Macs only. Intel Macs
+cannot run macOS 27, and building, signing and checking a second architecture
+doubled the release's Mac work. Nightly and numbered releases build only
+`aarch64-apple-darwin`; the last Intel Nightly stays installed but receives no
+further updates. Shipping is kept light before 1.0: the merge queue is the one
+full CI, every merge publishes the Nightly once that queue run has passed for
+the exact commit, and a numbered release waits only for the maintainer's
+approval.

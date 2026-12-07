@@ -16,8 +16,8 @@ requests a milestone version. Do not edit versions manually.
 | Ibis X.Y.Z | `vX.Y.Z` | Numbered release; highest version is Latest. |
 | Ibis Nightly | `nightly` | Rolling pre-release. |
 
-Numbered releases and Nightly build the native Mac app for Apple silicon and
-Intel. Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+Numbered releases and Nightly build the native Mac app for Apple silicon only
+(M1 and later; [0074](docs/decisions/0074-latest-os-first.md)). Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
 
 Each app and standalone CLI archive carries LICENSE, NOTICE.md and
 THIRD-PARTY-NOTICES.txt. The notices job generates them from Cargo.lock.
@@ -43,19 +43,21 @@ like any other branch. Merge updates versions/changelog and tags through the
 release app token, starting
 [Preview](.github/workflows/preview.yml).
 
-1. Build the Apple silicon and Intel Mac packages. Compare CSL
+1. Build the Apple silicon Mac packages. Compare CSL
    output with the preceding release; new failures block numbered publication.
    Jobs that build or test never hold an OIDC identity: `attest-builds`,
    which only downloads and attests, records the build's provenance.
-2. Apply configured [macOS signing](docs/code-signing.md) and verify provenance.
-   The verify job then opens every package on its own system
+2. The sign job verifies the build's provenance, then applies
+   [macOS signing](docs/code-signing.md) and writes the signed packages as a new
+   artifact, so its attested input never changes and signing alone can be rerun.
+   The check job then opens every package
    (`scripts/verify-packages.py`): checksums, notices, the version from the tag
    or commit in the package's metadata and executables, the processor, the
    macOS signature (by the pinned certificate) and identity, and the command
    line's `--version`. It first plants bad copies (cut in half, a wrong
-   version, notices removed) and fails unless each is refused. Install, publish
-   and nightly jobs require it. Packages are then installed and started.
-   Intel macOS is verified but not run, and its release-notes row says so.
+   version, notices removed) and fails unless each is refused. The same job
+   runs the command line from its archive, installs and starts the app, and
+   builds the MCP Bundle. Publishing requires it.
 3. The sbom job attests each final package's provenance and binds it to its CycloneDX SBOM
    (`scripts/sbom.py`, written by the build on its own system: the Rust
    crates that target links, the embedded citeproc-js, CSL and Zotero files).
@@ -69,13 +71,14 @@ release app token, starting
    waits in the `registry` environment, which admits only `v*` tags. It runs
    once the repository variable `MCP_REGISTRY` is `publish`.
 
-At 02:07 UTC, and again at 08:07, 14:07 and 20:07 (GitHub often starts these
-hours late), Preview builds the nightly from main's head if its push CI passed
-and the nightly lacks it, then verifies the packages and that CI again before
-replacing downloads; otherwise the preceding nightly stays. GitHub has refused the
-workflow token a tag at a commit when no branch holds all of its workflow files,
-as when main changes a workflow during the build. Publication checks this
-before uploading, stops with the preceding nightly whole, and the next run builds main's head.
+Every merge to main builds and publishes the Nightly. Publication first
+requires the merge queue's successful CI for that exact commit
+(`scripts/ci-main.mjs`), which is the only full CI a commit gets, and skips a
+commit older than the published Nightly. A runner GitHub loses is retried once
+(`retry-lost-runners.yml`). GitHub has refused the workflow token a tag at a
+commit when no branch holds all of its workflow files, as when main changes a
+workflow during the build. Publication checks this before uploading and stops
+with the preceding Nightly whole; the next merge publishes again.
 The merge queue runs release-mode, minimum Rust version and budget checks; daily CI adds fuzzing.
 The published Nightly is checked on Apple silicon by
 [Nightly qualification](.github/workflows/nightly.yml). Run both with

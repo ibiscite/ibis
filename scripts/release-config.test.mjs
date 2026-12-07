@@ -29,7 +29,7 @@ function fakeGithub() {
   save();
   if (args[0] === "api") {
     if (args[1].startsWith("repos/example/ibis/actions/workflows/ci.yml/runs?")) {
-      console.log(JSON.stringify({ workflow_runs: [{ event: "push", head_branch: "main", head_sha: "a".repeat(40), status: "completed", conclusion: state.ciConclusion ?? "success" }] })); return;
+      console.log(JSON.stringify({ workflow_runs: [{ event: "merge_group", head_branch: "gh-readonly-queue/main/pr-1", head_sha: "a".repeat(40), head_repository: { full_name: "example/ibis" }, status: "completed", conclusion: state.ciConclusion ?? "success" }] })); return;
     }
     if (args[1] === "repos/example/ibis/git/ref/tags/nightly") {
       const status = state.refStatus ?? (state.currentSha ? 200 : 404);
@@ -128,7 +128,7 @@ function fixture(t, initial = {}) {
   const hash = createHash("sha256").update("invented package").digest("hex");
   writeFileSync(join(dir, "dist/SHA256SUMS-synthetic.txt"), `${hash}  Ibis-synthetic.zip\n`);
   {
-    for (const [arch, platform] of [["arm64", "Apple-silicon"], ["x86_64", "Intel"]]) {
+    for (const [arch, platform] of [["arm64", "Apple-silicon"]]) {
       const name = `Ibis-macOS-${platform}-20261031000000-invented.app.tar.gz`;
       writeFileSync(join(dir, "feed", name), "invented package");
       writeFileSync(join(dir, "feed", `appcast-${arch}.xml`), `<enclosure url="${name}" />`);
@@ -206,7 +206,7 @@ test("nightly only publishes after a successful ahead comparison or confirmed re
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(f.state().releases.nightly.isDraft, false);
     const { calls, releases } = f.state();
-    for (const arch of ["arm64", "x86_64"]) {
+    for (const arch of ["arm64"]) {
       const cast = `appcast-${arch}.xml`;
       const archive = /url="([^"]+)"/.exec(releases.nightly.assets[cast])[1];
       const packageUpload = calls.findIndex((args) => args.includes(`feed/${archive}`));
@@ -283,7 +283,7 @@ test("nightly leaves a newer, equal or diverged nightly untouched", { skip }, (t
     const result = f.run("nightly", { TAG: "nightly" });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual(f.state().releases.nightly.assets, assets);
-    assert.equal(f.state().calls.length, 3, "only the commit's push CI, the nightly ref and comparison may be read");
+    assert.equal(f.state().calls.length, 3, "only the commit's merge queue CI, the nightly ref and comparison may be read");
   }
 });
 

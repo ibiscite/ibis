@@ -55,21 +55,26 @@ test("checksums require exactly one well-formed entry per asset and strict verif
   assert.match(mismatch.stderr, /STRICT_CHECK/);
 });
 
-test("Rosetta selects native Apple silicon assets while Intel stays Intel", { skip }, (t) => {
+test("Apple silicon, also under Rosetta, selects its assets and Intel is refused", { skip }, (t) => {
   const { run } = fixture(t);
   for (const [machine, translated, expected] of [
     ["arm64", "", "macOS-Apple-silicon aarch64-apple-darwin"],
     ["x86_64", "1", "macOS-Apple-silicon aarch64-apple-darwin"],
-    ["x86_64", "0", "macOS-Intel x86_64-apple-darwin"],
-    ["x86_64", "", "macOS-Intel x86_64-apple-darwin"],
+    ["x86_64", "0", null],
+    ["x86_64", "", null],
   ]) {
     const result = run(`
       uname() { echo ${quote(machine)}; }
       sysctl() { [ "$*" = '-in sysctl.proc_translated' ] || return 99; echo ${quote(translated)}; }
       choose_assets
       echo "$system $target"`);
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), expected);
+    if (expected === null) {
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Apple silicon/);
+    } else {
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), expected);
+    }
   }
 });
 
@@ -170,10 +175,22 @@ test("interrupted package checks release their mount and terminate their own app
   assert.match(result.stdout, /^STOP 41\nWAIT 41\nUNREGISTER\nIMAGE detach -quiet /);
 });
 
+test("tests stage in the canonical private temporary folder, never a synced one", { skip }, (t) => {
+  const { root, run } = fixture(t);
+  const real = join(root, "private-var", "T");
+  mkdirSync(real, { recursive: true });
+  symlinkSync(join(root, "private-var"), join(root, "var"));
+  const found = run(`getconf() { [ "$1" = DARWIN_USER_TEMP_DIR ] && echo ${quote(join(root, "var", "T"))}/; }
+    test_base`);
+  assert.equal(found.status, 0, found.stderr);
+  assert.equal(found.stdout.trim(), realpathSync(real));
+  assert.notEqual(run("getconf() { :; }\n    test_base").status, 0);
+});
+
 test("retry keeps the staged bundle and evidence while unregistering its exact path on TERM", { skip }, (t) => {
   const { root, run } = fixture(t);
-  const desktop = join(root, "Desktop");
-  const generated = join(desktop, "ibis-test-20991231-235959.ABC123");
+  const base = join(root, "T");
+  const generated = join(base, "ibis-test-20991231-235959.ABC123");
   const app = join(generated, "check/Ibis Nightly.app");
   const evidence = join(generated, "journey/proof");
   mkdirSync(app, { recursive: true });
@@ -189,7 +206,7 @@ test("retry keeps the staged bundle and evidence while unregistering its exact p
       [ "$#" = 2 ] && [ "$1" = -u ] && [ "$2" = ${quote(app)} ] || return 99
       echo UNREGISTER
     }
-    reuse_staged_app ${quote(generated)} ${quote(desktop)}
+    reuse_staged_app ${quote(generated)} ${quote(base)}
     arm_cleanup
     python3() {
       [ "$2" = --app ] && [ "$3" = ${quote(app)} ] || return 99
@@ -204,7 +221,7 @@ test("retry keeps the staged bundle and evidence while unregistering its exact p
   assert.equal(readFileSync(evidence, "utf8"), "invented evidence");
   const unrelated = join(root, "unrelated");
   mkdirSync(unrelated);
-  assert.notEqual(run(`reuse_staged_app ${quote(unrelated)} ${quote(desktop)}`).status, 0);
+  assert.notEqual(run(`reuse_staged_app ${quote(unrelated)} ${quote(base)}`).status, 0);
   rmSync(app, { recursive: true });
   symlinkSync(unrelated, app);
   const refused = run(shell);

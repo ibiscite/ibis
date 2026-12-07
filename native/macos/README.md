@@ -167,7 +167,7 @@ contract with `node scripts/gen.mjs --native` after changing picker methods.
 ## Install Ibis Nightly
 
 The [Nightly downloads](https://github.com/ibiscite/ibis/releases/tag/nightly)
-for Apple silicon and Intel now install the native app. The disk image contains
+install the native app on Apple silicon. The disk image contains
 Ibis Nightly.app (`com.ibiscite.ibis.native`), for macOS 26 and later. Quit any local native build before opening Nightly. Both native
 builds use the same bundle ID and settings profile.
 
@@ -178,8 +178,8 @@ for verification and signing.
 
 ## Build a local Nightly disk image
 
-Run `scripts/native-macos.sh package TARGET NOTICES` on macOS. Use
-`aarch64-apple-darwin` for Apple silicon or `x86_64-apple-darwin` for Intel.
+Run `scripts/native-macos.sh package aarch64-apple-darwin NOTICES` on an
+Apple silicon Mac; that is the only target.
 Install the Rust target with `rustup target add TARGET` and give the script
 the generated notices directory described in [Releasing](../../RELEASING.md).
 The release-mode app and its bundled `ibis` are built from this checkout.
@@ -212,8 +212,7 @@ and places the result in a separate `bundle-sparkle` directory.
 )
 ```
 
-Run the block from the checkout root. Use `x86_64-apple-darwin` to verify the
-Intel package structure. Each run creates its own `dist/` and `cli/` in a
+Run the block from the checkout root. Each run creates its own `dist/` and `cli/` in a
 temporary directory. When comparing builds, pass the preceding bundle's
 `CFBundleVersion` as `--previous-build`.
 The verifier requires an increasing numeric build, a strict signature on each

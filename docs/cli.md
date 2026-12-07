@@ -47,7 +47,7 @@ to use `ibis` from your terminal and run `ibis agents setup` for your AI apps.
 See [AI agents](#ai-agents-mcp).
 
 Standalone downloads, Homebrew and winget remain available. Download the CLI
-archive for Apple silicon or Intel from a [release](https://github.com/ibiscite/ibis/releases/latest) or
+archive for Apple silicon from a [release](https://github.com/ibiscite/ibis/releases/latest) or
 [Nightly](https://github.com/ibiscite/ibis/releases/tag/nightly). The
 [0.3.13 release](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) has the Windows and Linux archives. Unpack it onto PATH. From a checkout:
 `cargo run -p ibis -- --help`.

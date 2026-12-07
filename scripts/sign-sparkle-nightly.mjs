@@ -33,7 +33,7 @@ const runSigner = (args, failure) => {
 };
 
 mkdirSync(feed, { recursive: true });
-const platforms = [["arm64", "Apple-silicon"], ["x86_64", "Intel"]];
+const platforms = [["arm64", "Apple-silicon"]];
 if (platform && !platforms.some(([, name]) => name === platform)) throw new Error("Unknown macOS platform");
 for (const [arch, nameSuffix] of platforms) {
   if (platform && platform !== nameSuffix) continue;

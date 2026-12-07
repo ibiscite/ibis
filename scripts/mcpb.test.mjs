@@ -21,9 +21,9 @@ test("each bundle runs `ibis mcp` on its own system with the release version", (
 });
 
 test("a bundle is made from one system's archives", () => {
-  assert.equal(systemOf(["dist/ibis-macOS-Apple-silicon.tar.gz", "dist/ibis-macOS-Intel.tar.gz"]), "macOS");
+  assert.equal(systemOf(["dist/ibis-macOS-Apple-silicon.tar.gz"]), "macOS");
   assert.equal(systemOf(["ibis-Linux.tar.gz"]), "Linux");
-  assert.throws(() => systemOf(["ibis-macOS-Intel.tar.gz", "ibis-Linux.tar.gz"]), /one system's/);
+  assert.throws(() => systemOf(["ibis-macOS-Intel.tar.gz"]), /one system's/);
   assert.throws(() => systemOf([]), /one system's/);
 });
 

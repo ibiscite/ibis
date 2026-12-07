@@ -92,7 +92,7 @@ Use the [repo skills](../.agents/skills/) for verification, review, audit and di
 
 [`land.sh`](../scripts/land.sh) takes a clean named branch, checks the title, commit identities and, when Rust files changed, Rust formatting, then pushes, marks the draft ready and arms auto-merge for that exact head. The merge queue sets the merge method. Keep the worktree until merge.
 **CI result** and **Pull request conventions** must pass on the PR and again on the merge group, where the queue runs CI on the combined tree.
-Restore red main first with the smallest verified fix or revert and record the cause on its issue that day. `land.sh` blocks other titles while main's latest finished push CI is red. Repository rules forbid direct pushes to main and force-pushes, with force-push exceptions for Release Please and Dependabot.
+The merge queue is the only full CI; a push to main runs none, and the merged commit then publishes the Nightly. Repository rules forbid direct pushes to main and force-pushes, with force-push exceptions for Release Please and Dependabot.
 
 Public text states the result plainly and leaves out the conversation and maintainer quotes. Issue titles describe outcomes, with one `type:` label and a milestone. PR titles use Conventional Commits and become release notes. Use `Closes #N`, sign off and disclose AI assistance in commit trailers.
 

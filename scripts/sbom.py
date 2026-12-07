@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parent.parent
 # app target: (download name, the command line's target)
 PLATFORMS = {
     "aarch64-apple-darwin": ("macOS-Apple-silicon", "aarch64-apple-darwin"),
-    "x86_64-apple-darwin": ("macOS-Intel", "x86_64-apple-darwin"),
 }
 # A fixed namespace, so the same inputs always give the same serial number.
 NAMESPACE = uuid.UUID("5f1b9c3e-7a51-4d1e-9a39-6b0b3c2f8e10")

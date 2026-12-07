@@ -55,38 +55,15 @@ test("failed main and daily checks create or update their issue", { skip }, (t) 
   const source = report({ TITLE: "Daily checks failing on main", SUBJECT: "Commit abc" });
   assert.doesNotMatch(source.body(), /budget/);
   assert.equal(source.summary, "");
-  const pushed = report({ EVENT: "push", TITLE: "CI failing on main", SUBJECT: "Commit abc" });
-  assert.match(pushed.calls, /issue create .*--title CI failing on main/);
   const passed = report({ RESULT: "success", MACOS_BUDGET: budget });
   assert.equal(passed.calls, "");
   assert.ok(passed.summary.includes(budget));
   assert.equal(report({ GH_STATUS: "17" }).status, 17);
-  for (const env of [{ EVENT: "pull_request" }, { EVENT: "merge_group" }, { REF: "refs/heads/feature" }]) {
+  for (const env of [{ EVENT: "pull_request" }, { EVENT: "merge_group" }, { EVENT: "push" }, { REF: "refs/heads/feature" }]) {
     const skipped = report({ ...env, MACOS_BUDGET: budget });
     assert.equal(skipped.calls, "");
     assert.equal(skipped.summary, "");
   }
-});
-
-test("a passing push closes the push issue only when it contains the failed commit", { skip }, (t) => {
-  const dir = stub(t), failed = "a".repeat(40), head = "b".repeat(40);
-  const report = (env) => run(dir, "./ci-daily-report.sh", { EVENT: "push", RESULT: "success", TITLE: "CI failing on main",
-    SUBJECT: `Commit ${head}`, GITHUB_SHA: head, ISSUE: `42\t${failed}`, ...env });
-  for (const COMPARE of ["ahead", "identical"]) {
-    const closed = report({ COMPARE });
-    assert.equal(closed.status, 0, closed.stderr);
-    assert.match(closed.calls, /issue list .*--state open/);
-    assert.match(closed.calls, new RegExp(`api repos/example/ibis/compare/${failed}\\.\\.\\.${head}`));
-    assert.match(closed.calls, new RegExp(`issue close 42 .*--comment Commit ${head} passed on main`));
-  }
-  // An older commit that finishes after a newer failure leaves the issue open.
-  for (const COMPARE of ["behind", "diverged"]) assert.doesNotMatch(report({ COMPARE }).calls, /issue close/);
-  for (const ISSUE of ["", "42\t"]) {
-    const none = report({ ISSUE, COMPARE: "ahead" });
-    assert.equal(none.status, 0, none.stderr);
-    assert.doesNotMatch(none.calls, /compare|issue close/);
-  }
-  assert.notEqual(report({ GITHUB_SHA: "main", COMPARE: "ahead" }).status, 0);
 });
 
 test("a first attempt that only lost a runner leaves the report to its retry", { skip }, (t) => {

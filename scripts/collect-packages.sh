@@ -5,7 +5,6 @@ set -euo pipefail
 bundle=$1
 case "$TARGET" in
   aarch64-apple-darwin) platform=macOS-Apple-silicon ;;
-  x86_64-apple-darwin) platform=macOS-Intel ;;
   *) echo "no download name for $TARGET" >&2; exit 1 ;;
 esac
 notices=${NOTICES:-target/notices}

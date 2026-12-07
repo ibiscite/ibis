@@ -80,7 +80,6 @@ sign() {
   validate "$identifier" "$leaf"
   case "$platform" in
     macOS-Apple-silicon) target=aarch64-apple-darwin ;;
-    macOS-Intel) target=x86_64-apple-darwin ;;
     *) echo 'Unknown macOS platform.' >&2; return 1 ;;
   esac
   WORK=$(mktemp -d)

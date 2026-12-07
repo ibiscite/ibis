@@ -26,7 +26,6 @@ except ImportError:  # Linux runners and the Linux container always have it.
 
 
 FORK_GUARD = "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository"
-MAC_TARGETS = ("macos-intel", "apple-silicon")
 
 
 def result_job(workflow):
@@ -137,7 +136,7 @@ class CiResultTest(unittest.TestCase):
     def test_only_lost_runners_on_main_are_retried(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/retry-lost-runners.yml").read_text(encoding="utf-8"))
         events = workflow.get("on", workflow.get(True))
-        self.assertEqual(events, {"workflow_run": {"workflows": ["CI", "Nightly qualification"], "types": ["completed"], "branches": ["main"]}})
+        self.assertEqual(events, {"workflow_run": {"workflows": ["CI", "Nightly qualification", "Preview builds"], "types": ["completed"], "branches": ["main"]}})
         self.assertEqual(workflow["permissions"], {})
         job = workflow["jobs"]["retry"]
         self.assertIn("github.event.workflow_run.run_attempt == 1", job["if"])
@@ -160,17 +159,30 @@ class CiResultTest(unittest.TestCase):
     def test_publishing_and_installation_require_verified_mac_packages(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
         jobs = workflow["jobs"]
-        for target in MAC_TARGETS:
-            verify = jobs[f"verify-{target}"]
-            self.assertTrue(any("--self-test" in step.get("run", "") for step in verify["steps"]))
-            self.assertNotIn("continue-on-error", str(verify))
-            for name in ("install", "publish", "nightly"):
-                dependency = f"verify-{target}"
-                self.assertIn(dependency, jobs[name]["needs"])
-                self.assertIn(f"needs.{dependency}.result == 'success'", jobs[name]["if"])
+        check = jobs["check"]
+        self.assertTrue(any("--self-test" in step.get("run", "") for step in check["steps"]))
+        self.assertTrue(any("install-and-start.sh" in step.get("run", "") for step in check["steps"]))
+        self.assertNotIn("continue-on-error", str(check))
         for name in ("publish", "nightly"):
-            self.assertIn("needs.sbom.result == 'success'", jobs[name]["if"])
+            # No if expression may relax GitHub's default: every need succeeded.
+            self.assertNotIn("always()", jobs[name]["if"])
+            self.assertNotIn("cancelled()", jobs[name]["if"])
+            for need in ("sign", "check", "sbom", "attest-mcpb"):
+                self.assertIn(need, jobs[name]["needs"])
             self.assertTrue(any("bash scripts/verify-sboms.sh" in step.get("run", "") for step in jobs[name]["steps"]))
+        self.assertEqual(jobs["publish"]["environment"], "updates")
+
+    def test_signing_never_overwrites_its_attested_input(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
+        steps = workflow["jobs"]["sign"]["steps"]
+        downloads = [step["with"]["name"] for step in steps if "download-artifact" in step.get("uses", "")]
+        uploads = [step["with"]["name"] for step in steps if "upload-artifact" in step.get("uses", "")]
+        self.assertEqual(downloads, ["unsigned"])
+        self.assertNotIn("unsigned", uploads)
+        self.assertNotIn("overwrite", str(workflow))
+        verify = next(step for step in steps if step.get("name") == "Verify source-bound package provenance")
+        sign = next(step for step in steps if "secrets.MACOS_SIGNING_P12" in str(step))
+        self.assertLess(steps.index(verify), steps.index(sign))
 
     def test_only_jobs_that_build_nothing_can_ask_for_an_oidc_identity(self):
         # The MCP Registry trusts any token from this organization, so no job

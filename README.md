@@ -17,9 +17,9 @@ or link you ask Ibis to look up, check, or archive.
 
 ### Ibis Nightly for Mac
 
-Ibis Nightly is the native Mac app, for macOS 26 and 27. Download the disk image
-for [Apple silicon](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS-Apple-silicon.dmg)
-or [Intel](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS-Intel.dmg).
+Ibis Nightly is the native Mac app, for Apple silicon Macs (M1 and later) with
+macOS 26 or 27. Download the
+[disk image](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS-Apple-silicon.dmg).
 
 1. Open the disk image and drag Ibis Nightly to Applications.
 2. Open it from Applications. It is signed with Ibis's own certificate, not
@@ -47,7 +47,7 @@ then paste it into the report.
 On Mac, Ibis and Ibis Nightly install as separate apps. Both are early previews.
 See [how to recognise official Ibis](TRADEMARKS.md#how-to-recognise-official-ibis).
 
-For macOS, choose the Apple silicon or Intel disk image from the
+For macOS, choose the Apple silicon disk image from the
 [latest numbered release](https://github.com/ibiscite/ibis/releases/latest).
 Move Ibis to Applications before opening it.
 
