@@ -305,8 +305,34 @@ pub(crate) fn run(
         Command::Insert(references) => (PLACEHOLDER, FieldSet::Citation(references)),
         Command::Bibliography => (BIBLIOGRAPHY, FieldSet::Bibliography),
     };
-    // Ask for nothing the engine would refuse before touching the document.
-    let notes = matches!(set, FieldSet::Citation(_)) && ask(&snapshot, None)?.notes;
+    let notes = if matches!(set, FieldSet::Citation(_)) {
+        // Resolve the new references before Word can change the selection or
+        // add a space. The final formatting still uses the field's actual
+        // position because it can change what the citation style prints.
+        let mut projected = snapshot.clone();
+        let id = "pending-citation";
+        projected.fields.push(DocField {
+            id: id.into(),
+            at: i64::MAX,
+            note: 0,
+            code: code.into(),
+            text: String::new(),
+        });
+        match ask(&projected, Some((id, set.clone()))) {
+            Ok(answer) => answer.notes,
+            Err(Problem::Refused(reason))
+                if matches!(
+                    reason.as_str(),
+                    "citation" | "locator-not-printed" | "style-cannot-write"
+                ) =>
+            {
+                ask(&snapshot, None)?.notes
+            }
+            Err(problem) => return Err(problem),
+        }
+    } else {
+        false
+    };
     let id = document.placeholder(code, notes)?;
     let written = (|| {
         let next = document.read()?;

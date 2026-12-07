@@ -17,6 +17,7 @@ struct Paper {
     /// Something changes the document after this many reads.
     meddle_after: Option<usize>,
     reads: usize,
+    insertions: usize,
     unconfirmed_write: bool,
 }
 
@@ -73,6 +74,7 @@ impl Document for Paper {
     }
 
     fn placeholder(&mut self, code: &str, footnote: bool) -> Result<String, Problem> {
+        self.insertions += 1;
         self.fields.push((code.to_owned(), String::new()));
         self.noted.push(footnote);
         Ok(self.id(self.fields.len() - 1))
@@ -148,6 +150,21 @@ fn cite(key: &str) -> Vec<FieldCite> {
         suffix: String::new(),
         suppress_author: false,
     }]
+}
+
+#[test]
+fn a_missing_reference_is_refused_before_word_creates_a_placeholder() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    let result = run(
+        &mut paper,
+        Command::Insert(cite("missing-reference")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    );
+    assert_eq!(result, Err(Problem::Refused("reference".to_owned())));
+    assert_eq!(paper.insertions, 0);
 }
 
 #[test]
