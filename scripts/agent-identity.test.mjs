@@ -57,9 +57,20 @@ test("author, committer, sign-off and co-author are independently checked as raw
   }
 });
 
+test("a noreply address with the right username and another account ID is rejected", (t) => {
+  const f = fixture(t);
+  const unrelated = "12345+diyanko@users.noreply.github.com";
+  f.commit(unrelated, `Assisted-by: Codex\n\nCo-authored-by: Diyanko Bhowmik <${unrelated}>`);
+  const result = f.run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /maintainer author/);
+  assert.match(result.stderr, /maintainer co-authored-by/);
+  assert.ok(!result.stderr.includes(unrelated));
+});
+
 test("public project/noreply/bot identities pass without constraining other contributors", (t) => {
   const f = fixture(t);
-  for (const email of [publicEmail, "12345+diyanko@users.noreply.github.com", "noreply@github.com"]) f.commit(email);
+  for (const email of [publicEmail, "24795436+diyanko@users.noreply.github.com"]) f.commit(email);
   f.commit("contributor@example.invalid", "Assisted-by: Codex\n\nCo-authored-by: Other Contributor <other@example.invalid>", "Contributor");
   f.commit("12345+example-bot[bot]@users.noreply.github.com", "Assisted-by: Codex", "example-bot[bot]", `Diyanko <${publicEmail}>`);
   assert.equal(f.run().status, 0);
