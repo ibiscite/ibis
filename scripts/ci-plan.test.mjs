@@ -240,6 +240,41 @@ test("website copy and the parity ledger use the existing web checks", () => {
   }
 });
 
+test("edits to the Preview workflow get workflow checks without application builds", async () => {
+  const preview = ".github/workflows/preview.yml";
+  for (const EVENT of ["pull_request", "merge_group", "push"]) {
+    for (const paths of [[preview], [preview, "RELEASING.md"]]) {
+      const env = { EVENT, LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
+      const { reason, ...jobs } = await decide(env, {
+        treePaths: () => paths,
+        changedPaths: () => paths,
+        workspaceCrates: () => { throw new Error("workflow edits need no Cargo metadata"); },
+      });
+      assert.deepEqual(jobs, { ...none, policy: true }, reason);
+      assert.deepEqual(hostedChecks(jobs, env), {
+        images: "[]", macos: false, winui: false, gtk: false, csl: false,
+        release: false, broad: EVENT !== "pull_request", policy: true,
+      });
+    }
+  }
+});
+
+test("deleting Preview or mixing it with code or unknown workflows keeps full CI", async () => {
+  const preview = ".github/workflows/preview.yml";
+  for (const [paths, tracked] of [
+    [[preview], []],
+    [[preview, "crates/ibis-engine/src/lib.rs"], [preview, "crates/ibis-engine/src/lib.rs"]],
+    [[preview, ".github/workflows/unknown.yml"], [preview, ".github/workflows/unknown.yml"]],
+  ]) {
+    const { reason, ...jobs } = await decide({ EVENT: "merge_group" }, {
+      treePaths: () => tracked,
+      changedPaths: () => paths,
+      workspaceCrates: () => workspace,
+    });
+    assert.deepEqual(jobs, full, reason);
+  }
+});
+
 test("every file gen.mjs derives runs the full suite, which checks it", async () => {
   const outputs = Object.values(OUTPUTS);
   assert.ok(outputs.includes("native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift"));
