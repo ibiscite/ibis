@@ -593,7 +593,8 @@ impl Owner {
     }
 
     /// Restores exactly the previewed settings, preserving this device's state.
-    pub fn restore(&self, plan: &super::backup::Plan) -> Result<Settings, super::backup::BackupError> {
+    /// Returns whether this restore wrote `settings.json.bak`.
+    pub fn restore(&self, plan: &super::backup::Plan) -> Result<bool, super::backup::BackupError> {
         self.in_turn(|path| {
             path.map_err(super::backup::BackupError::from)
                 .and_then(|path| super::backup::restore(path, plan))

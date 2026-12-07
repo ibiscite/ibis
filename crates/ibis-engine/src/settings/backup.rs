@@ -388,8 +388,8 @@ fn is_damaged(problem: Option<&SettingsError>) -> bool {
 /// settings it replaces become `settings.json.bak`. A damaged settings file is
 /// kept as `settings.json.invalid-N` and replaced, since a backup is how people
 /// recover from one; a file from a newer Ibis or one that cannot be read is
-/// left alone.
-pub(super) fn restore(path: &Path, plan: &Plan) -> Result<Settings, BackupError> {
+/// left alone. Returns whether this restore wrote `settings.json.bak`.
+pub(super) fn restore(path: &Path, plan: &Plan) -> Result<bool, BackupError> {
     let _writer = super::writer_lock(path)?;
     let before = super::snapshot(path);
     let mut loaded = super::load(path);
@@ -406,11 +406,11 @@ pub(super) fn restore(path: &Path, plan: &Plan) -> Result<Settings, BackupError>
     if loaded.settings != plan.current {
         return Err(BackupError::Changed);
     }
-    if plan.restored != loaded.settings || repair {
-        super::write_settings_checked(path, &plan.restored, damaged, &before, false).map_err(|error| match error {
-            SettingsError::Changed => BackupError::Changed,
-            other => BackupError::Settings(other),
-        })?;
+    if plan.restored == loaded.settings && !repair {
+        return Ok(false);
     }
-    Ok(plan.restored.clone())
+    super::write_settings_checked(path, &plan.restored, damaged, &before, false).map_err(|error| match error {
+        SettingsError::Changed => BackupError::Changed,
+        other => BackupError::Settings(other),
+    })
 }
