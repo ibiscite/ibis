@@ -3,17 +3,36 @@
 use super::{Edit, Edits, MAX_PARAGRAPHS, MAX_TEXT_BYTES, Paragraph, Part, Refusal};
 use quick_xml::Reader;
 use quick_xml::events::{BytesRef, BytesStart, Event};
-use quick_xml::name::{Namespace, NamespaceResolver, ResolveResult};
+use quick_xml::name::{Namespace, NamespaceResolver, QName, ResolveResult};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// The deepest element nesting read.
 const MAX_DEPTH: usize = 256;
+
+pub const WORD: &str = "w:";
+pub const OFFICE: &str = "office:";
+pub const TEXT: &str = "text:";
+const NAMESPACES: &[(&str, &str)] = &[
+    (WORD, "http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+    (WORD, "http://purl.oclc.org/ooxml/wordprocessingml/main"),
+    (OFFICE, "urn:oasis:names:tc:opendocument:xmlns:office:1.0"),
+    (TEXT, "urn:oasis:names:tc:opendocument:xmlns:text:1.0"),
+    ("mc:", "http://schemas.openxmlformats.org/markup-compatibility/2006"),
+    ("style:", "urn:oasis:names:tc:opendocument:xmlns:style:1.0"),
+    ("draw:", "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"),
+    ("svg:", "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"),
+    ("dr3d:", "urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0"),
+    ("chart:", "urn:oasis:names:tc:opendocument:xmlns:chart:1.0"),
+];
 
 /// XML events within the bounds: no document type declaration, so no
 /// entity can be declared or fetched, and a bounded depth.
 pub struct Events<'a> {
     reader: Reader<&'a [u8]>,
     ancestors: Vec<BytesStart<'a>>,
+    namespaces: NamespaceResolver,
+    pop_namespace: bool,
 }
 
 impl<'a> Events<'a> {
@@ -23,26 +42,83 @@ impl<'a> Events<'a> {
         Self {
             reader,
             ancestors: Vec::new(),
+            namespaces: NamespaceResolver::default(),
+            pop_namespace: false,
         }
     }
 
     pub fn next(&mut self) -> Result<Event<'a>, Refusal> {
+        if std::mem::take(&mut self.pop_namespace) {
+            self.namespaces.pop();
+        }
         let event = self.reader.read_event().map_err(|_| Refusal::Damaged)?;
         match &event {
             Event::DocType(_) => return Err(Refusal::Unsafe),
-            Event::Start(element) => {
+            Event::Start(element) | Event::Empty(element) => {
                 if self.ancestors.len() >= MAX_DEPTH {
                     return Err(Refusal::TooLarge);
                 }
-                self.ancestors.push(element.clone());
+                let depth = u16::try_from(self.ancestors.len() + 1).map_err(|_| Refusal::TooLarge)?;
+                self.namespaces.set_level(depth);
+                for attribute in element.attributes().with_checks(false) {
+                    let attribute = attribute.map_err(|_| Refusal::Damaged)?;
+                    if let Some(prefix) = attribute.key.as_namespace_binding() {
+                        // Namespace declarations use their normalized value, including character references.
+                        let value = attribute
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                            .map_err(|_| Refusal::Damaged)?;
+                        self.namespaces
+                            .add(prefix, Namespace(&value))
+                            .map_err(|_| Refusal::Damaged)?;
+                    }
+                }
+                if matches!(event, Event::Start(_)) {
+                    self.ancestors.push(element.clone());
+                } else {
+                    self.pop_namespace = true;
+                }
             }
             Event::End(_) => {
                 self.ancestors.pop();
+                self.pop_namespace = true;
             }
             Event::Eof if !self.ancestors.is_empty() => return Err(Refusal::Damaged),
             _ => {}
         }
         Ok(event)
+    }
+
+    /// The walker's internal name, independent of the document's chosen prefix.
+    /// A writer that emits literal names requires their original spelling and binding.
+    pub fn name<'n>(&self, event: &'n Event<'_>, emitted: &[&str]) -> Result<Cow<'n, str>, Refusal> {
+        let raw = match event {
+            Event::Start(element) | Event::Empty(element) => element.name(),
+            Event::End(element) => element.name(),
+            _ => return Ok(Cow::Borrowed("")),
+        };
+        let canonical = canonical_name(raw, self.namespaces.resolve_element(raw).0);
+        for &emitted_prefix in emitted {
+            if (canonical.starts_with(emitted_prefix) && raw.into_inner() != canonical)
+                || matches!(self.namespaces.resolve_prefix(QName(emitted_prefix).prefix(), false),
+                    ResolveResult::Bound(Namespace(bound)) if canonical_prefix(bound) != Some(emitted_prefix))
+            {
+                return Err(Refusal::Unsupported);
+            }
+        }
+        Ok(canonical)
+    }
+
+    pub fn attribute(&self, element: &BytesStart<'_>, name: &str) -> Result<Option<String>, Refusal> {
+        for attribute in element.attributes() {
+            let attribute = attribute.map_err(|_| Refusal::Damaged)?;
+            if canonical_name(attribute.key, self.namespaces.resolve_attribute(attribute.key).0) == name {
+                return attribute
+                    .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                    .map(|value| Some(value.into_owned()))
+                    .map_err(|_| Refusal::Damaged);
+            }
+        }
+        Ok(None)
     }
 
     /// Capture properties that will leave their current ancestors. Bindings
@@ -71,12 +147,31 @@ impl<'a> Events<'a> {
     }
 }
 
+fn canonical_name<'n>(name: QName<'n>, namespace: ResolveResult<'_>) -> Cow<'n, str> {
+    let ResolveResult::Bound(Namespace(uri)) = namespace else {
+        return Cow::Borrowed("");
+    };
+    let Some(prefix) = canonical_prefix(uri) else {
+        return Cow::Borrowed("");
+    };
+    if name.into_inner().starts_with(prefix) {
+        Cow::Borrowed(name.into_inner())
+    } else {
+        Cow::Owned(format!("{prefix}{}", name.local_name().into_inner()))
+    }
+}
+
+fn canonical_prefix(uri: &str) -> Option<&'static str> {
+    NAMESPACES
+        .iter()
+        .find_map(|&(prefix, candidate)| (candidate == uri).then_some(prefix))
+}
+
 /// Parse a rewritten part before it can leave the writer. Resolve attribute
 /// names too: a plain event reader accepts an unbound relationship prefix.
 pub fn validate(xml: &str) -> Result<(), Refusal> {
     let mut events = Events::new(xml);
     events.reader.config_mut().check_comments = true;
-    let mut namespaces = NamespaceResolver::default();
     let mut root = false;
     loop {
         let depth = events.ancestors.len();
@@ -89,34 +184,25 @@ pub fn validate(xml: &str) -> Result<(), Refusal> {
                     }
                     root = true;
                 }
-                // The resolver's push reads raw attribute spellings. Feed it
-                // normalized URIs so escaped reserved bindings stay valid too.
-                namespaces.set_level(u16::try_from(depth + 1).map_err(|_| Refusal::TooLarge)?);
-                for attribute in element.attributes() {
-                    let attribute = attribute.map_err(|_| Refusal::Damaged)?;
-                    let value = attribute
-                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                        .map_err(|_| Refusal::Damaged)?;
-                    if let Some(prefix) = attribute.key.as_namespace_binding() {
-                        namespaces
-                            .add(prefix, Namespace(&value))
-                            .map_err(|_| Refusal::Damaged)?;
-                    }
-                }
-                if matches!(namespaces.resolve_element(element.name()).0, ResolveResult::Unknown(_)) {
+                if matches!(
+                    events.namespaces.resolve_element(element.name()).0,
+                    ResolveResult::Unknown(_)
+                ) {
                     return Err(Refusal::Damaged);
                 }
                 for attribute in element.attributes() {
                     let attribute = attribute.map_err(|_| Refusal::Damaged)?;
-                    if matches!(namespaces.resolve_attribute(attribute.key).0, ResolveResult::Unknown(_)) {
+                    if matches!(
+                        events.namespaces.resolve_attribute(attribute.key).0,
+                        ResolveResult::Unknown(_)
+                    ) {
                         return Err(Refusal::Damaged);
                     }
-                }
-                if matches!(event, Event::Empty(_)) {
-                    namespaces.pop();
+                    attribute
+                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                        .map_err(|_| Refusal::Damaged)?;
                 }
             }
-            Event::End(_) => namespaces.pop(),
             Event::Text(text) if depth == 0 && !text.bytes().all(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n')) => {
                 return Err(Refusal::Damaged);
             }
