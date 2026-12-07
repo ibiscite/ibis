@@ -38,7 +38,7 @@ quick-xml = { version = "=0.42.0", features = ["serialize"] }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 url = "2.5.9"
 md-5 = "0.11"
-html5ever = "0.39.0"
+html5ever = "0.40.1"
 encoding_rs = "0.8.44"
 yaml-rust2 = "0.13.2"
 regex = { version = "1.13.1", default-features = false, features = ["std", "unicode"] }
