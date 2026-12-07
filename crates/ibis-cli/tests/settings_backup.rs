@@ -75,6 +75,33 @@ fn json(stdout: &str) -> serde_json::Value {
 }
 
 #[test]
+fn import_mentions_the_backup_file_only_when_it_saves_replaced_settings() {
+    let source = Computer::new();
+    source.settings(STABLE, &serde_json::json!({"output": "ieee"}));
+    let backup = source.file("settings-backup.json");
+    assert_eq!(source.run(&["settings", "export", &backup]).0, 0);
+
+    let destination = Computer::new();
+    let replaced = destination.settings_path(STABLE).with_extension("json.bak");
+    let (code, stdout, stderr) = destination.run(&["settings", "import", &backup]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(destination.saved(STABLE)["output"], "ieee");
+    assert!(!replaced.exists());
+    assert!(!stdout.contains("settings.json.bak"), "{stdout}");
+
+    let previous = b"{\"output\":\"apa\"}";
+    std::fs::write(destination.settings_path(STABLE), previous).unwrap();
+    let (code, stdout, stderr) = destination.run(&["settings", "import", &backup]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(destination.saved(STABLE)["output"], "ieee");
+    assert_eq!(std::fs::read(replaced).unwrap(), previous);
+    assert!(
+        stdout.contains("The replaced settings are kept as settings.json.bak."),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
     let first = Computer::new();
     let library = first.library();
@@ -277,7 +304,11 @@ fn import_previews_and_restores_the_owners_automatic_recovery_copy() {
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("damaged or missing"), "{stdout}");
     assert!(!target.exists());
-    let (code, _, stderr) = computer.run(&["settings", "import", source]);
+    let (code, stdout, stderr) = computer.run(&["settings", "import", source]);
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(computer.saved(STABLE)["output"], "ieee");
+    assert!(
+        !stdout.contains("The replaced settings are kept as settings.json.bak."),
+        "{stdout}"
+    );
 }
