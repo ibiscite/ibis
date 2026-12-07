@@ -29,15 +29,17 @@ and follows Windows text size and contrast settings. Results put the date
 at the trailing edge and leave it blank when the source has no date.
 
 Open **Settings** beside Search or press Ctrl+, when the picker is active.
-The window groups General, Libraries and Appearance. Under Libraries, use
+The window has the same pages as on every system: General, Picker, Citing,
+Libraries, Connections, Shortcuts, Privacy and Permissions, Advanced, and
+About at the foot of the sidebar. Under Libraries, use
 **Choose Library…** to open a bibliography. If a replacement is refused or
 you cancel, Ibis keeps the current source and returns keyboard focus to the
 library button. The chosen source reopens on the next launch. If it moves,
 use **Find…** to choose a replacement. Settings keeps the last known source
 readable when the engine disconnects and offers **Reconnect engine**.
-Appearance saves the search field symbol. General shows the opening shortcut
-when registered and the bundled engine version. **Copy Version** includes the
-build commit when available. Press Escape to close Settings and return focus.
+Shortcuts shows the opening shortcut when registered. About shows the
+bundled engine version, the creator and the open source licences. **Copy
+Version** includes the build commit when available. Press Escape to close Settings and return focus.
 
 ## Build and open
 

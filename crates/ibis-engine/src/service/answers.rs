@@ -2,8 +2,9 @@
 //! written by hand, routed by the table.
 use super::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
-    FieldsRequest, FieldsResult, FindInResult, LibrariesResult, OutlineResult, ProjectResult, QuoteResult, ReadResult,
-    Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, error, health,
+    ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
+    LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest,
+    ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, error, health,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -119,6 +120,27 @@ pub(crate) fn project(engine: &Engine, request: ProjectRequest, cancel: &Cancell
     checked(result, exit_code)
 }
 
+pub(crate) fn bib(
+    engine: &Engine,
+    request: BibRequest,
+    cancel: &Cancellation,
+) -> Answer<crate::write::bibtools::BibResult> {
+    use crate::write::bibtools::BibResult;
+    let data = engine.bib(&request, cancel)?;
+    let exit_code = match &data {
+        BibResult::Checked { findings } if !findings.is_empty() => ExitCode::Findings,
+        BibResult::Preview(change) | BibResult::Applied(change) if !change.missing.is_empty() => ExitCode::Findings,
+        BibResult::Refused { .. } => ExitCode::Findings,
+        _ => ExitCode::Ok,
+    };
+    Ok(DispatchResult {
+        data,
+        exit_code,
+        text: None,
+        source_findings: false,
+    })
+}
+
 pub(crate) fn check(engine: &Engine, request: CheckRequest, cancel: &Cancellation) -> Checked<CheckResult> {
     let result = engine.check_document(&request, cancel)?;
     let exit_code = if result.value.settled() {
@@ -127,6 +149,38 @@ pub(crate) fn check(engine: &Engine, request: CheckRequest, cancel: &Cancellatio
         ExitCode::Findings
     };
     checked(result, exit_code)
+}
+
+pub(crate) fn format(engine: &Engine, request: FormatRequest, cancel: &Cancellation) -> Answer<FormatResult> {
+    let data = engine.format_document(&request, cancel)?;
+    Ok(DispatchResult {
+        exit_code: match &data {
+            FormatResult::Written(_) => ExitCode::Ok,
+            FormatResult::Refused(_) => ExitCode::Findings,
+        },
+        text: Some(data.summary(ibis_core::contract::Language::English)),
+        source_findings: false,
+        data,
+    })
+}
+
+pub(crate) fn reference_set(
+    engine: &Engine,
+    request: ReferenceSetRequest,
+    cancel: &Cancellation,
+) -> Answer<ReferenceSetResult> {
+    let data = engine.edit_reference_set(&request, cancel)?;
+    let (id, key, exit_code) = match &data {
+        ReferenceSetResult::Saved { keys } => ("cli-set-saved", keys.join(", "), ExitCode::Ok),
+        ReferenceSetResult::Forgotten { key } => ("cli-set-forgotten", key.clone(), ExitCode::Ok),
+        ReferenceSetResult::KeyChanged { key } => ("cli-set-key-changed", key.clone(), ExitCode::Findings),
+    };
+    Ok(DispatchResult {
+        text: crate::catalogue::text(id, None, &[("key", &key)]),
+        data,
+        exit_code,
+        source_findings: false,
+    })
 }
 
 pub(crate) fn entry(engine: &Engine, request: EntryRequest, cancel: &Cancellation) -> Checked<EntryResult> {
@@ -163,9 +217,31 @@ pub(crate) fn quote(engine: &Engine, request: QuoteRequest, cancel: &Cancellatio
     Ok(result)
 }
 
+pub(crate) fn page_image(
+    engine: &Engine,
+    request: PageImageRequest,
+    cancel: &Cancellation,
+) -> Checked<PageImageResult> {
+    checked(engine.page_image(&request, cancel)?, ExitCode::Ok)
+}
+
 pub(crate) fn share(engine: &Engine, request: ShareRequest, cancel: &Cancellation) -> Checked<ShareResult> {
     let result = engine.share(&request, cancel)?;
     // A reference left out of a file it was asked for is a finding.
+    let exit_code = if result.value.complete() {
+        ExitCode::Ok
+    } else {
+        ExitCode::Findings
+    };
+    checked(result, exit_code)
+}
+
+pub(crate) fn export_bib(
+    engine: &Engine,
+    request: ExportBibRequest,
+    cancel: &Cancellation,
+) -> Checked<ExportBibResult> {
+    let result = engine.export_bib(&request, cancel)?;
     let exit_code = if result.value.complete() {
         ExitCode::Ok
     } else {

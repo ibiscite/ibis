@@ -56,7 +56,8 @@ cutover](#tauri-maintenance-and-native-cutover) for the transition policy.
      status.
    - **The contract:** the generated 0057/0064 contract over a same-user
      local socket (a Unix domain socket; a named pipe on Windows) with
-     peer-credential checks. No network listener.
+     peer-credential checks. Editors use the separate opt-in loopback
+     listener described in [0008](0008-offline-by-default.md).
    - **Clients:** desktop shells, `ibis`, MCP, editor endpoints, and system
      extensions (Services, Shortcuts, launcher plugins).
    - **Isolation:** untrusted parsers stay in their child processes

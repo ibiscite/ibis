@@ -9,7 +9,7 @@ export const pages = [
   { path: "/", file: "home", label: "Home", title: "{{headline}}", description: "A small, free citation picker for researchers and students on Mac, Windows and Linux." },
   { path: "/get/", file: "get", label: "Get", title: "Get Ibis", description: "Download Ibis for Mac, Windows or Linux and choose your reference library." },
   { path: "/features/", file: "features", label: "Features", title: "Features", description: "What Ibis does in the current release, what is in the nightly and what is planned." },
-  { path: "/cli/", file: "cli", label: "Command line", title: "Command line and AI agents", description: "Real Ibis command line examples and read-only citation tools for AI agents." },
+  { path: "/cli/", file: "cli", label: "Command line", title: "Command line and AI agents", description: "Real Ibis command line examples and citation and reference-add tools for AI agents." },
 ];
 // The sidebar: pages, and the home page's own sections.
 export const sections = [
@@ -50,8 +50,8 @@ export async function content(html, page = pages[0], input = new URL(".", import
     navigation: sections.map(item => { const href = page.path === "/" && item.href.startsWith("/#") ? item.href.slice(1) : item.href; return `<li${item.group ? ' class="group"' : ""}><a href="${href}"${page.path === item.href ? ' aria-current="page"' : ""}><span class="label">${escape(item.label)}</span> <span class="key">@${item.key}</span></a></li>`; }).join(""),
     page: page.file ?? "missing", status: lists, terminal: transcripts(await read("content/terminal.txt")), "writing-apps": writing,
     "agent-any-prompt": codeBlock("Set up Ibis for me: https://ibiscite.org/setup"),
-    "agent-claude-command": codeBlock("claude mcp add --scope user ibis -- ibis mcp --app-libraries"),
-    "agent-codex-command": codeBlock("codex mcp add ibis -- ibis mcp --app-libraries"),
+    "agent-claude-command": codeBlock("claude mcp add --scope user ibis -- ibis mcp --app-libraries --settings-client claude-code"),
+    "agent-codex-command": codeBlock("codex mcp add ibis -- ibis mcp --app-libraries --settings-client codex"),
     "shorthand-result": escape(apps[0].output),
     "picker-shortcut": escape(keys.DEFAULT_PICKER_SHORTCUT),
     "shortcut-mac": escape(keys.keyLabel(keys.DEFAULT_PICKER_SHORTCUT, true)),

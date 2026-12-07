@@ -84,10 +84,7 @@ impl Build {
 enum Mode {
     Rpc,
     Cli,
-    /// A picker that writes the clipboard itself: search through Copy, never a paste.
-    PickerCopy,
-    /// A picker that may paste while holding the delivery fence.
-    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    /// A picker: search through Copy, and a paste while holding the delivery fence.
     Picker,
 }
 
@@ -534,6 +531,9 @@ pub(super) fn run() -> io::Result<()> {
         }
     }
     clients.drain();
+    if let Some(editors) = host.editors.get() {
+        editors.wake();
+    }
     drop(
         clients
             .closed
@@ -595,20 +595,6 @@ fn serve(
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
         }
-        Mode::PickerCopy => {
-            let access = picker::Access::Warm {
-                turn: delivery,
-                paste: None,
-            };
-            picker::serve(
-                &mut framed,
-                host,
-                &connections.draining,
-                access,
-                picker::PRIVATE_PROFILE,
-            )
-        }
-        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         Mode::Picker => {
             let endpoint = Endpoint::current()?;
             picker::serve(
@@ -647,20 +633,14 @@ pub fn picker_endpoint() -> io::Result<()> {
 /// WinUI and GTK perform the desktop write. Their relay holds the delivery
 /// fence until they acknowledge that the write has finished.
 pub fn picker_daemon() -> io::Result<()> {
-    const PASTES: bool = cfg!(any(target_os = "windows", target_os = "linux"));
     let connection = Endpoint::current().and_then(|endpoint| {
-        // An older daemon can reject PickerCopy before comparing builds.
         drop(endpoint.connect_or_start(Mode::Rpc)?);
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
-        let mode = Mode::Picker;
-        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-        let mode = Mode::PickerCopy;
-        Ok((endpoint.open(mode, Build::here())?, endpoint))
+        Ok((endpoint.open(Mode::Picker, Build::here())?, endpoint))
     });
     match connection {
-        Ok((connection, endpoint)) => relay_picker(connection, PASTES.then_some(endpoint)),
+        Ok((connection, endpoint)) => relay_picker(connection, Some(endpoint)),
         Err(error) if unavailable(&error) || error.kind() == io::ErrorKind::ResourceBusy => {
-            private_picker(picker::PRIVATE_PROFILE, PASTES)
+            private_picker(picker::PRIVATE_PROFILE, true)
         }
         Err(error) => Err(error),
     }
@@ -702,6 +682,10 @@ fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<(
                     shell.send_in_time(&reply)?;
                     let acknowledged = acknowledgement_while_granted(&mut shell, &mut engine)?;
                     engine.send(&Value::Bool(acknowledged))?;
+                    if reply["result"]["editor"].is_object() {
+                        let completed: Value = engine.framed.receive()?;
+                        shell.send(&completed)?;
+                    }
                 } else {
                     shell.send(&reply)?;
                 }
@@ -774,10 +758,7 @@ fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connect
             })?;
         let input = loop {
             match decode(protocol::read_response_frame(&mut reader)) {
-                Ok(Some(Intent::StartMcp {
-                    allow_writes,
-                    library_problem,
-                })) => break Ok(Some((allow_writes, library_problem))),
+                Ok(Some(Intent::StartMcp(options))) => break Ok(Some(options)),
                 Ok(Some(request)) => {
                     if requests.try_send(request).is_err() {
                         break Err(io::ErrorKind::InvalidData.into());
@@ -794,15 +775,9 @@ fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connect
         working.join().map_err(|_| io::ErrorKind::BrokenPipe)??;
         input
     })?;
-    if let Some((allow_writes, library_problem)) = switch {
+    if let Some(options) = switch {
         connections.mcp_sessions.fetch_add(1, Ordering::Relaxed);
-        mcp::serve(
-            engine,
-            Framed { reader, writer },
-            allow_writes,
-            library_problem,
-            &connections.draining,
-        )?;
+        mcp::serve(engine, Framed { reader, writer }, options, &connections.draining)?;
     }
     Ok(())
 }

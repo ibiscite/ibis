@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using System.Runtime.InteropServices;
 
 namespace IbisPicker;
@@ -5,7 +6,10 @@ namespace IbisPicker;
 // Explorer owns the icon and the native menu handles mouse and keyboard input.
 internal sealed class NotificationArea : IDisposable
 {
-    internal enum Command : uint { Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch }
+    internal enum Command : uint
+    {
+        Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch, OpenLibrary, Welcome, CopyDiagnostics, About, IbisWindow,
+    }
 
     private const uint Callback = 0x8001;
     private const uint Add = 0, Modify = 1, Delete = 2, SetFocus = 3, SetVersion = 4;
@@ -16,11 +20,13 @@ internal sealed class NotificationArea : IDisposable
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private nint icon;
     private uint iconDpi;
+    private bool iconOnLight;
     internal bool WasRegistered { get; private set; }
     private bool version4;
 
     internal bool IsRegistered { get; private set; }
     internal string? FindLibraryLabel { get; set; }
+    internal bool CanOpenLibrary { get; set; }
 
     internal NotificationArea(nint window, Func<string?> openingLabel, Action<Command, nint> invoke)
     {
@@ -34,9 +40,12 @@ internal sealed class NotificationArea : IDisposable
     {
         var taskbar = FindWindow("Shell_TrayWnd", null);
         uint dpi = taskbar == 0 ? GetDpiForSystem() : GetDpiForWindow(taskbar);
-        if (dpi != 0 && dpi != iconDpi)
+        // Explorer's theme is independent of the picker and the Windows app theme.
+        bool light = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "SystemUsesLightTheme", 0) is 1;
+        if (dpi != 0 && (dpi != iconDpi || light != iconOnLight))
         {
-            nint replacement = LoadImage(0, Path.Combine(AppContext.BaseDirectory, "Assets", "Tray.ico"),
+            nint replacement = LoadImage(0, Path.Combine(AppContext.BaseDirectory, "Assets", light ? "TrayLight.ico" : "TrayDark.ico"),
                 1, GetSystemMetricsForDpi(49, dpi), GetSystemMetricsForDpi(50, dpi),
                 0x0010); // IMAGE_ICON, SM_CXSMICON, SM_CYSMICON, LR_LOADFROMFILE
             if (replacement != 0)
@@ -45,6 +54,7 @@ internal sealed class NotificationArea : IDisposable
                     DestroyIcon(icon);
                 icon = replacement;
                 iconDpi = dpi;
+                iconOnLight = light;
             }
         }
 
@@ -73,7 +83,7 @@ internal sealed class NotificationArea : IDisposable
             Register();
             return true;
         }
-        if (message is 0x02E0 or 0x007E) // WM_DPICHANGED or WM_DISPLAYCHANGE
+        if (message is 0x02E0 or 0x007E or 0x001A or 0x031A) // DPI, display, settings or theme changed.
             Register();
         if (message != Callback)
             return false;
@@ -89,6 +99,7 @@ internal sealed class NotificationArea : IDisposable
                 break;
             case Select:
             case KeySelect:
+            case 0x0405: // NIN_BALLOONUSERCLICK: a click on a receipt opens the picker, which shows it again.
             case 0x0202 when !version4: // WM_LBUTTONUP
                 invoke(Command.Open, GetForegroundWindow());
                 break;
@@ -110,10 +121,20 @@ internal sealed class NotificationArea : IDisposable
             string open = SettingsDeclaration.Text("open");
             AppendMenu(menu, 0, (nuint)Command.Open, openingLabel() is { } shortcut ? open + "\t" + shortcut : open);
             AppendMenu(menu, 0, (nuint)Command.ScreenSearch, SettingsDeclaration.Text("searchFromScreen"));
+            AppendMenu(menu, 0, (nuint)Command.IbisWindow, SettingsDeclaration.Text("openIbisWindow"));
+            AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
+            // The library, as the Mac's menu gives it: open it where it lives, or choose another.
+            if (CanOpenLibrary)
+                AppendMenu(menu, 0, (nuint)Command.OpenLibrary, SettingsDeclaration.Text("openLibrary"));
             if (FindLibraryLabel is null)
                 AppendMenu(menu, 0, (nuint)Command.ChooseLibrary, SettingsDeclaration.Text("choose"));
             AppendMenu(menu, 0, (nuint)Command.Settings, SettingsDeclaration.Text("settings"));
-            AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
+            AppendMenu(menu, 0x0800, 0, null);
+            // The Mac's Help menu and About.
+            AppendMenu(menu, 0, (nuint)Command.Welcome, SettingsDeclaration.Text(SettingsDeclaration.Onboarding.Title));
+            AppendMenu(menu, 0, (nuint)Command.CopyDiagnostics, SettingsDeclaration.Text("copyDiagnostics"));
+            AppendMenu(menu, 0, (nuint)Command.About, SettingsDeclaration.Text("about"));
+            AppendMenu(menu, 0x0800, 0, null);
             AppendMenu(menu, 0, (nuint)Command.Quit, SettingsDeclaration.Text("quit"));
             SetForegroundWindow(window);
             // Return the selected command and accept right-click selection.

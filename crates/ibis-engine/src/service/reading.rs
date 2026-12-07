@@ -17,16 +17,78 @@ use ibis_sources::pdf::{PdfReader, Refusal};
 use ibis_sources::reading::{Body, DocumentText, SourceAttachment, TextState};
 use unicode_normalization::UnicodeNormalization;
 
+impl Engine {
+    /// A kept folder reference whose attachment is the exact dropped file.
+    pub(crate) fn kept_pdf(
+        &self,
+        pdf: &std::path::Path,
+        cancel: &Cancellation,
+    ) -> Result<Option<ibis_core::contract::Record>, EngineError> {
+        let state = self.state()?;
+        let snapshot = state.index.snapshot();
+        let mut matched = None;
+        for library in state
+            .libraries
+            .values()
+            .filter(|library| library.kind == LibraryKind::Folder)
+        {
+            cancel.check()?;
+            let Some(path) = self.file_path(&library.id)? else {
+                continue;
+            };
+            let parent = path.parent().map(std::path::Path::to_path_buf);
+            if !ibis_sources::inspect_io(move || parent.and_then(|parent| parent.canonicalize().ok()))
+                .flatten()
+                .is_some_and(|parent| pdf.starts_with(parent))
+            {
+                continue;
+            }
+            let records: Vec<_> = snapshot
+                .objects()
+                .iter()
+                .filter_map(|object| match &object.object {
+                    LibraryObject::Record(record) if record.id.library == library.id => {
+                        Some((record, &object.fingerprints.full))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let parents: Vec<_> = records.iter().map(|(record, stamp)| (&record.id, *stamp)).collect();
+            let Ok(attachments) = ibis_sources::attachment_files(&path, &parents, false, &|| cancel.is_cancelled())
+            else {
+                continue;
+            };
+            for ((record, _), attachments) in records.into_iter().zip(attachments) {
+                if attachments
+                    .into_iter()
+                    .any(|(_, path)| path.is_ok_and(|path| path.as_deref() == Some(pdf)))
+                {
+                    if matched.is_some() {
+                        return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
+                    }
+                    matched = Some(record.clone());
+                }
+            }
+        }
+        cancel.check()?;
+        Ok(matched)
+    }
+}
+
 mod reader;
 pub use reader::{ReaderPage, ReaderPageRequest};
 mod quote;
 pub use quote::QuoteResult;
+mod image;
+pub use image::PageImageResult;
+mod index;
+pub(crate) use index::{IndexReceipt, index_answer, index_progress_text, index_status_answer};
 
 /// Pages one `read` returns at most.
 pub const MAX_READ_PAGES: u32 = 5;
 /// Bytes of text one `read` returns at most.
 pub const MAX_READ_BYTES: usize = 32 * 1024;
-/// Passages one `find-in` returns at most.
+/// Passages one `find` returns at most.
 pub const MAX_PASSAGES: usize = 10;
 /// Characters in one passage, about.
 pub const PASSAGE_CHARS: usize = 400;
@@ -43,7 +105,7 @@ pub struct OutlineResult {
 /// One attachment, without its text.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AttachmentOutline {
-    /// Pass to `read`, `find-in` or `quote` while the library's content, attachment
+    /// Pass to `read`, `find` or `quote` while the library's content, attachment
     /// revision and indexed text remain unchanged.
     pub id: String,
     /// The attachment's title as safe bibliographic text, omitting private locations.
@@ -90,6 +152,7 @@ pub enum TextAvailability {
     Damaged,
     /// The PDF has no searchable text.
     NoText,
+    Indexing,
     /// Reading the PDF took longer than ten seconds.
     TimedOut,
 }
@@ -103,6 +166,7 @@ impl From<Refusal> for TextAvailability {
             Refusal::TooLarge => Self::TooLarge,
             Refusal::Damaged => Self::Damaged,
             Refusal::NoText => Self::NoText,
+            Refusal::Indexing => Self::Indexing,
             Refusal::TimedOut => Self::TimedOut,
             Refusal::Unavailable => Self::NotYet,
         }
@@ -145,6 +209,8 @@ pub struct ReadNext {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct FindInResult {
     pub attachment: String,
+    /// The parent reference's unique citation key, when the library provides one.
+    pub citekey: Option<String>,
     pub passages: Vec<Passage>,
     /// False when more passages hold the words than one answer gives.
     pub complete: bool,
@@ -155,6 +221,8 @@ pub struct FindInResult {
 pub struct Passage {
     /// The file's own page number, from 1; null when pages are not known.
     pub pdf_page: Option<u32>,
+    /// The zero-based page index in the PDF; null when pages are not known.
+    pub pdf_page_index: Option<u32>,
     /// The printed page to cite, only from verified labels; null otherwise.
     pub cite_page: Option<String>,
     /// About 400 characters around the words, on one line.
@@ -172,6 +240,48 @@ pub(super) enum Owner {
 }
 
 impl Engine {
+    /// The native picker may display the first local PDF authorized for Quick Look.
+    /// Bind quotation and labels to that exact child, including when there are several.
+    pub(crate) fn picker_pdf(
+        &self,
+        item: &ItemRef,
+        cancel: &Cancellation,
+    ) -> Option<ibis_core::contract::picker::PickerPeekPdf> {
+        let pdf = self.reference_pdf_files(item, cancel).ok()?.into_iter().next()?;
+        let uri = url::Url::from_file_path(pdf.path).ok()?.into();
+        let mut view = ibis_core::contract::picker::PickerPeekPdf {
+            uri,
+            attachment: None,
+            page_labels: None,
+            quote_style: None,
+        };
+        let verified = (|| {
+            let state = self.state().ok()?;
+            let parent = state.index.snapshot().get(item)?;
+            let revision = library_revision(&state, &item.library).ok()?;
+            let owner = self.owner(&state, parent).ok()?;
+            let listed = self
+                .listed(&state, &owner, parent)
+                .ok()?
+                .into_iter()
+                .find(|child| child.key == pdf.key)?;
+            let text = self.text(&owner, parent, &listed, cancel).ok()?;
+            let id = attachment_id(parent, &listed, &revision, Some(&text));
+            if let TextState::Text(text) = text
+                && revision == self.reader_generation(&item.library).ok()?
+            {
+                Some((id, text.cite_pages))
+            } else {
+                None
+            }
+        })();
+        if let Some((id, labels)) = verified {
+            view.attachment = Some(id);
+            view.page_labels = labels;
+        }
+        (!cancel.is_cancelled()).then_some(view)
+    }
+
     pub fn zotero_link(
         &self,
         request: &ZoteroLinkRequest,
@@ -325,6 +435,7 @@ impl Engine {
         let (passages, complete) = find_passages(&text, &query, cancel)?;
         let result = FindInResult {
             attachment: request.attachment.clone(),
+            citekey: passage_key(&state, &parent),
             passages,
             complete,
             pages_known: matches!(text.body, Body::Pages(_)),
@@ -376,6 +487,7 @@ impl Engine {
     pub fn attachment_text_allowed(
         &self,
         settings: &crate::settings::Settings,
+        app: Option<&str>,
         library: &LibraryId,
     ) -> Result<bool, EngineError> {
         let state = self.state()?;
@@ -383,7 +495,8 @@ impl Engine {
             .libraries
             .get(library)
             .is_some_and(|info| info.capabilities.contains(&SourceCapability::AttachmentText))
-            && settings.attachment_text(library))
+            && crate::settings::agent_access::attachment(settings, app, library).grant
+                != ibis_core::contract::settings::SettingsAttachmentGrant::Off)
     }
 
     pub(super) fn owner(&self, state: &State, parent: &SnapshotObject) -> Result<Owner, EngineError> {
@@ -402,7 +515,7 @@ impl Engine {
                 None => Owner::Snapshot,
             },
             // Adapters hand Ibis records only.
-            LibraryKind::Snapshot | LibraryKind::Adapter => Owner::Snapshot,
+            LibraryKind::Snapshot | LibraryKind::Adapter | LibraryKind::Endnote => Owner::Snapshot,
         })
     }
 
@@ -488,6 +601,25 @@ impl Engine {
         pdf_only: bool,
         cancel: &Cancellation,
     ) -> Result<(Arc<State>, SnapshotObject, DocumentText), EngineError> {
+        let found = self.attachment_state(attachment, pdf_only, cancel)?;
+        match found.text {
+            TextState::Text(text) if found.current => {
+                cancel.check()?;
+                Ok((found.state, found.parent, text))
+            }
+            // Other text than the outline saw, such as a replaced PDF.
+            TextState::Text(_) => Err(error(ErrorCode::NotFound)),
+            text => Err(unreadable(text)),
+        }
+    }
+
+    /// The attachment an id names and its text as read now.
+    fn attachment_state(
+        &self,
+        attachment: &str,
+        pdf_only: bool,
+        cancel: &Cancellation,
+    ) -> Result<FoundAttachment, EngineError> {
         cancel.check()?;
         let state = self.state()?;
         let (parent, check) = parse_id(&state, attachment)?;
@@ -510,24 +642,46 @@ impl Engine {
             return Err(error(ErrorCode::NotFound));
         }
         let current = attachment_id(&parent, &listed, &revision, Some(&text)) == attachment;
-        match text {
-            TextState::Text(text) if current => {
-                cancel.check()?;
-                Ok((state, parent, text))
-            }
-            // Other text than the outline saw, such as a replaced PDF.
-            TextState::Text(_) => Err(error(ErrorCode::NotFound)),
-            TextState::Refused(Refusal::NoText) => Err(EngineError::because(
-                ErrorCode::SourceUnavailable,
-                ErrorReason::NoPdfText,
-            )),
-            // A file that cannot be read now says so, even under an id given
-            // while it could: a timeout is not a stale id.
-            TextState::NotIndexed | TextState::NoFile | TextState::NotYet | TextState::Refused(_) => Err(
-                EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText),
-            ),
-        }
+        Ok(FoundAttachment {
+            state,
+            parent,
+            owner,
+            listed,
+            text,
+            current,
+        })
     }
+}
+
+/// An attachment an id names, and whether the id still binds its text.
+pub(super) struct FoundAttachment {
+    state: Arc<State>,
+    parent: SnapshotObject,
+    owner: Owner,
+    listed: SourceAttachment,
+    text: TextState,
+    current: bool,
+}
+
+/// Why an attachment's text cannot be given. A file that cannot be read now
+/// says so, even under an id given while it could: a timeout is not a stale id.
+fn unreadable(text: TextState) -> EngineError {
+    match text {
+        TextState::Refused(Refusal::NoText) => {
+            EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoPdfText)
+        }
+        TextState::Refused(Refusal::Indexing) => {
+            EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::PdfIndexing)
+        }
+        _ => EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText),
+    }
+}
+
+fn passage_key(state: &State, parent: &SnapshotObject) -> Option<String> {
+    let record = parent.object.as_record()?;
+    let key = record.citation_key().ok()??;
+    state.index.snapshot().unique_key_owner(key)?;
+    Some(key.to_owned())
 }
 
 fn passage_query(query: &str) -> Result<String, EngineError> {
@@ -855,6 +1009,7 @@ fn find_passages(text: &DocumentText, query: &str, cancel: &Cancellation) -> Res
             }
             passages.push(Passage {
                 pdf_page: page,
+                pdf_page_index: page.map(|page| page - 1),
                 cite_page: page.and_then(|page| text.cite_page(page)),
                 text: passage(&body, start, end),
                 quote: body[start..end].to_owned(),
@@ -876,7 +1031,7 @@ pub(super) enum QuoteFound {
 }
 
 /// The printed pages a quotation starts on in `text`. The words match as
-/// `find-in` matches them, and also across typographic quotes, apostrophes,
+/// `find` matches them, and also across typographic quotes, apostrophes,
 /// dashes and a word hyphenated at a line break; an ellipsis (`…`, `...`,
 /// `[…]`) stands for words left out, so the parts around it must follow in
 /// order.

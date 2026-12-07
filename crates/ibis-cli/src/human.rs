@@ -9,6 +9,7 @@ use ibis_core::{
     destination::{CopyReason, Decision, Destination},
 };
 use ibis_engine::catalogue::{self, Audience};
+use ibis_engine::write::bibtools::{BibChange, BibResult};
 use ibis_engine::{
     CheckResult, DocumentProblem, Doubt, EntryRefusal, EntryResult, Finding, KeyCheck, ProjectKey, ProjectProblem,
     ProjectResult, Which,
@@ -167,6 +168,7 @@ fn summary_reply(
                 .join("\n"),
         ),
         Reply::Project(data) => Some(project_report(&data.value)),
+        Reply::Bib(data) => Some(bib_report(data, out)),
         Reply::Check(data) => Some(check_report(&data.value)),
         Reply::Entry(data) => match &data.value {
             EntryResult::Entry { text, .. } => Some(text.trim_end().to_owned()),
@@ -199,11 +201,15 @@ fn summary_reply(
             }
             Some(lines.join("\n"))
         }
-        // `ibis share` writes its own report, naming the keys it was given.
+        // `ibis pack` writes its own report, naming the keys it was given.
         Reply::Citation(_)
         | Reply::Quote(_)
+        | Reply::PageImage(_)
         | Reply::Schema(_)
+        | Reply::Format(_)
+        | Reply::ReferenceSet(_)
         | Reply::Share(_)
+        | Reply::ExportBib(_)
         | Reply::Fields(_)
         | Reply::Clues(_)
         | Reply::Lookup(_)
@@ -211,7 +217,13 @@ fn summary_reply(
         | Reply::Undone(_)
         | Reply::Retractions(_)
         | Reply::Links(_)
-        | Reply::Archive(_) => None,
+        | Reply::Archive(_)
+        | Reply::Verify(_)
+        | Reply::PdfIndex(_)
+        | Reply::ImportPreflight(_)
+        | Reply::IndexStatus(_)
+        | Reply::OpenAccess(_)
+        | Reply::Changes(_) => None,
     }
 }
 
@@ -252,6 +264,8 @@ pub(super) fn share_report(
         ("cli-share-not-in-list", &share.not_in_list),
         ("cli-share-not-in-bibtex", &share.not_in_bibtex),
         ("cli-share-not-in-ris", &share.not_in_ris),
+        ("cli-share-not-in-set", &share.not_in_set),
+        ("cli-share-not-in-csv", &share.not_in_csv),
         ("cli-share-without-pdf", &share.without_pdf),
     ]
     .into_iter()
@@ -301,6 +315,7 @@ fn outline_summary(data: &ibis_engine::OutlineResult) -> String {
                 ibis_engine::TextAvailability::NotPdf => cli("cli-outline-not-pdf", &[]),
                 ibis_engine::TextAvailability::Damaged => cli("cli-outline-damaged", &[]),
                 ibis_engine::TextAvailability::NoText => cli("reason-no-pdf-text", &[]),
+                ibis_engine::TextAvailability::Indexing => cli("reason-pdf-indexing", &[]),
                 ibis_engine::TextAvailability::TimedOut => cli("cli-outline-timed-out", &[]),
                 ibis_engine::TextAvailability::NotYet => cli("cli-outline-not-yet", &[]),
             };
@@ -357,7 +372,10 @@ fn find_in_summary(data: &ibis_engine::FindInResult) -> String {
     let mut lines = passages
         .iter()
         .map(|passage| {
-            let text = field(&passage.text);
+            let mut text = field(&passage.text);
+            if let Some(key) = &data.citekey {
+                text.push_str(&format!("\t@{}", field(key)));
+            }
             match page_mark(passage.pdf_page, passage.cite_page.as_deref()) {
                 Some(mark) => format!("{mark}\t{text}"),
                 None => text,
@@ -370,11 +388,139 @@ fn find_in_summary(data: &ibis_engine::FindInResult) -> String {
     lines.join("\n")
 }
 
+/// A `.bib` change as `git diff` shows it, coloured at a terminal, then its summary.
+pub(super) fn bib_preview(change: &BibChange, out: Out) -> String {
+    let paint = |line: &str| match line.as_bytes().first() {
+        _ if line.starts_with("---") || line.starts_with("+++") => out.bold(line),
+        Some(b'+') => out.green(line),
+        Some(b'-') => out.red(line),
+        Some(b'@') => out.cyan(line),
+        _ => line.to_owned(),
+    };
+    let mut lines: Vec<String> = change.changes.diff.lines().map(paint).collect();
+    lines.extend(bib_notes(change));
+    lines.push(change.changes.summary.clone());
+    lines.join("\n")
+}
+
+fn bib_notes(change: &BibChange) -> Vec<String> {
+    let mut notes = Vec::new();
+    for renamed in &change.renamed {
+        let documents = renamed.cited_in.join(", ");
+        let id = if documents.is_empty() {
+            "cli-bib-renamed"
+        } else {
+            "cli-bib-renamed-cited"
+        };
+        notes.push(cli(
+            id,
+            &[
+                ("key", &field(&renamed.key)),
+                ("new", &field(&renamed.new_key)),
+                ("documents", &field(&documents)),
+            ],
+        ));
+    }
+    notes.extend(
+        change
+            .kept
+            .iter()
+            .map(|key| cli("cli-bib-kept", &[("key", &field(key))])),
+    );
+    notes.extend(change.duplicates.iter().map(|duplicate| {
+        cli(
+            "cli-bib-duplicate",
+            &[
+                ("key", &field(&duplicate.key)),
+                ("existing", &field(&duplicate.existing)),
+            ],
+        )
+    }));
+    notes.extend(
+        change
+            .missing
+            .iter()
+            .map(|key| cli("cli-bib-missing", &[("key", &field(key))])),
+    );
+    notes.extend(change.skipped.iter().map(|skipped| {
+        cli(
+            "cli-bib-skipped",
+            &[("name", &field(&skipped.file)), ("line", &skipped.line.to_string())],
+        )
+    }));
+    notes
+}
+
+/// What `ibis bib` found or did.
+pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
+    match result {
+        BibResult::Checked { findings } if findings.is_empty() => cli("cli-bib-clean", &[]),
+        BibResult::Checked { findings } => findings
+            .iter()
+            .map(|finding| {
+                let code = serde_json::to_value(finding.code)
+                    .ok()
+                    .and_then(|code| code.as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                let place = finding.line.map(|line| format!("{line}:")).unwrap_or_default();
+                let mut line = format!("{place}\t{code}\t{}", field(finding.key.as_deref().unwrap_or_default()));
+                if let Some(name) = &finding.field {
+                    line.push_str(&format!("\t{}", field(name)));
+                }
+                if !finding.with.is_empty() {
+                    line.push_str(&format!("\t{}", field(&finding.with.join(", "))));
+                }
+                line
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        BibResult::Preview(change) if change.changes.diff.is_empty() => {
+            let mut lines = bib_notes(change);
+            lines.push(change.changes.summary.clone());
+            lines.join("\n")
+        }
+        BibResult::Preview(change) => format!("{}\n{}", bib_preview(change, out), cli("cli-bib-preview", &[])),
+        BibResult::Applied(change) => {
+            let mut lines = bib_notes(change);
+            lines.push(change.changes.summary.clone());
+            if let Some(undo) = &change.undo {
+                lines.push(cli(
+                    "cli-bib-applied",
+                    &[("name", &field(&change.changes.file)), ("undo", undo.as_str())],
+                ));
+            }
+            lines.join("\n")
+        }
+        BibResult::Undone {} => cli("cli-bib-undone", &[]),
+        BibResult::Refused {
+            refusal: ibis_engine::write::WriteProblem::Damaged,
+            line: Some(line),
+        } => cli("cli-bib-damaged-at", &[("line", &line.to_string())]),
+        BibResult::Refused { refusal, .. } => catalogue::problem(&refusal.problem(), Audience::Cli),
+    }
+}
+
 /// One line per key, the file's own state first, in the words the app uses.
 pub(super) fn project_report(result: &ProjectResult) -> String {
     let name = field(&result.name);
     let lines = |lines: &[usize]| lines.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
     let mut report = vec![];
+    match &result.mutation {
+        Some(ibis_engine::ProjectMutation::Appended { keys, undo }) => report.push(cli(
+            "cli-project-appended",
+            &[
+                ("name", &name),
+                ("count", &keys.len().to_string()),
+                ("undo", undo.as_str()),
+            ],
+        )),
+        Some(ibis_engine::ProjectMutation::Undone) => report.push(cli("cli-project-undone", &[("name", &name)])),
+        Some(ibis_engine::ProjectMutation::Refused { problem }) => report.push(ibis_engine::catalogue::problem(
+            problem,
+            ibis_engine::catalogue::Audience::Cli,
+        )),
+        Some(ibis_engine::ProjectMutation::Unchanged) | None => {}
+    }
     if let Some(problem) = &result.problem {
         let why = match problem {
             ProjectProblem::Unavailable => cli("cli-project-unavailable", &[]),
@@ -447,8 +593,10 @@ fn check_report(result: &CheckResult) -> String {
                 &[("reason", &reason)],
             );
         }
-        CheckResult::Checked(checked) => &checked.read,
+        CheckResult::Checked(checked) => checked,
     };
+    let offers = &checked.set_offers;
+    let checked = &checked.read;
     let mut report: Vec<String> = checked.findings.iter().map(check_finding).collect();
     let counts = [
         ("citations", checked.citations.to_string()),
@@ -471,6 +619,13 @@ fn check_report(result: &CheckResult) -> String {
     if checked.cites_everything {
         report.push(cli("cli-check-cites-everything", &[]));
     }
+    report.extend(offers.iter().map(|offer| match offer {
+        ibis_engine::SetOffer::Mint { key } => cli("cli-set-offer-mint", &[("key", &field(key))]),
+        ibis_engine::SetOffer::MintItem { item } => {
+            cli("cli-set-offer-mint-item", &[("item", &item.opaque_reference())])
+        }
+        ibis_engine::SetOffer::Forget { key } => cli("cli-set-offer-forget", &[("key", &field(key))]),
+    }));
     report.join("\n")
 }
 
@@ -487,6 +642,7 @@ fn check_finding(finding: &Finding) -> String {
         DocumentProblem::WithoutKey => cli("cli-check-without-key", &[]),
         DocumentProblem::TwoKeys => cli("cli-check-two-keys", &[]),
         DocumentProblem::Locator => cli("cli-check-locator", &[]),
+        DocumentProblem::InvalidScan => cli("cli-check-scan", &[]),
         DocumentProblem::TooLong => cli("cli-check-too-long", &[]),
         DocumentProblem::Missing => cli("cli-check-missing", &[]),
         DocumentProblem::Ambiguous => cli("cli-check-ambiguous", &[]),
@@ -499,6 +655,10 @@ fn check_finding(finding: &Finding) -> String {
         DocumentProblem::TwiceInSet => cli("cli-check-twice-in-set", &[]),
         DocumentProblem::Uncompared => cli("cli-check-uncompared", &[]),
         DocumentProblem::Renamed => cli("cli-check-renamed", &[("current", &current)]),
+        DocumentProblem::ProjectKeyChanged => cli(
+            "cli-set-key-changed",
+            &[("key", &field(finding.key.as_deref().unwrap_or_default()))],
+        ),
         DocumentProblem::CitesEverything => cli("cli-check-cites-everything", &[]),
         DocumentProblem::QuoteNotFound => cli("cli-check-quote-not-found", &[]),
         DocumentProblem::QuoteOnOtherPage => cli("cli-check-quote-on-other-page", &[("pages", &pages)]),
@@ -1111,8 +1271,11 @@ mod terminal_tests {
         ibis_engine::SearchHit {
             item: SnapshotObject::new(LibraryObject::Record(record)).unwrap(),
             score: 1,
+            display: None,
             matched: vec![],
             partial: false,
+            updates: Vec::new(),
+            dead_link: false,
             typo: false,
         }
     }

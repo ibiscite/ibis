@@ -312,3 +312,14 @@ fn import_previews_and_restores_the_owners_automatic_recovery_copy() {
         "{stdout}"
     );
 }
+
+#[test]
+fn settings_set_says_whether_the_key_or_the_value_is_wrong() {
+    let computer = Computer::new();
+    let (code, _, stderr) = computer.run(&["settings", "set", "invented_key", "1"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("no setting called invented_key"), "{stderr}");
+    let (code, _, stderr) = computer.run(&["settings", "set", "online_actions", "maybe"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("online_actions cannot be set to maybe"), "{stderr}");
+}

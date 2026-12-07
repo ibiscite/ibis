@@ -19,9 +19,11 @@
 mod convert;
 mod dates;
 pub mod edit;
+mod groups;
 mod lexer;
 pub(crate) mod project;
 mod resolve;
+pub mod tools;
 
 use std::cell::Cell;
 
@@ -110,6 +112,8 @@ fn diagnostic_field(name: &str) -> Option<&'static str> {
         "journal",
         "journalsubtitle",
         "journaltitle",
+        "journalabbreviation",
+        "shortjournal",
         "journaltitleaddon",
         "keywords",
         "langid",
@@ -245,6 +249,7 @@ pub(crate) fn load_with_budget(
     }
 
     let mut macros = Vec::new();
+    let mut comments = Vec::new();
     let mut entries: Vec<RawEntry<'_>> = Vec::new();
     let mut raw_texts: Vec<&str> = Vec::new();
     let candidates = Candidates::collect(blocks, |block| {
@@ -268,7 +273,13 @@ pub(crate) fn load_with_budget(
             return result;
         }
         match block.kind.as_str() {
-            "comment" | "preamble" => continue,
+            "comment" => {
+                if block.complete {
+                    comments.push(block.body);
+                }
+                continue;
+            }
+            "preamble" => continue,
             "string" => {
                 match block.complete.then(|| parse_string(block)).flatten() {
                     Some(definition) => macros.push(definition),
@@ -344,6 +355,19 @@ pub(crate) fn load_with_budget(
                 warn(WarningCode::Syntax, &Problem::new(WarningCause::Unreadable, None)),
             ),
         }
+    }
+    if !comments.is_empty() {
+        let records =
+            result.records.iter().chain(result.reused.iter().filter_map(
+                |&n| match &previous?.objects().get(n)?.object {
+                    ibis_core::contract::LibraryObject::Record(record) => Some(record),
+                    _ => None,
+                },
+            ));
+        let keys = records
+            .filter_map(|record| record.id.key.strip_prefix("record:"))
+            .collect();
+        result.collections = groups::read(source, &comments, &keys);
     }
     result.warnings.extend(duplicates);
     result

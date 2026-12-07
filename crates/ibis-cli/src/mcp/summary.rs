@@ -18,10 +18,25 @@ pub(super) fn text(tool: &str, data: &Value) -> String {
         "show" => show(data),
         "cite" => cite(data),
         "styles" => styles(data),
+        "libraries" => vec![format!(
+            "{} open librar{}; see libraries for each one's health.",
+            data.get("libraries").and_then(Value::as_array).map_or(0, Vec::len),
+            if data.get("libraries").and_then(Value::as_array).map_or(0, Vec::len) == 1 {
+                "y"
+            } else {
+                "ies"
+            }
+        )],
         "check" => check(data),
-        "outline" => outline(data),
+        "verify" | "index_status" | "index_pdfs" => data
+            .get("message")
+            .and_then(Value::as_str)
+            .map(|text| text.lines().map(line).collect())
+            .unwrap_or_default(),
+        "bib_check" => check_bib(data),
+        "attachments" => outline(data),
         "read" => read(data),
-        "find_in" => find_in(data),
+        "find" => find_in(data),
         "quote" => [
             "notice",
             if data.get("text").is_some_and(Value::is_string) {
@@ -33,8 +48,14 @@ pub(super) fn text(tool: &str, data: &Value) -> String {
         .into_iter()
         .filter_map(|key| data.get(key).and_then(Value::as_str).map(line))
         .collect(),
-        "propose_add" | "propose_change" | "propose_tags" => proposed(data),
-        "proposals" => proposals(data),
+        "add_reference" | "project_append" => added(data),
+        "additions" => additions(data),
+        "propose_insert" | "propose_export" => vec![
+            data.get("message")
+                .and_then(Value::as_str)
+                .map(line)
+                .unwrap_or_default(),
+        ],
         _ => vec![],
     };
     for note in strings(data.get("library_notes")) {
@@ -284,6 +305,25 @@ fn cite(data: &Map<String, Value>) -> Vec<String> {
 }
 
 /// What was read, then one line per problem: place, key, problem.
+fn check_bib(data: &Map<String, Value>) -> Vec<String> {
+    let findings = array(data, "findings");
+    let total = findings.len() as u64 + data.get("more").and_then(Value::as_u64).unwrap_or_default();
+    let mut lines = vec![match total {
+        0 => "Checked the .bib file: nothing to fix.".to_owned(),
+        1 => "Checked the .bib file: 1 finding.".to_owned(),
+        _ => format!("Checked the .bib file: {total} findings."),
+    }];
+    for finding in findings {
+        let text = |name: &str| finding[name].as_str().map(line);
+        let mut parts = vec![text("code").unwrap_or_default()];
+        parts.extend(finding["line"].as_u64().map(|row| format!("line {row}")));
+        parts.extend(text("key"));
+        parts.extend(text("field"));
+        lines.push(format!("- {}", parts.join(", ")));
+    }
+    lines
+}
+
 fn check(data: &Map<String, Value>) -> Vec<String> {
     let text = |value: &Value| value.as_str().map(line).unwrap_or_default();
     if data.get("outcome").and_then(Value::as_str) == Some("refused") {
@@ -353,37 +393,22 @@ fn styles(data: &Map<String, Value>) -> Vec<String> {
     lines
 }
 
-/// The proposal id first, then what it changes and that nothing has yet.
-fn proposed(data: &Map<String, Value>) -> Vec<String> {
+fn added(data: &Map<String, Value>) -> Vec<String> {
     let text = |name: &str| data.get(name).and_then(Value::as_str).map(line).unwrap_or_default();
     vec![
-        format!(
-            "Proposal {} ({}): {}",
-            text("proposal"),
-            text("status"),
-            text("summary")
-        ),
-        text("next"),
+        format!("{} ({}) · {}", text("addition"), text("status"), text("title")),
+        text("message"),
     ]
 }
 
-fn proposals(data: &Map<String, Value>) -> Vec<String> {
-    let list = |name: &str| data.get(name).and_then(Value::as_array).cloned().unwrap_or_default();
-    let (proposals, libraries) = (list("proposals"), list("libraries"));
-    let mut lines = vec![match proposals.len() {
-        0 => "No proposals from this app.".to_owned(),
-        count => format!("{count} proposal(s) from this app:"),
-    }];
-    for proposal in &proposals {
-        let text = |name: &str| proposal.get(name).and_then(Value::as_str).map(line).unwrap_or_default();
-        lines.push(format!(
-            "{} ({}): {}",
-            text("proposal"),
-            text("status"),
-            text("summary")
-        ));
-    }
-    for library in &libraries {
+fn additions(data: &Map<String, Value>) -> Vec<String> {
+    let mut lines = array(data, "additions")
+        .iter()
+        .filter_map(Value::as_object)
+        .flat_map(added)
+        .collect::<Vec<_>>();
+    let libraries = array(data, "libraries");
+    for library in libraries {
         lines.push(format!(
             "Library {}: {}, {} references.",
             library.get("library").and_then(scalar).unwrap_or_default(),
@@ -398,8 +423,8 @@ fn outline(data: &Map<String, Value>) -> Vec<String> {
     let attachments = array(data, "attachments");
     let mut lines = vec![match attachments.len() {
         0 => "This reference has no attachments.".to_owned(),
-        1 => "1 attachment; pass its id to read, find_in or quote.".to_owned(),
-        count => format!("{count} attachments; pass an id to read, find_in or quote."),
+        1 => "1 attachment; pass its id to read, find or quote.".to_owned(),
+        count => format!("{count} attachments; pass an id to read, find or quote."),
     }];
     for attachment in attachments {
         let mut parts = vec![attachment["id"].as_str().unwrap_or_default().to_owned()];
@@ -467,6 +492,9 @@ fn find_in(data: &Map<String, Value>) -> Vec<String> {
         // Only a full answer is cut short, so there are several.
         (count, false) => format!("{count} passages shown; more hold the words, so use more distinctive words."),
     }];
+    if let Some(key) = data.get("citekey").and_then(Value::as_str) {
+        lines.push(format!("Citation key: {}", line(key)));
+    }
     lines.extend(passages.iter().map(attachment_line));
     lines
 }

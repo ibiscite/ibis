@@ -244,7 +244,7 @@ impl Process {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        ibis_sources::adapter::detach(&mut command);
+        ibis_sources::adapter::detach(&mut command)?;
         command.spawn().map(Self)
     }
 

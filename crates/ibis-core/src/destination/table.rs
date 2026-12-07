@@ -142,6 +142,9 @@ pub const APPS: &[App] = &[
     app(Windows, "zettlr.exe", "Zettlr", PANDOC, Normal),
     app(Macos, "pro.writer.mac", "iA Writer", PANDOC, Normal),
     app(Macos, "com.logseq.logseq", "Logseq", PANDOC, Normal),
+    // Ulysses' Setapp bundle identifies both builds in its own Info.plist.
+    app(Macos, "com.soulmen.ulysses3", "Ulysses", PANDOC, Normal),
+    app(Macos, "com.soulmen.ulysses-setapp", "Ulysses", PANDOC, Normal),
     // LaTeX editors: BibLaTeX citations.
     app(Macos, "texshop", "TeXShop", BIBLATEX, Normal),
     app(Windows, "texstudio.exe", "TeXstudio", BIBLATEX, Normal),

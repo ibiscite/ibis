@@ -110,16 +110,18 @@ pub(crate) enum Format {
     CslJson,
     Ris,
     Csv,
+    Endnote,
 }
 
 /// Each format with the file names it goes by: the one place a format is named.
 /// Front ends take their chooser and drop lists from here. EndNote online saves
 /// RIS as `.txt`, but that name alone does not say a file is a library.
-const NAMES: [(Format, &[&str]); 4] = [
+const NAMES: [(Format, &[&str]); 5] = [
     (Format::Bibtex, &["bib", "bibtex", "biblatex"]),
     (Format::CslJson, &["json", "csljson"]),
     (Format::Ris, &["ris", "txt"]),
     (Format::Csv, &["csv"]),
+    (Format::Endnote, &["xml"]),
 ];
 
 impl Format {
@@ -134,6 +136,7 @@ impl Format {
             Self::CslJson => csl_json::load_str(library, text)?,
             Self::Ris => exported::ris::load(library, text, previous)?,
             Self::Csv => exported::csv::load(library, text, previous)?,
+            Self::Endnote => crate::endnote::load_xml(library, text)?,
             Self::Bibtex => bibtex::load_with_budget(library, text, budget, previous),
         })
     }
@@ -171,7 +174,7 @@ impl Format {
             ],
             Self::CslJson => &[BibliographicRecords, NativeCitationKeys, AttachmentText],
             // Decision 0043: no citation keys and no attachments.
-            Self::Ris | Self::Csv => &[BibliographicRecords],
+            Self::Ris | Self::Csv | Self::Endnote => &[BibliographicRecords],
         }
     }
 
@@ -369,6 +372,21 @@ pub fn load_file_snapshot(
     load_file_snapshot_with(path, || {}, &io::Scope::new(cancelled))
 }
 
+/// Parse a proposed import without probing attachments, publishing a source,
+/// or opening a watcher.
+pub fn inspect_import(path: &Path, cancelled: &impl Fn() -> bool) -> Result<LoadedLibrary, SourceError> {
+    let observation = SourceSnapshot::read_with(path, || {}, &io::Scope::new(cancelled))?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(SourceError::UnknownFormat)?;
+    load_text(
+        ibis_core::contract::LibraryId::digest(b"import preflight"),
+        name,
+        &observation.text,
+    )
+}
+
 fn load_file_snapshot_with(
     path: &Path,
     after_read: impl FnOnce(),
@@ -503,6 +521,7 @@ fn parse_with_budget(
     let (source, library, format, parsed) = parse_format(path, text, budget, previous)?;
     let parsed_cut_short = parsed.cut_short;
     let mut objects: Vec<_> = parsed.records.into_iter().map(LibraryObject::Record).collect();
+    objects.extend(parsed.collections.into_iter().map(LibraryObject::Collection));
     let mut warnings = parsed.warnings;
     let folder = crate::folder::is_folder_library(&source);
     if let Some(scope) = scope {
@@ -536,7 +555,7 @@ fn parse_with_budget(
             crate::SourceCapability::FOLDER,
         )
     } else {
-        (ibis_core::contract::LibraryKind::File, format.capabilities(asked))
+        (file_kind(&source), format.capabilities(asked))
     };
     Ok(LoadedLibrary {
         library,
@@ -558,18 +577,31 @@ fn parse_format(
     previous: Option<&Snapshot>,
 ) -> Result<(PathBuf, ibis_core::contract::LibraryId, Format, crate::ParsedLibrary), SourceError> {
     let source = std::path::absolute(path).map_err(|_| SourceError::Unavailable)?;
-    let library = if crate::folder::is_folder_library(&source) {
-        crate::folder::library_id(&source)
-    } else {
-        crate::identity::library_id(
-            ibis_core::contract::LibraryKind::File,
-            &[source.as_os_str().as_encoded_bytes()],
-        )
-    };
+    let library = library_id(&source);
     let text = text.trim_start_matches('\u{feff}');
     let format = Format::of(&source, text)?;
     let parsed = format.parse(&library, text, budget, previous)?;
     Ok((source, library, format, parsed))
+}
+
+/// Identity for an absolute, native library file path. This is also used to
+/// show and edit its permissions before the picker has read the library.
+pub fn library_id(absolute: &Path) -> ibis_core::contract::LibraryId {
+    if crate::folder::is_folder_library(absolute) {
+        crate::folder::library_id(absolute)
+    } else {
+        crate::identity::library_id(file_kind(absolute), &[absolute.as_os_str().as_encoded_bytes()])
+    }
+}
+
+/// The library kind a file name can identify before the first read.
+pub fn file_kind(path: &Path) -> ibis_core::contract::LibraryKind {
+    use ibis_core::contract::LibraryKind;
+    if Format::named(path) == Some(Format::Endnote) {
+        LibraryKind::Endnote
+    } else {
+        LibraryKind::File
+    }
 }
 
 /// Read library text a caller already holds, such as one piped in, with the
@@ -597,7 +629,7 @@ pub fn load_text(
                 crate::SourceCapability::BibliographicRecords,
                 crate::SourceCapability::NativeCitationKeys,
             ],
-            Format::Ris | Format::Csv => crate::SourceCapability::SNAPSHOT,
+            Format::Ris | Format::Csv | Format::Endnote => crate::SourceCapability::SNAPSHOT,
         },
         snapshot: Snapshot::new(objects).map_err(|_| SourceError::InvalidData)?,
         warnings: parsed.warnings,

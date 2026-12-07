@@ -132,6 +132,25 @@ pub enum CitationKeySource {
     BetterBibtex,
 }
 
+impl CitationKeySource {
+    pub const fn label_id(self) -> &'static str {
+        match self {
+            Self::Bibtex => "key-source-bibtex",
+            Self::CslJsonCitationKey => "key-source-csl-json",
+            Self::Zotero => "key-source-zotero",
+            Self::Extra => "key-source-zotero-extra",
+            Self::BetterBibtex => "key-source-better-bibtex",
+        }
+    }
+}
+
+/// Temporary export labels are not citation identifiers.
+pub fn placeholder_citation_key(key: &str) -> bool {
+    ["zotero-item", "zotero_item", "zoteroitem"]
+        .iter()
+        .any(|label| key.eq_ignore_ascii_case(label))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CitationKey {
     pub value: String,
@@ -185,7 +204,7 @@ impl Record {
                 .is_some_and(|(left, right)| left == right)
     }
 
-    fn lookup_keys(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn lookup_keys(&self) -> impl Iterator<Item = &str> {
         self.citation_keys
             .iter()
             .map(|candidate| candidate.value.as_str())
@@ -199,12 +218,20 @@ impl Record {
         };
         if self.citation_keys.iter().any(|key| key.value != first.value) {
             Err(ModelError::ConflictingCitationKeys)
-        } else if first.value.is_empty() || first.value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        } else if !usable_citation_key(&first.value) {
             Err(ModelError::InvalidCitationKey)
         } else {
             Ok(Some(&first.value))
         }
     }
+}
+
+pub fn usable_citation_key(key: &str) -> bool {
+    !key.is_empty()
+        && !placeholder_citation_key(key)
+        && !key
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || crate::model::is_hidden(c))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -306,6 +333,13 @@ pub enum LibraryObject {
 }
 
 impl LibraryObject {
+    pub fn as_record(&self) -> Option<&Record> {
+        match self {
+            Self::Record(record) => Some(record),
+            _ => None,
+        }
+    }
+
     pub fn id(&self) -> &ItemRef {
         match self {
             Self::Record(object) => &object.id,
@@ -937,6 +971,8 @@ mod tests {
 pub enum LibraryKind {
     /// A BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file.
     File,
+    /// An EndNote XML export read directly as a library file.
+    Endnote,
     Zotero,
     /// Data handed to the engine whole, with no source behind it.
     Snapshot,

@@ -1,10 +1,19 @@
-use std::{path::Path, process::Command};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed=../../Cargo.lock");
+    println!("cargo::rerun-if-changed=../../Cargo.toml");
+    write_licences()?;
     if git(&["rev-parse", "--show-prefix"]).as_deref() != Some("crates/ibis-engine/") {
         println!("cargo::rustc-env=IBIS_BUILD_COMMIT=");
-        return;
+        return Ok(());
     }
     for name in ["HEAD", "logs/HEAD", "packed-refs"]
         .into_iter()
@@ -20,6 +29,122 @@ fn main() {
         .get(..7)
         .filter(|short| short.bytes().all(|byte| byte.is_ascii_hexdigit()));
     println!("cargo::rustc-env=IBIS_BUILD_COMMIT={}", short.unwrap_or_default());
+    Ok(())
+}
+
+/// Use the release binaries' dependency graph, including build-time inputs.
+/// Cargo already has the source for this target. Disallow fetching here.
+fn write_licences() -> Result<(), Box<dyn std::error::Error>> {
+    let cargo = env::var_os("CARGO").ok_or("Cargo did not name its executable")?;
+    let target = env::var("TARGET")?;
+    let output = Command::new(cargo)
+        .args([
+            "metadata",
+            "--manifest-path",
+            "../../Cargo.toml",
+            "--locked",
+            "--offline",
+            "--format-version",
+            "1",
+            "--filter-platform",
+            &target,
+        ])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "could not read the licence dependency graph: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    let metadata: Value = serde_json::from_slice(&output.stdout)?;
+    let packages = metadata["packages"]
+        .as_array()
+        .ok_or("Cargo metadata has no packages")?;
+    let nodes = metadata["resolve"]["nodes"]
+        .as_array()
+        .ok_or("Cargo metadata has no dependency graph")?;
+    let nodes: HashMap<_, _> = nodes
+        .iter()
+        .filter_map(|node| Some((node["id"].as_str()?, node)))
+        .collect();
+    let mut pending: Vec<_> = packages
+        .iter()
+        .filter_map(|package| {
+            matches!(package["name"].as_str(), Some("ibis" | "ibis-native-ffi")).then_some(package["id"].as_str()?)
+        })
+        .collect();
+    let mut included = HashSet::new();
+    while let Some(id) = pending.pop() {
+        if !included.insert(id) {
+            continue;
+        }
+        if let Some(deps) = nodes.get(id).and_then(|node| node["deps"].as_array()) {
+            pending.extend(deps.iter().filter_map(|dep| {
+                dep["dep_kinds"]
+                    .as_array()?
+                    .iter()
+                    .any(|kind| kind["kind"].as_str() != Some("dev"))
+                    .then_some(dep["pkg"].as_str()?)
+            }));
+        }
+    }
+    let mut texts = Vec::new();
+    let mut ids = BTreeMap::new();
+    let mut components = BTreeMap::new();
+    for package in packages {
+        if package["source"].is_null() || !package["id"].as_str().is_some_and(|id| included.contains(id)) {
+            continue;
+        }
+        let name = package["name"].as_str().ok_or("crate without a name")?;
+        let version = package["version"].as_str().ok_or("crate without a version")?;
+        let manifest = Path::new(package["manifest_path"].as_str().ok_or("crate without a manifest")?);
+        let directory = manifest.parent().ok_or("crate manifest without a directory")?;
+        let mut paths = fs::read_dir(directory)?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.is_file()
+                    && path.file_name().is_some_and(|name| {
+                        let name = name.to_string_lossy().to_ascii_lowercase();
+                        ["license", "licence", "copying", "unlicense", "notice"]
+                            .iter()
+                            .any(|prefix| name.starts_with(prefix))
+                    })
+            })
+            .collect::<Vec<_>>();
+        if let Some(file) = package["license_file"].as_str() {
+            paths.push(directory.join(file));
+        }
+        paths.sort();
+        paths.dedup();
+        let licence_texts = paths
+            .into_iter()
+            .filter_map(|path| {
+                let text = fs::read_to_string(path).ok()?;
+                let text = text.trim();
+                if text.is_empty() {
+                    return None;
+                }
+                Some(*ids.entry(text.to_owned()).or_insert_with(|| {
+                    texts.push(text.to_owned());
+                    texts.len() - 1
+                }))
+            })
+            .collect::<Vec<_>>();
+        let id = format!("{name}@{version}");
+        components.insert(
+            id.clone(),
+            json!({
+                "id": id, "name": name, "version": version,
+                "expression": package["license"].as_str().unwrap_or_default(), "texts": licence_texts
+            }),
+        );
+    }
+    let out = PathBuf::from(env::var("OUT_DIR")?).join("open-source-licences.json");
+    let inventory = json!({ "components": components.into_values().collect::<Vec<_>>(), "texts": texts });
+    fs::write(out, serde_json::to_vec(&inventory)?)?;
+    Ok(())
 }
 
 fn git(args: &[&str]) -> Option<String> {

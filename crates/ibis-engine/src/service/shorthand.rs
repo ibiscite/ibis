@@ -16,7 +16,7 @@ use ibis_core::search::SearchScope;
 use ibis_core::{
     contract::{LibraryObject, LocatorTerm},
     locator::TrailingLocator,
-    search::{RecordHit, normalize},
+    search::{RecordHit, SearchOptions, TextAccess, normalize, query::ParsedQuery},
     shorthand::{self, Shorthand},
     summary::RecordSummary,
 };
@@ -36,12 +36,14 @@ pub(super) fn read<'a>(
     request: &SearchRequest,
     scope: SearchScope<'a>,
     labels: &[(String, LocatorTerm)],
+    access: TextAccess<'_>,
     cancel: &Cancellation,
 ) -> Result<Reading<'a>, EngineError> {
     let library = Library {
         state,
         request,
         scope,
+        access,
         cancel,
     };
     let query = request.query.as_str();
@@ -99,7 +101,7 @@ pub(super) fn read<'a>(
     if let Some(media) = media.filter(|_| !literal) {
         let (hits, total) = state
             .index
-            .search_media(&media.search, request.limit, scope, &|| cancel.is_cancelled())
+            .search_media(&media.search, request.limit, scope, access, &|| cancel.is_cancelled())
             .ok_or_else(|| error(ErrorCode::Cancelled))?;
         if hits.first().is_some_and(|hit| !hit.partial && !hit.typo) {
             reading.shorthand = Some(media);
@@ -115,14 +117,26 @@ struct Library<'a> {
     state: &'a State,
     request: &'a SearchRequest,
     scope: SearchScope<'a>,
+    access: TextAccess<'a>,
     cancel: &'a Cancellation,
 }
 
 impl Library<'_> {
     fn search(&self, text: &str, limit: usize) -> Result<Vec<RecordHit<'_>>, EngineError> {
+        let stop = || self.cancel.is_cancelled();
+        let query = ParsedQuery::parse(text, &stop).ok_or_else(|| error(ErrorCode::Cancelled))?;
         self.state
             .index
-            .search_with_total(text, limit, self.scope, &|| self.cancel.is_cancelled())
+            .search_parsed(
+                &query,
+                limit,
+                self.scope,
+                SearchOptions {
+                    access: self.access,
+                    ..SearchOptions::default()
+                },
+                &stop,
+            )
             .map(|(hits, _)| hits)
             .ok_or_else(|| error(ErrorCode::Cancelled))
     }

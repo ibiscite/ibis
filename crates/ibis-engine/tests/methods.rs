@@ -11,20 +11,32 @@ fn one_method_list_drives_all_front_ends() {
         "zotero-link",
         "cite",
         "lookup",
-        "add-lookup",
-        "undo-lookup",
+        "add",
+        "undo",
         "retraction-check",
         "dead-link-check",
         "archive-link",
+        "open-access",
+        "check-identifiers",
+        "suggest-names",
         "records",
         "project",
+        "bib",
         "check",
+        "verify",
+        "import-preview",
+        "format",
+        "reference-set",
         "entry",
-        "outline",
+        "attachments",
         "read",
-        "find-in",
+        "find",
+        "index",
+        "index-status",
         "quote",
-        "share",
+        "page-image",
+        "pack",
+        "export-bib",
         "fields",
         "clues",
         "styles",
@@ -97,7 +109,7 @@ mod typed_calls {
                 SchemaRequest {
                     method: Some(Method::FindIn)
                 },
-                json!({"method": "find-in"}),
+                json!({"method": "find"}),
                 &cancel
             ),
             None
@@ -107,6 +119,8 @@ mod typed_calls {
             None
         );
         let search = SearchRequest {
+            display: None,
+            context: None,
             query: "lanterns".into(),
             limit: 10,
             libraries: None,
@@ -236,6 +250,8 @@ mod typed_calls {
         let (_dir, engine) = library("@misc{one,title={Invented Lantern}}\n@misc{two,title={Missing brace}\n");
         let cancel = Cancellation::default();
         let search = SearchRequest {
+            display: None,
+            context: None,
             query: "lantern".into(),
             limit: 10,
             libraries: None,
@@ -262,6 +278,8 @@ mod typed_calls {
         let (_dir, engine) = opened("invented.json", &Value::Array(records).to_string());
         let cancel = Cancellation::default();
         let search = SearchRequest {
+            display: None,
+            context: None,
             query: "invented".into(),
             limit: 1000,
             libraries: None,

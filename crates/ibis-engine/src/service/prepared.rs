@@ -3,6 +3,7 @@ use super::{Cancellation, Engine, ProjectAssessment, ProjectAssessmentState, Pro
 use ibis_core::citable::{CitableFields, FieldProjection};
 use ibis_core::contract::*;
 use ibis_csl::CitationRepresentations;
+use std::sync::Arc;
 
 pub struct PreparedCitation {
     context: super::receipt::CitationContext,
@@ -11,6 +12,8 @@ pub struct PreparedCitation {
     result: CitationResult,
     sample: bool,
     source_health: super::health::SourceHealth,
+    /// A looked-up reference belongs to the picker turn, outside the library.
+    lookup: Option<(Arc<Snapshot>, Fingerprint)>,
 }
 impl PreparedCitation {
     /// Caller owns the selected bibliography and binds it to this task's
@@ -88,6 +91,51 @@ impl PreparedCitation {
     pub fn into_result(self) -> CitationResult {
         self.result
     }
+    /// This citation as Word's citation fields hold it: a formatted style,
+    /// every reference rendered, each in the normal or year form.
+    pub fn word_citation(&self) -> Option<ibis_core::contract::picker::PickerWordCitation> {
+        let OutputSpec::Csl { style } = crate::outputs::resolve(&self.request.output).ok()? else {
+            return None;
+        };
+        if self
+            .result
+            .outcomes
+            .iter()
+            .any(|outcome| !matches!(outcome, ItemOutcome::Rendered { .. }))
+        {
+            return None;
+        }
+        let plain = |text: &RichText| text.iter().map(|run| run.text.as_str()).collect::<String>();
+        let references = self
+            .request
+            .items
+            .iter()
+            .map(|pick| {
+                let year_only = match pick.form.unwrap_or(self.request.form) {
+                    CitationForm::Normal => false,
+                    CitationForm::YearOnly => true,
+                    _ => return None,
+                };
+                Some(ibis_core::contract::picker::PickerWordReference {
+                    item: pick.item.clone(),
+                    record: self.lookup.as_ref().and_then(|(snapshot, _)| {
+                        let LibraryObject::Record(record) = &snapshot.get(&pick.item)?.object else {
+                            return None;
+                        };
+                        let mut fields =
+                            serde_json::to_value(CitableFields::for_shared_file(record.csl.to_map())).ok()?;
+                        fields["id"] = pick.item.key.strip_prefix("record:")?.into();
+                        serde_json::to_string(&fields).ok()
+                    }),
+                    locator: pick.locator.clone(),
+                    prefix: plain(&pick.prefix),
+                    suffix: plain(&pick.suffix),
+                    suppress_author: pick.suppress_author || year_only,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        (!references.is_empty()).then_some(ibis_core::contract::picker::PickerWordCitation { style, references })
+    }
     pub fn request_output(&self) -> &OutputSpec {
         &self.request.output
     }
@@ -97,6 +145,16 @@ impl PreparedCitation {
     /// The records this citation cites, in its order.
     pub fn items(&self) -> Vec<ItemRef> {
         self.request.items.iter().map(|pick| pick.item.clone()).collect()
+    }
+
+    pub(crate) fn records(&self) -> impl Iterator<Item = &ibis_core::contract::Record> {
+        self.request
+            .items
+            .iter()
+            .filter_map(|item| match &self.context.snapshot.get(&item.item)?.object {
+                LibraryObject::Record(record) => Some(record),
+                _ => None,
+            })
     }
     pub fn item_form(&self, item: usize) -> Option<CitationForm> {
         self.request
@@ -296,6 +354,24 @@ impl Engine {
     ) -> Result<PreparedCitation, EngineError> {
         self.prepare_consulting(request, false, cancel)
     }
+
+    pub(crate) fn prepare_picker_citation(
+        &self,
+        request: &CitationRequest,
+        lookup: Option<&Arc<Snapshot>>,
+        cancel: &Cancellation,
+    ) -> Result<PreparedCitation, EngineError> {
+        cancel.check()?;
+        let state = self.state()?;
+        self.prepare_projected_in_state(
+            &state,
+            request,
+            false,
+            (CitableFields::new, CitationRepresentations::Clipboard),
+            lookup,
+            cancel,
+        )
+    }
     /// `every_library` when the items were found by key: a lookup by key reads
     /// every library, so each one's health bears on the answer.
     pub fn prepare_consulting(
@@ -322,8 +398,8 @@ impl Engine {
             state,
             request,
             every_library,
-            project_fields,
-            CitationRepresentations::Clipboard,
+            (project_fields, CitationRepresentations::Clipboard),
+            None,
             cancel,
         )
     }
@@ -340,8 +416,8 @@ impl Engine {
             state,
             request,
             every_library,
-            CitableFields::for_shared_file,
-            CitationRepresentations::ReadingList,
+            (CitableFields::for_shared_file, CitationRepresentations::ReadingList),
+            None,
             cancel,
         )
         .map(PreparedCitation::into_checked)
@@ -352,11 +428,23 @@ impl Engine {
         state: &super::State,
         request: &CitationRequest,
         every_library: bool,
-        project_fields: FieldProjection,
-        representations: CitationRepresentations,
+        (project_fields, representations): (FieldProjection, CitationRepresentations),
+        lookup: Option<&Arc<Snapshot>>,
         cancel: &Cancellation,
     ) -> Result<PreparedCitation, EngineError> {
-        let context = super::receipt::CitationContext::capture(state, request);
+        let mut context = super::receipt::CitationContext::capture(state, request);
+        let lookup = lookup.filter(|snapshot| request.items.iter().any(|pick| snapshot.get(&pick.item).is_some()));
+        let mut held_lookup = None;
+        if let Some(lookup) = lookup {
+            let revision = context.snapshot.fingerprints().full.clone();
+            context.snapshot = Arc::new(
+                context
+                    .snapshot
+                    .merged(lookup, |_| true)
+                    .map_err(|_| error(ErrorCode::BadInput))?,
+            );
+            held_lookup = Some((Arc::clone(lookup), revision));
+        }
         let source_health = super::health::SourceHealth::of(
             state
                 .libraries
@@ -378,6 +466,8 @@ impl Engine {
         // text would come out alike.
         let mut resolved = resolve(request)?;
         let request = &mut resolved.request;
+        let libraries: Vec<_> = request.items.iter().map(|pick| pick.item.library.clone()).collect();
+        super::bibfile::name_dialect(&mut request.output, || self.bib_dialect(None, None, None, &libraries));
         for pick in &mut request.items {
             let held = |id: &ItemRef| snapshot.get(id).map(|object| object.fingerprints.cite.clone());
             pick.expected_cite = pick.expected_cite.take().or_else(|| held(&pick.item));
@@ -394,6 +484,7 @@ impl Engine {
             result,
             sample: false,
             source_health,
+            lookup: held_lookup,
         };
         // Formatting takes time, and a Zotero read can begin or finish during it.
         prepared
@@ -417,7 +508,11 @@ impl Engine {
         if prepared.result.copy_content(items).is_none() {
             return Err(refusal(&prepared.result));
         }
-        let fresh = self.prepare_citation(&prepared.request, cancel)?;
+        let fresh = self.prepare_picker_citation(
+            &prepared.request,
+            prepared.lookup.as_ref().map(|(snapshot, _)| snapshot),
+            cancel,
+        )?;
         // Zotero may have become another library with the same contents.
         if fresh.zotero_generation != prepared.zotero_generation {
             return Err(CitationCommitError::PreviewChanged);
@@ -456,7 +551,13 @@ impl Engine {
     pub fn still_current(&self, prepared: &PreparedCitation) -> Result<(), CitationCommitError> {
         let state = self.state()?;
         prepared.check_zotero(state.as_ref())?;
-        let snapshot = state.index.snapshot();
+        let mut snapshot = state.index.snapshot();
+        if let Some((_, revision)) = &prepared.lookup {
+            if snapshot.fingerprints().full != *revision {
+                return Err(CitationCommitError::PreviewChanged);
+            }
+            snapshot = &prepared.context.snapshot;
+        }
         let checks = ibis_core::citation::check(snapshot, Some(&prepared.context.snapshot), &prepared.request, |_| {
             ibis_core::citation::ItemSupport::ALL
         })

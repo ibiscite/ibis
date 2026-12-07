@@ -5,14 +5,14 @@ import XCTest
 
 final class PickerNoticeTests: XCTestCase {
     @MainActor
-    func testActionsMenuAndKeysFollowTheCurrentNotice() async throws {
-        func checkMenu(_ command: PickerCommand, title: PickerWord, in store: PickerStore) throws {
+    func testCommandListAndKeysFollowTheCurrentNotice() async throws {
+        func checkCommand(_ command: PickerCommand, title: PickerWord, in store: PickerStore) throws {
             let key = try XCTUnwrap(store.key(for: command))
             let name = PickerWords.text(title)
             XCTAssertEqual(store.title(command), name)
-            let item = try XCTUnwrap(store.actionsMenu { _ in }.item(withTitle: name))
-            XCTAssertEqual(item.keyEquivalent, key.key)
-            XCTAssertEqual(item.keyEquivalentModifierMask, key.modifiers)
+            let row = try XCTUnwrap(store.rows.first { $0.command == command })
+            XCTAssertEqual(row.title, name)
+            XCTAssertEqual(store.action(command)?.keys.first.flatMap(PickerActionKey.init)?.glyph, key.glyph)
             XCTAssertEqual(store.matchingAction(key.key, modifiers: key.modifiers), command)
         }
 
@@ -24,26 +24,34 @@ final class PickerNoticeTests: XCTestCase {
             let fixture = try Fixture()
             try fixture.identifyDaemon()
             let store = PickerStore(engine: fixture.client(), file: fixture.library)
-            store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+            store.pinnedDestination = ("Invented Writer", IbisPasted)
             var accepted: [NoticePrompt] = []
             store.performNoticeOffer = { accepted.append($0) }
             defer { store.dismiss() }
 
             store.offerNotices([prompt], completedDeliveries: 3)
-            store.present(app: "com.example.invented-writer")
+            store.present(app: fixture.opening.app)
+            try await eventually { store.libraryReady && store.settled }
+            // The empty search can reserve the notice line for a teaching tip.
+            store.type("lantern")
             try await eventually { store.libraryReady && store.settled && store.engineNotice?.prompt == prompt }
 
             XCTAssertEqual(store.noticeCommands, [.respondToNotice, .dismissNotice])
-            try checkMenu(.respondToNotice, title: response, in: store)
-            try checkMenu(.dismissNotice, title: dismissal, in: store)
+            XCTAssertTrue(store.run(.actions))
+            try await eventually { store.inPalette && store.settled }
+            try checkCommand(.respondToNotice, title: response, in: store)
+            try checkCommand(.dismissNotice, title: dismissal, in: store)
+            XCTAssertTrue(store.escape())
+            try await eventually { !store.inPalette && store.settled }
             let key = try XCTUnwrap(store.key(for: command))
             XCTAssertTrue(store.run(try XCTUnwrap(store.matchingAction(key.key, modifiers: key.modifiers)), repeating: true))
             XCTAssertEqual(store.engineNotice?.prompt, prompt)
             XCTAssertTrue(store.run(command))
             try await eventually { store.settled && store.engineNotice?.prompt != prompt }
             XCTAssertTrue(store.noticeCommands.isEmpty)
-            XCTAssertNil(store.actionsMenu { _ in }.item(withTitle: PickerWords.text(response)))
-            XCTAssertNil(store.actionsMenu { _ in }.item(withTitle: PickerWords.text(dismissal)))
+            XCTAssertTrue(store.run(.actions))
+            try await eventually { store.inPalette && store.settled }
+            XCTAssertFalse(store.rows.contains { $0.command == .respondToNotice || $0.command == .dismissNotice })
             XCTAssertEqual(accepted, command == .respondToNotice ? [prompt] : [])
             store.dismiss()
             try await store.waitForDismissal()
@@ -57,7 +65,7 @@ final class PickerNoticeTests: XCTestCase {
         var decision = IbisNoPermission
         var grants: [Bool] = []
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
-            grants.append(grant.paste)
+            grants.append(grant.plan.action == .paste)
             return 0
         }, nativePasteDecision: { _, _, _ in decision })
         defer { store.dismiss() }
@@ -97,7 +105,7 @@ final class PickerNoticeTests: XCTestCase {
         let (reply, releaseReply) = AsyncStream<Void>.makeStream()
         var waitingForReply = false
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
-            grants.append(grant.paste)
+            grants.append(grant.plan.action == .paste)
             return 1
         }, acknowledgeNoticeShown: { _ in
             waitingForReply = true
@@ -111,7 +119,7 @@ final class PickerNoticeTests: XCTestCase {
         }
 
         store.offerNotices([.openAtLogin], completedDeliveries: 3)
-        store.present(app: "com.example.invented-writer", name: "Invented Writer", pid: 42)
+        store.present(app: fixture.opening.app, name: "Invented Writer", pid: 42)
         try await eventually { store.libraryReady && store.settled }
         store.type("lantern")
         try await eventually { store.settled && store.canRun(.deliver) }
@@ -143,17 +151,19 @@ final class PickerNoticeTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+        store.pinnedDestination = ("Invented Writer", IbisPasted)
         defer { store.dismiss() }
         store.offerUpdate(true)
-        store.present(app: "com.example.invented-writer")
+        store.present(app: fixture.opening.app)
+        try await eventually { store.libraryReady && store.settled }
+        store.type("lantern")
         try await eventually { store.libraryReady && store.settled && store.engineNotice?.prompt == .restartToUpdate }
         store.dismiss()
         try await store.waitForDismissal()
 
         store.offerUpdate(false)
-        store.present(app: "com.example.invented-writer")
-        try await eventually { store.libraryReady && store.settled }
+        store.present(app: fixture.opening.app)
+        try await eventually { store.libraryReady && store.settled && store.query == "lantern" }
         XCTAssertNotEqual(store.engineNotice?.prompt, .restartToUpdate)
     }
 
@@ -162,15 +172,17 @@ final class PickerNoticeTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+        store.pinnedDestination = ("Invented Writer", IbisPasted)
         store.offerNotices([.openAtLogin], completedDeliveries: 3)
         var accepted: [NoticePrompt] = []
         store.performNoticeOffer = { accepted.append($0) }
         defer { store.dismiss() }
 
         func open() async throws {
-            store.present(app: "com.example.invented-writer")
+            store.present(app: fixture.opening.app)
             try await eventually { store.libraryReady && store.settled }
+            store.type("lantern")
+            try await eventually { store.settled && store.canRun(.deliver) }
         }
 
         try await open()

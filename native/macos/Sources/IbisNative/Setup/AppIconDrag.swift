@@ -13,7 +13,7 @@ final class AppIconDrag: NSImageView, NSDraggingSource {
         super.init(frame: .zero)
         image = NSWorkspace.shared.icon(forFile: appURL.path)
         // The size Finder's icon view uses, large enough to grab.
-        frame.size = NSSize(width: 64, height: 64)
+        frame.size = NSSize(width: MacLayout.dragIconWidth, height: MacLayout.dragIconWidth)
         imageScaling = .scaleProportionallyUpOrDown
         setAccessibilityLabel(appURL.deletingPathExtension().lastPathComponent)
     }

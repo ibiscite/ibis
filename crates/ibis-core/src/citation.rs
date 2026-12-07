@@ -86,13 +86,26 @@ pub fn check<'a>(
         .collect())
 }
 
-/// Whether a record has a public title, author or editor after applying note
-/// overrides and privacy filtering (decision 0061).
+/// Whether the privacy-filtered record names a work that a style can cite.
 pub fn has_details(record: &Record) -> bool {
     let fields = crate::citable::CitableFields::new(record.csl.to_map());
     ["title", "author", "editor"]
         .into_iter()
         .any(|name| fields.plain().get(name).is_some_and(has_value))
+        || has_legal_details(&fields)
+}
+
+/// A law or bill can be cited by its code or legislative number alone.
+pub fn has_legal_details(fields: &crate::citable::CitableFields) -> bool {
+    let fields = fields.plain();
+    let present = |field| fields.get(field).is_some_and(has_value);
+    match fields.get("type").and_then(serde_json::Value::as_str) {
+        Some("bill") => present("number") && present("authority"),
+        Some("legislation") => {
+            present("container-title") && (present("number") || present("volume") && present("section"))
+        }
+        _ => false,
+    }
 }
 
 fn has_value(value: &serde_json::Value) -> bool {

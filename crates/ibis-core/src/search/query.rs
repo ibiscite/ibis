@@ -1,5 +1,6 @@
 //! The syntax shared by library search and picker discovery.
 use super::{MatchField, TERM_CHECK_INTERVAL};
+use crate::contract::picker::PickerSort;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -125,6 +126,9 @@ pub(super) enum Years {
 
 impl Years {
     fn parse(text: &str) -> Option<Self> {
+        if text.ends_with('s') {
+            return Self::implicit(text);
+        }
         let digits = |text: &str| !text.is_empty() && text.len() <= 4 && text.bytes().all(|b| b.is_ascii_digit());
         let year = |text: &str| {
             (text.len() == 4 && digits(text))
@@ -149,6 +153,22 @@ impl Years {
             return Some(Self::Range(year, year));
         }
         digits(text).then(|| Self::Prefix(text.into()))
+    }
+
+    // An isolated four-digit number remains searchable in titles and keys. A
+    // closed range or a decade is a date constraint even without a prefix.
+    fn implicit(text: &str) -> Option<Self> {
+        let year = |text: &str| {
+            (text.len() == 4 && text.bytes().all(|byte| byte.is_ascii_digit()))
+                .then(|| text.parse::<i32>().ok())
+                .flatten()
+        };
+        if let Some(decade) = text.strip_suffix('s').and_then(year).filter(|year| year % 10 == 0) {
+            return Some(Self::Range(decade, decade + 9));
+        }
+        let (from, to) = text.split_once("..").or_else(|| text.split_once(['-', '–', '—']))?;
+        let (from, to) = (year(from)?, year(to)?);
+        Some(Self::Range(from.min(to), from.max(to)))
     }
 
     pub(super) fn contains(&self, year: Option<i32>) -> bool {
@@ -222,6 +242,16 @@ pub struct ParsedQuery<'a> {
 }
 
 impl<'a> ParsedQuery<'a> {
+    pub fn apply_picker_sort(&mut self, sort: PickerSort) {
+        if self.sort_name.is_none() {
+            self.sort = match sort {
+                PickerSort::Relevance => Sort::Relevance,
+                PickerSort::Year => Sort::NewestYear,
+                PickerSort::DateAdded => Sort::Added,
+            };
+        }
+    }
+
     pub fn parse(raw: &'a str, stop: &dyn Fn() -> bool) -> Option<Self> {
         let mut parsed = Self { raw, ..Self::default() };
         let tokens = split(raw, char::is_whitespace).filter(|token| !token.is_empty());
@@ -289,6 +319,11 @@ impl<'a> ParsedQuery<'a> {
                 if field.kind == FieldKind::Sort {
                     continue;
                 }
+            } else if let Some(years) = (!phrase)
+                .then(|| Years::implicit(value.trim_end_matches([',', ';'])))
+                .flatten()
+            {
+                parsed.years.push((years, negated));
             } else {
                 parsed.words.push(TextTerm {
                     text: value.clone(),
@@ -334,6 +369,33 @@ impl<'a> ParsedQuery<'a> {
     }
 }
 
+/// An item's familiar names, shared by ordinary typing and the type filter.
+pub fn type_aliases(kind: &str) -> &'static str {
+    match kind {
+        "article-journal" => "article journal paper",
+        "article-magazine" => "article magazine",
+        "article-newspaper" => "article newspaper news",
+        "article" => "article paper preprint",
+        "book" => "book monograph",
+        "chapter" => "chapter book",
+        "paper-conference" => "conference proceedings paper",
+        "thesis" => "thesis dissertation",
+        "webpage" => "website web page",
+        "post" | "post-weblog" => "web page blog post",
+        "motion_picture" => "video film movie",
+        "broadcast" => "podcast episode broadcast video",
+        "song" => "audio recording music",
+        "legislation" => "statute act law",
+        "legal_case" => "case court decision judgment",
+        "bill" => "bill legislature",
+        "software" => "software program code",
+        "dataset" => "dataset data",
+        "report" => "report technical",
+        "manuscript" => "manuscript",
+        _ => "",
+    }
+}
+
 fn filter(kind: FieldKind, value: &str) -> Option<Filter> {
     Some(match kind {
         FieldKind::Type => {
@@ -341,10 +403,12 @@ fn filter(kind: FieldKind, value: &str) -> Option<Filter> {
                 .split('|')
                 .map(|value| value.to_ascii_lowercase())
                 .collect::<Vec<_>>();
-            if types
-                .iter()
-                .any(|value| value.is_empty() || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
-            {
+            if types.iter().any(|value| {
+                value.is_empty()
+                    || !value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            }) {
                 return None;
             }
             Filter::Type(types)
@@ -367,7 +431,9 @@ fn field(token: &str) -> (Option<&'static Field>, &str, bool) {
     } else if let Some((name, value)) = token.split_once(':').filter(|(name, _)| {
         !name.is_empty()
             && name.as_bytes()[0].is_ascii_alphabetic()
-            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     }) {
         (name, value)
     } else {
@@ -400,6 +466,27 @@ pub fn split(query: &str, delimiter: impl Fn(char) -> bool) -> impl Iterator<Ite
 /// The command palette is a picker mode entered from the shared query box.
 pub fn palette_input(query: &str) -> Option<&str> {
     query.trim_start().strip_prefix('>').map(str::trim)
+}
+
+/// The exact tokens the picker can offer to remove, including their quotes and
+/// negation. Keep unfinished tokens in search so the person can keep typing.
+pub fn picker_filter_tokens(query: &str) -> impl Iterator<Item = (usize, &str)> {
+    split(query, |ch| ch == ';' || ch.is_whitespace()).filter_map(move |token| {
+        let (field, value, _) = field(token.strip_prefix('-').unwrap_or(token));
+        let quotes = value.chars().filter(|&ch| is_quote(ch)).count();
+        let value = value.replace(is_quote, "");
+        let value = value.trim();
+        if value.is_empty() || !quotes.is_multiple_of(2) {
+            return None;
+        }
+        let valid = match field?.kind {
+            FieldKind::Text(MatchField::Author) => true,
+            FieldKind::Year => Years::parse(value.trim_end_matches(',')).is_some(),
+            kind @ (FieldKind::Type | FieldKind::Collection) => filter(kind, value).is_some(),
+            _ => false,
+        };
+        valid.then_some((token.as_ptr() as usize - query.as_ptr() as usize, token))
+    })
 }
 
 pub fn without_filters(query: &str) -> Option<String> {

@@ -1,0 +1,652 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The Ibis Demo window: the pretend document with its tabs, and the tour
+/// beside it. The shortcut, or Cite in the toolbar, opens the demo's own
+/// picker over it; closing the window ends the demo.
+@MainActor
+final class DemoWindow: NSWindowController, NSWindowDelegate {
+    let session: DemoSession
+    private let ended: () -> Void
+    private let replace: (DemoWindow, URL?) -> Void
+    private(set) var notes: NSPanel?
+
+    init(session: DemoSession, shortcut: @escaping () -> String?,
+         replace: @escaping (DemoWindow, URL?) -> Void, ended: @escaping () -> Void) {
+        self.session = session
+        self.ended = ended
+        self.replace = replace
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: DemoMetrics.size),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        super.init(window: window)
+        let content = NSHostingController(rootView: DemoRoot(
+            document: session.document, tour: session.tour, session: session, shortcut: shortcut,
+            cite: { [weak self] in self?.summon() },
+            reset: { [weak session] in session?.reset() },
+            fit: { [weak self] scale in self?.grow(for: scale) },
+            toggleNotes: { [weak self] in self?.toggleNotes() },
+            dismissNotes: { [weak self] in self?.notes?.orderOut(nil) },
+            chooseLibrary: { [weak self] in self?.chooseLibrary() },
+            useSamples: { [weak self] in if let self { self.replace(self, nil) } },
+            end: { [weak window] in window?.performClose(nil) }
+        ))
+        content.sizingOptions = []
+        // SwiftUI owns the title, subtitle and toolbar.
+        content.sceneBridgingOptions = [.title, .toolbars]
+        window.contentViewController = content
+        window.title = SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.title)
+        window.toolbarStyle = .unified
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.contentMinSize = DemoMetrics.minimumSize
+        window.setContentSize(DemoMetrics.size)
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// The demo answers the opening shortcut while its window is in front, or its picker is open.
+    var answersShortcut: Bool { window?.isKeyWindow == true || session.pickerIsOpen || session.foregroundWord != nil }
+
+    func summon() { session.summon(over: window) }
+    func togglePicker() { session.togglePicker(over: window) }
+
+    func toggleNotes() {
+        if let notes {
+            if notes.isVisible { notes.orderOut(nil) } else { notes.orderFront(nil) }
+            return
+        }
+        guard let window else { return }
+        let size = CGSize(width: DemoMetrics.tourWidth + MacLayout.formInset * 2,
+                          height: MacLayout.settingsRowHeight * 4)
+        let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size),
+                            styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        let declaration = SettingsDeclaration.onboarding.demo
+        let content = NSHostingController(rootView: DemoPresenterNotes(document: session.document, session: session))
+        content.sizingOptions = []
+        panel.contentViewController = content
+        panel.title = SettingsDeclaration.text(declaration.presenterNotes)
+        panel.titleVisibility = .hidden
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior.insert(.fullScreenAuxiliary)
+        panel.contentMinSize = size
+        if let area = window.screen?.visibleFrame {
+            let frameSize = panel.frameRect(forContentRect: CGRect(origin: .zero, size: size)).size
+            panel.setFrame(PanelPlacement.beside(size: frameSize, anchor: window.frame, within: area), display: false)
+        }
+        notes = panel
+        panel.orderFront(nil)
+    }
+
+    private func grow(for scale: DemoScale) {
+        guard let window, let area = window.screen?.visibleFrame, !window.styleMask.contains(.fullScreen) else { return }
+        let frame = window.frame
+        let ideal = window.frameRect(forContentRect: CGRect(origin: .zero, size: DemoMetrics.size)).size
+        let width = min(max(frame.width, ideal.width * scale.multiplier), area.width)
+        let height = min(max(frame.height, ideal.height * scale.multiplier), area.height)
+        let origin = CGPoint(x: min(max(frame.midX - width / 2, area.minX), area.maxX - width),
+                             y: min(max(frame.maxY - height, area.minY), area.maxY - height))
+        window.setFrame(CGRect(origin: origin, size: CGSize(width: width, height: height)), display: true)
+    }
+
+    private func chooseLibrary() {
+        guard let window else { return }
+        let sheet = NSOpenPanel()
+        sheet.allowedContentTypes = [.json] + ["bib", "csljson"].compactMap { UTType(filenameExtension: $0) }
+        sheet.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let self, let file = sheet.url else { return }
+            self.replace(self, file)
+        }
+    }
+
+    func reportImportFailure() {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.libraryImportFailed)
+        alert.beginSheetModal(for: window)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        notes?.close()
+        notes = nil
+        session.end()
+        ended()
+    }
+}
+
+enum DemoScale: Int, CaseIterable {
+    case actual = 100, larger = 125, presentation = 150, double = 200
+
+    var multiplier: CGFloat { CGFloat(rawValue) / 100 }
+    var label: String { Double(multiplier).formatted(.percent.precision(.fractionLength(0))) }
+}
+
+/// The window's sizes, from the shared spacing: the document is a readable
+/// column wide, the tour a sidebar's width.
+enum DemoMetrics {
+    /// The Ibis window's size, widened by the tour beside the document.
+    static let size = CGSize(width: MacLayout.homeSize.width + tourWidth / 2, height: MacLayout.homeSize.height + MacLayout.appIconWidth * 3)
+    static let minimumSize = CGSize(width: MacLayout.homeMinimumSize.width + tourWidth / 2, height: MacLayout.homeMinimumSize.height + MacLayout.appIconWidth * 2)
+    static let tourWidth = MacLayout.settingsFieldWidth + MacLayout.appIconWidth * 2
+    /// The essay's page: a readable measure of serif text.
+    static let pageWidth = MacLayout.settingsFieldWidth * 2 + MacLayout.windowInset * 2
+
+    static func stageInset(height: CGFloat, scale: CGFloat) -> CGFloat {
+        max(MacLayout.formInset * scale * 2, height / 6)
+    }
+}
+
+private struct DemoRoot: View {
+    @ObservedObject var document: DemoDocument
+    @ObservedObject var tour: DemoTour
+    @ObservedObject var session: DemoSession
+    let shortcut: () -> String?
+    let cite: () -> Void
+    let reset: () -> Void
+    let fit: (DemoScale) -> Void
+    let toggleNotes: () -> Void
+    let dismissNotes: () -> Void
+    let chooseLibrary: () -> Void
+    let useSamples: () -> Void
+    let end: () -> Void
+    private var declaration: Demo { SettingsDeclaration.onboarding.demo }
+    private var text: (String) -> String { SettingsDeclaration.text }
+
+    private var scale: CGFloat { document.scale.multiplier }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let stageTop = document.presenting ? DemoMetrics.stageInset(height: geometry.size.height, scale: scale) : 0
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    if let tab = document.selectedTab {
+                        if tab.id == .ai {
+                            DemoConversation(document: document, declaration: declaration, stageTop: stageTop)
+                        } else if tab.manuscript != nil {
+                            DemoSceneView(session: session, tab: tab, scale: scale, stageTop: stageTop).id(tab.id)
+                        } else {
+                            DemoEditor(document: document, tab: tab, stageTop: stageTop)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if !document.presenting {
+                    Divider()
+                    DemoTourView(declaration: declaration, tour: tour, shortcut: shortcut(), reset: reset)
+                        .frame(width: min(DemoMetrics.tourWidth * scale, geometry.size.width / 2))
+                }
+            }
+            .macTextStyle(.body)
+            .environment(\.pickerScale, document.scale == .actual ? nil : PickerScale(.smaller, magnification: scale))
+        }
+        .navigationTitle(text(declaration.title))
+        .navigationSubtitle(document.presenting ? "" : text(session.usesSamples ? declaration.library : declaration.libraryCopy))
+        .onChange(of: document.scale, initial: true) { old, new in
+            if new != .actual, new.rawValue >= old.rawValue { fit(new) }
+            if new == .actual { session.store.resetSize() } else { session.store.changeSize(2) }
+        }
+        .onChange(of: document.presenting) { _, presenting in
+            if !presenting { dismissNotes() }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                if document.presenting {
+                    HStack(spacing: MacLayout.spacing) {
+                        sceneNavigation
+                        scenes
+                    }
+                } else {
+                    scenes
+                }
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                if let tab = document.selectedTab, tab.app != nil {
+                    if !(tab.id == .word && document.presenting && session.wordAvailable) {
+                        Button(text(declaration.cite), action: cite)
+                            .help(shortcut().map { "\(text(declaration.cite))  \($0)" } ?? text(declaration.cite))
+                    }
+                    if let action = tab.action {
+                        Button {
+                            Task { await session.openExternal(tab) }
+                        } label: {
+                            Text(text(action))
+                                .opacity(session.externalWorking ? 0 : 1)
+                                .overlay {
+                                    if session.externalWorking { ProgressView().controlSize(.small) }
+                                }
+                        }
+                        .disabled(session.externalWorking)
+                        .accessibilityLabel(text(action))
+                        .help(text(action))
+                    }
+                }
+                if document.presenting {
+                    Button(text(declaration.presenterNotes), systemImage: "note.text", action: toggleNotes)
+                        .labelStyle(.iconOnly)
+                        .help(text(declaration.presenterNotes))
+                } else {
+                    Menu {
+                        Button(text(declaration.library), action: useSamples).disabled(session.usesSamples)
+                        Button(text(declaration.chooseLibraryCopy), action: chooseLibrary)
+                    } label: {
+                        Label(text(declaration.chooseLibraryCopy), systemImage: "books.vertical")
+                    }
+                }
+                Menu {
+                    Picker(text("look-text-size"), selection: $document.scale) {
+                        ForEach(DemoScale.allCases, id: \.self) { option in Text(option.label).tag(option) }
+                    }
+                } label: {
+                    Label(document.scale.label, systemImage: "textformat.size")
+                }
+                .accessibilityLabel(text("look-text-size"))
+                .accessibilityValue(document.scale.label)
+                Button(text(document.presenting ? declaration.endPresentation : declaration.present)) {
+                    document.presenting.toggle()
+                    if document.presenting, document.scale.rawValue < DemoScale.presentation.rawValue {
+                        document.scale = .presentation
+                    }
+                }
+                if !document.presenting { Button(text(declaration.end), action: end) }
+            }
+        }
+    }
+
+    private var scenes: some View {
+        Picker(text(declaration.title), selection: $document.selected) {
+            ForEach(declaration.tabs, id: \.id) { tab in Text(text(tab.title)).tag(tab.id) }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+    }
+
+    private var sceneNavigation: some View {
+        let index = declaration.tabs.firstIndex { $0.id == document.selected } ?? 0
+        return ControlGroup {
+            Button(text(declaration.previousScene), systemImage: "chevron.backward") {
+                document.selected = declaration.tabs[index - 1].id
+            }
+            .keyboardShortcut("[", modifiers: [.command, .shift])
+            .help(text(declaration.previousScene))
+            .disabled(index == 0)
+            Button(text(declaration.nextScene), systemImage: "chevron.forward") {
+                document.selected = declaration.tabs[index + 1].id
+            }
+            .keyboardShortcut("]", modifiers: [.command, .shift])
+            .help(text(declaration.nextScene))
+            .disabled(index == declaration.tabs.count - 1)
+        }
+        .labelStyle(.iconOnly)
+    }
+}
+
+private struct DemoPresenterNotes: View {
+    @ObservedObject var document: DemoDocument
+    @ObservedObject var session: DemoSession
+    private var declaration: Demo { SettingsDeclaration.onboarding.demo }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let tab = document.selectedTab {
+                HStack(alignment: .firstTextBaseline, spacing: MacLayout.spacing) {
+                    Text(SettingsDeclaration.text(declaration.presenterNotes)).macTextStyle(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: MacLayout.spacing)
+                    Text(SettingsDeclaration.text(tab.title)).foregroundStyle(settingsSupportingInk)
+                }
+                .padding(.horizontal, MacLayout.windowInset)
+                .padding(.bottom, MacLayout.spacing)
+                ViewThatFits(in: .vertical) {
+                    cue(tab).fixedSize(horizontal: false, vertical: true)
+                    ScrollView { cue(tab) }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.horizontal, MacLayout.windowInset)
+                .padding(.bottom, MacLayout.spacing)
+            }
+            Divider()
+            Button(SettingsDeclaration.text(declaration.replayScene)) {
+                Task { await session.replayScene() }
+            }
+            .disabled(session.externalWorking)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, MacLayout.windowInset)
+            .padding(.vertical, MacLayout.spacing)
+        }
+    }
+
+    private func cue(_ tab: DemoTab) -> some View {
+        VStack(alignment: .leading, spacing: MacLayout.spacing) {
+            Text(SettingsDeclaration.text(tab.cue)).macTextStyle(.body)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(SettingsDeclaration.text(session.usesSamples ? declaration.library : declaration.libraryCopy))
+                .macTextStyle(.caption)
+                .foregroundStyle(settingsSupportingInk)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Identifies the editor and its citation syntax next to the editable text.
+private struct DemoDocumentHeader: View {
+    let place: WritingPlace
+    let scale: CGFloat
+    let presenting: Bool
+    private var text: (String) -> String { SettingsDeclaration.text }
+
+    var body: some View {
+        if let writing = SettingsDeclaration.onboarding.writing.first(where: { $0.id == place }) {
+            HStack(spacing: MacLayout.columnGap) {
+                WritingPlaceMark(place: place)
+                    .frame(width: MacLayout.iconWidth * scale, height: MacLayout.iconWidth * scale)
+                    .foregroundStyle(settingsSupportingInk)
+                Text(text(writing.title)).fontWeight(.semibold)
+                Spacer(minLength: MacLayout.spacing)
+                if let example = writing.example {
+                    Text(example).monospaced().foregroundStyle(settingsSupportingInk).lineLimit(1)
+                } else if !presenting, let line = writing.line {
+                    Text(text(line)).foregroundStyle(settingsSupportingInk).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, MacLayout.windowInset)
+            .frame(minHeight: MacLayout.settingsRowHeight * scale)
+            .background(Color(nsColor: .windowBackgroundColor))
+        }
+    }
+}
+
+/// A text tab: the code tabs as an editor's plain text, the essay as a page
+/// that scrolls its own text.
+private struct DemoEditor: View {
+    @ObservedObject var document: DemoDocument
+    let tab: DemoTab
+    let stageTop: CGFloat
+    private var scale: CGFloat { document.scale.multiplier }
+
+    var body: some View {
+        let editor = VStack(spacing: 0) {
+            if let place = tab.place {
+                DemoDocumentHeader(place: place, scale: scale, presenting: document.presenting)
+                Divider()
+            }
+            DemoTextView(scroll: document.editor(for: tab), scale: document.scale).id(tab.id)
+        }
+        if document.presenting {
+            GeometryReader { geometry in
+                // An essay has room for prose and a bibliography entry at the same zoom.
+                let lines = tab.id == .word ? 4 : 1
+                let page = (MacLayout.codePreviewHeight + MacLayout.settingsRowHeight * CGFloat(lines)) * scale
+                let room = geometry.size.height - stageTop - MacLayout.formInset
+                editor
+                    .frame(maxWidth: DemoMetrics.pageWidth * scale)
+                    .frame(height: max(0, min(page, room)))
+                    .modifier(DemoPaper())
+                    .padding(.horizontal, MacLayout.formInset)
+                    .padding(.top, stageTop)
+                    .frame(maxWidth: .infinity)
+            }
+            .background(Color(nsColor: .underPageBackgroundColor))
+        } else if tab.id == .word {
+            editor
+                .frame(maxWidth: DemoMetrics.pageWidth * scale)
+                .frame(maxHeight: .infinity)
+                .modifier(DemoPaper())
+                .padding(MacLayout.formInset)
+                .frame(maxWidth: .infinity)
+                .background(Color(nsColor: .underPageBackgroundColor))
+        } else {
+            editor.background(Color(nsColor: .textBackgroundColor))
+        }
+    }
+}
+
+private struct DemoPaper: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(Color(nsColor: .textBackgroundColor))
+            .clipShape(.rect(cornerRadius: MacLayout.columnGap))
+            .overlay {
+                RoundedRectangle(cornerRadius: MacLayout.columnGap).strokeBorder(.separator)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+private struct DemoTextView: NSViewRepresentable {
+    let scroll: NSScrollView
+    let scale: DemoScale
+    func makeNSView(context: Context) -> DemoTextViewport { DemoTextViewport(scroll: scroll) }
+    func updateNSView(_ view: DemoTextViewport, context: Context) {
+        view.magnification = scale.multiplier
+        view.needsLayout = true
+    }
+}
+
+private final class DemoTextViewport: NSView {
+    private let scroll: NSScrollView
+    var magnification: CGFloat = 1
+
+    init(scroll: NSScrollView) {
+        self.scroll = scroll
+        super.init(frame: .zero)
+        addSubview(scroll)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        super.layout()
+        scroll.frame = bounds
+        if scroll.magnification != magnification { scroll.magnification = magnification }
+        // The clip's zoomed bounds can change while AppKit keeps the old document size.
+        let viewport = scroll.contentView.bounds.size
+        guard viewport.width > 0, viewport.height > 0, let text = scroll.documentView as? NSTextView,
+              abs(text.frame.width - viewport.width) >= 1 || abs(text.minSize.height - viewport.height) >= 1
+        else { return }
+        text.minSize.height = viewport.height
+        text.setFrameSize(NSSize(width: viewport.width, height: text.frame.height))
+        if let layout = text.textLayoutManager {
+            layout.ensureLayout(for: layout.documentRange)
+            let documentHeight = (layout.usageBoundsForTextContainer.maxY + text.textContainerInset.height * 2).rounded(.up)
+            text.setFrameSize(NSSize(width: viewport.width, height: max(viewport.height, documentHeight)))
+        } else {
+            text.sizeToFit()
+        }
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+}
+
+/// The tour: what to try, each step ticking when the picker does it.
+private struct DemoTourView: View {
+    let declaration: Demo
+    @ObservedObject var tour: DemoTour
+    let shortcut: String?
+    let reset: () -> Void
+    private var text: (String) -> String { SettingsDeclaration.text }
+
+    var body: some View {
+        let done = declaration.steps.filter { tour.done.contains($0.id) }.count
+        Form {
+            Section {
+                ForEach(declaration.steps, id: \.id) { step in
+                    DemoStepRow(step: step, done: tour.done.contains(step.id), hint: text(step.hint),
+                                keys: step.keys.flatMap { PickerActionKey($0)?.glyph } ?? shortcut)
+                }
+            } header: {
+                VStack(alignment: .leading, spacing: MacLayout.spacing) {
+                    Text(text(declaration.line)).foregroundStyle(settingsSupportingInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, MacLayout.tightSpacing)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(text(declaration.tourTitle)).macTextStyle(.headline).foregroundStyle(.primary)
+                        Spacer()
+                        Text(SettingsDeclaration.text(declaration.tourProgress, "\(done)")
+                            .replacingOccurrences(of: "{IBIS_COUNT}", with: "\(declaration.steps.count)"))
+                            .foregroundStyle(settingsSupportingInk)
+                    }
+                    ProgressView(value: Double(done), total: Double(declaration.steps.count))
+                        .controlSize(.small)
+                        .accessibilityHidden(true)
+                }
+                .padding(.bottom, MacLayout.tightSpacing)
+            } footer: {
+                VStack(alignment: .leading, spacing: MacLayout.spacing) {
+                    if done == declaration.steps.count {
+                        Text(text(declaration.tourDone)).foregroundStyle(settingsSupportingInk)
+                    }
+                    HStack(spacing: MacLayout.spacing) {
+                        Button(text(declaration.reset), action: reset)
+                        Text(text(declaration.resetLine)).foregroundStyle(settingsSupportingInk)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background(.background.secondary)
+    }
+}
+
+/// One step: its mark, title and hint, and the key that does it.
+private struct DemoStepRow: View {
+    let step: DemoStep
+    let done: Bool
+    let hint: String
+    let keys: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: MacLayout.tightSpacing / 2) {
+                // The key sits on the title's line, so the hint takes the row's whole width.
+                HStack(alignment: .firstTextBaseline) {
+                    Text(SettingsDeclaration.text(step.title))
+                    Spacer(minLength: MacLayout.spacing)
+                    if let keys { PickerKeycap(glyph: keys) }
+                }
+                Text(hint).foregroundStyle(settingsSupportingInk).fixedSize(horizontal: false, vertical: true)
+            }
+        } icon: {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                    .imageScale(.large)
+                    .foregroundStyle(done ? Color.accentColor : Color.secondary)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    .frame(width: MacLayout.iconWidth)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(done ? .isSelected : [])
+    }
+}
+
+/// The AI tab: an invented conversation, labelled as an example, in which an
+/// AI app asks Ibis through its MCP tools.
+private struct DemoConversation: View {
+    @ObservedObject var document: DemoDocument
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let declaration: Demo
+    let stageTop: CGFloat
+    private var text: (String) -> String { SettingsDeclaration.text }
+    private var shown: Int {
+        document.presenting ? max(1, document.exampleTurns) : declaration.conversation.count
+    }
+    private var width: CGFloat { DemoMetrics.pageWidth * document.scale.multiplier }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if document.presenting {
+                HStack(spacing: MacLayout.columnGap) {
+                    Text(text(declaration.example)).macTextStyle(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: MacLayout.spacing)
+                    Button { document.exampleTurns = shown + 1 } label: {
+                        Text(text(declaration.exampleContinue)).macTextStyle(.callout).fontWeight(.semibold)
+                    }
+                    .controlSize(.large)
+                    .buttonStyle(.bordered)
+                    .disabled(shown >= declaration.conversation.count)
+                }
+                .frame(maxWidth: width)
+                .padding(.horizontal, MacLayout.formInset)
+                .padding(.top, stageTop)
+                .padding(.bottom, MacLayout.spacing)
+                .frame(maxWidth: .infinity)
+            }
+            ScrollViewReader { transcript in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: MacLayout.columnGap) {
+                        if !document.presenting {
+                            Text(text(declaration.exampleLine)).foregroundStyle(settingsSupportingInk)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        ForEach(Array(declaration.conversation.prefix(shown).enumerated()), id: \.offset) { index, turn in
+                            DemoTurnView(turn: turn).id(index)
+                        }
+                    }
+                    .frame(maxWidth: width, alignment: .leading)
+                    .padding(.horizontal, MacLayout.formInset)
+                    .padding(.top, document.presenting ? MacLayout.spacing : MacLayout.formInset)
+                    .padding(.bottom, MacLayout.formInset)
+                    .frame(maxWidth: .infinity)
+                }
+                .scrollIndicators(document.presenting ? .never : .automatic)
+                .onChange(of: document.exampleTurns) { _, count in
+                    guard document.presenting, count > 1 else { return }
+                    withAnimation(reduceMotion ? nil : .snappy) { transcript.scrollTo(count - 1, anchor: .bottom) }
+                }
+            }
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+    }
+}
+
+private struct DemoTurnView: View {
+    let turn: DemoTurn
+
+    var body: some View {
+        let words = SettingsDeclaration.text(turn.text)
+        switch turn.role {
+        case .person:
+            HStack {
+                Spacer(minLength: MacLayout.appIconWidth)
+                Text(words)
+                    .padding(.horizontal, MacLayout.columnGap)
+                    .padding(.vertical, MacLayout.spacing)
+                    .background(.fill.tertiary, in: .rect(cornerRadius: MacLayout.columnGap))
+            }
+        case .tool:
+            HStack(alignment: .firstTextBaseline, spacing: MacLayout.spacing) {
+                Image(systemName: toolSymbol)
+                    .foregroundStyle(settingsSupportingInk)
+                    .frame(width: MacLayout.iconWidth)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: MacLayout.tightSpacing / 2) {
+                    Text(verbatim: "ibis · \(turn.tool ?? "")").macTextStyle(.subheadline, monospaced: true)
+                        .fontWeight(.medium)
+                    Text(words).foregroundStyle(settingsSupportingInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, MacLayout.columnGap)
+            .padding(.vertical, MacLayout.spacing)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.background.secondary, in: .rect(cornerRadius: MacLayout.columnGap))
+        case .assistant:
+            Text(words).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var toolSymbol: String {
+        switch turn.tool {
+        case "search": "magnifyingglass"
+        case "cite": "quote.opening"
+        case "verify": "checkmark.seal"
+        default: "gearshape"
+        }
+    }
+}

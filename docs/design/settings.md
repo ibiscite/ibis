@@ -1,28 +1,42 @@
 # Settings
 
-## Native macOS app
+## Native Settings
 
-Settings is a resizable native window opened from the Ibis menu, the menu bar item or ⌘,. An AppKit split view keeps search at the top of the sidebar. Its pages use grouped native controls. The Ibis menu opens the standard About window.
+The engine declares the sidebar, pages, fields, choices and search words. The same declaration describes live detail pages, including each assistant and remembered app or site. Native controls use it to navigate, send Settings changes, or perform a system action such as copying text or choosing a file. The Mac uses a split view with sidebar search and system text styles. Windows uses Settings cards in a NavigationView. GTK uses a navigation split view and preference groups.
 
-Settings opens on the last pane viewed. The available panes come from the engine and depend on the system.
+| Page | What it holds |
+| --- | --- |
+| General | The shortcut to open Ibis, login, interface language, and updates where an updater is available. |
+| Picker | Theme, accent, text size, density, size, row fields, search icon, double-click, the `>` command prefix, Peek, remembered search and small surprises. One live preview shows the appearance choices. |
+| Citing | Paste or copy, paste access, clipboard restore, default style, citation language, bibliography format, custom and pinned CSL styles, and one list of remembered apps and sites. |
+| Libraries | The saved library and its status. Open its details for the path, Find or Replace, Reload, and Zotero profiles, groups and Better BibTeX keys when applicable. |
+| Connections | Word, LibreOffice, editors, AI assistants, and online lookups. Open a connection to see its status, choices and actions. |
+| Shortcuts | The shortcut to open Ibis, followed by picker keys grouped by citing, navigation, library, view and help. |
+| Privacy and Permissions | Entry points for paste access, screen reading, shortcut registration where needed, AI access, online lookups, the local editor listener and citation history. |
+| Advanced | The settings file, command-line tool installation, backup and restore, diagnostics and reset. |
+| About | The mark, creator, version, build, channel, licence, third-party licences and project links. Copy the version or diagnostics for a report. |
 
-**Appearance** shows a live preview beneath its display controls, using the picker’s bird and result rows with invented references. Its **Picker** group holds Theme, Rows, **Text size** (Smaller, Default, Larger) and three switches for what each result row shows: authors, year, and journal or site. They save through the daemon and update the picker. The engine leaves hidden details out of each row’s lines on every system; Peek, search and screen readers keep them. Larger also scales the Settings search field, sidebar and grouped form together. In the picker ⌘+, ⌘− and ⌘0 step through the same sizes and save them.
+On Mac, Shortcuts is a drill-down in General. General also holds the settings file, backup, CLI and diagnostics controls. Connections & Privacy groups writing and AI apps, Online Actions, screen reading and history. Settings search finds these controls in their new locations.
 
-An open Peek follows the picker’s text size as it changes through Settings or the keyboard shortcuts. It shows the venue and year when available.
+Common choices come first. **More options** keeps less-used choices visible. A changed setting has a dot and **Reset This Page** returns that page's settings to their defaults. Each picker key has its own reset. The engine refuses conflicts and names the binding already in use. **Reset All** in Shortcuts returns the picker keys to their defaults for this system.
 
-**Open Settings File** in **Advanced** opens the settings in the app that edits JSON. The file links to a schema beside it so the editor can show settings, values and help locally. The row names unknown settings and describes unreadable files that need repair. **Reset All Settings** applies at once and offers **Undo** for eight seconds. The previous file goes to `settings.json.bak`. The library, writings, permissions and grants stay.
+Search by label, help, related words or settings-file key. Use the arrow keys to choose a match. Return opens the page and focuses the row. Detail pages also offer search where they contain a catalogue, remembered choices or assistant controls and activity. Help ends with the settings-file key where one exists. The context menu copies the key, for example `row_year`. Use the same key in `ibis settings get row_year` and `ibis settings set row_year false`. Structured settings also take JSON, for example `ibis settings set pinned_styles '["apa","ieee"]'` and `ibis settings set library.zotero '["user",{"group":42}]'`.
 
-**Small surprises** in **Appearance** controls the occasional milestone note in the picker.
+A remembered app or site has one row and one detail page. **Forget** removes its saved format and any remembered delivery rule. Pasting requires the main Paste switch, verified access and a verified destination. If Ibis copies, the picker gives the paste shortcut. **Restore the clipboard after pasting** puts back what was on the clipboard before delivery. [Delivery](delivery.md) describes the permission and recovery flow.
 
-**Libraries** shows the saved library by name with the engine’s one status line, such as “Ready · 1,204 references” or “Can’t find this file”, and opens the file chooser as a sheet. Ibis checks that a replacement can open before saving the change. If the saved file moves, **Find** opens the chooser for a replacement. The status reflects what the picker last found for that library, including unreadable files. A successful replacement through Settings or the picker clears the previous replacement error. The source name, path and status are readable separately from the action.
+**Load Style** imports an independent CSL file into this computer's style catalogue. Its name appears in the format choices and it can be pinned. Zotero groups can be added to or removed from a selection while at least one library is selected. Reload the library after changing whether it uses Better BibTeX keys.
 
-Press ⌘F to search Settings by name or task. Up and Down move through matches. Return opens the page and focuses the matching control, with or without Keyboard navigation. Space changes a focused switch and starts recording on the opening shortcut. Menus and segmented choices take focus only with Keyboard navigation on, as elsewhere in macOS; with it off, the row is highlighted and search keeps the keyboard. In Libraries, Return focuses **Choose Library**, **Replace Library**, or **Find**. Space opens the chooser, and Escape returns focus to the same action. For **Paste access**, Return focuses **Open System Settings** when access is needed and the status when copying or ready to paste.
+**Pause All AI Access** is available in Privacy and Permissions and the Mac menu bar. A managed assistant's detail page shows its connection, permissions and recent requests. File-text access can follow the default for a library or use the assistant's own **Off**, **Allow Once** or **Remember** choice. A text request consumes Allow Once. Grants made through Settings or the CLI show their source and time when recorded. Activity is local and holds up to 100 entries per managed assistant. Query text is off by default.
 
-Shortcuts shows the working key for Open Ibis. Activate the button and type a new shortcut in the Settings window. Escape, Tab and leaving the recorder cancel. Ibis keeps the working shortcut until macOS has registered the replacement and the daemon has confirmed the saved choice. Use Default restores ⇧⌘Y when it is available. If the saved shortcut or default fails to register at startup, the menu reports the problem and offers Shortcuts… alongside Open Ibis.
+**AI Apps** under Connections lists detected apps with their connection
+status and latest request. Pause is available from this list. Each app has
+an **Add references** switch, on by default. A project must allow additions to
+its own BibTeX file. **Added by AI** lists additions to review, with Keep,
+Remove and Keep All; the menu bar shows the same count.
 
-Below it, **In the picker** lists every picker command a person may change: record a new key the same way, or Reset to the default. The engine refuses a combination the system, text editing or another Ibis key already uses, and says which. Each system has its own defaults and fixed aliases (F5 for Reload, F9 for Peek on Linux); a custom key replaces only the first. Every picker, on every system, reads its keys from the engine.
+**Check Import File** under Libraries previews accepted and rejected entries
+from a BibTeX, RIS or EndNote XML file before any import.
 
-Open at login starts Ibis in the menu bar and keeps the shortcut ready. macOS owns the choice, which starts off for new installations. Settings checks it again on return from System Settings. If macOS needs approval, the switch stays off and offers to open Login Items or remove the registration. The setting is available even when the library engine cannot start.
+**Open Settings File** opens the versioned JSON file and its local schema. **Export Settings** saves a portable backup. **Import Settings** applies its choices through the settings owner. Device grants stay local. **Reset All Settings** keeps a backup and offers Undo for eight seconds. **Install Command Line Tool** links the bundled command into a directory you choose on the Mac and into `~/.local/bin` on Linux. On Windows it adds the packaged engine's directory to your user PATH.
 
-Pasting has a saved switch and a separate macOS permission status. With the switch off, Ibis copies. With it on, both Accessibility and the ability to post ⌘V must be available before Settings reports that Ibis can paste. The access explanation spans the card, with the Open System Settings button below it. The button requests access on demand. Ibis rechecks the grants when Settings regains focus. Return to the document and reopen Ibis to try a paste with the new permission. The shell and daemon still verify consent and the captured destination at delivery. A second switch, **Restore the clipboard after pasting**, off by default, puts back what was copied before a paste ([delivery](delivery.md)).
-
+About serves the bundled project licence and the Rust licence inventory generated from the build's local, locked Cargo dependency graph. Packaged builds add their native notices. macOS includes the Sparkle licence in builds with Sparkle. The Swift package uses only project targets and system frameworks. Windows includes restored NuGet and runtime notices. Linux Debian packages include the GTK and libadwaita runtime copyright files. Search by package name, version or licence.

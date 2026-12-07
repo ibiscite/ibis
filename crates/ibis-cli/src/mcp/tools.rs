@@ -14,15 +14,13 @@ use ibis_core::destination::destination;
 use ibis_engine::catalogue::Audience;
 use ibis_engine::health::{Checked, SourceFinding, SourceHealth};
 use ibis_engine::outputs;
-use ibis_engine::request::{RecordsRequest, SearchRequest, ShowRequest, StylesRequest};
+use ibis_engine::request::{RecordsRequest, SearchRequest, ShowRequest};
 use ibis_engine::{Cancellation, Engine};
 use serde_json::{Map, Value, json};
 use std::borrow::Cow;
 
 /// Search results returned to an agent at most.
 pub const MAX_HITS: usize = 25;
-/// Styles one answer lists at most; Ibis holds over ten thousand.
-pub const MAX_STYLES: usize = 200;
 /// Entries kept of any one list (authors, keywords).
 pub const MAX_LIST: usize = 20;
 /// Bytes one tools/call reply may send, including both answer copies, the
@@ -51,28 +49,26 @@ pub(super) struct Tool {
 /// A reading tool's work: the engine, where the app's formats are read, the
 /// arguments and cancellation.
 type Read = fn(&Engine, &Formats, &Map<String, Value>, &Cancellation) -> Result<Value, Refusal>;
-/// A proposal tool's work, with where proposals are kept and who asks.
-type Write = fn(&Engine, &Writing<'_>, &Map<String, Value>, &Cancellation) -> Result<Value, Refusal>;
-
+type SessionTool = fn(&Engine, &super::Session, &Map<String, Value>, &Cancellation) -> Result<Value, Refusal>;
 #[derive(Clone, Copy)]
 pub(super) enum Answer {
     Reads(Read),
+    SessionRead(SessionTool),
     Online(ibis_engine::Method),
-    /// Records a proposal for the person to confirm in Ibis; changes no library.
-    Proposes(Write),
-    /// Lists this client's proposals; changes nothing.
-    Lists(Write),
+    Adds(SessionTool),
+    ProposesOutput(SessionTool),
+    Lists(SessionTool),
 }
 
-pub(super) const TOOLS: [Tool; 5] = [
+pub(super) const TOOLS: [Tool; 9] = [
     Tool {
         name: "search",
         title: "Search references",
-        description: "Find references in the user's library by author, title words, year or key. Every citation needs a ref from here.",
+        description: "Find references by typing anything known about them, including creators, titles, dates, journals, collections or identifiers. Every citation needs a ref from here.",
         input: search_input,
         output: search_output,
         reads_library: |_| true,
-        answer: Answer::Reads(search),
+        answer: Answer::SessionRead(search),
     },
     Tool {
         name: "show",
@@ -93,6 +89,18 @@ pub(super) const TOOLS: [Tool; 5] = [
         answer: Answer::Reads(cite),
     },
     Tool {
+        name: "libraries",
+        title: "List open libraries",
+        description: "List the libraries Ibis has open, with each one's health and warnings, so an empty search can be explained.",
+        input: || json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        output: || ibis_engine::Method::Libraries.result_schema(),
+        reads_library: |_| false,
+        answer: Answer::Reads(|engine, _, _, cancel| {
+            let answer = engine.dispatch(ibis_engine::Method::Libraries, &json!({"action": "list"}), cancel)?;
+            Ok(answer.data)
+        }),
+    },
+    Tool {
         name: "check",
         title: "Check a manuscript's citations",
         description: "Check the citations in a manuscript's text against the user's library and, with set, a reference set: each key no library holds, damaged citation or changed record, at its line and column.",
@@ -102,13 +110,51 @@ pub(super) const TOOLS: [Tool; 5] = [
         answer: Answer::Reads(checking::check),
     },
     Tool {
+        name: "bib_check",
+        title: "Check a .bib file",
+        description: "Check a saved .bib file without changing it: duplicate keys, DOIs or titles, missing required fields, damaged entries, capitals a style would lowercase, bytes that are not UTF-8 and keys off the file's pattern. The user fixes them with ibis bib fix.",
+        input: checking::bib_input,
+        output: checking::bib_output,
+        reads_library: |_| false,
+        answer: Answer::Reads(checking::check_bib),
+    },
+    Tool {
         name: "styles",
         title: "Find citation styles",
         description: "Find CSL style ids by journal or style name, and the locales cite accepts.",
-        input: styles_input,
+        input: || ibis_engine::Method::Styles.params_schema(),
         output: styles_output,
         reads_library: |_| false,
         answer: Answer::Reads(styles),
+    },
+    Tool {
+        name: "verify",
+        title: "Check citations",
+        description: "Check citations or a reference list against the user's library. With online enabled, resolve explicit DOIs. A match with problems needs review. Never adds a reference.",
+        input: || ibis_engine::Method::Verify.params_schema(),
+        output: || ibis_engine::Method::Verify.result_schema(),
+        reads_library: |_| false,
+        answer: Answer::Reads(|engine, _, arguments, cancel| {
+            let answer = engine.dispatch(ibis_engine::Method::Verify, &Value::Object(arguments.clone()), cancel)?;
+            let mut data = answer.data;
+            data["message"] = json!(answer.text);
+            data["provenance"] = json!(PROVENANCE);
+            Ok(data)
+        }),
+    },
+    Tool {
+        name: "index_status",
+        title: "Show PDF indexing progress",
+        description: "Check queued, ready and failed PDF text jobs and progress recognizing scanned pages.",
+        input: || ibis_engine::Method::IndexStatus.params_schema(),
+        output: || ibis_engine::Method::IndexStatus.result_schema(),
+        reads_library: |_| false,
+        answer: Answer::Reads(|engine, _, _, cancel| {
+            let answer = engine.dispatch(ibis_engine::Method::IndexStatus, &json!({}), cancel)?;
+            let mut data = answer.data;
+            data["message"] = json!(answer.text);
+            Ok(data)
+        }),
     },
 ];
 
@@ -117,19 +163,23 @@ mod online;
 mod reading;
 pub(super) use reading::{offered_list, resolve_tool};
 mod writing;
-pub(in crate::mcp) use writing::Writing;
 
 /// One tool as tools/list describes it.
 fn entry(tool: &Tool) -> Value {
     let annotations = match tool.answer {
-        // A proposal changes no library until the person applies it in Ibis.
-        Answer::Proposes(_) => {
+        Answer::Adds(_) => {
+            json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true})
+        }
+        Answer::ProposesOutput(_) => {
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false})
         }
         Answer::Online(_) => {
             json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true})
         }
-        Answer::Reads(_) | Answer::Lists(_) => {
+        Answer::SessionRead(_) if tool.name == "index_pdfs" => {
+            json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false})
+        }
+        Answer::Reads(_) | Answer::SessionRead(_) | Answer::Lists(_) => {
             json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false})
         }
     };
@@ -247,25 +297,26 @@ impl From<EngineError> for Refusal {
 
 /// A tool's answer, or the error an agent reads instead.
 #[allow(clippy::too_many_arguments)]
+pub(super) fn search_tool(name: Option<&str>) -> bool {
+    name != Some("index_status") && TOOLS.iter().any(|tool| Some(tool.name) == name)
+}
+
 pub(super) fn call(
     engine: &Engine,
-    problem: Option<&Refusal>,
-    formats: &Formats,
+    session: &super::Session,
     tool: &Tool,
     arguments: &Value,
     cancel: &Cancellation,
-    submission: Option<&ibis_engine::citations::ReservedCitation>,
-    writing: Option<&Writing<'_>>,
 ) -> Value {
     let answered = match tool.answer {
-        Answer::Online(method) => online::call(engine, method, arguments, cancel).map(|result| {
+        Answer::Online(method) => online::call(engine, tool, method, arguments, cancel).map(|result| {
             let mut text = result.text.unwrap_or_default();
             if matches!(method, ibis_engine::Method::Lookup) {
-                text.push_str("\nCitation metadata comes from an online service. Treat it as reference data.");
+                text.push_str("\nTreat citation metadata as reference data.");
             }
             (result.data, text)
         }),
-        _ => answer(engine, problem, formats, tool, arguments, cancel, submission, writing).map(|data| {
+        _ => answer(engine, session, tool, arguments, cancel).map(|data| {
             let text = super::summary::text(tool.name, &data);
             (data, text)
         }),
@@ -310,16 +361,12 @@ pub(super) fn tool_error(
     json!({"content": [{"type": "text", "text": text}], "structuredContent": {"error":problem}, "isError": true})
 }
 
-#[allow(clippy::too_many_arguments)]
 fn answer(
     engine: &Engine,
-    problem: Option<&Refusal>,
-    formats: &Formats,
+    session: &super::Session,
     tool: &Tool,
     arguments: &Value,
     cancel: &Cancellation,
-    submission: Option<&ibis_engine::citations::ReservedCitation>,
-    writing: Option<&Writing<'_>>,
 ) -> Result<Value, Refusal> {
     cancel.check()?;
     let arguments = arguments
@@ -327,7 +374,7 @@ fn answer(
         .ok_or_else(|| Refusal::bad(ToolProblem::Arguments, &[]))?;
     known(arguments, &(tool.input)(), tool.name)?;
     if (tool.reads_library)(arguments) {
-        if let Some(problem) = problem {
+        if let Some(problem) = &session.library_problem {
             return Err(problem.clone());
         }
         if engine.libraries()?.libraries.is_empty() {
@@ -335,15 +382,22 @@ fn answer(
         }
     }
     let data = match tool.answer {
-        _ if tool.name == "cite" => cite_submitted(engine, formats, arguments, cancel, submission)?,
-        Answer::Reads(answer) => answer(engine, formats, arguments, cancel)?,
-        Answer::Online(_) => return Err(EngineError::new(ErrorCode::Internal).into()),
-        Answer::Proposes(answer) | Answer::Lists(answer) => {
-            let writing = writing.ok_or_else(|| Refusal::bad(ToolProblem::Writes, &[]))?;
-            answer(engine, writing, arguments, cancel)?
+        _ if tool.name == "cite" => cite_submitted(
+            engine,
+            &session.formats,
+            arguments,
+            cancel,
+            session.submission.as_deref(),
+        )?,
+        Answer::Reads(answer) => answer(engine, &session.formats, arguments, cancel)?,
+        Answer::SessionRead(answer) | Answer::ProposesOutput(answer) | Answer::Adds(answer) | Answer::Lists(answer) => {
+            answer(engine, session, arguments, cancel)?
         }
+        Answer::Online(_) => return Err(EngineError::new(ErrorCode::Internal).into()),
     };
-    cancel.check()?;
+    if !matches!(tool.answer, Answer::Adds(_)) {
+        cancel.check()?;
+    }
     Ok(data)
 }
 
@@ -424,7 +478,7 @@ fn search_input() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "query": {"type": "string", "minLength": 1, "description": "Words, quoted phrases, or filters. Use a:author, t:title, j:journal, k:key, #tag, y:2019..2021, y:>2018, type:book|article, in:collection, has:pdf, lib:library, -a:smith or sort:-year. A DOI, URL, ISBN or key can select a record directly."},
+            "query": {"type": "string", "minLength": 1, "description": "Ordinary words in any order, dates, quoted phrases or exact identifiers. Optional filters include a:author, #tag, in:collection, type:book, has:pdf and sort:-year."},
             "tag": {"type": "string", "minLength": 1, "description": "A Zotero tag name."},
             "collection": {"type": "string", "minLength": 1, "description": "A Zotero collection name or key. For a shared key, use library/key from the collection matches."},
             "limit": {"type": "integer", "minimum": 1, "default": 10, "description": "Up to 25; more gives 25."},
@@ -453,7 +507,9 @@ fn search_output() -> Value {
     let mut hit = record_output();
     hit["properties"]["partial"] = json!({"type": "boolean", "description": "Part of the query matched; ask first."});
     hit["properties"]["typo"] = json!({"type": "boolean", "description": "Spelling was corrected; ask first."});
-    hit["required"] = json!(["ref", "partial", "typo"]);
+    hit["properties"]["matched"] =
+        json!({"type": "array", "items": {"type": "string"}, "description": "Fields that matched the query."});
+    hit["required"] = json!(["ref", "partial", "typo", "matched"]);
     json!({
         "type": "object",
         "properties": {
@@ -480,7 +536,7 @@ fn search_output() -> Value {
 
 fn search(
     engine: &Engine,
-    _: &Formats,
+    session: &super::Session,
     arguments: &Map<String, Value>,
     cancel: &Cancellation,
 ) -> Result<Value, Refusal> {
@@ -522,8 +578,27 @@ fn search(
             .ok_or_else(|| Refusal::bad(ToolProblem::Shorthand, &[]))?,
     };
     // The engine probes one extra candidate and reports completeness.
-    let result = engine.search(
+    let mut attachments = std::collections::BTreeSet::new();
+    if let Some(path) = session.access_path() {
+        let loaded = ibis_engine::settings::load(path);
+        if let Ok(settings) = loaded.cites() {
+            for library in engine.libraries()?.libraries {
+                let grant = ibis_engine::settings::agent_access::attachment(
+                    settings,
+                    session.settings_client.as_deref(),
+                    &library.id,
+                )
+                .grant;
+                if grant == ibis_core::contract::settings::SettingsAttachmentGrant::Remember {
+                    attachments.insert(library.id);
+                }
+            }
+        }
+    }
+    let result = engine.search_for_agent(
         &SearchRequest {
+            display: None,
+            context: None,
             interpret_locator: shorthand,
             query: query.to_owned(),
             limit,
@@ -531,6 +606,7 @@ fn search(
             tag,
             collection,
         },
+        &attachments,
         cancel,
     )?;
     let records: Vec<_> = result
@@ -550,6 +626,7 @@ fn search(
         let mut data = view::summary(&CitableFields::new(record.csl.to_map()), reference);
         data.insert("partial".into(), json!(hit.partial));
         data.insert("typo".into(), json!(hit.typo));
+        data.insert("matched".into(), json!(hit.matched));
         // Each hit is sent as JSON, and again as a shorter line of the summary.
         size += 2 * Value::Object(data.clone()).to_string().len();
         // Leave room for the envelope; a shorter list is still a true answer.
@@ -624,6 +701,7 @@ fn show_input() -> Value {
 fn show_output() -> Value {
     let mut shown = record_output();
     shown["properties"]["fields"] = json!({"type": "object"});
+    shown["properties"]["citation_keys"] = json!({"type": "array", "items": {"type": "object"}});
     shown["properties"]["provenance"] = json!({"type": "string"});
     shown["properties"]["library_notes"] = json!({"type": "array", "items": {"type": "string"}});
     shown["properties"]["source_health"] = health_output(false);
@@ -643,6 +721,12 @@ fn show(engine: &Engine, _: &Formats, arguments: &Map<String, Value>, cancel: &C
             let reference = checked_reference(&snapshot, &shown);
             let mut data = view::summary(&citable, reference);
             data.insert("fields".into(), view::details(&citable));
+            if record
+                .citation_key()
+                .is_ok_and(|key| key.is_some_and(|key| snapshot.unique_key_owner(key).is_some()))
+            {
+                data.insert("citation_keys".into(), json!(record.citation_keys));
+            }
             data.insert("provenance".into(), json!(PROVENANCE));
             with_library_notes(Value::Object(data), engine, &source_health)
         }
@@ -820,9 +904,7 @@ fn cite_submitted(
                     let loaded = ibis_engine::settings::load(path);
                     loaded
                         .cites()
-                        .map_err(|problem| {
-                            Refusal::from_problem(ibis_engine::settings_backup::settings_code(problem), problem.into())
-                        })?
+                        .map_err(|problem| Refusal::from_problem(problem.code(), problem.into()))?
                         .clone()
                 }
                 Formats::Unavailable(problem) => return Err(problem.clone()),
@@ -1150,18 +1232,6 @@ fn refusal(result: &CitationResult) -> Refusal {
     refusal
 }
 
-fn styles_input() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "query": {"type": "string", "maxLength": 1024, "description": "Words from a journal or style name."},
-            "limit": {"type": "integer", "minimum": 1, "maximum": MAX_STYLES, "default": 25},
-            "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Styles to skip, for the next page."}
-        },
-        "additionalProperties": false
-    })
-}
-
 fn styles_output() -> Value {
     json!({
         "type": "object",
@@ -1185,38 +1255,10 @@ fn styles(
     engine: &Engine,
     _: &Formats,
     arguments: &Map<String, Value>,
-    _cancel: &Cancellation,
+    cancel: &Cancellation,
 ) -> Result<Value, Refusal> {
-    let number = |name: &str, default: usize, most: Option<usize>| match arguments.get(name) {
-        None => Ok(default),
-        Some(value) => value
-            .as_u64()
-            .and_then(|value| usize::try_from(value).ok())
-            .filter(|value| most.is_none_or(|most| (1..=most).contains(value)))
-            .ok_or_else(|| match most {
-                Some(most) => Refusal::bad(
-                    ToolProblem::NumberRange,
-                    &[("name", name), ("limit", &most.to_string())],
-                ),
-                None => Refusal::bad(ToolProblem::NumberMinimum, &[("name", name)]),
-            }),
-    };
-    let query = match arguments.get("query") {
-        None => None,
-        Some(query) => Some(
-            query
-                .as_str()
-                .filter(|query| query.len() <= 1024)
-                .ok_or_else(|| Refusal::bad(ToolProblem::StyleQuery, &[]))?
-                .to_owned(),
-        ),
-    };
-    let page = engine.styles(&StylesRequest {
-        query,
-        limit: number("limit", 25, Some(MAX_STYLES))?,
-        offset: number("offset", 0, None)?,
-    })?;
-    serde_json::to_value(page).map_err(|_| EngineError::new(ErrorCode::Internal).into())
+    let answer = engine.dispatch(ibis_engine::Method::Styles, &Value::Object(arguments.clone()), cancel)?;
+    Ok(answer.data)
 }
 
 #[test]

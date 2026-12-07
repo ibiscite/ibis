@@ -10,16 +10,18 @@ internal static class LibraryFilePicker
     private const uint FileSystemPath = 0x80058000;
 
     // The Common Item Dialog lets recovery start at an arbitrary folder on Windows App SDK 1.8.
-    internal static string? Pick(Window owner, string[] extensions, string? missing)
+    internal static string? Pick(Window owner, string[] extensions, string? missing, bool save = false, string? button = null)
     {
-        var dialog = (IFileDialog)new FileOpenDialog();
+        var dialog = save ? (IFileDialog)new FileSaveDialog() : (IFileDialog)new FileOpenDialog();
         try
         {
             dialog.GetOptions(out uint options);
             dialog.SetOptions(options | ForceFileSystem | DontAddToRecent);
-            dialog.SetOkButtonLabel(SettingsDeclaration.Text("openLibrary"));
+            dialog.SetOkButtonLabel(button ?? SettingsDeclaration.Text("openLibrary"));
             string[] patterns = extensions.Select(extension => $"*.{extension}").ToArray();
             dialog.SetFileTypes(1, [new FileType(string.Join(", ", patterns), string.Join(";", patterns))]);
+            if (save)
+                dialog.SetDefaultExtension(extensions[0]);
 
             string? folder = missing is null ? null : Path.GetDirectoryName(missing);
             while (folder is not null && !Directory.Exists(folder))
@@ -78,6 +80,9 @@ internal static class LibraryFilePicker
     [ComImport, Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")]
     private class FileOpenDialog { }
 
+    [ComImport, Guid("C0B4E2F3-BA21-4773-8DBA-335EC946EB8B")]
+    private class FileSaveDialog { }
+
     [ComImport, Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IFileDialog
     {
@@ -99,6 +104,8 @@ internal static class LibraryFilePicker
         void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
         void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
         void GetResult(out IShellItem selection);
+        void AddPlace(IShellItem item, int alignment);
+        void SetDefaultExtension([MarshalAs(UnmanagedType.LPWStr)] string extension);
     }
 
     [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

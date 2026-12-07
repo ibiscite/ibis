@@ -16,19 +16,20 @@ pub(crate) mod ris;
 type RecordProblem = (WarningCause, Option<&'static str>);
 
 /// One person as written: `Family, Given` (or `Family, Given, Suffix`) only when
-/// that is clear, otherwise the whole name as a literal. CJK names are never split.
-pub(crate) fn person(text: &str) -> Option<Value> {
+/// that is clear, otherwise the whole name as a literal. An explicit separator
+/// from a structured name export also gives the parts of a CJK name.
+pub(crate) fn person(text: &str, explicit_separator: bool) -> Option<Value> {
     let text = text.trim();
     if text.is_empty() {
         return None;
     }
-    let cjk = text.chars().any(|c| {
+    let unsplit_cjk = !explicit_separator && text.chars().any(|c| {
         matches!(c as u32, 0x1100..=0x11FF | 0x2E80..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF)
     });
     let parts: Vec<_> = text.split(',').map(str::trim).collect();
     let given = match parts[..] {
-        [family, given] if !cjk && !family.is_empty() && !given.is_empty() => given.to_owned(),
-        [family, given, suffix] if !cjk && !family.is_empty() && !given.is_empty() && !suffix.is_empty() => {
+        [family, given] if !unsplit_cjk && !family.is_empty() && !given.is_empty() => given.to_owned(),
+        [family, given, suffix] if !unsplit_cjk && !family.is_empty() && !given.is_empty() && !suffix.is_empty() => {
             format!("{given}, {suffix}")
         }
         _ => return Some(json!({"literal": text})),

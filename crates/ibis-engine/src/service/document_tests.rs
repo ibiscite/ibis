@@ -366,7 +366,7 @@ fn an_exported_set_locks_the_cited_records() {
 }
 
 #[test]
-fn export_writes_bibtex_and_refuses_citation_outputs() {
+fn export_writes_records_and_formatted_entries_and_refuses_key_citations() {
     let fixture = Fixture::new(LIBRARY);
     let draft = fixture.file("draft.md", "[@fen2023; @vale2024] and [@fen2023].\n");
     let ExportResult::Exported {
@@ -377,12 +377,38 @@ fn export_writes_bibtex_and_refuses_citation_outputs() {
     };
     assert!(records.text.starts_with("@article{fen2023,"), "{}", records.text);
     assert_eq!(records.text.matches("@book{vale2024,").count(), 1);
+    let ExportResult::Exported {
+        records: Some(records), ..
+    } = fixture.export(&draft, "ris")
+    else {
+        panic!()
+    };
+    assert!(records.text.starts_with("TY  - JOUR\r\n"));
+    assert_eq!(records.text.matches("TY  - BOOK\r\n").count(), 1);
+    let result = fixture
+        .engine
+        .export_document(
+            &ExportRequest {
+                document: draft.clone(),
+                output: OutputSpec::Csl { style: "apa".into() },
+                destination: None,
+            },
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let ExportResult::Exported {
+        records: Some(entries), ..
+    } = result.value
+    else {
+        panic!();
+    };
+    assert!(entries.html.unwrap().contains("csl-entry"));
     let failure = fixture
         .engine
         .export_document(
             &ExportRequest {
                 document: draft,
-                output: OutputSpec::Csl { style: "apa".into() },
+                output: OutputSpec::Preset { name: "pandoc".into() },
                 destination: None,
             },
             &Cancellation::default(),

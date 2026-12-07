@@ -76,13 +76,13 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     let chosen = json!([engine.libraries().unwrap().libraries[0].id]);
     let path = settings(root, chosen);
     let mut session = mcp::Session::default().with_formats(path);
-    let outlined = call(&engine, &mut session, "outline", json!({"ref":"atlas2026"}));
+    let outlined = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
     let attachment = &outlined["result"]["structuredContent"]["attachments"][0]["id"];
     assert!(attachment.is_string(), "{outlined}");
     let found = call(
         &engine,
         &mut session,
-        "find_in",
+        "find",
         json!({"attachment":attachment, "query":"brass lantern"}),
     );
     let passage = &found["result"]["structuredContent"]["passages"][0];
@@ -149,7 +149,7 @@ fn outside_library_permission_is_checked_on_every_attachment_tool_call() {
     let chosen = json!([engine.libraries().unwrap().libraries[0].id]);
     let path = settings(root, chosen.clone());
     let mut session = mcp::Session::default().with_formats(path.clone());
-    let refused = call(&engine, &mut session, "outline", json!({"ref":"atlas2026"}));
+    let refused = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
     assert_eq!(refused["result"]["isError"], true, "{refused}");
     let refusal = refused.to_string();
     assert!(refusal.contains("attachment-outside-library"));
@@ -159,21 +159,21 @@ fn outside_library_permission_is_checked_on_every_attachment_tool_call() {
         json!({"schema_version":2, "attachment_text":chosen, "attachment_text_outside_library":true}).to_string(),
     )
     .unwrap();
-    let outlined = call(&engine, &mut session, "outline", json!({"ref":"atlas2026"}));
+    let outlined = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
     let attachment = outlined["result"]["structuredContent"]["attachments"][0]["id"].clone();
     assert!(attachment.is_string(), "{outlined}");
     for (tool, arguments) in [
         ("read", json!({"attachment":attachment})),
-        ("find_in", json!({"attachment":attachment, "query":"lantern"})),
+        ("find", json!({"attachment":attachment, "query":"lantern"})),
         ("quote", json!({"attachment":attachment, "quote":"lantern"})),
     ] {
         assert_eq!(call(&engine, &mut session, tool, arguments)["result"]["isError"], false);
     }
     settings(root, chosen);
     for (tool, arguments) in [
-        ("outline", json!({"ref":"atlas2026"})),
+        ("attachments", json!({"ref":"atlas2026"})),
         ("read", json!({"attachment":attachment})),
-        ("find_in", json!({"attachment":attachment, "query":"lantern"})),
+        ("find", json!({"attachment":attachment, "query":"lantern"})),
         ("quote", json!({"attachment":attachment, "quote":"lantern"})),
     ] {
         let refused = call(&engine, &mut session, tool, arguments);
@@ -202,7 +202,7 @@ fn each_answer_comes_only_from_a_library_the_person_named() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|hit| call(&engine, &mut session, "outline", json!({"ref": hit["ref"]}))["result"].clone())
+        .map(|hit| call(&engine, &mut session, "attachments", json!({"ref": hit["ref"]}))["result"].clone())
         .collect();
     assert_eq!(outlines.len(), 2);
     let (allowed, refused): (Vec<_>, Vec<_>) = outlines.iter().partition(|outline| outline["isError"] == false);
@@ -227,7 +227,7 @@ fn outline_projects_private_attachment_metadata_before_structured_content_and_su
         .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let mut session = mcp::Session::default().with_formats(settings(directory.path(), personal_consent(&engine)));
-    let response = call(&engine, &mut session, "outline", json!({"ref":"Synthetic2026"}));
+    let response = call(&engine, &mut session, "attachments", json!({"ref":"Synthetic2026"}));
     assert_eq!(response["result"]["isError"], false, "{response}");
     let attachment = &response["result"]["structuredContent"]["attachments"][0];
     assert!(attachment.is_object(), "{response}");

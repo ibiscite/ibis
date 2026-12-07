@@ -1,6 +1,7 @@
 //! Shared engine contract (ADR 0028). Front ends consume these same types.
 
 pub mod adapter;
+pub mod change;
 pub mod citation;
 pub mod document;
 pub use document::{
@@ -10,10 +11,13 @@ mod csl;
 pub use csl::{CompactName, Csl, CslRef};
 pub mod diagnostics;
 pub mod envelope;
+pub mod home;
 mod language;
 pub mod model;
 pub mod picker;
 pub mod settings;
+pub mod system_actions;
+pub mod write;
 pub use language::Language;
 
 pub use citation::*;

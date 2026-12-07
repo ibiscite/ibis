@@ -52,12 +52,16 @@ part_csl() {
 gtk_available() {
   [ "$(uname -s)" = Linux ] && pkg-config --exists 'gtk4 >= 4.14' 'libadwaita-1 >= 1.4'
 }
-part_gtk() {
+part_gtk() (
   # The picker's decoder test reads the shell replies this captures into target/shell-replies.
   cargo test --locked -p ibis --test daemon shell_replies
-  CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}" LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- \
+  # The mock portals must stay in the disposable session, away from the desktop's runtime files.
+  gtk_runtime=$(mktemp -d "${TMPDIR:-/tmp}/ibis-gtk-runtime.XXXXXXXX")
+  trap 'rm -rf -- "$gtk_runtime"' EXIT
+  XDG_RUNTIME_DIR="$gtk_runtime" CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}" LC_ALL=C.UTF-8 \
+    xvfb-run -a dbus-run-session -- \
     cargo test --locked --manifest-path native/linux/Cargo.toml -- --include-ignored
-}
+)
 
 part_macos() {
   bash scripts/native-macos.sh build

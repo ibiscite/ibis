@@ -3,68 +3,39 @@ import XCTest
 
 @MainActor
 final class SettingsSearchTests: XCTestCase {
-    func testFindsRowsByLabelBeforeHelpAndSearchWords() {
-        let label = SettingsDeclaration.text(SettingsDeclaration.paste.label)
-        let found = SettingsMatch.search(label)
-        XCTAssertEqual(found.first?.row.id, SettingsDeclaration.paste.id)
-        XCTAssertEqual(found.first?.pane, .general)
-    }
-
-    func testFindsChoicesAndIgnoresCaseAndAccents() {
-        let option = SettingsDeclaration.text("general-density-comfortable").uppercased()
-        XCTAssertEqual(SettingsMatch.search(option).map(\.row.id), [SettingsDeclaration.density.id])
-        XCTAssertTrue(SettingsMatch.search("   ").isEmpty)
-        XCTAssertTrue(SettingsMatch.search("zzqxv").isEmpty)
-    }
-
-    func testEveryDeclaredRowIsFoundByItsOwnLabel() {
-        let everything = SettingsCapabilities(updates: true)
-        for page in SettingsDeclaration.pages {
-            for row in page.groups.flatMap(\.rows) where everything.supports(row) {
-                let found = SettingsMatch.search(SettingsDeclaration.text(row.label), in: everything)
-                if case .pickerKey = row.binding {
-                    // A key shares its command's name, so it follows the row that names it first.
-                    XCTAssertEqual(found.first { $0.row.id == row.id }?.pane, page.id, "A key's label finds it")
-                    continue
-                }
-                XCTAssertEqual(found.first?.row.id, row.id, "A row's own label finds it first")
-                XCTAssertEqual(found.first?.pane, page.id)
-            }
-        }
-    }
-
-    func testRevealOpensThePaneAndClearsTheSearch() throws {
-        let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
-        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in }
-        model.query = SettingsDeclaration.text(SettingsDeclaration.density.label)
-        let match = try XCTUnwrap(model.matches.first)
-        model.reveal(match)
-        XCTAssertEqual(model.pane, .appearance)
-        XCTAssertEqual(model.revealed?.row, SettingsDeclaration.density.id)
-        XCTAssertEqual(model.query, "")
-    }
-
-    func testArrowsChooseWhichResultReturnOpens() throws {
-        let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
-        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in }
+    func testLatestEngineSearchLeadsToItsSetting() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let model = SettingsModel(engine: fixture.client(), defaults: TestDefaults()) { _ in }
         model.query = "paste"
+        model.query = try XCTUnwrap(SettingsDeclaration.density.settingsKey)
+        try await eventually { !model.searching }
+        XCTAssertEqual(model.matches.first?.id, SettingsDeclaration.density.id)
+        model.revealHighlighted()
+        // The Mac keeps the picker's look on the page the declaration gives it.
+        let page = SettingsDeclaration.pages.first { $0.groups.contains { $0.rows.contains { $0.id == SettingsDeclaration.density.id } } }
+        XCTAssertEqual(model.pane, page?.id)
+        XCTAssertEqual(model.revealed?.row, SettingsDeclaration.density.id)
+        XCTAssertEqual(model.query, SettingsDeclaration.density.settingsKey)
+    }
+
+    func testArrowsChooseWhichRankedResultReturnOpens() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let model = SettingsModel(engine: fixture.client(), defaults: TestDefaults()) { _ in }
+        model.query = "paste"
+        try await eventually { !model.searching }
         let matches = model.matches
-        XCTAssertGreaterThan(Set(matches.map(\.pane)).count, 1, "The review query reaches more than one pane")
+        guard matches.count > 1 else { return XCTFail("The query should find several settings") }
         XCTAssertEqual(model.highlighted, matches.first?.id)
-        XCTAssertTrue(model.moveHighlight(1))
-        XCTAssertTrue(model.moveHighlight(-1))
         XCTAssertTrue(model.moveHighlight(1))
         model.revealHighlighted()
         XCTAssertEqual(model.revealed?.row, matches[1].id)
-        let first = model.revealed
-        model.query = "paste"
-        _ = model.moveHighlight(1)
-        model.revealHighlighted()
-        XCTAssertEqual(model.revealed?.row, first?.row)
-        XCTAssertNotEqual(model.revealed, first, "Opening the same result again is a new jump")
         XCTAssertEqual(model.pane, matches[1].pane)
-        XCTAssertNil(model.highlighted)
-        XCTAssertFalse(model.moveHighlight(1), "Arrows move the cursor when there is no search")
+        XCTAssertEqual(model.highlighted, matches[1].id)
+        XCTAssertEqual(model.query, "paste")
+        XCTAssertTrue(model.moveHighlight(-1))
+        XCTAssertEqual(model.highlighted, matches[0].id)
     }
 
     func testRemembersThePaneInItsStore() {
@@ -72,5 +43,36 @@ final class SettingsSearchTests: XCTestCase {
         let defaults = TestDefaults()
         SettingsModel(engine: engine, defaults: defaults) { _ in }.choose(.libraries)
         XCTAssertEqual(SettingsModel(engine: engine, defaults: defaults) { _ in }.pane, .libraries)
+    }
+
+    func testImportUsesTheExistingUndoBarAndPreservesTheLatestSettings() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let client = fixture.client()
+        let file = fixture.root.appendingPathComponent("Invented settings.json")
+        _ = try await client.setPreference(.density, .string("compact"))
+        _ = try await client.backupSettings(file, importing: false)
+        _ = try await client.setPreference(.density, .string("comfortable"))
+        let model = SettingsModel(engine: client, defaults: TestDefaults()) { _ in }
+
+        model.backup(file, importing: true)
+        try await eventually { !model.busy && model.resetUndo != nil }
+        XCTAssertEqual(model.saved?.preferences.density, .compact)
+        model.undoReset()
+        try await eventually { !model.busy && model.saved?.preferences.density == .comfortable }
+        XCTAssertNil(model.resetUndo)
+
+        model.backup(file, importing: true)
+        try await eventually { !model.busy && model.resetUndo != nil }
+        let undo = try XCTUnwrap(model.resetUndo)
+        _ = try await client.setPreference(.textSize, .string("larger"))
+        do {
+            _ = try await client.undoSettingsReset(undo.token)
+            XCTFail("Undo must not overwrite a portable change made after import.")
+        } catch {
+            let latest = try await client.readSettings()
+            XCTAssertEqual(latest.preferences.textSize, .larger)
+            XCTAssertEqual(latest.preferences.density, .compact)
+        }
     }
 }

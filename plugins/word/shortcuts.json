@@ -1,0 +1,8 @@
+{
+  "actions": [
+    { "id": "ShowIbis", "type": "ExecuteFunction", "name": "Search your library and cite here" }
+  ],
+  "shortcuts": [
+    { "action": "ShowIbis", "key": { "default": "Ctrl+Alt+Shift+I", "mac": "Command+Option+Ctrl+I" } }
+  ]
+}

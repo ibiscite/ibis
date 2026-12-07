@@ -1,445 +1,340 @@
 use super::*;
+use ibis_core::contract::Language;
+use ibis_core::contract::system_actions::AiAdditionDecision;
 use serde_json::json;
 use std::fs;
-use std::path::Path;
 
-const BIB: &str = "% An invented library\n@string{pub = {Synthetic Press}}\n\n@article{morgan2025,\n  title = {Synthetic noise},\n  author = {Morgan, Ada},\n  journal = pub,\n  year = {2025},\n  keywords = {noise, {Signal Processing}},\n}\n\n@book{taylor2026,\n  title = {Synthetic signals},\n  author = {Taylor, Sam},\n  year = {2026}\n}\n";
+const BIB: &str = "% Invented library\r\n@book{atlas, title={An Invented Atlas}}\r\n";
 
 struct Fixture {
     _dir: tempfile::TempDir,
     bib: PathBuf,
-    store: Proposals,
+    settings: PathBuf,
     engine: Engine,
 }
 
-fn fixture() -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir(dir.path().join("library")).unwrap();
-    let bib = dir.path().join("library/refs.bib");
-    fs::write(&bib, BIB).unwrap();
-    let engine = Engine::new().unwrap().without_file_watches();
-    engine.open_file(&bib, &Cancellation::default()).unwrap();
-    // The path as the engine holds it: on macOS, through the /var link.
-    let bib = engine
-        .file_path(&engine.libraries().unwrap().libraries[0].id)
-        .unwrap()
-        .unwrap();
-    let store = Proposals::new(dir.path().join("proposals"));
-    Fixture {
-        _dir: dir,
-        bib,
-        store,
-        engine,
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let bib = dir.path().join("lanterns.bib");
+        let settings = dir.path().join("settings.json");
+        fs::write(&bib, BIB).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&bib, &Cancellation::default()).unwrap();
+        Self {
+            _dir: dir,
+            bib,
+            settings,
+            engine,
+        }
     }
-}
 
-fn source() -> Source {
-    Source {
-        via: Via::Mcp,
-        client: "Invented Client".into(),
-    }
-}
-
-fn object(value: Value) -> Map<String, Value> {
-    let Value::Object(map) = value else { panic!("an object") };
-    map
-}
-
-fn item(fixture: &Fixture, key: &str) -> ItemRef {
-    let found = fixture
-        .engine
-        .show(&ShowRequest {
-            item: ItemSelector::Key(key.into()),
+    fn add(&self, app: &str, title: &str) -> Result<Proposal, WriteError> {
+        let fields = json!({
+            "type":"article-journal", "title":title, "author":[{"family":"Çelik","given":"Defne"}],
+            "issued":{"date-parts":[[2024,5]]},"keyword":"invented signals"
         })
-        .unwrap();
-    found.object.id().clone()
-}
-
-fn paper() -> Map<String, Value> {
-    object(json!({
-        "type": "article-journal",
-        "title": "Quiet signals",
-        "author": [{"family": "Çelik", "given": "Defne"}],
-        "issued": {"date-parts": [[2024, 5]]},
-        "container-title": "Invented Letters",
-        "DOI": "10.5555/invented.1"
-    }))
-}
-
-fn backups(path: &Path) -> Vec<PathBuf> {
-    let name = path.file_name().unwrap().to_string_lossy().into_owned();
-    let mut found: Vec<PathBuf> = fs::read_dir(path.parent().unwrap())
+        .as_object()
         .unwrap()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|other| {
-            other
-                .file_name()
-                .is_some_and(|other| other.to_string_lossy().starts_with(&format!("{name}.ibis-backup-")))
-        })
-        .collect();
-    found.sort();
-    found
-}
-
-#[test]
-fn an_added_reference_is_appended_with_a_new_key_and_every_other_byte_kept() {
-    let fixture = fixture();
-    let proposal = fixture
-        .engine
-        .propose(
-            &fixture.store,
-            source(),
-            ProposeRequest::Add {
+        .clone();
+        self.engine.add_from_ai(
+            &self.settings,
+            Some(app),
+            "Invented untrusted name",
+            AddReference::Library {
                 library: None,
-                fields: paper(),
-            },
-        )
-        .unwrap();
-    assert_eq!(proposal.status, Status::Pending);
-    let Change::Add { key, .. } = &proposal.change else {
-        panic!("an addition")
-    };
-    assert_eq!(key, "celik2024quiet");
-    // Proposing writes nothing to the library.
-    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
-    assert!(backups(&fixture.bib).is_empty());
-
-    let preview = fixture.store.show(&proposal.id).unwrap();
-    assert_eq!(preview.refusal, None);
-    assert_eq!(preview.before, None);
-    assert_eq!(preview.library, "refs.bib");
-    let entry = preview.after.clone().unwrap();
-    assert!(entry.starts_with("@article{celik2024quiet,\n"), "{entry}");
-
-    let applied = fixture.engine.apply_proposal(&fixture.store, &proposal.id).unwrap();
-    assert_eq!(applied.proposal.status, Status::Applied);
-    let written = fs::read_to_string(&fixture.bib).unwrap();
-    assert_eq!(written, format!("{BIB}\n{entry}\n"));
-    assert_eq!(fs::read_to_string(&applied.backup).unwrap(), BIB);
-    assert!(backups(&fixture.bib).is_empty());
-    assert!(
-        applied
-            .backup
-            .starts_with(fixture.store.dir().with_file_name("library-backups"))
-    );
-    // The engine reads the change at once, and the reference is not offered twice.
-    assert!(
-        fixture
-            .engine
-            .show(&ShowRequest {
-                item: ItemSelector::Key("celik2024quiet".into())
-            })
-            .is_ok()
-    );
-    let again = fixture.engine.propose(
-        &fixture.store,
-        source(),
-        ProposeRequest::Add {
-            library: None,
-            fields: paper(),
-        },
-    );
-    assert_eq!(
-        again.err().map(Problem::from),
-        Some(WriteProblem::AlreadyInLibrary.problem())
-    );
-    assert_eq!(
-        fixture
-            .engine
-            .apply_proposal(&fixture.store, &proposal.id)
-            .err()
-            .map(Problem::from),
-        Some(WriteProblem::Decided.problem())
-    );
-}
-
-#[test]
-fn a_non_bib_library_has_different_recovery_for_adds_and_edits() {
-    use ibis_core::contract::Recovery;
-
-    let fixture = fixture();
-    let path = fixture.bib.with_file_name("lantern.json");
-    fs::write(
-        &path,
-        r#"[{"id":"lantern","citation-key":"lantern","type":"book","title":"Invented lanterns"}]"#,
-    )
-    .unwrap();
-    fixture.engine.open_file(&path, &Cancellation::default()).unwrap();
-    let reference = item(&fixture, "lantern");
-
-    let add = ProposeRequest::Add {
-        library: Some(reference.library.clone()),
-        fields: paper(),
-    };
-    let change = ProposeRequest::Fields {
-        item: reference.clone(),
-        fields: object(json!({"title": "Invented lanterns, revised"})),
-    };
-    let tags = ProposeRequest::Tags {
-        item: reference,
-        add: vec!["lighting".into()],
-        remove: vec![],
-    };
-    for (request, code, recovery) in [
-        (add, "library-kind", Recovery::ChooseLibrary),
-        (change, "library-kind-edit", Recovery::ReviewLibrary),
-        (tags, "library-kind-edit", Recovery::ReviewLibrary),
-    ] {
-        let error = fixture.engine.propose(&fixture.store, source(), request).unwrap_err();
-        assert_eq!(error.problem().info.recovery(), recovery);
-        assert_eq!(error.problem().code, code);
-    }
-}
-
-#[test]
-fn a_field_change_edits_only_that_entry_in_the_names_it_uses() {
-    let fixture = fixture();
-    let fields =
-        object(json!({"container-title": "Invented Review", "page": "10-20", "issued": {"date-parts": [[2025, 4]]}}));
-    let proposal = fixture
-        .engine
-        .propose(
-            &fixture.store,
-            source(),
-            ProposeRequest::Fields {
-                item: item(&fixture, "morgan2025"),
+                identifier: None,
                 fields,
             },
+            &Cancellation::default(),
         )
-        .unwrap();
-    let preview = fixture.store.show(&proposal.id).unwrap();
-    assert_eq!(preview.refusal, None);
-    let after = preview.after.unwrap();
-    assert!(after.contains("journal = {Invented Review}"), "{after}");
-    assert!(
-        after.contains("date = {2025-04}") && !after.contains("year ="),
-        "{after}"
-    );
-    fixture.engine.apply_proposal(&fixture.store, &proposal.id).unwrap();
-    let written = fs::read_to_string(&fixture.bib).unwrap();
-    assert_eq!(written, BIB.replace(&preview.before.unwrap(), &after));
-}
-
-#[test]
-fn a_reference_changed_since_the_proposal_is_not_written() {
-    let fixture = fixture();
-    let proposal = fixture
-        .engine
-        .propose(
-            &fixture.store,
-            source(),
-            ProposeRequest::Fields {
-                item: item(&fixture, "taylor2026"),
-                fields: object(json!({"publisher": "Invented House"})),
-            },
-        )
-        .unwrap();
-    let edited = BIB.replace("Synthetic signals", "Synthetic signals, revised");
-    fs::write(&fixture.bib, &edited).unwrap();
-    let refused = fixture.engine.apply_proposal(&fixture.store, &proposal.id);
-    let problem = refused.unwrap_err();
-    assert_eq!(problem.problem(), &WriteProblem::Changed.problem());
-    assert_eq!(fixture.store.show(&proposal.id).unwrap().refusal, Some(problem.into()));
-    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), edited);
-    assert!(backups(&fixture.bib).is_empty());
-    assert_eq!(fixture.store.get(&proposal.id).unwrap().status, Status::Pending);
-    // A change to another entry does not stand in the way.
-    let other = fixture
-        .engine
-        .propose(
-            &fixture.store,
-            source(),
-            ProposeRequest::Tags {
-                item: item(&fixture, "morgan2025"),
-                add: vec!["later".into()],
-                remove: vec![],
-            },
-        )
-        .unwrap();
-    fs::write(&fixture.bib, BIB).unwrap();
-    assert!(fixture.engine.apply_proposal(&fixture.store, &other.id).is_ok());
-}
-
-#[test]
-fn private_fields_and_unknown_records_are_refused_by_name() {
-    let fixture = fixture();
-    for (name, value) in [
-        ("note", json!("private")),
-        ("file", json!("/invented/paper.pdf")),
-        ("id", json!("x")),
-        ("URL", json!("file:///invented/paper.pdf")),
-    ] {
-        let mut fields = paper();
-        fields.insert(name.into(), value);
-        let refused = fixture
-            .engine
-            .propose(&fixture.store, source(), ProposeRequest::Add { library: None, fields })
-            .unwrap_err();
-        assert_eq!(
-            refused.problem(),
-            WriteError::about(WriteProblem::Invalid, name).problem()
-        );
     }
-    let refused = fixture.engine.propose(
-        &fixture.store,
-        source(),
-        ProposeRequest::Tags {
-            item: item(&fixture, "morgan2025"),
-            add: vec!["a, b".into()],
-            remove: vec![],
-        },
+
+    fn decide(&self, choice: AiAdditionDecision) -> Result<(), WriteError> {
+        self.engine
+            .review_ai_addition(&self.settings, choice, &Cancellation::default())
+    }
+
+    fn state(&self) -> ibis_core::contract::system_actions::AiAdditionState {
+        review_state(&self.settings, Language::default(), 0).unwrap()
+    }
+}
+
+#[test]
+fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entries() {
+    use AiAdditionDecision::*;
+    let fixture = Fixture::new();
+    let proposal = fixture.add("codex", "Quiet signals").unwrap();
+    assert_eq!(fixture.add("codex", "Quiet signals").unwrap().id, proposal.id);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+    let state = fixture.state();
+    let confirmation = state.confirmation.unwrap();
+    assert_eq!(confirmation.id, proposal.id);
+    assert!(confirmation.title.contains("Codex"));
+    for text in ["Quiet signals", "catalogue identifier", "lanterns.bib"] {
+        assert!(confirmation.explanation.contains(text), "{}", confirmation.explanation);
+    }
+    assert_eq!(state.count, 0);
+    fixture
+        .decide(Add {
+            id: proposal.id.clone(),
+        })
+        .unwrap();
+    let written = fs::read_to_string(&fixture.bib).unwrap();
+    assert!(written.starts_with(BIB));
+    assert!(
+        written.contains("keywords = {invented signals, Added by AI}"),
+        "{written}"
+    );
+    let state = fixture.state();
+    assert!(state.confirmation.is_none());
+    assert_eq!(state.count, 1);
+    let receipt = state.receipt.unwrap();
+    assert_eq!(receipt.id, proposal.id);
+    assert!(
+        receipt.text.contains("Codex added") && receipt.text.contains("Çelik 2024"),
+        "{}",
+        receipt.text
+    );
+    fixture
+        .decide(Acknowledge {
+            id: proposal.id.clone(),
+        })
+        .unwrap();
+    assert!(fixture.state().receipt.is_none());
+    let later = "@book{later, title={An Invented Later Entry}}\r\n";
+    fs::write(&fixture.bib, format!("{written}{later}")).unwrap();
+    fixture.decide(Remove { id: proposal.id }).unwrap();
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), format!("{BIB}{later}"));
+    assert_eq!(fixture.state().count, 0);
+}
+
+#[test]
+fn disabled_apps_cannot_submit_or_commit_and_declining_never_writes() {
+    use AiAdditionDecision::*;
+    let fixture = Fixture::new();
+    let pending = fixture.add("codex", "Quiet signals").unwrap();
+    fs::write(&fixture.settings, r#"{"ai_grants":{"codex":{"adding_denied":true}}}"#).unwrap();
+    assert_eq!(
+        fixture.add("codex", "Loud signals").unwrap_err().kind,
+        WriteProblem::AddingDisabled
     );
     assert_eq!(
-        refused.err().map(Problem::from),
-        Some(WriteError::about(WriteProblem::Invalid, "a, b").into())
+        fixture.decide(Add { id: pending.id.clone() }).unwrap_err().kind,
+        WriteProblem::AddingDisabled
     );
-    assert!(fixture.store.list().unwrap().is_empty());
-}
-
-fn propose_add(fixture: &Fixture, title: &str) -> Proposal {
-    let mut fields = paper();
-    fields.insert("title".into(), json!(title));
-    fields.remove("DOI");
-    fixture
-        .engine
-        .propose(&fixture.store, source(), ProposeRequest::Add { library: None, fields })
-        .unwrap()
-}
-
-#[test]
-fn applies_at_the_same_moment_keep_both_changes() {
-    let fixture = fixture();
-    let first = propose_add(&fixture, "Quiet signals");
-    let second = propose_add(&fixture, "Loud signals");
-    std::thread::scope(|scope| {
-        for proposal in [&first, &second] {
-            let fixture = &fixture;
-            scope.spawn(move || fixture.engine.apply_proposal(&fixture.store, &proposal.id).unwrap());
-        }
-    });
-    let text = fs::read_to_string(&fixture.bib).unwrap();
-    assert!(text.contains("{Quiet signals}") && text.contains("{Loud signals}"));
-}
-
-#[cfg(unix)]
-#[test]
-fn a_library_folder_replaced_by_a_link_is_not_written() {
-    let fixture = fixture();
-    let proposal = propose_add(&fixture, "Quiet signals");
-    let folder = fixture.bib.parent().unwrap().to_owned();
-    let moved = folder.with_file_name("moved");
-    fs::rename(&folder, &moved).unwrap();
-    std::os::unix::fs::symlink(&moved, &folder).unwrap();
-    let refused = fixture.engine.apply_proposal(&fixture.store, &proposal.id);
-    assert_eq!(refused.err().map(Problem::from), Some(WriteProblem::NotOpen.problem()));
-    assert_eq!(fs::read_to_string(moved.join("refs.bib")).unwrap(), BIB);
-}
-
-#[test]
-fn only_a_library_open_in_this_engine_is_written() {
-    let fixture = fixture();
-    let proposal = fixture
-        .engine
-        .propose(
-            &fixture.store,
-            source(),
-            ProposeRequest::Add {
-                library: None,
-                fields: paper(),
-            },
-        )
-        .unwrap();
-    let other = Engine::new().unwrap().without_file_watches();
-    let refused = other.apply_proposal(&fixture.store, &proposal.id);
-    assert_eq!(refused.err().map(Problem::from), Some(WriteProblem::NotOpen.problem()));
+    let other = fixture.add("cursor", "Other signals").unwrap();
+    assert_eq!(fixture.state().confirmation.unwrap().id, other.id);
+    fixture.decide(DontAdd { id: other.id }).unwrap();
+    assert!(fixture.state().confirmation.is_none());
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 }
 
-#[cfg(unix)]
 #[test]
-fn proposal_files_are_private_to_the_person() {
-    use std::os::unix::fs::PermissionsExt;
-    let fixture = fixture();
-    let proposal = fixture
-        .engine
-        .propose(
-            &fixture.store,
-            source(),
-            ProposeRequest::Add {
-                library: None,
-                fields: paper(),
-            },
-        )
-        .unwrap();
-    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode(fixture.store.dir()), 0o700);
-    let file = fixture.store.dir().join(format!("{}.json", proposal.id));
-    assert_eq!(mode(&file), 0o600);
-    fixture.store.reject(&proposal.id).unwrap();
-    assert_eq!(mode(&file), 0o600);
-}
-
-#[test]
-fn a_failed_backup_leaves_the_library_and_proposal_unchanged() {
-    let fixture = fixture();
-    let proposal = fixture
-        .engine
-        .propose(
-            &fixture.store,
-            source(),
-            ProposeRequest::Add {
-                library: None,
-                fields: paper(),
-            },
-        )
-        .unwrap();
-    fs::write(fixture.store.dir().with_file_name("library-backups"), "blocked").unwrap();
+fn a_duplicate_written_while_confirmation_waits_is_refused() {
+    let fixture = Fixture::new();
+    let pending = fixture.add("codex", "Quiet signals").unwrap();
+    let external =
+        format!("{BIB}@article{{external, title={{Quiet signals}}, author={{Çelik, Defne}}, year={{2024}}}}\r\n");
+    fs::write(&fixture.bib, &external).unwrap();
     assert_eq!(
         fixture
-            .engine
-            .apply_proposal(&fixture.store, &proposal.id)
+            .decide(AiAdditionDecision::Add { id: pending.id })
             .unwrap_err()
-            .problem(),
-        &WriteProblem::BackupFailed.problem()
+            .kind,
+        WriteProblem::AlreadyInLibrary
     );
-    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
-    assert_eq!(fixture.store.get(&proposal.id).unwrap().status, Status::Pending);
-    assert!(backups(&fixture.bib).is_empty());
+    assert!(fixture.state().confirmation.is_none());
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), external);
 }
 
-/// Two files can come to be read as one library (a link retargeted and
-/// reloaded). A proposal goes to the file whose own read allows it, never to
-/// the link, whichever read was installed last.
-#[cfg(unix)]
 #[test]
-fn a_library_read_from_two_files_takes_proposals_only_where_its_read_allows() {
-    let fixture = fixture();
-    let dir = fixture.bib.parent().unwrap();
-    let other = dir.join("other.bib");
-    fs::write(&other, BIB).unwrap();
-    let link = dir.join("linked.json");
-    std::os::unix::fs::symlink(&other, &link).unwrap();
-    // The link is read first, so it would be the first file found for the library.
+fn a_changed_addition_cannot_be_removed_and_keep_all_keeps_each_reference() {
+    use AiAdditionDecision::*;
+    let fixture = Fixture::new();
+    let first = fixture.add("codex", "Quiet signals").unwrap();
+    fixture.decide(Add { id: first.id.clone() }).unwrap();
+    let second = fixture.add("codex", "Loud signals").unwrap();
+    fixture.decide(Add { id: second.id }).unwrap();
+    assert_eq!(fixture.state().count, 2);
+    let external = fs::read_to_string(&fixture.bib)
+        .unwrap()
+        .replace("Quiet signals", "Revised quiet signals");
+    fs::write(&fixture.bib, &external).unwrap();
+    assert_eq!(
+        fixture.decide(Remove { id: first.id }).unwrap_err().kind,
+        WriteProblem::Changed
+    );
+    fixture.decide(KeepAll {}).unwrap();
+    assert_eq!(fixture.state().count, 0);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), external);
+}
+
+#[test]
+fn a_retried_request_from_two_connections_has_only_one_confirmation() {
+    let fixture = Fixture::new();
+    let (a, b) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| fixture.add("codex", "Quiet signals").unwrap());
+        let b = fixture.add("codex", "Quiet signals").unwrap();
+        (a.join().unwrap(), b)
+    });
+    assert_eq!(a.id, b.id);
+    assert_eq!(Proposals::beside(&fixture.settings).list().unwrap().len(), 1);
+}
+
+#[test]
+fn an_identifier_alone_is_refused_for_what_its_lookup_found() {
+    let fixture = Fixture::new();
+    let add = |identifier: &str| {
+        fixture
+            .engine
+            .add_from_ai(
+                &fixture.settings,
+                Some("codex"),
+                "Invented app",
+                AddReference::Library {
+                    library: None,
+                    identifier: Some(identifier.into()),
+                    fields: Map::new(),
+                },
+                &Cancellation::default(),
+            )
+            .unwrap_err()
+    };
+    // Online actions are off in a new profile, so the DOI cannot be looked up.
+    let off = add("10.5555/invented-lanterns");
+    assert_eq!(off.kind, WriteProblem::LookupOff);
+    let words = crate::catalogue::problem(off.problem(), crate::catalogue::Audience::Agent);
+    assert!(words.contains("Online actions are off"), "{words}");
+    // Free text is not an identifier at all.
+    let text = add("lanterns at dusk");
+    assert_eq!(text.problem().info.message.id, "refusal-invalid-field");
+    assert!(crate::catalogue::problem(text.problem(), crate::catalogue::Audience::Agent).contains("`identifier`"));
+}
+
+#[test]
+fn a_read_only_zotero_group_says_so_instead_of_asking_for_authorization() {
+    let refusal = zotero::refused(403, "groups/7/items").unwrap();
+    assert_eq!(refusal, WriteProblem::ZoteroReadOnly);
+    let text = crate::catalogue::message_in(
+        Language::English,
+        &refusal.problem().info.message,
+        crate::catalogue::Audience::App,
+    );
+    assert!(text.contains("read-only"), "{text}");
+    assert!(zotero::refused(403, "users/0/items").is_none());
+    assert!(zotero::refused(412, "groups/7/items").is_none());
+}
+
+#[test]
+fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let bib = dir.path().join("classic.bib");
+    let settings = dir.path().join("settings.json");
+    let original = "@article{fen2024Atlas,\n  title = {An Atlas of Lights},\n  author = {Fen, Rui},\n  journal = {Invented Studies},\n  year = {2024},\n}\n";
+    fs::write(&bib, original).unwrap();
     let engine = Engine::new().unwrap().without_file_watches();
-    engine.open_file(&link, &Cancellation::default()).unwrap();
-    let linked = engine.libraries().unwrap().libraries[0].id.clone();
-    engine.open_file(&fixture.bib, &Cancellation::default()).unwrap();
-    let libraries = engine.libraries().unwrap().libraries;
-    let library = libraries.into_iter().find(|info| info.id != linked).unwrap().id;
-    fs::remove_file(&link).unwrap();
-    std::os::unix::fs::symlink(&fixture.bib, &link).unwrap();
-    engine.reload_files(Some(&linked), &Cancellation::default()).unwrap();
-    engine.reload_files(Some(&library), &Cancellation::default()).unwrap();
-    let proposal = engine
-        .propose(
-            &fixture.store,
-            source(),
-            ProposeRequest::Add {
-                library: Some(library),
-                fields: paper(),
-            },
+    engine.open_file(&bib, &Cancellation::default()).unwrap();
+    let fields = json!({
+        "type":"article-journal", "title":"Quiet signals", "author":[{"family":"Çelik","given":"Defne"}],
+        "issued":{"date-parts":[[2024]]}, "container-title":"Invented Letters"
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let target = Destination::Bibtex {
+        file: bib::target(&bib.canonicalize().unwrap()).unwrap(),
+        project: None,
+    };
+    let add = |review| {
+        engine.add(
+            &settings,
+            Proposal::by_person(target.clone(), fields.clone()),
+            review,
+            None,
+            &Cancellation::default(),
         )
+    };
+    let Ok(AddOutcome::Preview(preview)) = add(Review::Confirm(None)) else {
+        panic!("a person's addition is shown first")
+    };
+    assert_eq!(fs::read_to_string(&bib).unwrap(), original);
+    // The file's own key style and its classic field names.
+    assert!(
+        preview.contents.contains("@article{celik2024Quiet,"),
+        "{}",
+        preview.contents
+    );
+    assert!(
+        preview.contents.contains("journal = {Invented Letters}"),
+        "{}",
+        preview.contents
+    );
+    assert!(!preview.contents.contains("journaltitle"), "{}", preview.contents);
+    assert_eq!(preview.changes.entries.len(), 1);
+    assert_eq!(
+        preview.changes.entries[0].change,
+        ibis_core::contract::change::EntryChangeKind::Added
+    );
+    let Ok(AddOutcome::Added { proposal, record, .. }) = add(Review::Confirm(Some(preview.changes.confirm.clone())))
+    else {
+        panic!("the confirmed addition is made")
+    };
+    assert_eq!(record.unwrap().citation_key().unwrap(), Some("celik2024Quiet"));
+    assert_eq!(
+        fs::read_to_string(&bib).unwrap(),
+        format!("{original}{}", preview.contents)
+    );
+    // The same work from an AI app meets the same duplicate rule.
+    let refused = engine
+        .add_from_ai(
+            &settings,
+            Some("codex"),
+            "Invented app",
+            AddReference::Library {
+                library: None,
+                identifier: None,
+                fields: fields.clone(),
+            },
+            &Cancellation::default(),
+        )
+        .unwrap_err();
+    assert_eq!(refused.kind(), WriteProblem::AlreadyInLibrary);
+    assert!(matches!(add(Review::Confirm(None)), Ok(AddOutcome::Existing(_))));
+    // The person's addition is undone through the journal, as AI review removes one.
+    engine
+        .undo_addition(&settings, &proposal.id, &Cancellation::default())
         .unwrap();
-    assert_eq!(proposal.target.path, fixture.bib);
+    assert_eq!(fs::read_to_string(&bib).unwrap(), original);
+}
+
+#[test]
+fn every_write_refusal_reaches_front_ends_as_itself() {
+    let schema = serde_json::to_value(schemars::schema_for!(WriteProblem)).unwrap();
+    let names: Vec<&str> = schema["enum"]
+        .as_array()
+        .or_else(|| schema["oneOf"].as_array())
+        .unwrap()
+        .iter()
+        .flat_map(|value| {
+            value
+                .as_str()
+                .into_iter()
+                .chain(value["enum"].as_array().into_iter().flatten().filter_map(Value::as_str))
+                .chain(value["const"].as_str())
+        })
+        .collect();
+    assert!(names.len() >= 32, "{names:?}");
+    for name in names {
+        let kind: WriteProblem = serde_json::from_value(json!(name)).unwrap();
+        let error = EngineError::from(WriteError::from(kind));
+        assert_eq!(error.refusal, Some(kind));
+        let problem = Problem::from(error);
+        assert_eq!(problem.info.message.id, format!("refusal-{name}"));
+        assert_eq!(problem.code, name);
+        for audience in [crate::catalogue::Audience::App, crate::catalogue::Audience::Cli] {
+            let words = crate::catalogue::message_in(Language::English, &problem.info.message, audience);
+            assert!(!words.is_empty() && !words.starts_with("refusal-"), "{name}: {words}");
+        }
+    }
 }

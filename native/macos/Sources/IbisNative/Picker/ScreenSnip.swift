@@ -24,6 +24,16 @@ final class ScreenSnip {
         }
     }
 
+    /// Quits, then opens this Ibis again once it has gone, so a new grant applies.
+    static func relaunch() {
+        let reopen = Process()
+        reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
+        reopen.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$2\"",
+                            "relaunch", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+        guard (try? reopen.run()) != nil else { return }
+        NSApp.terminate(nil)
+    }
+
     func capture() async throws -> CGImage? {
         try Task.checkCancellation()
         // Include panels, popovers and other non-document windows in the snapshot.

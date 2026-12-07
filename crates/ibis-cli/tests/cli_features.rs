@@ -233,7 +233,13 @@ fn explicit_key_input_keeps_order_duplicates_and_whole_citation_refusals() -> Re
     std::fs::write(&path, input)?;
     let (code, from_file, _) = run(
         &file,
-        &["cite", "--keys-from", path.to_str().ok_or("path")?],
+        &[
+            "cite",
+            "--keys-from",
+            path.to_str().ok_or("path")?,
+            "--format",
+            "pandoc",
+        ],
         b"ignored",
         ibis::OutputMode::Plain,
     )?;

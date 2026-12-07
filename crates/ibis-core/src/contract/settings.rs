@@ -1,8 +1,208 @@
 //! What the native Settings window and the engine say to each other.
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
+use super::Fingerprint;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+/// Sidebar pages in display order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsPageId {
+    General,
+    Picker,
+    Citing,
+    Libraries,
+    Connections,
+    Shortcuts,
+    Permissions,
+    Advanced,
+    About,
+    Word,
+    LibreOffice,
+    Editors,
+    Ai,
+    Online,
+    Doi,
+    Retractions,
+    Links,
+}
+
+impl SettingsPageId {
+    pub const ALL: [Self; 17] = [
+        Self::General,
+        Self::Picker,
+        Self::Citing,
+        Self::Libraries,
+        Self::Connections,
+        Self::Shortcuts,
+        Self::Permissions,
+        Self::Advanced,
+        Self::About,
+        Self::Word,
+        Self::LibreOffice,
+        Self::Editors,
+        Self::Ai,
+        Self::Online,
+        Self::Doi,
+        Self::Retractions,
+        Self::Links,
+    ];
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, Deserialize, Hash)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "SettingsRowId")]
+pub enum SettingsRowId {
+    Shortcut,
+    GeneralShortcut,
+    ShortcutSettings,
+    AboutUpdates,
+    AboutDiagnostics,
+    ReloadLibrary,
+    LibraryDetails,
+    ImportPreflight,
+    ZoteroProfile,
+    DefaultFormat,
+    AppFormats,
+    CitationLocale,
+    DoubleClickSends,
+    CommandsInSearch,
+    ShowItemType,
+    PickerSize,
+    RememberSearch,
+    SearchIcon,
+    ShortcutPortal,
+    AiPermission,
+    OnlinePermission,
+    EditorPermission,
+    ResetPickerKeys,
+    ImportSettings,
+    ExportSettings,
+    CopyDiagnostics,
+    AboutVersion,
+    AboutLicence,
+    OpenSourceLicences,
+    AboutLinks,
+    Paste,
+    OnlineActions,
+    GiveBackClipboard,
+    PasteAccess,
+    WordFields,
+    LoginItem,
+    Library,
+    AiApps,
+    Updates,
+    AutomaticUpdates,
+    Appearance,
+    Density,
+    TextSize,
+    RowAuthors,
+    RowYear,
+    RowVenue,
+    RowCitekey,
+    RowDoi,
+    RowTags,
+    SearchLibrary,
+    Accent,
+    InterfaceLanguage,
+    BibliographyFormat,
+    PinnedStyles,
+    CustomStyles,
+    Projects,
+    RecentCitations,
+    LearnSearch,
+    ClearHistory,
+    ClearSearchHistory,
+    ScreenAccess,
+    PauseAi,
+    InstallCli,
+    ConnectionWord,
+    ConnectionLibreOffice,
+    ConnectionEditors,
+    ConnectionAi,
+    ConnectionOnline,
+    ConnectionDoi,
+    ConnectionRetractions,
+    ConnectionLinks,
+    OnlineServices,
+    UnpaywallEmail,
+    PreviewPanel,
+    SmallSurprises,
+    MonochromeMenuBar,
+    ShowTips,
+    ShowCopyReceipt,
+    ShowCopiedText,
+    SettingsFile,
+    ResetSettings,
+    OpenPicker,
+    WordPane,
+    TryPractice,
+    EditorEndpoint,
+    ShowShortcutCard,
+    // One row per picker command whose key a person may change.
+    KeyPage,
+    KeyPeek,
+    KeyFormat,
+    KeyKeepOrder,
+    KeyUndo,
+    KeyStartOver,
+    KeyClearSearch,
+    KeyRespondToNotice,
+    KeyDismissNotice,
+    KeyLibrary,
+    KeyOpenSource,
+    KeyLocateLibrary,
+    KeyChooseLibrary,
+    KeyReload,
+    KeyLargerText,
+    KeySmallerText,
+    KeyResetTextSize,
+    KeySettings,
+    KeyActions,
+    KeyCopy,
+    KeyPractice,
+}
+
+impl SettingsRowId {
+    /// The row that changes `command`'s key, when people may change it.
+    pub const fn key(command: super::picker::PickerActionId) -> Option<Self> {
+        use super::picker::PickerActionId::*;
+        Some(match command {
+            Page => Self::KeyPage,
+            Peek => Self::KeyPeek,
+            Format => Self::KeyFormat,
+            KeepOrder => Self::KeyKeepOrder,
+            Undo => Self::KeyUndo,
+            StartOver => Self::KeyStartOver,
+            ClearSearch => Self::KeyClearSearch,
+            RespondToNotice => Self::KeyRespondToNotice,
+            DismissNotice => Self::KeyDismissNotice,
+            Library => Self::KeyLibrary,
+            OpenSource => Self::KeyOpenSource,
+            LocateLibrary => Self::KeyLocateLibrary,
+            ChooseLibrary => Self::KeyChooseLibrary,
+            Reload => Self::KeyReload,
+            LargerText => Self::KeyLargerText,
+            SmallerText => Self::KeySmallerText,
+            ResetTextSize => Self::KeyResetTextSize,
+            Settings => Self::KeySettings,
+            Actions => Self::KeyActions,
+            Copy => Self::KeyCopy,
+            Practice => Self::KeyPractice,
+            // The notice button turns pasting on; it has no key of its own.
+            FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | WhyFormat | AllowPaste | AllowFileAccess
+            | OpenReference | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck
+            | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult
+            | WordBibliography | WordRefresh | WordRestyle | OpenIbisWindow | ShareReferences | KeyboardHelp
+            | LargerPicker | ReopenLast | RowMenu | EnableOnlineLookup | QuickLookPdf | DeliverBibliography
+            | CitationDetails | SortRelevance | SortYear | SortDateAdded | AddReference | CitedSinceOpening
+            | ReferenceList | KeepOpen | ResetPosition | VerifyCitations => {
+                return None;
+            }
+        })
+    }
+}
 
 // One choice a Settings row offers: its stored id and its catalogue label.
 #[derive(Serialize, JsonSchema)]
@@ -62,6 +262,70 @@ macro_rules! declared_choice {
     };
 }
 
+/// An online service Ibis can reach while Online actions is on. Each has its
+/// own switch, off until the person turns it on (decision 0008).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnlineService {
+    /// doi.org, Crossref and DataCite: DOI lookups, DOI checks and retraction checks.
+    Crossref,
+    /// NCBI PubMed: PMID lookups.
+    Pubmed,
+    /// arXiv: arXiv ID lookups.
+    Arxiv,
+    /// Open Library: ISBN lookups.
+    OpenLibrary,
+    /// OpenAlex: title and text lookups.
+    Openalex,
+    /// The Internet Archive's Wayback Machine: snapshots of links.
+    Wayback,
+    /// The websites references link to: link checks.
+    Websites,
+    /// Unpaywall: open-access status by DOI, with the email you give.
+    Unpaywall,
+    /// ORCID's public registry: names of a work's claimed authors.
+    Orcid,
+}
+
+impl OnlineService {
+    pub const ALL: [Self; 9] = [
+        Self::Crossref,
+        Self::Pubmed,
+        Self::Arxiv,
+        Self::OpenLibrary,
+        Self::Openalex,
+        Self::Wayback,
+        Self::Websites,
+        Self::Unpaywall,
+        Self::Orcid,
+    ];
+
+    /// The services that look up a reference to add: what the picker's
+    /// "Turn on Online actions to add references?" turns on.
+    pub const LOOKUP: [Self; 5] = [
+        Self::Crossref,
+        Self::Pubmed,
+        Self::Arxiv,
+        Self::OpenLibrary,
+        Self::Openalex,
+    ];
+
+    /// The id the settings file and the command line use.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Crossref => "crossref",
+            Self::Pubmed => "pubmed",
+            Self::Arxiv => "arxiv",
+            Self::OpenLibrary => "open-library",
+            Self::Openalex => "openalex",
+            Self::Wayback => "wayback",
+            Self::Websites => "websites",
+            Self::Unpaywall => "unpaywall",
+            Self::Orcid => "orcid",
+        }
+    }
+}
+
 /// Every preference a Settings row binds, in one place. Each row names the
 /// key shells send, the field it fills in [`Preferences`] and the saved
 /// settings, and its type. The engine expands the same table to read and
@@ -72,15 +336,36 @@ macro_rules! preference_table {
     ($then:ident) => {
         $then! {
             Appearance appearance: Appearance,
+            Accent accent: Accent,
+            MonochromeMenuBar monochrome_menu_bar: bool,
+            InterfaceLanguage interface_language: InterfaceLanguage,
+            BibliographyFormat bibliography_format: BibliographyFormat,
+            RecentCitations recent_citations: bool,
+            LearnSearch learn_search: bool,
+            SearchLibrary search_library: bool,
             Density density: Density,
             TextSize text_size: TextSize,
             RowAuthors row_authors: bool,
             RowYear row_year: bool,
             RowVenue row_venue: bool,
+            RowCitekey row_citekey: bool,
+            RowDoi row_doi: bool,
+            RowTags row_tags: bool,
+            DoubleClickSends double_click_sends: bool,
+            CommandsInSearch commands_in_search: bool,
+            ShowItemType show_item_type: bool,
+            PickerSize picker_size: PickerSize,
+            RememberSearch remember_search: bool,
+            SearchIcon search_icon: SearchIcon,
+            PreviewPanel preview_panel: bool,
             SmallSurprises small_surprises: bool,
+            ShowTips show_tips: bool,
+            ShowCopyReceipt show_copy_receipt: bool,
+            ShowCopiedText show_copied_text: bool,
             Paste paste: bool,
             OnlineActions online_actions: bool,
             GiveBackClipboard give_back_clipboard: bool,
+            WordFields word_fields: bool,
         }
     };
 }
@@ -125,6 +410,10 @@ macro_rules! wire_preferences {
 
         impl Preference {
             pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
+
+            pub const fn file_key(self) -> &'static str {
+                match self { $(Self::$variant => stringify!($field),)* }
+            }
         }
 
         /// Each preference's saved value, or its default when unset.
@@ -167,6 +456,38 @@ declared_choice! {
     Larger => ("larger", "look-larger-text"),
 }
 
+declared_choice! {
+    Accent, default System,
+    System => ("system", "look-system"),
+    Ibis => ("ibis", "settings-accent-ibis"),
+}
+
+declared_choice! {
+    InterfaceLanguage, default System,
+    System => ("system", "look-system"),
+    English => ("en-US", "settings-language-english"),
+}
+
+declared_choice! {
+    BibliographyFormat, default RichText,
+    RichText => ("rich-text", "settings-bibliography-rich-text"),
+    PlainText => ("plain-text", "settings-bibliography-plain-text"),
+}
+
+declared_choice! {
+    PickerSize, default Standard,
+    Compact => ("compact", "settings-picker-compact"),
+    Standard => ("standard", "settings-picker-standard"),
+    Large => ("large", "settings-picker-large"),
+}
+
+declared_choice! {
+    SearchIcon, default Bird,
+    Bird => ("bird", "settings-search-icon-bird"),
+    Magnifier => ("magnifier", "settings-search-icon-magnifier"),
+    None => ("none", "settings-search-icon-none"),
+}
+
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsReadRequest {
@@ -175,8 +496,126 @@ pub enum SettingsReadRequest {
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsAiRequest {}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsAiOperation {
+    Connect,
+    Remove,
+}
+
+/// Change the connection described by the row the person saw.
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsAiChangeRequest {
+    pub app: String,
+    pub operation: SettingsAiOperation,
+    pub revision: Fingerprint,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiAction {
+    pub label: String,
+    pub request: SettingsAiChangeRequest,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiApp {
+    pub connected: bool,
+    pub config: Option<String>,
+    pub adding_enabled: bool,
+    pub search_enabled: bool,
+    pub managed: bool,
+    pub search_grant: Option<SettingsGrantAttribution>,
+    pub outputs_grant: Option<SettingsGrantAttribution>,
+    pub outputs_enabled: bool,
+    pub libraries: Vec<SettingsAiLibrary>,
+    pub activity: Vec<SettingsAiActivity>,
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    /// The proposed new entry when updating a file-backed connection.
+    pub preview: Option<String>,
+    pub action: Option<SettingsAiAction>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiResult {
+    pub apps: Vec<SettingsAiApp>,
+    pub setup: Option<String>,
+    pub reveal: String,
+    pub search: String,
+    pub online: String,
+    pub attachments: String,
+    pub allow_once: String,
+    pub remember: String,
+    pub off: String,
+    pub connect_for_controls: String,
+    pub recent: String,
+    pub clear: String,
+    pub manual_adding: bool,
+    pub log_queries: bool,
+    pub paused: bool,
+    pub queries: String,
+    pub libraries: Vec<SettingsAiLibrary>,
+    pub outcome: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiActivity {
+    pub time: u64,
+    pub tool: String,
+    pub library: Option<super::LibraryId>,
+    pub query: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsAttachmentGrant {
+    Off,
+    Once,
+    Remember,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsGrantActor {
+    Settings,
+    CommandLine,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct SettingsGrantAttribution {
+    pub by: SettingsGrantActor,
+    pub time: u64,
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiLibrary {
+    pub id: super::LibraryId,
+    pub name: String,
+    pub grant: SettingsAttachmentGrant,
+    pub override_grant: Option<SettingsAttachmentGrant>,
+    pub granted: Option<SettingsGrantAttribution>,
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsChangeRequest {
+    SaveProject {
+        existing: Option<String>,
+        name: String,
+        format: String,
+        bibliography: Option<String>,
+        #[serde(default)]
+        clear_bibliography: bool,
+        append_to_bibliography: Option<bool>,
+    },
+    RemoveProject {
+        name: String,
+    },
     /// Set one preference to a value its row offers.
     Set {
         key: Preference,
@@ -186,23 +625,237 @@ pub enum SettingsChangeRequest {
     SetShortcut {
         binding: Option<String>,
     },
+    SetEditorEndpoint {
+        on: bool,
+    },
     /// Save one picker command's key here; none returns to the default.
     /// The engine refuses a key the system or another Ibis key uses.
     SetKey {
         command: super::picker::PickerActionId,
         binding: Option<String>,
     },
+    /// Change a remembered app's choice, or forget it when the choice is absent.
+    SetAppDelivery {
+        app: String,
+        choice: Option<crate::destination::AppPaste>,
+    },
     ChooseFile {
         file: String,
     },
     ChooseZotero {},
+    CreateFile {
+        file: String,
+    },
     RestoreNightly {},
     /// Put every setting back as it came, keeping the library, this
     /// computer's grants and writing data. Keys Ibis does not know go too.
     ResetAll {},
+    ResetPage {
+        page: SettingsPageId,
+    },
+    ResetPickerKeys {},
+    ClearHistory {},
+    ClearSearchHistory {},
+    PauseAi {
+        paused: bool,
+    },
+    SetAiSearch {
+        app: String,
+        enabled: bool,
+    },
+    SetAiOutputs {
+        app: String,
+        enabled: bool,
+    },
+    SetAiAdding {
+        app: String,
+        enabled: bool,
+    },
+    SetProjectAppend {
+        name: String,
+        enabled: bool,
+    },
+    SetAttachmentText {
+        app: Option<String>,
+        library: super::LibraryId,
+        grant: Option<SettingsAttachmentGrant>,
+    },
+    /// Turn one online service on or off.
+    SetOnlineService {
+        service: OnlineService,
+        on: bool,
+    },
+    /// The email Unpaywall asks callers for; none turns Unpaywall off.
+    SetUnpaywallEmail {
+        email: Option<String>,
+    },
+    SetAiQueryLog {
+        enabled: bool,
+    },
+    ClearAiActivity {
+        app: String,
+    },
+    SetPinnedStyle {
+        style: String,
+        pinned: bool,
+    },
+    ImportStyle {
+        file: String,
+    },
+    InstallCli {
+        directory: Option<String>,
+    },
+    SetDefaultFormat {
+        format: Option<String>,
+    },
+    /// Where the person writes, in the order chosen in Welcome. The first
+    /// place that takes keys sets the key format; nothing else changes.
+    ChooseWritingPlaces {
+        places: Vec<WritingPlace>,
+    },
+    SetCitationLocale {
+        locale: Option<String>,
+    },
+    SetAppFormat {
+        app: crate::destination::AppId,
+        format: Option<String>,
+    },
+    ForgetApp {
+        app: crate::destination::AppId,
+    },
+    SetZoteroProfile {
+        profile: Option<String>,
+    },
+    SetZoteroLibrary {
+        group: Option<u64>,
+        include: bool,
+    },
+    SetZoteroBetterBibtex {
+        enabled: bool,
+    },
     UndoReset {
         token: u64,
     },
+}
+
+/// An engine-declared destination within the Settings window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum SettingsDetailTarget {
+    Library {},
+    ZoteroProfile {},
+    ZoteroGroups {},
+    DefaultFormat {},
+    CitationLocale {},
+    PinnedStyles {},
+    CustomStyles {},
+    Projects {},
+    Remembered {},
+    RememberedApp { app: crate::destination::AppId },
+    AppFormat { app: crate::destination::AppId },
+    Assistants {},
+    AssistantGrants {},
+    Assistant { id: String },
+    Import {},
+    ImportPreflight { file: Option<String> },
+    Export {},
+    InstallCli {},
+    ProjectLicence {},
+    Licences {},
+    ComponentLicence { id: String },
+    AboutLinks {},
+    AboutVersion {},
+    Diagnostics {},
+    PauseAi {},
+    OnlineGrant {},
+    OnlineServices {},
+    EditorGrant {},
+    ClearHistory {},
+    ClearSearchHistory {},
+    ResetPickerKeys {},
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsDetailRequest {
+    pub target: SettingsDetailTarget,
+    pub query: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum SettingsDetailControl {
+    Button {
+        label: String,
+        action: SettingsDetailAction,
+    },
+    Toggle {
+        on: bool,
+        action: Option<SettingsDetailAction>,
+    },
+    Choice {
+        selected: String,
+        options: Vec<SettingsDetailChoice>,
+    },
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsDetailChoice {
+    pub id: String,
+    pub label: String,
+    pub action: SettingsDetailAction,
+}
+
+/// The effect a control requests. Settings edits use the same turns as the
+/// rest of the window. Shells implement the native effects such as copying
+/// text, revealing a file or presenting a file chooser.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum SettingsDetailAction {
+    Navigate {
+        target: SettingsDetailTarget,
+    },
+    Page {
+        page: SettingsPageId,
+    },
+    Refresh {},
+    Change {
+        request: SettingsChangeRequest,
+        return_to_parent: bool,
+    },
+    Agent {
+        request: SettingsAiChangeRequest,
+    },
+    Copy {
+        text: String,
+    },
+    CopyDiagnostics {},
+    Reveal {
+        path: String,
+    },
+    OpenLink {
+        url: String,
+    },
+    Library {
+        fix: super::picker::PickerFix,
+        file: Option<String>,
+    },
+    PickFile {
+        purpose: SettingsFilePurpose,
+    },
+    InstallUserPath {
+        directory: String,
+    },
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsFilePurpose {
+    ImportSettings,
+    ExportSettings,
+    ImportStyle,
+    ImportPreflight,
+    InstallDirectory,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -212,9 +865,35 @@ pub enum PreviousNightlyZotero {
     Unreadable,
 }
 
+/// Where someone writes, as Welcome asks it on every system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WritingPlace {
+    Latex,
+    Markdown,
+    Word,
+    GoogleDocs,
+    Anywhere,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
+    /// The most recent confirmed picker deliveries in this engine.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_picker_citations: Vec<super::picker::PickerRecentCitation>,
     pub preferences: Preferences,
+    pub changed_rows: Vec<SettingsRowId>,
+    pub default_format: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<SettingsProject>,
+    pub app_formats: Vec<SettingsAppFormat>,
+    pub pinned_styles: Vec<SettingsCatalogueOption>,
+    pub pause_ai: bool,
+    pub citation_locale: Option<String>,
+    pub zotero_profile: Option<String>,
+    pub zotero_selection: Option<SettingsZoteroSelection>,
+    pub zotero_better_bibtex: bool,
+    pub app_deliveries: Vec<AppDelivery>,
     pub shortcut: Option<String>,
     /// Each picker command's keys on this system, primary first: a custom
     /// key or the default, then fixed aliases. Empty means menu only.
@@ -227,14 +906,65 @@ pub struct SettingsResult {
     /// The saved libraries: one today, or none before one is chosen.
     pub libraries: Vec<SettingsLibrary>,
     pub library_extensions: Vec<String>,
+    pub editor_endpoint: SettingsEditorEndpoint,
+    /// The online services switched on.
+    pub online_services: Vec<OnlineService>,
+    /// The email sent to Unpaywall, if one is set.
+    pub unpaywall_email: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_nightly_zotero: Option<PreviousNightlyZotero>,
     pub file: SettingsFile,
     pub version: String,
+    pub about_links: Vec<AboutLink>,
+    pub version_label: String,
+    pub build_channel: String,
+    pub build_number: Option<String>,
+    pub licence: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build_commit: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsProject {
+    pub allow_append: bool,
+    pub name: String,
+    pub format: Option<SettingsCatalogueOption>,
+    /// The bibliography's file name for display.
+    pub bibliography: Option<String>,
+    pub append_to_bibliography: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsZoteroSelection {
+    pub personal: bool,
+    pub groups: Vec<u64>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AboutLink {
+    pub label: String,
+    pub url: String,
+}
+
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsEditorEndpoint {
+    pub on: bool,
+    /// Contains the private token. For display and copying in Settings only.
+    pub address: Option<String>,
+    pub note: Option<String>,
+}
+
+/// A remembered app on this system. The editor never gets its identity binding.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AppDelivery {
+    pub app: String,
+    pub name: String,
+    pub choice: crate::destination::AppPaste,
+    pub can_paste: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -301,4 +1031,78 @@ impl Appearance {
     pub fn is_system(&self) -> bool {
         *self == Self::System
     }
+}
+
+/// Choices taken from the bundled format, locale and local Zotero catalogues.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "catalogue", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum SettingsCatalogueRequest {
+    Formats { query: Option<String> },
+    AppFormats { query: Option<String> },
+    Locales { query: Option<String> },
+    Styles { query: Option<String> },
+    ZoteroProfiles,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsCatalogueOption {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsAppFormat {
+    pub name: String,
+    pub app: crate::destination::AppId,
+    pub format: SettingsCatalogueOption,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsCatalogueResult {
+    pub options: Vec<SettingsCatalogueOption>,
+}
+
+/// The project licence, the third-party inventory, or a single component's text.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum SettingsLicencesRequest {
+    Project {},
+    List {},
+    View { component: String },
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsLicence {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub expression: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsLicencesResult {
+    pub components: Vec<SettingsLicence>,
+    pub text: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsBackupRequest {
+    pub file: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsBackupResult {
+    pub message: String,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WelcomeLookupRequest {
+    pub doi: String,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct WelcomeLookupResult {
+    pub citation: String,
 }

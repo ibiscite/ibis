@@ -55,7 +55,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                                 $name = if ($Action -eq 'ChoosePandoc') { 'Pandoc' } else { 'APA' }
                                 $choice = Find-PopupItem $name $true
                                 if ($choice) {
-                                    $choice.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+                                    $choice.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                                     $chosen = $true
                                 }
                             } else { $menu.Expand() }
@@ -107,7 +107,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $label = switch ($SettingsPage) {
                     'Shortcuts' { 'Open Ibis' }
                     'Libraries' { 'Replace Library' + [char]0x2026 }
-                    'Appearance' { 'Show authors' }
+                    'Picker' { 'Show authors' }
                 }
                 $control = Find-Named $label
                 $found = $control -and -not $control.Current.IsOffscreen
@@ -132,7 +132,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         $focused = $a::FocusedElement
         $ownsFocus = $focused -and $focused.Current.ProcessId -eq $Owner -and $focused.Current.HasKeyboardFocus
-        $search = Find-Named 'Search library'
+        $search = Find-Id 'Search'
         if ($search -and $search.Current.ControlType.ProgrammaticName -ceq 'ControlType.Edit' -and
             -not $search.Current.IsOffscreen -and $search.Current.IsEnabled) {
             $evidence.search = $true
@@ -148,7 +148,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         # Any other owned control reports only its AutomationId and control type.
         if ($ownsFocus) {
             $evidence.focus = 'other'
-            $known = @('Search', 'ActionsButton', 'ScreenSearchButton', 'OpenSettingsButton', 'Results', 'FormatChooser',
+            $known = @('Search', 'ActionsButton', 'Results', 'FormatChooser',
                 'CitationPreviewButton', 'ReferencesButton', 'CopyCitation')
             $ancestor = $focused
             $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker

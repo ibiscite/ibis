@@ -6,8 +6,9 @@
 //! 256 MiB, with `%PDF-` in its first 1,024 bytes. The opened file becomes the
 //! child's standard input; the child gets no other handle, no environment and
 //! no path, parses the bytes and answers with JSON on standard output. It is
-//! stopped after ten seconds or past 2 GiB of memory. Its answer is untrusted: page counts, text size
-//! and every label are checked again here. Text stays in memory.
+//! stopped at its time or memory limit. Its answer is untrusted: page counts,
+//! text size and every label are checked again here. The background index
+//! can keep the checked answer in a private cache.
 //!
 //! Only `ibis` runs the child (`ibis __extract-pdf`), never the desktop app,
 //! so PDF parsing stays away from the app's library, clipboard and paste
@@ -22,6 +23,10 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod index;
+pub use index::{IndexProgress, PdfIndex};
+mod images;
+pub use images::{DEFAULT_PAGE_IMAGE_WIDTH, MAX_PAGE_IMAGE_BYTES, PAGE_IMAGE_WIDTHS, PageImage};
 // SAFETY: only the post-fork descriptor boundary needs unsafe calls.
 #[cfg(unix)]
 #[allow(unsafe_code)]
@@ -57,6 +62,8 @@ pub const MAX_PAGES: u32 = 10_000;
 pub const MAX_TEXT_BYTES: usize = crate::zotero_local::fulltext::MAX_TEXT_BYTES;
 /// How long one extraction may take.
 pub const DEADLINE: Duration = Duration::from_secs(10);
+/// Background recognition can spend time loading Vision's models before it reads a page.
+const OCR_DEADLINE: Duration = Duration::from_secs(180);
 /// The most memory one extraction may use: committed memory on Windows,
 /// the physical footprint on macOS, resident memory on Linux.
 pub const MAX_MEMORY_BYTES: u64 = crate::child::MAX_MEMORY_BYTES;
@@ -113,7 +120,9 @@ pub enum Refusal {
     Damaged,
     /// The PDF has no searchable text.
     NoText,
-    /// Reading took longer than ten seconds.
+    /// The background reader is preparing text.
+    Indexing,
+    /// Reading exceeded its deadline.
     TimedOut,
     /// Ibis could not start its PDF reader.
     Unavailable,
@@ -121,7 +130,7 @@ pub enum Refusal {
 
 /// A PDF's pages, checked: text and labels have one entry per page, and each
 /// label is citable or `None`.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PdfDocument {
     /// Check of the verified answer and, for a file read, its bytes.
     pub revision: Fingerprint,
@@ -142,6 +151,12 @@ enum Ask {
     Text,
     Labels,
     Details,
+    Ocr(u32),
+    /// One page drawn as a PNG this many pixels wide.
+    Image {
+        page: u32,
+        width: u32,
+    },
 }
 
 enum PdfInput {
@@ -153,7 +168,9 @@ enum PdfInput {
 /// child, mean its answer cannot be trusted.
 fn child_refusal(refusal: Refusal) -> Refusal {
     match refusal {
-        Refusal::Missing | Refusal::NotLocal | Refusal::TimedOut | Refusal::Unavailable => Refusal::Damaged,
+        Refusal::Missing | Refusal::NotLocal | Refusal::TimedOut | Refusal::Unavailable | Refusal::Indexing => {
+            Refusal::Damaged
+        }
         refusal => refusal,
     }
 }
@@ -164,6 +181,11 @@ pub struct PdfReader {
     program: PathBuf,
     deadline: Duration,
     memory: u64,
+    index: Option<PdfIndex>,
+    /// The platform's page helper: on-device text recognition and page images.
+    ocr: Option<PathBuf>,
+    /// Where page images are kept.
+    images: Option<PathBuf>,
     /// Tests only: the child's arguments in place of the extractor's.
     #[cfg(test)]
     arguments: Option<Vec<std::ffi::OsString>>,
@@ -180,9 +202,33 @@ impl PdfReader {
             program,
             deadline: DEADLINE,
             memory: MAX_MEMORY_BYTES,
+            index: None,
+            ocr: None,
+            images: None,
             #[cfg(test)]
             arguments: None,
         }
+    }
+
+    pub fn with_index(mut self, root: PathBuf, ocr: Option<PathBuf>) -> Self {
+        self.ocr = ocr;
+        self.index = Some(PdfIndex::new(root, self.clone()));
+        self
+    }
+
+    pub fn index(&self) -> Option<&PdfIndex> {
+        self.index.as_ref()
+    }
+
+    /// Keep page images in `root`, a private cache folder.
+    pub fn with_page_images(mut self, root: PathBuf) -> Self {
+        self.images = Some(root);
+        self
+    }
+
+    /// Whether this platform's helper can draw pages.
+    pub fn renders_pages(&self) -> bool {
+        self.ocr.is_some()
     }
 
     /// The same reader running another child under a lower ceiling, for tests.
@@ -207,9 +253,53 @@ impl PdfReader {
         labels_only: bool,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<PdfDocument, Refusal> {
+        if let Some(index) = &self.index {
+            if let Some(cached) = index.cached(path, cancelled.clone())? {
+                match cached {
+                    Ok(mut ready) => {
+                        if labels_only {
+                            ready.text = None;
+                        }
+                        return Ok(ready);
+                    }
+                    Err(refusal) if !labels_only || refusal == Refusal::Indexing => return Err(refusal),
+                    Err(_) => {}
+                }
+            }
+            let result = self.read_uncached(path, labels_only, cancelled.clone());
+            if result == Err(Refusal::NoText) && self.ocr.is_some() {
+                index.enqueue(path, cancelled)?;
+                return Err(Refusal::Indexing);
+            }
+            return result;
+        }
+        self.read_uncached(path, labels_only, cancelled)
+    }
+
+    fn read_uncached(
+        &self,
+        path: &Path,
+        labels_only: bool,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<PdfDocument, Refusal> {
         let ask = if labels_only { Ask::Labels } else { Ask::Text };
         let (answer, before) = self.exchange(path, ask, cancelled)?;
         Self::checked_read(answer, &before, labels_only)
+    }
+
+    fn ocr_page(&self, pdf: LocalPdf, page: u32) -> Result<String, Refusal> {
+        match self.run(PdfInput::File(pdf.file), Ask::Ocr(page), Instant::now(), &|| false)? {
+            Answer::Read(found) if found.pages == 1 && found.labels.is_none() => {
+                let [text]: [String; 1] = found
+                    .text
+                    .ok_or(Refusal::Damaged)?
+                    .try_into()
+                    .map_err(|_| Refusal::Damaged)?;
+                Ok(text)
+            }
+            Answer::Refused(Refusal::NoText) => Ok(String::new()),
+            _ => Err(Refusal::Damaged),
+        }
     }
 
     fn checked_read(answer: Answer, before: &str, labels_only: bool) -> Result<PdfDocument, Refusal> {
@@ -233,34 +323,42 @@ impl PdfReader {
         let reader = self.clone();
         let stop = cancelled.clone();
         let started = Instant::now();
+        let cache_path = path.to_owned();
         with_local_file(path, cancelled, self.deadline, move |mut file| {
-            let before = share_stamp(&mut file)?;
+            let (before, bytes) = whole(&mut file, &|| stop() || started.elapsed() >= reader.deadline)?;
             let revision = (before.bytes, Some(before.modified));
-            let capacity = usize::try_from(before.bytes).map_err(|_| Refusal::TooLarge)?;
-            let mut bytes = Vec::new();
-            bytes.try_reserve_exact(capacity).map_err(|_| Refusal::TooLarge)?;
-            let mut remaining = (&mut file).take(before.bytes);
-            let mut chunk = [0; 64 * 1024];
-            loop {
-                if stop() || started.elapsed() >= reader.deadline {
-                    return Err(Refusal::TimedOut);
-                }
-                let count = remaining.read(&mut chunk).map_err(|_| Refusal::NotLocal)?;
-                if count == 0 {
-                    break;
-                }
-                bytes.extend_from_slice(&chunk[..count]);
-            }
-            if bytes.len() as u64 != before.bytes || share_stamp(&mut file)? != before {
-                return Err(Refusal::NotLocal);
-            }
             let bytes = Arc::new(bytes);
-            let answer = reader.run(PdfInput::Snapshot(bytes.clone()), Ask::Text, started, &*stop)?;
-            let document = Self::checked_read(answer, &format!("{revision:?}"), false)?;
+            let cached = reader
+                .index
+                .as_ref()
+                .and_then(|index| index.cached_at(&cache_path, before));
+            let document = match cached {
+                Some(document) => document?,
+                None => {
+                    let answer = reader.run(PdfInput::Snapshot(bytes.clone()), Ask::Text, started, &*stop)?;
+                    Self::checked_read(answer, &format!("{revision:?}"), false)?
+                }
+            };
             if stop() || share_stamp(&mut file)? != before {
                 return Err(Refusal::NotLocal);
             }
             Ok((document, Arc::try_unwrap(bytes).map_err(|_| Refusal::Unavailable)?))
+        })
+        .map_err(|error| match error {
+            ClosedError::NotFound => Refusal::Missing,
+            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
+            _ => Refusal::NotLocal,
+        })?
+        .ok_or(Refusal::Missing)?
+    }
+
+    /// Freeze the bounded PDF bytes for an explicitly requested local attachment.
+    pub fn attachment_bytes(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Vec<u8>, Refusal> {
+        use crate::zotero_local::closed::{ClosedError, with_local_file};
+        let stop = cancelled.clone();
+        let started = Instant::now();
+        with_local_file(path, cancelled, DEADLINE, move |mut file| {
+            whole(&mut file, &|| stop() || started.elapsed() >= DEADLINE).map(|(_, bytes)| bytes)
         })
         .map_err(|error| match error {
             ClosedError::NotFound => Refusal::Missing,
@@ -323,11 +421,33 @@ impl PdfReader {
         started: Instant,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Answer, Refusal> {
-        if cancelled() || started.elapsed() >= self.deadline {
+        let bytes = self.run_raw(input, ask, started, cancelled)?;
+        serde_json::from_slice(&bytes).map_err(|_| Refusal::Damaged)
+    }
+
+    /// The child's standard output, unread.
+    fn run_raw(
+        &self,
+        input: PdfInput,
+        ask: Ask,
+        started: Instant,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, Refusal> {
+        let budget = match ask {
+            Ask::Ocr(_) => OCR_DEADLINE,
+            _ => self.deadline,
+        };
+        let deadline = started + budget;
+        if cancelled() || Instant::now() >= deadline {
             return Err(Refusal::TimedOut);
         }
-        let mut command = Command::new(&self.program);
-        command.arg(CHILD_ARGUMENT);
+        let mut command = if matches!(ask, Ask::Ocr(_) | Ask::Image { .. }) {
+            Command::new(self.ocr.as_ref().ok_or(Refusal::Unavailable)?)
+        } else {
+            let mut command = Command::new(&self.program);
+            command.arg(CHILD_ARGUMENT);
+            command
+        };
         match ask {
             Ask::Text => {}
             Ask::Labels => {
@@ -335,6 +455,12 @@ impl PdfReader {
             }
             Ask::Details => {
                 command.arg(DETAILS);
+            }
+            Ask::Ocr(page) => {
+                command.arg(page.to_string());
+            }
+            Ask::Image { page, width } => {
+                command.arg(page.to_string()).arg(width.to_string());
             }
         }
         #[cfg(test)]
@@ -413,7 +539,6 @@ impl PdfReader {
             }
             return Err(Refusal::Unavailable);
         };
-        let deadline = started + self.deadline;
         let status = loop {
             if cancelled() || Instant::now() >= deadline {
                 break Err(Refusal::TimedOut);
@@ -449,7 +574,7 @@ impl PdfReader {
         if bytes.len() as u64 > MAX_ANSWER_BYTES {
             return Err(Refusal::TooLarge);
         }
-        serde_json::from_slice(&bytes).map_err(|_| Refusal::Damaged)
+        Ok(bytes)
     }
 }
 
@@ -499,8 +624,32 @@ impl LocalPdf {
     }
 }
 
+/// All of an open PDF's bytes, and its stamp, which held while they were read.
+fn whole(file: &mut std::fs::File, stop: &dyn Fn() -> bool) -> Result<(PdfStamp, Vec<u8>), Refusal> {
+    let before = share_stamp(file)?;
+    let capacity = usize::try_from(before.bytes).map_err(|_| Refusal::TooLarge)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(capacity).map_err(|_| Refusal::TooLarge)?;
+    let mut remaining = (&mut *file).take(before.bytes);
+    let mut chunk = [0; 64 * 1024];
+    loop {
+        if stop() {
+            return Err(Refusal::TimedOut);
+        }
+        let count = remaining.read(&mut chunk).map_err(|_| Refusal::NotLocal)?;
+        if count == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..count]);
+    }
+    if bytes.len() as u64 != before.bytes || share_stamp(file)? != before {
+        return Err(Refusal::NotLocal);
+    }
+    Ok((before, bytes))
+}
+
 /// Identity, size and modification time from a validated PDF handle.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PdfStamp {
     identity: [u64; 2],
     bytes: u64,

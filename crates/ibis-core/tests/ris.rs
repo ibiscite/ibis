@@ -166,13 +166,24 @@ fn an_ambiguous_comma_in_a_contributors_name_reports_an_omission() {
 
 #[test]
 fn unmapped_or_missing_types_report_an_omission_instead_of_changing_kind() {
-    for kind in [
-        json!("presentation"),
-        json!("document"),
-        json!("unrecognized"),
-        Value::Null,
-    ] {
+    for kind in [json!("presentation"), json!("unrecognized"), Value::Null] {
         let fields = fields(json!({"type": kind, "title": "Still in the reading list"}));
         assert_eq!(ris::record(&fields), Err(ris::ExportError::UnsupportedType));
     }
+}
+
+#[test]
+fn a_preprint_exports_as_generic_ris_with_its_repository_and_identifier() {
+    let preprint = fields(json!({
+        "type":"article", "title":"Invented preprint", "author":[{"family":"Vale","given":"Ada"}],
+        "publisher":"arXiv", "number":"arXiv:9999.12345", "DOI":"10.48550/arXiv.9999.12345"
+    }));
+    let text = ris::record(&preprint).unwrap();
+    assert_eq!(
+        text,
+        concat!(
+            "TY  - GEN\r\nTI  - Invented preprint\r\nAU  - Vale, Ada\r\nAN  - arXiv:9999.12345\r\n",
+            "PB  - arXiv\r\nDO  - 10.48550/arXiv.9999.12345\r\nER  - \r\n"
+        )
+    );
 }

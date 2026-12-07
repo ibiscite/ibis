@@ -33,6 +33,10 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     fs::write(directory.join("picker-words.json"), serde_json::to_vec(&picker_words)?)?;
     fs::write(
+        directory.join("layout.json"),
+        serde_json::to_vec(ibis_engine::picker::layout::TOKENS)?,
+    )?;
+    fs::write(
         directory.join("settings-schema.json"),
         serde_json::to_vec(&declaration::schema())?,
     )?;

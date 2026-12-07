@@ -24,6 +24,8 @@ typedef enum {
     IbisAccessibilityRequired = 10,
     IbisSelectionNotShown = 11,
     IbisClipboardChanged = 12,
+    IbisPasteExpired = 17,
+    IbisCitationNotSelected = 18,
 } IbisDelivery;
 
 uint64_t ibis_native_picker_draft_retention_seconds(void);

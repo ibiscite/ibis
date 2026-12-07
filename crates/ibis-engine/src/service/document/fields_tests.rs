@@ -56,6 +56,7 @@ fn field(id: &str, note: u32, set: Option<FieldSet>) -> Field {
 fn cite(key: &str, page: Option<&str>) -> FieldCite {
     FieldCite {
         item: ItemSelector::Key(key.into()),
+        record: None,
         locator: page.map(|page| Locator {
             term: LocatorTerm::Page,
             value: page.into(),
@@ -412,11 +413,11 @@ fn an_unsorted_citation_keeps_its_order() {
 }
 
 #[test]
-fn citations_do_not_move_between_text_and_notes_and_prefs_must_be_zoteros() {
+fn a_restyle_between_text_and_notes_says_where_citations_go_and_prefs_must_be_zoteros() {
     let (engine, _folder) = open(None);
     let mut request = word_fixture("apa");
     request.style = Some("chicago-notes-bibliography".into());
-    assert_eq!(refused(&engine, &request), FieldsRefusal::NotesChange);
+    assert!(answer(&engine, &request).notes);
     // With no citation yet, the preferences follow the style.
     request.fields.retain(|field| field.id == "bib");
     let notes = answer(&engine, &request);
@@ -498,7 +499,8 @@ fn note_placement_and_kind_survive_a_restyle_and_prefs_must_parse() {
     let prefs = request.prefs.clone().unwrap();
     request.prefs = Some(prefs.replace("styles/chicago-notes-bibliography", "styles/invented-house-notes"));
     request.style = Some("apa".into());
-    assert_eq!(refused(&engine, &request), FieldsRefusal::NotesChange);
+    let back = answer(&engine, &request);
+    assert!(!back.notes && !back.prefs.contains("noteType"), "{}", back.prefs);
 
     // Endnotes stay endnotes from one note style to another.
     let mut request = word_fixture("notes");
@@ -545,4 +547,31 @@ fn the_item_limit_counts_the_citations_already_there() {
         .push(field("new", 0, Some(FieldSet::Citation(vec![cite("absent", None)]))));
     let failure = engine.document_fields(&request, &Cancellation::default()).unwrap_err();
     assert_eq!(failure.citation_error, Some(CitationError::TooManyItems));
+}
+
+#[test]
+fn a_record_the_style_leaves_out_of_its_bibliography_is_still_cited() {
+    // Chicago's notes cite a private document but leave it out of the bibliography.
+    let (engine, _folder) = open(Some(&format!(
+        "{LIBRARY}@misc{{tide2020, author = {{Smith-Jones, Aino}}, title = {{Tide street}}, year = {{2020}}}}\n"
+    )));
+    let request = FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("chicago-notes-bibliography".into()),
+        fields: vec![
+            field("one", 1, Some(FieldSet::Citation(vec![cite("tide2020", None)]))),
+            field("two", 2, Some(FieldSet::Citation(vec![cite("vale2024", None)]))),
+            field("bib", 0, Some(FieldSet::Bibliography)),
+        ],
+    };
+    let answer = answer(&engine, &request);
+    assert_eq!(answer.edits[0].text, "Aino Smith-Jones, “Tide Street,” 2020.");
+    let bibliography = &answer.edits[2];
+    assert_eq!(bibliography.paragraphs.len(), 1);
+    assert!(
+        bibliography.text.starts_with("Vale, Avery. Lanterns of the North."),
+        "{}",
+        bibliography.text
+    );
 }

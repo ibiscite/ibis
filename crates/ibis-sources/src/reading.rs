@@ -198,8 +198,7 @@ pub fn text_of(
 }
 
 pub(crate) fn has_searchable_text(text: &str) -> bool {
-    text.chars()
-        .any(|character| !character.is_whitespace() && !ibis_core::model::is_hidden(character))
+    text.chars().any(char::is_alphanumeric)
 }
 
 #[cfg(test)]

@@ -80,14 +80,21 @@ pub(crate) fn convert(
         .filter(|s| !s.is_empty());
     // `booktitle` names the containing book only for parts of a book or of
     // proceedings; on a whole book or proceedings volume it repeats the title.
-    let item_type = match (
-        kind,
-        entry
-            .get("entrysubtype")
-            .map(|c| c.format_verbatim().to_ascii_lowercase()),
-    ) {
-        ("article", Some(sub)) if sub == "newspaper" => "article-newspaper",
-        ("article", Some(sub)) if sub == "magazine" => "article-magazine",
+    let subtype = entry
+        .get("entrysubtype")
+        .map(|c| c.format_verbatim().to_ascii_lowercase());
+    let item_type = match (kind, subtype.as_deref()) {
+        ("article", Some("newspaper")) => "article-newspaper",
+        ("article", Some("magazine")) => "article-magazine",
+        ("misc", Some("webpage")) => "webpage",
+        ("online" | "misc", Some("post-weblog")) => "post-weblog",
+        ("online" | "misc", Some("post")) => "post",
+        ("video" | "audio" | "misc", Some("broadcast")) => "broadcast",
+        ("misc", Some("motion_picture")) => "motion_picture",
+        ("misc", Some("song")) => "song",
+        ("misc", Some("legal_case")) => "legal_case",
+        ("misc", Some("legislation")) => "legislation",
+        ("legislation" | "misc", Some("bill")) => "bill",
         _ => csl_type(kind),
     };
     let containers: &[(&str, &str, &str)] = if matches!(item_type, "chapter" | "paper-conference") {
@@ -161,8 +168,10 @@ pub(crate) fn convert(
         }
         Err(_) => problems.push(Problem::new(WarningCause::Names, None)),
     }
-    let roles: [(&str, &str); 7] = [
+    let roles = [
         ("translator", "translator"),
+        ("director", "director"),
+        ("host", "host"),
         ("bookauthor", "container-author"),
         ("annotator", "contributor"),
         ("commentator", "contributor"),
@@ -212,6 +221,11 @@ pub(crate) fn convert(
     set("genre", &["type"]);
     set("note", &["note"]);
     set("event-title", &["eventtitle"]);
+    set("section", &["section"]);
+    set("authority", &["authority"]);
+    set("jurisdiction", &["jurisdiction"]);
+    set("medium", &["medium"]);
+    set("dimensions", &["duration"]);
     for field in ["isbn", "issn", "pmid", "pmcid"] {
         if let Some(value) = own_fields
             .get(field)
@@ -288,6 +302,7 @@ pub(crate) fn convert(
         variables.insert("publisher".to_string(), publisher);
     }
     let abstract_text = text("abstract");
+    let short_journal = text("shortjournal").or_else(|| text("journalabbreviation"));
     let keywords: Vec<String> = text("keywords")
         .map(|k| {
             k.split([',', ';'])
@@ -314,6 +329,7 @@ pub(crate) fn convert(
     for (key, value) in [
         ("title", title),
         ("container-title", container_title),
+        ("container-title-short", short_journal),
         ("DOI", doi),
         ("URL", url),
         ("abstract", abstract_text),
@@ -859,18 +875,46 @@ enum Piece {
 /// and math chunks retain their case inside a `nocase` span.
 fn pieces_from_chunks<'a>(chunks: impl Iterator<Item = &'a Chunk>, unknown: &mut BTreeSet<String>) -> Vec<Piece> {
     let mut pieces = Vec::new();
-    for chunk in chunks {
+    let mut chunks = chunks.peekable();
+    while let Some(chunk) = chunks.next() {
         match chunk {
             Chunk::Normal(s) => tex_pieces(s, true, &mut pieces, unknown),
             Chunk::Verbatim(s) => {
+                // A braced first letter, such as `{\"U}ber` or `{B}ayesian`,
+                // protects the word it starts. Protecting the letter alone
+                // would make the rest a new word, which title case would
+                // capitalize as "ÜBer".
+                let rest = match chunks.peek() {
+                    Some(Chunk::Normal(next)) if single_letter(s) => {
+                        let end = next
+                            .char_indices()
+                            .find(|(_, c)| !c.is_alphabetic())
+                            .map_or(next.len(), |(at, _)| at);
+                        chunks.next();
+                        Some((&next[..end], &next[end..]))
+                    }
+                    _ => None,
+                };
                 pieces.push(Piece::Tag("<span class=\"nocase\">"));
                 tex_pieces(s, true, &mut pieces, unknown);
+                if let Some((word, _)) = rest {
+                    tex_pieces(word, true, &mut pieces, unknown);
+                }
                 pieces.push(Piece::Tag("</span>"));
+                if let Some((_, after)) = rest {
+                    tex_pieces(after, true, &mut pieces, unknown);
+                }
             }
             Chunk::Math(s) => math_pieces(s, &mut pieces, unknown),
         }
     }
     pieces
+}
+
+/// Whether braced text is one letter, perhaps with combining accents.
+fn single_letter(text: &str) -> bool {
+    let mut letters = text.chars().filter(|c| !matches!(c, '\u{0300}'..='\u{036F}'));
+    letters.next().is_some_and(char::is_alphabetic) && letters.next().is_none()
 }
 
 /// Math: symbols as in text, plus `^`/`_` as superscript and subscript.
@@ -1425,6 +1469,10 @@ pub fn csl_type(kind: &str) -> &'static str {
         "thesis" | "phdthesis" | "mastersthesis" => "thesis",
         "report" | "techreport" => "report",
         "online" | "www" | "electronic" => "webpage",
+        "video" | "movie" => "motion_picture",
+        "audio" | "music" => "song",
+        "jurisdiction" => "legal_case",
+        "legislation" => "legislation",
         "dataset" => "dataset",
         "software" => "software",
         "patent" => "patent",

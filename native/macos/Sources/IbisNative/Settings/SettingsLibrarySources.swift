@@ -5,25 +5,29 @@ struct SettingsLibrarySources: View {
     @ObservedObject var libraries: LibrarySources
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        Group {
             if let saved = libraries.saved {
                 source(name: saved.name, detail: saved.status)
             } else {
                 source(name: PickerWords.text(.noLibrarySelected), detail: PickerWords.text(.chooseHint))
             }
-            if let problem = libraries.replacementProblem { Text(problem).foregroundStyle(NativeInk.quietText) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func source(name: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {
             Text(name).fontWeight(.medium)
             Text(detail)
-                .font(.callout)
-                .foregroundStyle(NativeInk.quietText)
+                .macTextStyle(.callout)
+                .foregroundStyle(settingsSupportingInk)
         }
-        .foregroundStyle(NativeInk.labelText)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel { label in
+            VStack {
+                label
+                if let message = libraries.replacementMessage { Text(verbatim: message) }
+            }
+        }
     }
 }

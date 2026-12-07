@@ -199,7 +199,7 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
         let mut seen = std::collections::HashSet::new();
         let people: Vec<Value> = all(tags)
             .into_iter()
-            .filter_map(person)
+            .filter_map(|name| person(name, false))
             .filter(|person| seen.insert(person.to_string()))
             .collect();
         (!people.is_empty()).then_some(Value::Array(people))

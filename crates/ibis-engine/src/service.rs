@@ -4,7 +4,7 @@ use ibis_core::{
     citable::{CitableFields, FieldProjection},
     contract::*,
     search::{
-        MatchField, SearchScope, SnapshotIndex,
+        MatchField, SearchOptions, SearchScope, SnapshotIndex, TextAccess,
         query::{FieldKind, ParsedQuery, QueryExplanation, QueryIssue},
     },
 };
@@ -19,7 +19,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     sync::{
         Arc, Mutex, RwLock, Weak,
         atomic::{AtomicU64, Ordering},
@@ -36,26 +36,36 @@ pub(crate) mod formatting;
 pub use formatting::{Cancellation, Formatting};
 mod prepared;
 mod receipt;
+mod search_content;
 pub use prepared::{CitationCommitError, PreparedCitation};
 pub(crate) mod answers;
 pub use answers::MethodSchema;
+mod bibfile;
 mod clues;
 mod document;
+pub(crate) mod preflight;
 mod project;
 mod query;
-mod reading;
+pub(crate) mod reading;
+pub(crate) mod verification;
+pub use ibis_sources::pdf::IndexProgress;
+pub use verification::{MAX_VERIFY_BYTES, Verification, VerifyRequest};
 mod share;
 mod shorthand;
+pub use bibfile::*;
 pub use clues::{CluesRequest, CluesResult};
+pub(crate) use document::OnlineDocument;
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Field, FieldCite, FieldEdit,
     FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
     FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField, KeptReason, ManuscriptKind,
-    Problem as DocumentProblem, Read as DocumentRead, Which,
+    Problem as DocumentProblem, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult,
+    SetOffer, Which,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
-    EntryResult, ProjectAssessment, ProjectAssessmentState, ProjectKey, ProjectResult, WritingCitation, project_name,
+    EntryResult, ProjectAssessment, ProjectAssessmentState, ProjectKey, ProjectMutation, ProjectResult,
+    WritingCitation, project_name,
 };
 pub use reading::*;
 pub use share::*;
@@ -153,12 +163,28 @@ pub struct SearchHit {
     pub item: SnapshotObject,
     pub score: u32,
     pub matched: Vec<MatchField>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display: Option<SearchDisplay>,
     /// Some term matched only with one typo.
     pub typo: bool,
     /// Some terms did not match: one of the closest matches, given only when
     /// nothing matches every term.
     pub partial: bool,
+    /// Retractions, corrections and concerns Crossref listed for this DOI
+    /// at the last online check, while that check is recent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub updates: Vec<crate::online::WorkUpdate>,
+    /// The record's link was dead at the last recent link check.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dead_link: bool,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SearchDisplay {
+    pub title: String,
+    pub byline: String,
+    pub match_reasons: Vec<String>,
+}
+
 /// Unmatched citation keys and identifiers in a recognized paste.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PastedList {
@@ -256,12 +282,20 @@ pub enum Reply {
     Citation(Box<health::Checked<CitationResult>>),
     Project(health::Checked<ProjectResult>),
     Check(health::Checked<CheckResult>),
+    Verify(health::Checked<verification::Verification>),
+    PdfIndex(reading::IndexReceipt),
+    IndexStatus(IndexProgress),
+    ImportPreflight(preflight::ImportPreflight),
+    Format(FormatResult),
+    ReferenceSet(ReferenceSetResult),
     Entry(health::Checked<EntryResult>),
     Outline(health::Checked<OutlineResult>),
     Read(health::Checked<ReadResult>),
     FindIn(health::Checked<FindInResult>),
     Quote(health::Checked<QuoteResult>),
-    Share(health::Checked<ShareResult>),
+    PageImage(health::Checked<PageImageResult>),
+    Share(Box<health::Checked<ShareResult>>),
+    ExportBib(health::Checked<ExportBibResult>),
     Fields(FieldsResult),
     Clues(CluesResult),
     Styles(StylesResult),
@@ -273,6 +307,11 @@ pub enum Reply {
     Retractions(crate::online::RetractionResult),
     Links(crate::online::LinkResult),
     Archive(crate::online::ArchiveResult),
+    OpenAccess(crate::online::OpenAccessResult),
+    Changes(crate::online::Suggestions),
+    /// Last: replies decode untagged, in order, and a `.bib` check reads
+    /// like a manuscript check.
+    Bib(Box<crate::write::bibtools::BibResult>),
 }
 impl DispatchResult<health::Checked<CitationResult>> {
     pub fn citation(
@@ -389,6 +428,10 @@ struct State {
     accepted: Arc<()>,
     zotero_generation: u64,
     zotero_ready: bool,
+    /// A Zotero read failed since the last one that succeeded: the next is
+    /// a whole read, whatever a part-read may have taken in.
+    zotero_reread: bool,
+    zotero_search: Option<(Arc<ibis_sources::zotero_source::ZoteroReading>, u16)>,
     index: Arc<SnapshotIndex>,
     libraries: BTreeMap<LibraryId, LibraryInfo>,
 }
@@ -400,6 +443,7 @@ pub(crate) struct Shared {
     subscribers: Mutex<BTreeMap<u64, mpsc::SyncSender<LibraryChange>>>,
     next_subscription: AtomicU64,
     sources: Mutex<sources::Registry>,
+    search_content: Mutex<Option<search_content::Indexing>>,
 }
 impl Shared {
     fn new(state: Arc<State>) -> Self {
@@ -410,9 +454,17 @@ impl Shared {
             subscribers: Mutex::new(BTreeMap::new()),
             next_subscription: AtomicU64::new(0),
             sources: Mutex::new(sources::Registry::default()),
+            search_content: Mutex::default(),
         }
     }
 }
+#[derive(Default)]
+pub(crate) struct SearchTurn<'a> {
+    pub sort: ibis_core::contract::picker::PickerSort,
+    pub context: crate::recents::learning::Context<'a>,
+    pub access: TextAccess<'a>,
+}
+
 #[derive(Clone)]
 pub struct Engine {
     pub(crate) shared: Arc<Shared>,
@@ -471,13 +523,31 @@ impl Engine {
         self.online_permission(cancel).map(|_| ())
     }
 
-    pub(crate) fn online_http(&self, cancel: &Cancellation) -> Result<&crate::online::http::Http, EngineError> {
-        self.online_permission(cancel)?;
+    /// The online client, allowed only the services switched on now.
+    /// What online checks last found, when this engine has a settings profile.
+    pub(crate) fn online_status(&self) -> Option<Arc<crate::online::status::Status>> {
+        self.online_settings.as_deref().map(crate::online::status::read)
+    }
+
+    pub(crate) fn online_http(&self, cancel: &Cancellation) -> Result<crate::online::http::Http, EngineError> {
+        use ibis_core::contract::settings::OnlineService;
+        let path = self.online_permission(cancel)?;
+        let (services, email) = crate::settings::load(path)
+            .cites()
+            .map(|settings| {
+                let portable = &settings.portable;
+                let services = OnlineService::ALL
+                    .into_iter()
+                    .filter(|service| portable.online_service(*service))
+                    .collect();
+                (services, portable.unpaywall_email.clone())
+            })
+            .unwrap_or_default();
         #[cfg(test)]
         if let Some(http) = &self.online_test_http {
-            return Ok(http);
+            return Ok(http.allowing(services, email));
         }
-        Ok(crate::online::http::Http::shared())
+        Ok(crate::online::http::Http::shared().allowing(services, email))
     }
 
     /// One-shot callers read files without installing background watches.
@@ -490,6 +560,10 @@ impl Engine {
     /// never parses a PDF itself.
     pub fn with_pdf_reader(mut self, program: std::path::PathBuf) -> Self {
         self.pdf = Some(ibis_sources::pdf::PdfReader::new(program));
+        self
+    }
+    pub fn with_pdf_index(mut self, reader: ibis_sources::pdf::PdfReader) -> Self {
+        self.pdf = Some(reader);
         self
     }
     /// The PDF reader this engine was given, if any.
@@ -555,6 +629,8 @@ impl Engine {
                 accepted: Arc::new(()),
                 zotero_generation: 0,
                 zotero_ready: true,
+                zotero_reread: false,
+                zotero_search: None,
                 index: Arc::new(SnapshotIndex::new(snapshot)),
                 libraries,
             }))),
@@ -638,6 +714,14 @@ impl Engine {
         names.sort();
         Ok(names)
     }
+    /// The source's display name, with no parent folder or private URL.
+    pub(crate) fn picker_library_name(&self, id: &LibraryId) -> Option<String> {
+        let state = self.state().ok()?;
+        let info = state.libraries.get(id)?;
+        let sources = self.shared.sources.recover_lock();
+        Some(library_name(info, sources.file_path(id).as_deref()))
+    }
+
     pub fn libraries(&self) -> Result<LibrariesResult, EngineError> {
         Ok(self.libraries_checked()?.value)
     }
@@ -658,15 +742,49 @@ impl Engine {
         self.search_with_total(request, &[], cancel).map(|(result, _)| result)
     }
 
+    /// Use the same ranker for a connected agent, with its attachment grant.
+    pub fn search_for_agent(
+        &self,
+        request: &SearchRequest,
+        attachments: &BTreeSet<LibraryId>,
+        cancel: &Cancellation,
+    ) -> Result<SearchResult, EngineError> {
+        self.search_with_sort(
+            request,
+            &[],
+            cancel,
+            SearchTurn {
+                access: TextAccess::Agent(attachments),
+                ..SearchTurn::default()
+            },
+        )
+        .map(|(result, _)| result)
+    }
+
     pub(crate) fn search_with_total(
         &self,
         request: &SearchRequest,
         locator_labels: &[(String, LocatorTerm)],
         cancel: &Cancellation,
     ) -> Result<(SearchResult, usize), EngineError> {
+        self.search_with_sort(request, locator_labels, cancel, SearchTurn::default())
+    }
+
+    pub(crate) fn search_with_sort(
+        &self,
+        request: &SearchRequest,
+        locator_labels: &[(String, LocatorTerm)],
+        cancel: &Cancellation,
+        turn: SearchTurn<'_>,
+    ) -> Result<(SearchResult, usize), EngineError> {
         cancel.check()?;
         if request.query.len() > 64 * 1024
             || !(1..=1000).contains(&request.limit)
+            || request.context.as_ref().is_some_and(|context| {
+                context.app.as_ref().is_some_and(|app| app.id.len() > 512)
+                    || context.cited.len() > 4096
+                    || context.cited.iter().any(|reference| reference.len() > 128)
+            })
             || request.libraries.as_ref().is_some_and(|ids| ids.len() > 1000)
             || [&request.tag, &request.collection]
                 .into_iter()
@@ -699,7 +817,7 @@ impl Engine {
         let parsed = ParsedQuery::parse(&request.query, &stop).ok_or_else(cancelled)?;
         let jumped = state
             .index
-            .exact_key_hits(&request.query, base_scope, &stop)
+            .exact_reference_hits(&request.query, base_scope, &stop)
             .ok_or_else(cancelled)?;
         let pasted = if jumped.is_empty() {
             state
@@ -722,14 +840,15 @@ impl Engine {
             media_hits,
             kept_words,
         } = if interpret {
-            shorthand::read(&state, request, scope, locator_labels, cancel)?
+            shorthand::read(&state, request, scope, locator_labels, turn.access, cancel)?
         } else {
             shorthand::Reading::default()
         };
-        let parsed = match &shorthand {
+        let mut parsed = match &shorthand {
             Some(read) => ParsedQuery::parse(&read.search, &stop).ok_or_else(cancelled)?,
             None => parsed,
         };
+        parsed.apply_picker_sort(turn.sort);
         let jump = !jumped.is_empty();
         let (mut hits, total, list) = match (pasted, media_hits) {
             _ if jump => {
@@ -749,9 +868,33 @@ impl Engine {
             }
             (None, Some((hits, total))) => (hits, total, None),
             (None, None) => {
+                let context = crate::recents::learning::Context {
+                    app: turn
+                        .context
+                        .app
+                        .or(request.context.as_ref().and_then(|context| context.app.as_ref())),
+                    ..turn.context
+                };
+                let affinities = self.online_settings.as_deref().and_then(|path| {
+                    let cited = request
+                        .context
+                        .as_ref()
+                        .map(|context| context.cited.as_slice())
+                        .unwrap_or_default();
+                    crate::recents::learning::affinities(path, context, state.index.snapshot(), cited)
+                });
+                let content = match turn.access {
+                    TextAccess::Agent(libraries) if libraries.is_empty() => None,
+                    _ => self.search_content(&state),
+                };
+                let options = SearchOptions {
+                    affinities: affinities.as_ref(),
+                    content: content.as_deref(),
+                    access: turn.access,
+                };
                 let (hits, total) = state
                     .index
-                    .search_parsed(&parsed, request.limit, scope, &stop)
+                    .search_parsed(&parsed, request.limit + 1, scope, options, &stop)
                     .ok_or_else(cancelled)?;
                 (hits, total, None)
             }
@@ -765,7 +908,16 @@ impl Engine {
             let hint_items = if parsed.hint.is_some() && parsed.has_terms() {
                 let (matching, _) = state
                     .index
-                    .search_parsed(&parsed, snapshot.objects().len(), scope, &stop)
+                    .search_parsed(
+                        &parsed,
+                        snapshot.objects().len(),
+                        scope,
+                        SearchOptions {
+                            access: turn.access,
+                            ..SearchOptions::default()
+                        },
+                        &stop,
+                    )
                     .ok_or_else(cancelled)?;
                 Some(
                     matching
@@ -800,76 +952,77 @@ impl Engine {
         if list.is_none() {
             hits.truncate(request.limit);
         }
-        #[derive(Serialize)]
-        struct HitView<'a> {
-            item: &'a SnapshotObject,
-            score: u32,
-            matched: &'a [MatchField],
-            typo: bool,
-            partial: bool,
-        }
-        #[derive(Serialize)]
-        struct SearchView<'a> {
-            complete: bool,
-            snapshot: &'a Fingerprints,
-            hits: Vec<HitView<'a>>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            list: Option<&'a PastedList>,
-            collections: &'a [CollectionMatch],
-            #[serde(skip_serializing_if = "Option::is_none")]
-            shorthand: Option<&'a ibis_core::shorthand::Shorthand>,
-            parsed_query: &'a QueryExplanation,
-            ignored: &'a [QueryIssue],
-            source_health: &'a health::SourceHealth,
-        }
-        let view = SearchView {
-            complete,
-            source_health: &source_health,
-            parsed_query: &parsed_query,
-            ignored: &ignored,
-            snapshot: state.index.snapshot().fingerprints(),
-            list: list.as_ref(),
-            collections: &collections,
-            shorthand: shorthand.as_ref(),
-            hits: hits
-                .iter()
-                .map(|hit| HitView {
-                    item: hit.item,
-                    score: hit.score,
-                    matched: &hit.matched,
-                    typo: hit.typo,
-                    partial: hit.partial,
-                })
-                .collect(),
+        let status = self.online_status();
+        let flags = |item: &SnapshotObject| {
+            let (LibraryObject::Record(record), Some(status)) = (&item.object, status.as_deref()) else {
+                return (Vec::new(), false);
+            };
+            let updates = ibis_core::identifier::record_doi(record)
+                .and_then(|doi| crate::online::status::updates(status, &doi))
+                .unwrap_or_default();
+            let dead = record
+                .csl
+                .get("URL")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|url| crate::online::status::dead(status, url));
+            (updates, dead)
         };
-        ensure_budget(&view)?;
-        drop(view);
-        cancel.check()?;
-        Ok((
-            SearchResult {
-                complete,
-                snapshot: state.index.snapshot().fingerprints().clone(),
-                list,
-                collections,
-                hits: hits
-                    .into_iter()
-                    .map(|hit| SearchHit {
+        let result = SearchResult {
+            complete,
+            snapshot: state.index.snapshot().fingerprints().clone(),
+            list,
+            collections,
+            hits: hits
+                .into_iter()
+                .map(|hit| {
+                    let (updates, dead_link) = flags(hit.item);
+                    SearchHit {
+                        updates,
+                        dead_link,
                         item: hit.item.clone(),
                         score: hit.score,
+                        display: request.display.and_then(|language| {
+                            crate::picker::search_display(hit.item, &hit.matched, hit.typo, hit.partial, language)
+                        }),
                         matched: hit.matched,
                         typo: hit.typo,
                         partial: hit.partial,
-                    })
-                    .collect(),
-                shorthand,
-                kept_words,
-                parsed_query,
-                ignored,
-                hint,
-                source_health,
-            },
-            total,
-        ))
+                    }
+                })
+                .collect(),
+            shorthand,
+            kept_words,
+            parsed_query,
+            ignored,
+            hint,
+            source_health,
+        };
+        ensure_budget(&result)?;
+        cancel.check()?;
+        Ok((result, total))
+    }
+
+    /// Record references after a local client has confirmed insertion.
+    pub fn record_search_citation(
+        &self,
+        app: &ibis_core::destination::AppId,
+        items: &[ItemRef],
+    ) -> Result<(), EngineError> {
+        if items.len() > crate::MAX_CITATION_ITEMS {
+            return Err(ErrorCode::BadInput.into());
+        }
+        if let Some(settings) = self.online_settings.as_deref() {
+            crate::recents::learning::record(
+                settings,
+                crate::recents::learning::Context {
+                    app: Some(app),
+                    ..Default::default()
+                },
+                items,
+            )
+            .map_err(|_| error(ErrorCode::SourceUnavailable))?;
+        }
+        Ok(())
     }
     pub fn show(&self, request: &ShowRequest) -> Result<SnapshotObject, EngineError> {
         Ok(self.show_checked(request)?.value)
@@ -1122,7 +1275,15 @@ impl Engine {
                     .map_err(key_error)?
             }
             OutputSpec::Key { .. } => {
-                ibis_core::syntax::cite_with_fields(snapshot, request, project_fields).map_err(key_error)?
+                // A .bib that names no dialect is written in the project's.
+                let mut named = std::borrow::Cow::Borrowed(request);
+                if matches!(&request.output, OutputSpec::Key { syntax, command: None } if syntax == "bibtex") {
+                    let libraries: Vec<_> = request.items.iter().map(|pick| &pick.item.library).collect();
+                    bibfile::name_dialect(&mut named.to_mut().output, || {
+                        self.bib_dialect(None, None, None, libraries.iter().copied())
+                    });
+                }
+                ibis_core::syntax::cite_with_fields(snapshot, &named, project_fields).map_err(key_error)?
             }
             OutputSpec::Template { name } => crate::outputs::template(name)
                 .ok_or_else(|| error(ErrorCode::Internal))?
@@ -1216,6 +1377,8 @@ impl State {
             accepted: self.accepted.clone(),
             zotero_generation: self.zotero_generation,
             zotero_ready: self.zotero_ready,
+            zotero_reread: self.zotero_reread,
+            zotero_search: self.zotero_search.clone(),
             index: self.index.clone(),
             libraries,
         })
@@ -1258,7 +1421,8 @@ impl State {
             )
             .map_err(|_| error(ErrorCode::BadInput))?;
         let combined = Arc::new(combined);
-        let zotero_ready = old.zotero_ready || entries.iter().any(|(info, _)| info.kind == LibraryKind::Zotero);
+        let read_zotero = entries.iter().any(|(info, _)| info.kind == LibraryKind::Zotero);
+        let zotero_ready = old.zotero_ready || read_zotero;
         let mut libraries = old.libraries.clone();
         libraries.retain(|id, _| !replaced.contains(id));
         libraries.extend(entries.into_iter().map(|(info, _)| (info.id.clone(), info)));
@@ -1271,6 +1435,8 @@ impl State {
             accepted: Arc::new(()),
             zotero_generation: old.zotero_generation,
             zotero_ready,
+            zotero_reread: old.zotero_reread && !read_zotero,
+            zotero_search: old.zotero_search.clone(),
             index,
             libraries,
         };
@@ -1296,7 +1462,7 @@ impl Shared {
     }
 
     fn install(&self, info: LibraryInfo, snapshot: &Snapshot, remove: Option<LibraryId>) -> Result<(), EngineError> {
-        self.publish(vec![(info, snapshot)], |old| remove.as_ref() == Some(&old.id))
+        self.publish(vec![(info, snapshot)], |old| remove.as_ref() == Some(&old.id), None)
     }
     /// Replace `entries`' own libraries and every one `replaced` matches, in
     /// one publication.
@@ -1304,11 +1470,19 @@ impl Shared {
         &self,
         entries: Vec<(LibraryInfo, &Snapshot)>,
         replaced: impl Fn(&LibraryInfo) -> bool,
+        zotero_search: Option<(ibis_sources::zotero_source::ZoteroReading, u16)>,
     ) -> Result<(), EngineError> {
         let _publication = self.publication.recover_lock();
         let old = self.state_view()?;
-        let next = Arc::new(State::replacement(&old, entries, replaced)?);
-        *self.state.write().map_err(|_| error(ErrorCode::Internal))? = next;
+        let mut next = State::replacement(&old, entries, replaced)?;
+        if let Some((reading, port)) = zotero_search
+            && !old.zotero_search.as_ref().is_some_and(|(previous, previous_port)| {
+                *previous_port == port && previous.same_search_content(&reading)
+            })
+        {
+            next.zotero_search = Some((Arc::new(reading), port));
+        }
+        *self.state.write().map_err(|_| error(ErrorCode::Internal))? = Arc::new(next);
         self.notify()
     }
     fn begin_zotero_read(&self) -> Result<(), EngineError> {
@@ -1322,10 +1496,28 @@ impl Shared {
             accepted: old.accepted.clone(),
             zotero_generation: generation,
             zotero_ready: false,
+            zotero_reread: old.zotero_reread,
+            zotero_search: old.zotero_search.clone(),
             index: old.index.clone(),
             libraries: old.libraries.clone(),
         });
         Ok(())
+    }
+    /// After a failed read, the last successful one is what Zotero holds as
+    /// far as Ibis knows: cite from it again. The generation moved when the
+    /// read began, so a copy prepared before it is checked afresh. The next
+    /// read is a whole one.
+    fn keep_zotero_read(&self) -> Result<(), EngineError> {
+        let _publication = self.publication.recover_lock();
+        let old = self.state_view()?;
+        let mut next = (*old).clone();
+        next.zotero_reread = true;
+        next.zotero_ready |= old
+            .libraries
+            .values()
+            .any(|library| library.kind == LibraryKind::Zotero);
+        *self.state.write().map_err(|_| error(ErrorCode::Internal))? = Arc::new(next);
+        self.notify()
     }
     fn failed(&self, library: &LibraryId, failure: impl Into<EngineError>) -> Result<(), EngineError> {
         let _publication = self.publication.recover_lock();
@@ -1353,7 +1545,7 @@ fn depth(value: &Value) -> usize {
     }
     deepest
 }
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|time| u64::try_from(time.as_millis()).unwrap_or(u64::MAX))
@@ -1460,6 +1652,7 @@ fn library_name(info: &LibraryInfo, path: Option<&std::path::Path>) -> String {
     }
     match info.kind {
         LibraryKind::File => "Bibliography file",
+        LibraryKind::Endnote => "EndNote XML",
         LibraryKind::Zotero => "Zotero",
         LibraryKind::Snapshot => "Library",
         LibraryKind::Adapter => "Reference manager",

@@ -116,6 +116,7 @@ public sealed partial class PickerWindow
     {
         string? citation = result.Completed ?? result.Preview?.Text;
         CitationPreviewButton.Visibility = citation is null ? Visibility.Collapsed : Visibility.Visible;
+        ShowStatusLine();
         Preview.Text = citation ?? "";
         if (citation is not null)
             AutomationProperties.SetName(CitationPreviewButton, citation);
@@ -124,7 +125,7 @@ public sealed partial class PickerWindow
         CopyCitation.Content = confirm;
         AutomationProperties.SetName(CopyCitation, confirm);
         ToolTipService.SetToolTip(CopyCitation, $"{confirm} (Enter)");
-        CopyCitation.IsEnabled = result.Preview is not null;
+        CopyCitation.Visibility = result.Preview is not null ? Visibility.Visible : Visibility.Collapsed;
         if (result.Completed is not null)
             SetStatus(SettingsDeclaration.Text("practiceResult"));
         else

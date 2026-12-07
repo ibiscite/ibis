@@ -28,12 +28,12 @@ CITATION = "(Wick, 2024, p. 12)"
 MISSING = "Obsidian Saxophone Almanac"
 ATTACHMENT = "Lunar Tide Field Notes"
 PASSAGE = "The copper umbrella turned violet at dawn."
-READING = {"outline", "read", "find_in", "quote"}
+READING = {"attachments", "read", "find", "quote"}
 TASKS = {
     "Find reference": ("title", "search"),
     "APA, page 12": ("citation", "cite"),
-    "List attachments": ("attachment", "outline"),
-    "Find PDF passage": ("passage", "find_in"),
+    "List attachments": ("attachment", "attachments"),
+    "Find PDF passage": ("passage", "find"),
     "Missing reference": ("missing", "search"),
 }
 EXPECTED = dict(title=TITLE, citation=CITATION, attachment=ATTACHMENT,
@@ -232,11 +232,11 @@ def local_checks(ibis, server, root, env, settings):
         def attachment_off():
             listing, _ = modern.call("tools/list")
             assert READING.isdisjoint(tool["name"] for tool in listing["tools"])
-            response, _ = modern.call("tools/call", name="outline", arguments={"ref": ref})
+            response, _ = modern.call("tools/call", name="attachments", arguments={"ref": ref})
             assert response["isError"] is True
             assert response["structuredContent"]["error"]["recovery"]["action"] == "review-settings"
             if attachment:
-                response, _ = modern.call("tools/call", name="find_in",
+                response, _ = modern.call("tools/call", name="find",
                                           arguments={"attachment": attachment, "query": "umbrella"})
                 assert response["isError"] is True and PASSAGE not in json.dumps(response)
                 response, _ = modern.call("tools/call", name="quote",
@@ -255,7 +255,7 @@ def local_checks(ibis, server, root, env, settings):
         with check(rows, "List attachments"):
             listing, _ = modern.call("tools/list")
             assert READING <= {tool["name"] for tool in listing["tools"]}
-            data, summary = modern.tool("outline", ref=ref)
+            data, summary = modern.tool("attachments", ref=ref)
             item, = data["attachments"]
             assert item["title"] == ATTACHMENT and item["text"] == "available"
             assert ATTACHMENT in summary and "tides.pdf" not in summary + json.dumps(data)
@@ -263,7 +263,7 @@ def local_checks(ibis, server, root, env, settings):
 
         with check(rows, "Find PDF passage"):
             assert attachment, "outline did not return an attachment ID"
-            data, summary = modern.tool("find_in", attachment=attachment, query="copper umbrella")
+            data, summary = modern.tool("find", attachment=attachment, query="copper umbrella")
             assert any(PASSAGE in hit["text"] and hit["pdf_page"] == 1 for hit in data["passages"])
             assert PASSAGE in summary
 

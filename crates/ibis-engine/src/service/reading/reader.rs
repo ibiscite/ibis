@@ -20,6 +20,8 @@ pub struct ReaderPage {
     pub byte_count: usize,
 }
 
+type ReaderDocument = (LibraryId, DocumentText, Vec<u8>, Option<String>);
+
 impl Engine {
     /// The current library generation for the native reader.
     pub fn reader_generation(&self, library: &LibraryId) -> Result<Fingerprint, EngineError> {
@@ -35,11 +37,12 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<FindInResult, EngineError> {
         let query = passage_query(query)?;
-        let (library, text, bytes) = self.reader_document(attachment, generation, cancel)?;
+        let (library, text, bytes, citekey) = self.reader_document(attachment, generation, cancel)?;
         let attachment = reader_attachment_id(attachment, &bytes);
         let (passages, complete) = find_passages(&text, &query, cancel)?;
         let result = FindInResult {
             attachment,
+            citekey,
             passages,
             complete,
             pages_known: true,
@@ -63,7 +66,7 @@ impl Engine {
             .attachment
             .rsplit_once('.')
             .ok_or_else(|| error(ErrorCode::NotFound))?;
-        let (library, text, bytes) = self.reader_document(attachment, &request.generation, cancel)?;
+        let (library, text, bytes, _) = self.reader_document(attachment, &request.generation, cancel)?;
         if reader_attachment_id(attachment, &bytes) != request.attachment {
             return Err(error(ErrorCode::NotFound));
         }
@@ -103,7 +106,7 @@ impl Engine {
         id: &str,
         generation: &Fingerprint,
         cancel: &Cancellation,
-    ) -> Result<(LibraryId, DocumentText, Vec<u8>), EngineError> {
+    ) -> Result<ReaderDocument, EngineError> {
         cancel.check()?;
         let state = self.state()?;
         let (parent, check) = parse_id(&state, id)?;
@@ -142,12 +145,12 @@ impl Engine {
         })?;
         let mut text = DocumentText::from_pdf(document);
         restrict_printed_pages(&parent, &mut text);
-        let state = TextState::Text(text);
-        if attachment_id(&parent, &attachment, &revision, Some(&state)) != id {
+        let content = TextState::Text(text);
+        if attachment_id(&parent, &attachment, &revision, Some(&content)) != id {
             return Err(error(ErrorCode::NotFound));
         }
-        let TextState::Text(text) = state else { unreachable!() };
-        Ok((library.clone(), text, bytes))
+        let TextState::Text(text) = content else { unreachable!() };
+        Ok((library.clone(), text, bytes, passage_key(&state, &parent)))
     }
 }
 

@@ -15,6 +15,139 @@ use crate::summary::RecordSummary;
 
 use crate::zotero::Library;
 
+/// The library and item named by a marker. Personal libraries use the
+/// plugin's local placeholder, and group markers identify the exact group.
+pub fn scan_id(value: &str) -> Option<(Library, &str)> {
+    let (kind, rest) = value.split_once(':')?;
+    let (group, key) = rest.split_once(':')?;
+    let library = match kind {
+        "zu" if group == "0" => Library::User,
+        "zg" => Library::Group(group.parse::<i64>().ok().filter(|n| *n > 0)? as u64),
+        _ => return None,
+    };
+    valid_item_key(key).then_some((library, key))
+}
+
+fn valid_item_key(key: &str) -> bool {
+    key.len() == 8
+        && key
+            .bytes()
+            .all(|byte| b"23456789ABCDEFGHIJKLMNPQRSTUVWXYZ".contains(&byte))
+}
+
+/// The plain, italic and bold spans in a Scan marker's affix.
+pub fn affix_runs(mut text: &str) -> Option<RichText> {
+    let mut runs = Vec::new();
+    let mut used = [false; 2];
+    while let Some(at) = text.find('*') {
+        if at > 0 {
+            runs.push(TextRun {
+                text: text[..at].to_owned(),
+                ..TextRun::default()
+            });
+        }
+        let bold = text[at..].starts_with("**");
+        let marks = if bold { "**" } else { "*" };
+        let (styled, rest) = text[at + marks.len()..].split_once(marks)?;
+        if styled.is_empty() || styled.contains('*') || used[usize::from(bold)] || rest.starts_with('*') {
+            return None;
+        }
+        used[usize::from(bold)] = true;
+        runs.push(TextRun {
+            text: styled.to_owned(),
+            italic: !bold,
+            bold,
+            script: Script::Normal,
+        });
+        text = rest;
+    }
+    if !text.is_empty() {
+        runs.push(TextRun {
+            text: text.to_owned(),
+            ..TextRun::default()
+        });
+    }
+    Some(runs)
+}
+
+#[cfg(feature = "documents")]
+pub(super) fn read_marker(mut text: &str, start: usize) -> Option<super::marker::Found> {
+    use super::marker::{Found, MAX_MARKER_BYTES, Marker, MarkerProblem};
+    let mut end = start;
+    let mut cites = Vec::new();
+    while let Some(inner) = text.strip_prefix('{') {
+        // Stop at either brace. Ordinary prose may have any number of them.
+        let close = inner
+            .bytes()
+            .take(MAX_MARKER_BYTES)
+            .position(|byte| matches!(byte, b'{' | b'}'));
+        let Some(close) = close.filter(|close| inner.as_bytes()[*close] == b'}') else {
+            break;
+        };
+        let mut fields = inner[..close].split('|').map(str::trim);
+        let (Some(prefix), Some(label), Some(locator), Some(suffix), Some(key), None) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) else {
+            break;
+        };
+        if !key.starts_with("zu:") && !key.starts_with("zg:") {
+            break;
+        }
+        end += close + 2;
+        let issue = |kind| Some(Found::Problem(MarkerProblem { kind, start, end }));
+        if cites.len() >= super::MAX_CITATION_ITEMS {
+            return issue(ScanProblem::TooLong);
+        }
+        if scan_id(key).is_none() || affix_runs(prefix).is_none() || affix_runs(suffix).is_none() {
+            return issue(ScanProblem::InvalidScan);
+        }
+        let locator = if locator.is_empty() {
+            None
+        } else if let Some((term, value)) = LOCATORS
+            .iter()
+            .find_map(|(term, label)| {
+                locator
+                    .strip_prefix(label)
+                    .and_then(|rest| rest.strip_prefix(' '))
+                    .map(|value| (*term, value.trim()))
+            })
+            .filter(|(_, value)| !value.is_empty())
+        {
+            Some(Locator {
+                term,
+                value: value.to_owned(),
+            })
+        } else if locator.starts_with(|c: char| c.is_ascii_digit()) {
+            Some(Locator {
+                term: LocatorTerm::Page,
+                value: locator.to_owned(),
+            })
+        } else {
+            return issue(ScanProblem::Locator);
+        };
+        cites.push(Cite {
+            key: key.to_owned(),
+            prefix: prefix.to_owned(),
+            locator,
+            suffix: suffix.to_owned(),
+            suppress_author: label.starts_with('-'),
+        });
+        text = &inner[close + 1..];
+    }
+    (!cites.is_empty()).then_some(Found::Marker(Marker {
+        start,
+        end,
+        narrative: false,
+        scan: true,
+        cites,
+    }))
+}
+
 /// The locators RTF and ODF Scan read, as they write them.
 const LOCATORS: [(LocatorTerm, &str); 15] = [
     (LocatorTerm::Page, "p."),
@@ -151,10 +284,7 @@ fn marker<'a>(
 /// the numeric user ID, which a document should not carry.
 fn identifier(origin: Option<Library>, key: &str) -> Result<String, CitationError> {
     // Zotero's item keys: eight of its 33 letters and digits (no 0, 1 or O).
-    let valid = key.len() == 8
-        && key
-            .bytes()
-            .all(|byte| b"23456789ABCDEFGHIJKLMNPQRSTUVWXYZ".contains(&byte));
+    let valid = valid_item_key(key);
     match origin {
         Some(Library::User) if valid => Ok(format!("zu:0:{key}")),
         Some(Library::Group(group)) if valid && group > 0 => Ok(format!("zg:{group}:{key}")),

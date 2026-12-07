@@ -42,6 +42,8 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # The daemon uses Tokio's overlapped named pipes with an explicit SID DACL.
 tokio = { version = "1.54.1", features = ["net", "rt-multi-thread", "sync", "time"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
+# IbisOCR draws and reads PDF pages with Windows' own PDF and OCR.
+windows = { version = "0.62.2", default-features = false, features = ["std", "Data_Pdf", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams"] }
 
 [dev-dependencies]
 rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }

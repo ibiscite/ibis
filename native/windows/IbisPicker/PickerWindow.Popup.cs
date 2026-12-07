@@ -14,6 +14,8 @@ public sealed partial class PickerWindow
     // A new shortcut is registered beside the old one until the engine saves it.
     private const int NextOpenPickerHotKey = 2;
     private const uint HotKeyMessage = 0x0312;
+    private const uint NonClientSize = 0x0083; // WM_NCCALCSIZE
+    private const uint FrameChanged = 0x0037; // SWP_FRAMECHANGED | NOMOVE | NOSIZE | NOZORDER | NOACTIVATE
     private const uint NearestMonitor = 2;
     private const uint WindowCornerPreference = 33;
     private const uint RoundedCorners = 2;
@@ -60,6 +62,7 @@ public sealed partial class PickerWindow
         if (SetWindowSubclass(Handle, subclass, OpenPickerHotKey, 0))
         {
             popupSubclass = subclass;
+            SetWindowPos(Handle, 0, 0, 0, 0, 0, FrameChanged);
             UseOpeningShortcut(OpeningShortcut.Default);
             notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
                 dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous)));
@@ -129,6 +132,7 @@ public sealed partial class PickerWindow
 
         if (!AppWindow.IsVisible)
         {
+            editorRequest = null;
             nint foreground = GetForegroundWindow();
             // Before showing: the app in front is where Return pastes.
             capture = NativePaste.Capture(Handle);
@@ -147,14 +151,15 @@ public sealed partial class PickerWindow
     {
         pendingScreenLines = screenLines;
         targetWindow = foreground;
+        // A fresh open starts at the empty height, or the full one when a draft is still waiting.
+        expanded = shownState?.Citation.Any(entry => entry.Added) == true;
+        Resize();
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
         AppWindow.Show();
         if (EnsureEngine())
             OpenForTarget();
     }
-
-    private void ScreenSearchClicked(object sender, RoutedEventArgs args) => SearchFromScreen(Handle);
 
     private async void SearchFromScreen(nint previous)
     {
@@ -298,9 +303,11 @@ public sealed partial class PickerWindow
         int width = work.Right - work.Left;
         int height = work.Bottom - work.Top;
         var popup = AppWindow.Size;
+        // Centred across the target app's display, with the search field's midpoint a quarter of the way down.
+        int search = Pixels(28 * Zoom, DisplayScale) + (popup.Height - AppWindow.ClientSize.Height);
         AppWindow.Move(new PointInt32(
             work.Left + Math.Max(0, (width - popup.Width) / 2),
-            work.Top + Math.Max(0, Math.Min(height - popup.Height, height / 3 - popup.Height / 2))));
+            work.Top + Math.Max(0, Math.Min(height - popup.Height, height / 4 - search))));
     }
 
     private void HideIfInactive()
@@ -356,7 +363,10 @@ public sealed partial class PickerWindow
         AppWindow.Hide();
         // One end per showing: a paste counts the showing it was copied in.
         if (shown && !keepCapture)
+        {
+            editorRequest = null;
             NativePaste.Hidden();
+        }
     }
 
     private void ReleasePopupShortcut()
@@ -370,6 +380,16 @@ public sealed partial class PickerWindow
 
     private nint PopupWindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
     {
+        if (message == NonClientSize && key != 0)
+            // No Win32 frame: without a title bar Windows still draws a 3 px dialog bevel and, on Windows 10, a
+            // blank strip above. The client area is the whole window; DWM keeps the shadow and the Windows 11
+            // edge and corners.
+            return 0;
+
+        // F10 and a lone Alt would enter the menu loop of a window that has no menu, closing any open flyout.
+        if (message == 0x0112 && (key & 0xFFF0) == 0xF100) // WM_SYSCOMMAND, SC_KEYMENU
+            return 0;
+
         if (message == HotKeyMessage && key == (nuint)openingId)
         {
             // Windows grants foreground activation to the registered hotkey handler.
@@ -416,6 +436,23 @@ public sealed partial class PickerWindow
                     if (command == NotificationArea.Command.ChooseLibrary)
                         settings.ChooseLibraryWhenReady();
                 }
+                break;
+            case NotificationArea.Command.OpenLibrary:
+                OpenSource();
+                break;
+            case NotificationArea.Command.Welcome:
+                ReopenWelcome();
+                break;
+            case NotificationArea.Command.IbisWindow:
+                OpenIbisWindow();
+                if (ibisWindow is { } ibis)
+                    SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(ibis));
+                break;
+            case NotificationArea.Command.CopyDiagnostics:
+                CopyDiagnosticsFromTray();
+                break;
+            case NotificationArea.Command.About:
+                ShowAbout();
                 break;
             case NotificationArea.Command.Quit:
                 Close();
@@ -486,4 +523,8 @@ public sealed partial class PickerWindow
 
     [DllImport("comctl32.dll", ExactSpelling = true)]
     private static extern nint DefSubclassProc(nint hwnd, uint message, nuint key, nint data);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
 }

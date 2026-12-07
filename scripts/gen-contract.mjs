@@ -83,7 +83,7 @@ export function contractShapes(methods) {
     const tag = tagOf(schema);
     if (tag) {
       return { kind: "union", tag, variants: schema.oneOf.map((part) =>
-        ({ wire: part.properties[tag].const, fields: fields(part, tag) })) };
+        ({ wire: part.properties[tag].const, fields: fields(flattened(part), tag) })) };
     }
     // A record with no fields is a closed object, such as a request with no parameters.
     if (schema.type === "object" && (schema.properties || schema.additionalProperties === false)) {
@@ -92,6 +92,19 @@ export function contractShapes(methods) {
     const kinds = scalarKinds(schema);
     if (kinds) return { kind: "scalars", kinds };
     return { kind: "alias", type: property(schema) };
+  }
+
+  // A newtype variant (`Preview(BibChange)`) carries its record's fields
+  // beside the tag.
+  function flattened(part) {
+    if (!part.$ref) return part;
+    const name = part.$ref.split("/").at(-1);
+    const record = definitions.get(name);
+    if (record?.type !== "object" || !record.properties) throw new Error(`unsupported picker variant ${name}`);
+    return {
+      properties: { ...record.properties, ...part.properties },
+      required: [...(record.required ?? []), ...(part.required ?? [])],
+    };
   }
 
   // An untagged enum of distinct scalars (`#[serde(untagged)]`), such as a

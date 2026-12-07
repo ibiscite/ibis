@@ -16,7 +16,7 @@ test("each bundle runs `ibis mcp` on its own system with the release version", (
     assert.deepEqual(shown.compatibility.platforms, [platform]);
     assert.equal(shown.version, VERSION);
     assert.equal(shown.server.type, "binary");
-    assert.deepEqual(shown.server.mcp_config.args, ["mcp", "--app-libraries"]);
+    assert.deepEqual(shown.server.mcp_config.args, ["mcp", "--app-libraries", "--settings-client", "claude-desktop"]);
   }
 });
 

@@ -739,6 +739,19 @@ proptest! {
             prop_assert!(result.copy_content(1).is_some());
             match caps.escaping {
                 Escaping::BareKeys => prop_assert_eq!(&result.text, &key),
+                Escaping::Ris => {
+                    prop_assert!(result.text.starts_with("TY  - BOOK\r\n"));
+                    prop_assert!(result.text.contains("TI  - Synthetic signals\r\n"));
+                    prop_assert!(result.text.ends_with("ER  - \r\n"));
+                },
+                Escaping::Csv => {
+                    prop_assert!(result.text.starts_with("type,title,"));
+                    prop_assert!(result.text.contains(",Synthetic signals,"));
+                },
+                Escaping::Cff => {
+                    prop_assert!(result.text.starts_with("cff-version: 1.2.0\n"));
+                    prop_assert!(result.text.contains("\ntitle: \"Synthetic signals\"\n"));
+                },
                 Escaping::Json => {
                     let records: Vec<Value> = serde_json::from_str(&result.text).unwrap();
                     prop_assert_eq!(records[0]["id"].as_str(), Some(key.as_str()));
@@ -798,7 +811,7 @@ fn bibtex_names_with_a_particle_never_hold_a_double_quote_biber_cannot_read() {
     });
     case.request.output = OutputSpec::Key {
         syntax: "bibtex".into(),
-        command: None,
+        command: Some("biblatex".into()),
     };
     let text = syntax::cite(&case.library, &case.request).unwrap().text;
     let author = text.lines().find(|line| line.contains("author = ")).unwrap();
@@ -814,7 +827,7 @@ fn bibtex_years_before_the_common_era_are_iso_years() {
     let mut case = seed();
     case.request.output = OutputSpec::Key {
         syntax: "bibtex".into(),
-        command: None,
+        command: Some("biblatex".into()),
     };
     for (parts, written) in [
         (json!([[-44, 3, 15]]), "-0043-03-15"),

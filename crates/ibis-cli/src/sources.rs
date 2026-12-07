@@ -118,19 +118,7 @@ pub(crate) fn keep(engine: &crate::headless::Backend<'_>, matches: &ArgMatches) 
     let mut reports = Vec::new();
     let mut text = String::new();
     for folder in folders {
-        let mut total = ibis_engine::write::Kept::default();
-        let mut skip = std::collections::BTreeSet::new();
-        loop {
-            let kept = engine.keep_folder(&settings, &folder, &skip, &cancel)?;
-            total.kept += kept.kept;
-            total.unread += kept.unread;
-            total.cut_short = kept.cut_short;
-            skip.extend(kept.retried.iter().cloned());
-            total.retried.extend(kept.retried);
-            if kept.waiting == 0 {
-                break;
-            }
-        }
+        let total = ibis_engine::write::Kept::gather(|skip| engine.keep_folder(&settings, &folder, skip, &cancel))?;
         let id = "cli-folder-kept";
         let kept = ibis_engine::catalogue::counted(
             id,

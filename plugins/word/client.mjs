@@ -142,6 +142,17 @@ export async function desktop(adapter) {
 }
 
 function cite(values) {
+  if (values.references) {
+    return values.references.map(({ id, record, locator, prefix, suffix, suppressAuthor }) => ({
+      item: { by: "id", value: id },
+      // An unsaved lookup carries its CSL-JSON record.
+      ...(record ? { record } : {}),
+      locator: locator ?? null,
+      prefix: prefix ?? "",
+      suffix: suffix ?? "",
+      suppress_author: Boolean(suppressAuthor),
+    }));
+  }
   if (values.item) return [{ item: { by: "id", value: values.item }, locator: page(values.page) }];
   if (!values.key) throw new Error("name the reference with --key");
   return [{
@@ -155,6 +166,13 @@ function page(value) {
 }
 
 /** The citation list and the identities the pane may edit. */
+/** The CSL style ID the document's Zotero preferences name, or null for a document without one. */
+export async function documentStyle(doc) {
+  const { prefs } = await doc.read();
+  const id = /<style\s[^>]*\bid="([^"]+)"/.exec(prefs ?? "")?.[1];
+  return id ? id.replace(/^https?:\/\/www\.zotero\.org\/styles\//, "") : null;
+}
+
 export async function citations(doc) {
   const { fields } = await doc.read();
   return fields.filter(({ code }) => code.trimStart().startsWith("ADDIN ZOTERO_ITEM CSL_CITATION "))
@@ -162,6 +180,9 @@ export async function citations(doc) {
       const data = citationData(field);
       const items = (Array.isArray(data?.citationItems) ? data.citationItems : []).map((item) => ({
         title: typeof item?.itemData?.title === "string" ? item.itemData.title : undefined,
+        reference: typeof item?.id === "string" && /^urn:ibis:[a-f0-9]{64}$/.test(item.id)
+          ? item.id.replace("urn:ibis:", "id:") : undefined,
+        csl: item?.itemData && typeof item.itemData === "object" && !Array.isArray(item.itemData) ? item.itemData : undefined,
         locator: ["string", "number"].includes(typeof item?.locator) ? item.locator : "",
         label: typeof item?.label === "string" ? item.label : "page",
         missing: !item?.itemData || typeof item.itemData !== "object" || Array.isArray(item.itemData),
@@ -171,6 +192,35 @@ export async function citations(doc) {
       const missing = !items.length || items.some((item) => item.missing);
       return { ...field, items, edited, missing, locked: dontUpdate === true };
     });
+}
+
+// Letters that no decomposition turns into plain ones.
+const LETTERS = { Ø: "O", ø: "o", Æ: "AE", æ: "ae", Œ: "OE", œ: "oe", ß: "ss", Ł: "L", ł: "l", Đ: "D", đ: "d", Þ: "Th", þ: "th" };
+
+/**
+ * The works a document cites, once each in order of first citation, as
+ * CSL-JSON an export can take: each with an `id` and a citation key, made
+ * from its first author and year when the document has none.
+ */
+export function citedRecords(listed) {
+  const works = new Map();
+  for (const { csl } of listed.flatMap((citation) => citation.items)) {
+    if (!csl?.title) continue;
+    const year = csl.issued?.["date-parts"]?.[0]?.[0] ?? "";
+    const key = `${csl.title}\u0000${year}`;
+    if (!works.has(key)) works.set(key, { csl, year });
+  }
+  const used = new Set();
+  return [...works.values()].map(({ csl, year }) => {
+    const author = csl.author?.[0];
+    const name = String(author?.family ?? author?.literal ?? csl.title)
+      .replace(/[ØøÆæŒœßŁłĐđÞþ]/g, (letter) => LETTERS[letter]).normalize("NFKD")
+      .replace(/[^A-Za-z0-9]/g, "").toLowerCase().slice(0, 24) || "work";
+    let key = typeof csl["citation-key"] === "string" && csl["citation-key"] ? csl["citation-key"] : `${name}${year}`;
+    for (let suffix = 0; used.has(key); suffix += 1) key = `${name}${year}${String.fromCharCode(97 + suffix)}`;
+    used.add(key);
+    return { ...csl, id: key, "citation-key": key, type: typeof csl.type === "string" ? csl.type : "document" };
+  });
 }
 
 function citationData(field) {
@@ -224,9 +274,12 @@ async function revise(doc, snapshot, ibis, style, id, revisions) {
   const edits = new Map();
   let draft = snapshot;
   let answer;
-  for (const { index, item, page: value, keepLocator } of revisions) {
+  for (const revision of revisions) {
+    const { index, item } = revision;
+    // The pane names the locator whole; the command line gives a page.
+    const locator = "locator" in revision ? revision.locator : page(revision.page);
     answer = await ask(ibis, request(app, draft, style, {
-      [id]: { revise: { index, item: item ? { by: "id", value: item } : null, locator: keepLocator ?? page(value) } },
+      [id]: { revise: { index, item: item ? { by: "id", value: item } : null, locator } },
     }));
     const changed = new Map(answer.edits.map((edit) => [edit.id, edit]));
     draft = {
@@ -248,7 +301,8 @@ async function revise(doc, snapshot, ibis, style, id, revisions) {
 /**
  * Run one command: `refresh`, `insert` (a citation at the selection, in a new
  * footnote for a note style), `bibliography` (at the selection) or `edit`
- * (`values.field`'s citation). `values` holds `style`, `key`, `page` and `field`.
+ * (`values.field`'s citation). `values` holds `style`, `key`, `page` and `field`,
+ * or `references` for a citation of several.
  */
 export async function run(command, values, doc, ibis) {
   const app = doc.app ?? "word";
@@ -299,10 +353,50 @@ export async function run(command, values, doc, ibis) {
     return revise(doc, snapshot, ibis, style, values.field, values.revisions ?? [values]);
   } else if (command === "fix") {
     set = { [values.field]: "fix" };
+  } else if (command === "language") {
+    // Zotero keeps the citation language in the document's preferences.
+    const prefs = snapshot.prefs ?? (await ask(ibis, request(app, snapshot, style))).prefs;
+    const answer = await ask(ibis, request(app, { ...snapshot, prefs: withLocale(prefs, values.locale) }));
+    return store(doc, snapshot, answer);
   } else if (command !== "refresh") {
     throw new Error(`unknown command: ${command}`);
   }
-  return store(doc, snapshot, await ask(ibis, request(app, snapshot, style, set)));
+  const answer = await ask(ibis, request(app, snapshot, style, set));
+  if (command !== "refresh" || !misplaced(snapshot, answer.notes)) return store(doc, snapshot, answer);
+  // A restyle between note and in-text styles: move the citations, as Zotero
+  // does, then ask again, since note numbers and places changed.
+  if (!doc.convert) throw new Error("Choose a style that keeps citations in the same place, in the text or in notes.");
+  checkUnchanged(await doc.read(), snapshot);
+  await doc.convert(answer.notes);
+  const moved = await doc.read();
+  return store(doc, moved, await ask(ibis, request(app, moved, style)));
+}
+
+/** Turn every citation and bibliography into plain text; returns how many. */
+export async function unlink(doc) {
+  return doc.unlink(await doc.read());
+}
+
+const LOCALE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
+
+/** The document's citation language, or null for the style's own. */
+export async function documentLanguage(doc) {
+  const { prefs } = await doc.read();
+  return prefs?.match(/<style\b[^>]*\slocale="([^"]*)"/)?.[1] || null;
+}
+
+/** The preferences with `locale` as the citation language; null leaves it to the style. */
+export function withLocale(prefs, locale) {
+  if (locale && !LOCALE.test(locale)) throw new Error("Choose a language from the list.");
+  return prefs.replace(/<style\b[^>]*>/, (element) => {
+    const bare = element.replace(/\slocale="[^"]*"/, "");
+    return locale ? bare.replace(/^<style\b/, `<style locale="${locale}"`) : bare;
+  });
+}
+
+/** Whether a citation sits on the other side of the text/notes line from where the style puts it. */
+export function misplaced(snapshot, notes) {
+  return snapshot.fields.some(({ code, note }) => code.includes("ZOTERO_ITEM") && Boolean(note) !== Boolean(notes));
 }
 
 /** Read typed clues before asking the engine. The Word revision stays in the pane. */
@@ -325,7 +419,7 @@ export async function citeClues(doc, scan, selected, ibis, newStyle) {
   const { notes } = await ask(ibis, request(app, { prefs: snapshot.prefs, fields: [] }, style));
   return doc.replaceClues(scan, selected, notes, (ordered) => {
     if (!unchanged(snapshot, { prefs: ordered.prefs, fields: ordered.original })) {
-      throw new Error("The document changed. Find Clues again.");
+      throw new Error("The document changed. Find Placeholders again.");
     }
     return ask(ibis, request(app, ordered, style, Object.fromEntries(
       selected.map(({ index, references }) => [`clue-${index}`, { citation: references }]),

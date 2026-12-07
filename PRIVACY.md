@@ -22,7 +22,7 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   reads and is replaced when those source files change; clearing the app cache
   removes it. No source database is opened by SQLite or modified by Ibis.
 - With Zotero in front, Ibis reads your newest highlight from Zotero on this computer to offer it and keeps it only while the picker is open.
-- **Attachment text:** `ibis outline`, `ibis read` and `ibis find-in` read
+- **Attachment text:** `ibis attachments`, `ibis read` and `ibis find` read
   the text Zotero keeps for the files it indexed: from Zotero while it runs,
   or from the `.zotero-ft-cache` file in the attachment's storage folder while
   it is closed, with page counts from the private copy of Zotero's database.
@@ -32,27 +32,38 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   to a short-lived copy of itself that has no other file, no environment and
   ten seconds to give the text and printed page labels. The desktop app never
   reads PDFs. These commands need no per-library MCP opt-in, so an AI app that can run
-  commands can read attachment text this way. The MCP tools `outline`, `read` and `find_in` are
+  commands can read attachment text this way. The MCP tools `attachments`, `read` and `find` are
   offered only for libraries where you allow AI apps to read attachment text;
   this is off by default, separate for each library, kept only on this
-  computer and not part of a settings backup. Text is held in memory for one
-  request, never written to disk, and returned in bounded parts: at most five
-  pages or 32 KiB, or ten passages. Ids name an attachment, never its path.
-  CLI and MCP attachment text tools refuse files whose resolved path is outside the `.bib` library’s folder or Zotero’s storage folder unless **Allow attachment text outside the library’s folder** is enabled in **Settings › AI Apps › Attachment text** (`attachment_text_outside_library`, device-only and off by default).
-- **Proposed changes:** only when an AI app's `ibis mcp` command includes
-  `--allow-writes`, its tools can propose adding a reference, changing a
-  reference's fields or adding and removing its tags. Each proposal is one
-  private file in a `proposals` folder beside `settings.json`, at most 64 KiB
-  and at most 100 waiting: what the AI app sent, after the same filter as every
-  shared record (no notes, files or private links), the name the app gave
-  itself, the library's id and, for a `.bib` file, its path, the reference's
-  key and title, and a fingerprint of the entry. Nothing in a library changes
-  until you apply the proposal in the Ibis app; the app shows the entry before
-  and after, refuses if it changed since, edits only that entry and keeps the
-  replaced file as `<file>.ibis-backup-N`. `ibis proposals` lists, shows and
-  rejects proposals but cannot apply them. Only `.bib` files take proposals;
-  Ibis does not change Zotero libraries.
-  An AI app that can run commands can still edit files you can edit.
+  computer and excluded from settings backups. Replies are bounded to five
+  pages or 32 KiB of text, or ten passages. Attachment IDs contain no path.
+  Background PDF indexing keeps a private queue and extracted text for up to
+  64 PDF revisions in the `pdf-text-index` folder of Ibis's configuration
+  directory. On macOS, Vision recognizes scans on this computer, and on Windows,
+  Windows OCR does. Ibis saves
+  each recognized page so a scan can resume after a restart. The queue and
+  text stay local, and Ibis opens the original PDFs read-only.
+  On macOS and Windows, `page-image` draws one PDF page as a PNG on this computer and
+  keeps up to 256 such images in the `pdf-page-images` folder of Ibis's cache
+  directory.
+  CLI and MCP attachment text tools use files inside the `.bib` library’s
+  folder or Zotero’s storage folder by default. The device-only
+  `attachment_text_outside_library` setting allows outside files when enabled.
+- **AI additions:** connected apps can add references or append to an
+  append-enabled project's bibliography. The Add references switch is on by
+  default per app. With Online actions on, Ibis sends only the identifier to
+  the catalogue. A verified new reference is added automatically. Other
+  requests wait for your confirmation in Ibis. Ibis labels additions and keeps
+  a private journal beside its settings, with bibliographic metadata, the app,
+  the destination and an Undo receipt. BibTeX writes retain local backups.
+  Zotero 10 uses its authorized desktop API. The remembered local Zotero API
+  key stays in a private file beside Ibis's settings, outside settings exports.
+  An AI app with terminal access can edit files its account can edit.
+- **Search text:** local search can use note text and attachment text after
+  ranking metadata. It prepares a bounded in-memory index in the background
+  from Zotero’s saved text and, when the PDF reader is available, from PDFs
+  inside a file library’s folder. Search replies give the matching field.
+  MCP search uses attachment matches only with the library’s attachment grant.
 - **A folder of PDFs:** `ibis sources keep --file FOLDER` reads each new PDF
   in the folder in a separate process and appends what the PDF says about
   itself to `ibis-references.bib` in that folder, keeping the replaced file in
@@ -63,6 +74,9 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **Clipboard:** copying replaces its contents. Clipboard managers, cloud
   clipboard and other apps may retain them. Copy Entry preserves original
   BibTeX fields, including `file` and `note`; inspect it before sharing.
+- **Spotlight on macOS** starts with indexing off. Enable it for a library in
+  Settings to give this Mac’s Spotlight the reference titles and opaque
+  identifiers. Turning off the setting removes the titles from the index.
 - **macOS paste:** reads app/process and opaque Accessibility document/surface
   identities, plus secure-input state and elapsed time since keyboard/button
   input. It does not read document titles, field values, key contents or click
@@ -103,26 +117,34 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   on PATH, with a receipt and a `command-settled` marker in
   `~/.local/share/ibis`. Later launches leave the choice in Settings alone;
   Remove Command deletes the link and receipt.
-- **AI apps:** `ibis agents setup` and `remove`, run by you, add or remove
-  one `ibis` server entry in the AI apps' own settings files (or through their
-  own `mcp add` command), keeping a new `<file>.ibis-backup-N` copy of each file
-  they change. Backups are created privately and never replace an older backup.
-  They read those files only to find that entry, and send nothing.
+- **AI apps:** Settings › Connections › AI Apps and `ibis agents` read the apps’
+  settings on this computer to find the `ibis` server entry. When you change
+  a connection, Ibis edits that entry or uses the app’s own MCP command.
+  For each direct edit to an existing file, Ibis keeps a private numbered
+  backup beside it. Empty writer locks in Ibis’s cache serialize edits by target. The pane
+  displays the proposed new entry when replacing a connection and keeps its
+  existing values private. The manual setup button copies only the new entry.
+  The Copy MCP Setup shortcut prepares a read-only connection for the selected
+  app without accessing its configuration file.
 - **Settings:** `settings.json` holds library choices, formats, appearance,
   shortcuts, update consent, optional project names/paths and selections per
   app, and formats per app or website site name. Atomic saves use `.tmp`, `.bak` and a writer `.lock`. `apps.json` keeps
-  app paste choices, including an app-location fingerprint for unknown-app
-  approval, with an empty `apps.json.lock` that serializes changes between Ibis
+  remembered app IDs and paste choices. For an unlisted app it can keep the
+  app’s display name and a fingerprint of its location so you can choose Paste in Settings. Forget
+  removes that app's entry. An empty `apps.json.lock` serializes changes between Ibis
   processes and shows the choices were once saved: if `apps.json` is then
   missing, Ibis pastes into no app until it is chosen again. [Backups](docs/moving-to-a-new-computer.md) exclude device-local
   choices and do not grant paste permission.
 - **Library identity:** `library-ids.key` contains a random private key that
   makes opaque IDs repeatable on one computer. Deleting it changes those IDs.
-- **Recents:** engine-owned `recents.json` stores only library/item identities
-  and app IDs: up to 20 apps and 30 items each, bounded to 256 KiB. No citation
-  text, pages, forms, queries or document contents. Unknown apps, samples and
-  editor requests do not persist recents. Forget Recent Citations clears
-  them; obsolete WebView citation history is removed rather than imported.
+- **Citation history:** engine-owned `recents.json` keeps up to 20 recent groups
+  of 30 item identities each, with the target app and available document
+  identity and name. **Clear citation history** removes these groups.
+- **Search learning:** the same local file keeps up to 192 confirmed deliveries
+  as item identities, opaque app and document scopes, and timestamps. The
+  file as a whole is bounded to 256 KiB. **Learn from what I cite** controls
+  the use and storage of this evidence. **Clear search history** erases it.
+  Search queries and citation text stay out of this file.
 - **Cited since opening:** identities and undo stay in memory. Copy/export
   writes a bibliography only when requested.
 - **The citation being built:** while Recent citations is on, the native
@@ -176,11 +198,27 @@ peer's user token. The engine holds loaded libraries and sessions in memory
 and has no network listener. Temporary runtime files contain no reference
 data. **Online actions** in Settings → Permissions is off by default. It
 stays on this computer and is left out of exported settings backups.
-Turning it on permits the requests below when you explicitly run an action.
-A library or manuscript check extracts the identifiers or links locally and
+Turning it on permits the requests below when you explicitly run an action,
+and only to the services switched on under Settings › Online › Online
+services, each with one line on what it receives. Turning on Online actions,
+here or by agreeing to lookups in the picker, also switches on the lookup
+services (Crossref, PubMed, arXiv, Open Library and OpenAlex); Wayback, link
+checks, Unpaywall and ORCID stay off until you switch each on. A
+library or manuscript check extracts the identifiers or links locally and
 sends them individually. Services see your IP address, the request URL, and a
-generic Ibis User-Agent. Ibis sends no cookies, email address, referrer, file
-path, document text, or library file with these requests.
+generic Ibis User-Agent. The requests carry no cookies, referrer, file path,
+document text, or library file, and no email address except to Unpaywall,
+which needs one and is off until you enter it. An explicitly submitted title
+or search phrase goes to OpenAlex.
+
+What the checks found (DOIs, links, Crossref's updates, Unpaywall's answer,
+Wayback snapshot links and dates, and when each was checked) is kept in
+`online-status.json` beside the settings, so search can flag a retracted work
+or a dead link and a source pack can list them without going online. Checks
+older than 30 days (7 for links) are not shown, while a Wayback snapshot link
+stays until a newer one replaces it; the file holds at most 20,000
+DOIs and 20,000 links and is never in an exported backup. Delete it at any
+time.
 
 The Word pane sends searches and citation data only to Ibis on this computer
 over HTTPS on localhost. Ibis makes the certificate on this device. Ibis does
@@ -190,17 +228,25 @@ from Microsoft separately from these local requests.
 | Flow | Destination and consent |
 | --- | --- |
 | Running Zotero | `127.0.0.1:23119`, after choosing Zotero. Reads metadata and Better BibTeX keys; requests stay on this computer. |
-| Editor endpoint | Off by default. When enabled, listens on `127.0.0.1:23124`; token-protected, rejects browsers. [Protocol](docs/parity.md#better-bibtex-cite-as-you-write). |
+| Editor endpoint | Off by default. While enabled and Ibis is running, the daemon listens on `127.0.0.1:23124` with a private address token and refuses browser requests. The requesting editor receives the citation you select. [Protocol](docs/parity.md#better-bibtex-cite-as-you-write). |
 | Native Mac Nightly updates | Sparkle checks its signed GitHub feed and downloads verified updates automatically in the background. There is no update switch. A downloaded update installs while Ibis is idle, when you choose Restart to Update or when you quit, never while a citation is in progress. Ibis keeps three records in its preferences on this computer: the last unexpected updater error from a feed check, download or install (its error domain, code and time); the last update's paste-permission check (the builds it came from and went to, whether permission was on before and after, and the time); and, from an update until Ibis next starts, a marker whose preference name includes the app's location, holding the previous build, whether paste permission was on and the time. GitHub receives the IP address and standard request headers with app and Sparkle versions. Ibis disables Sparkle’s optional system profile. |
 | Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › About. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
 | Windows installation | Downloads Microsoft's WebView2 bootstrapper/runtime if missing. Microsoft's runtime updates are separate. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
-| Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID to NCBI’s citation exporter or its E-utilities summary endpoint. An arXiv ID goes through its DataCite DOI. |
-| Retraction and correction checks | Each DOI goes to Crossref. |
+| Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID to NCBI’s citation exporter or E-utilities. arXiv ID to arXiv or DataCite. ISBN to Open Library or Crossref. Ibis extracts identifiers from publisher URLs and dropped PDFs on this computer. |
+| Look up software | `pypi:`, `cran:`, `npm:`, `github:` and Zenodo lookups send only the package, repository or record name to pypi.org, crandb.r-pkg.org (CRAN), registry.npmjs.org, api.github.com and raw.githubusercontent.com, or zenodo.org. A local `CITATION.cff` file is read on this computer. |
+| Look up a web page or media URL | Ibis fetches the pasted URL. YouTube, Vimeo, Spotify and Apple Podcasts media also send that URL to the provider’s oEmbed endpoint. Ibis skips redirects and resources linked by the page. |
+| Read a pasted legal citation | Ibis parses the printed citation on this computer. |
+| Look up a title or search phrase | OpenAlex receives the submitted search text and returns metadata and any freely available PDF link. |
+| Verify citations | With online verification requested and Online Actions enabled, Ibis sends only explicit DOIs it could not match locally to the DOI lookup services above. |
+| Retraction and correction checks | Each DOI goes to Crossref, when you ask and, while Crossref is switched on, once after adding a reference with a DOI. |
+| Identifier checks | `ibis check-identifiers` checks DOIs and ISBNs on this computer first. With Crossref on, each DOI goes to `doi.org` to see that it resolves, and the title and year of a work without a DOI go to Crossref to find one. Suggestions are returned, never written. |
+| Open access | With Unpaywall on and an email address entered, each DOI and that address go to `api.unpaywall.org`. |
+| Author names | With ORCID on, each DOI goes to ORCID's public search (`pub.orcid.org`) to find the people who list it. Suggestions are returned, never written. |
 | Link checks | Each public HTTP or HTTPS URL goes to its host. Ibis follows public redirects and reports the final URL, if reached. URL query parameters are part of the request. |
-| Wayback snapshots | The link goes to `archive.org` to check for a snapshot. Only an explicit save request sends it to `web.archive.org` to create a public snapshot. |
-| Add a looked-up reference | Ibis appends the reference to the BibTeX file you choose, or sends its bibliographic fields to the running Zotero connector at `127.0.0.1:23119`. The Zotero request stays on this computer. |
-| AI clients | `ibis mcp` passes bibliographic fields and citations over stdio to its caller, and attachment text from libraries where you allow it. With `--allow-writes` it also takes proposed changes, kept on this computer as above. That client may send what it receives to its own service. [MCP privacy boundary](docs/cli.md#ai-agents-mcp). |
+| Wayback snapshots | The link goes to `archive.org` to check for a snapshot, also for each dead link a link check finds while Wayback is on. Only an explicit save request sends it to `web.archive.org` to create a public snapshot. |
+| Add a looked-up reference | After confirmation, Ibis appends the entry to the chosen BibTeX file or sends the reviewed fields and any dropped PDF to the authorized Zotero desktop API at `127.0.0.1:23119`. Imported reference text is read on this computer. Undo moves an unchanged Zotero item and its PDF to Trash. |
+| AI clients | `ibis mcp` passes bibliographic fields and citations over stdio to its caller, and attachment text from libraries where you allow it. It also accepts add requests and returns their status to the client. That client may send what it receives to its own service. [MCP privacy boundary](docs/cli.md#ai-agents-mcp). |
 
 The web interface has window-scoped native commands rather than file,
 clipboard, shell or network plugin permissions. Its CSP limits connections

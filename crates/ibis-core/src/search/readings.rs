@@ -1,4 +1,4 @@
-//! One bounded kana or Hangul reading for an author name or query term.
+//! One bounded kana, Hangul or Greek reading for an author name or query term.
 use unicode_normalization::UnicodeNormalization;
 
 use crate::model::Name;
@@ -48,6 +48,8 @@ pub(super) fn reading(text: impl Iterator<Item = char>) -> Option<String> {
     let first = words.next()?;
     let read_word: fn(&[char]) -> Option<String> = if matches!(first[0], '가'..='힣') {
         hangul
+    } else if is_greek(first[0]) {
+        greek
     } else {
         kana
     };
@@ -57,6 +59,55 @@ pub(super) fn reading(text: impl Iterator<Item = char>) -> Option<String> {
         .collect::<Option<Vec<_>>>()?;
     let alias = super::normalize(&words.join(" "));
     (!alias.is_empty()).then_some(alias)
+}
+
+fn is_greek(c: char) -> bool {
+    matches!(c, '\u{0386}'..='\u{03CE}' | '\u{1F00}'..='\u{1FFC}')
+}
+
+/// Modern Greek in the usual Latin spelling of names (ELOT 743 without its
+/// accents): Παπαδόπουλος as papadopoulos, Θεοδωρίδης as theodoridis.
+fn greek(chars: &[char]) -> Option<String> {
+    let letters: Vec<char> = chars
+        .iter()
+        .collect::<String>()
+        .nfd()
+        .filter(|c| !matches!(c, '\u{0300}'..='\u{036F}'))
+        .flat_map(char::to_lowercase)
+        .collect();
+    let mut out = String::new();
+    for (i, &c) in letters.iter().enumerate() {
+        let before = i.checked_sub(1).map(|at| letters[at]);
+        out.push_str(match c {
+            'α' => "a",
+            'β' => "v",
+            'γ' => "g",
+            'δ' => "d",
+            'ε' => "e",
+            'ζ' => "z",
+            'η' | 'ι' => "i",
+            'θ' => "th",
+            'κ' => "k",
+            'λ' => "l",
+            'μ' => "m",
+            'ν' => "n",
+            'ξ' => "x",
+            'ο' | 'ω' => "o",
+            'π' => "p",
+            'ρ' => "r",
+            'σ' | 'ς' => "s",
+            'τ' => "t",
+            // ου is ou; αυ and ευ are av and ev; υ alone is y.
+            'υ' if before == Some('ο') => "u",
+            'υ' if matches!(before, Some('α' | 'ε')) => "v",
+            'υ' => "y",
+            'φ' => "f",
+            'χ' => "ch",
+            'ψ' => "ps",
+            _ => return None,
+        });
+    }
+    Some(out)
 }
 
 /// Orthographic Hepburn with explicit vowels and n' before a vowel or y.

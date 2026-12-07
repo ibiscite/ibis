@@ -109,12 +109,14 @@ fn setup_merges_the_entry_and_keeps_every_other_setting_in_order() {
     let written = fs::read_to_string(&path).unwrap();
     assert_eq!(
         written,
-        "{\n    \"mcpServers\": {\n        \"other\": {\n            \"command\": \"invented\",\n            \"args\": []\n        },\n        \"ibis\": {\n            \"command\": \"ibis\",\n            \"args\": [\n                \"mcp\",\n                \"--app-libraries\"\n            ]\n        }\n    },\n    \"theme\": \"dark\"\n}\n".replace("\"command\": \"ibis\"", &format!("\"command\": {}", json!(command)))
+        "{\n    \"mcpServers\": {\n        \"other\": {\n            \"command\": \"invented\",\n            \"args\": []\n        },\n        \"ibis\": {\n            \"command\": \"ibis\",\n            \"args\": [\n                \"mcp\",\n                \"--app-libraries\",\n                \"--settings-client\",\n                \"claude-desktop\"\n            ]\n        }\n    },\n    \"theme\": \"dark\"\n}\n".replace("\"command\": \"ibis\"", &format!("\"command\": {}", json!(command)))
     );
     assert_eq!(
         fs::read_to_string(path.with_file_name("claude_desktop_config.json.ibis-backup-1")).unwrap(),
         DESKTOP
     );
+    assert!(!path.with_file_name("claude_desktop_config.json.ibis-lock").exists());
+    assert_eq!(fs::read_dir(home.locks.as_ref().unwrap()).unwrap().count(), 1);
     // A second run finds it connected and writes nothing.
     let again = changes(&home, "setup", &[], false);
     assert_eq!(outcome(&again, "claude-desktop"), "connected");
@@ -127,6 +129,37 @@ fn setup_merges_the_entry_and_keeps_every_other_setting_in_order() {
         left,
         json!({"mcpServers": {"other": {"command": "invented", "args": []}}, "theme": "dark"})
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn settings_offers_claude_code_repair_and_replacement_and_shows_command_failure() {
+    let mut home = AgentHome::new().unwrap();
+    known_command(&mut home);
+    let extra = home.root.join("additional-bin");
+    fs::create_dir(&extra).unwrap();
+    // An invented executable stands in for a discovered client command.
+    std::os::unix::fs::symlink("/usr/bin/false", extra.join("claude")).unwrap();
+    home.program_dirs.push(extra);
+    let path = home.root.join(".claude.json");
+    for (command, label) in [
+        ("/invented/older/ibis", "Repair"),
+        ("another-server", "Replace Connection"),
+    ] {
+        let original = json!({"mcpServers":{"ibis":{"command":command,"args":ARGS}}}).to_string();
+        fs::write(&path, &original).unwrap();
+        let app = settings(&home)
+            .apps
+            .into_iter()
+            .find(|app| app.id == "claude-code")
+            .unwrap();
+        let action = app.action.unwrap();
+        assert_eq!(action.label, label);
+        assert!(app.preview.is_some());
+        let result = change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request).unwrap();
+        assert!(result.outcome.unwrap().contains("did not succeed"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
 }
 
 #[test]
@@ -171,7 +204,13 @@ fn change_during_staging(link: bool) {
             }
         }
     })));
-    let result = edit_json(&path, "mcpServers", Some(entry(false, false, COMMAND)));
+    let result = edit_json(
+        &home,
+        &path,
+        "mcpServers",
+        None,
+        Some(entry(false, false, COMMAND, &ARGS)),
+    );
     assert!(result.is_err(), "a concurrent change must abort: {result:?}");
     assert_eq!(fs::read_to_string(&path).unwrap(), changed);
     assert_eq!(fs::symlink_metadata(&path).unwrap().is_symlink(), link);
@@ -230,8 +269,11 @@ fn every_supported_app_is_listed_found_first_with_a_replacement_diff() {
     let home = AgentHome::new().unwrap();
     fs::create_dir_all(home.root.join(".cursor")).unwrap();
     let apps = list(&home);
-    assert_eq!(apps.len(), 8);
-    assert_eq!(apps[0].id, "cursor");
+    let expected = std::iter::once("cursor").chain(ids().filter(|id| *id != "cursor"));
+    assert_eq!(
+        apps.iter().map(|app| app.id).collect::<Vec<_>>(),
+        expected.collect::<Vec<_>>()
+    );
     assert!(apps[0].found);
     assert!(apps[1..].iter().all(|app| !app.found));
     let path = home.root.join(".cursor/mcp.json");
@@ -280,7 +322,10 @@ fn the_store_copy_names_its_own_alias_in_every_connection() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(
             &path,
-            format!("{{\"{key}\":{{\"ibis\":{}}}}}", entry(typed, every_tool, COMMAND)),
+            format!(
+                "{{\"{key}\":{{\"ibis\":{}}}}}",
+                entry(typed, every_tool, COMMAND, &ARGS)
+            ),
         )
         .unwrap();
         let app = plan(&home, &[id]).remove(0);
@@ -307,7 +352,7 @@ fn the_store_copy_names_its_own_alias_in_every_connection() {
     home.ibis = Some(IbisCommand::Installed(alias.clone()));
     assert_eq!(
         command(CLIENTS.iter().find(|client| client.id == "vscode").unwrap(), &home),
-        COMMAND
+        alias_text
     );
 }
 
@@ -328,7 +373,7 @@ fn codex_and_chatgpt_share_one_config_edited_in_place() {
     assert!(
         shown
             .detail
-            .ends_with("config.toml:\n[mcp_servers.ibis]\ncommand = \"ibis\"\nargs = [\"mcp\", \"--app-libraries\"]"),
+            .ends_with("config.toml:\n[mcp_servers.ibis]\ncommand = \"ibis\"\nargs = [\"mcp\", \"--app-libraries\", \"--settings-client\", \"codex\"]"),
         "{}",
         shown.detail
     );
@@ -337,7 +382,9 @@ fn codex_and_chatgpt_share_one_config_edited_in_place() {
     let written = fs::read_to_string(&path).unwrap();
     assert_eq!(
         written,
-        format!("{original}\n[mcp_servers.ibis]\ncommand = \"ibis\"\nargs = [\"mcp\", \"--app-libraries\"]\n")
+        format!(
+            "{original}\n[mcp_servers.ibis]\ncommand = \"ibis\"\nargs = [\"mcp\", \"--app-libraries\", \"--settings-client\", \"codex\"]\n"
+        )
     );
     assert_eq!(plan(&home, &["codex"]).remove(0).state, AgentAppState::Connected);
     assert_eq!(
@@ -357,7 +404,7 @@ fn codex_and_chatgpt_share_one_config_edited_in_place() {
     assert_eq!(app.connect(&home, true, false, false).outcome, Outcome::Connected);
     assert_eq!(
         fs::read_to_string(home.root.join(".codex").join("config.toml")).unwrap(),
-        "[mcp_servers.ibis]\ncommand = \"ibis\"\nargs = [\"mcp\", \"--app-libraries\"]\n"
+        "[mcp_servers.ibis]\ncommand = \"ibis\"\nargs = [\"mcp\", \"--app-libraries\", \"--settings-client\", \"codex\"]\n"
     );
 }
 
@@ -374,7 +421,7 @@ fn codex_inline_servers_and_crlf_files_keep_their_form() {
     let written = fs::read_to_string(&path).unwrap();
     assert!(
         written.starts_with("mcp_servers = { other = { command = \"invented\" }")
-            && written.contains("ibis = { command = \"ibis\", args = [\"mcp\", \"--app-libraries\"] } }\n"),
+            && written.contains("ibis = { command = \"ibis\", args = [\"mcp\", \"--app-libraries\", \"--settings-client\", \"codex\"] } }\n"),
         "{written}"
     );
     assert_eq!(plan(&home, &["codex"]).remove(0).state, AgentAppState::Connected);
@@ -404,7 +451,40 @@ fn vs_code_gets_the_copilot_file_with_every_tool() {
         serde_json::from_str(&fs::read_to_string(home.root.join(".copilot").join("mcp-config.json")).unwrap()).unwrap();
     assert_eq!(
         written,
-        json!({"mcpServers":{"ibis":{"type":"stdio","command":"ibis","args":ARGS,"tools":["*"]}}})
+        json!({"mcpServers":{"ibis":{"type":"stdio","command":"ibis","args":connection_args("vscode"),"tools":["*"]}}})
     );
     assert_eq!(plan(&home, &["vscode"]).remove(0).state, AgentAppState::Connected);
+}
+
+#[test]
+fn zed_connects_and_disconnects_inside_its_commented_settings() {
+    let mut home = AgentHome::new().unwrap();
+    known_command(&mut home);
+    let dir = home.zed().unwrap();
+    fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("settings.json");
+    let other = r#""other": {"url": "https://example.invalid/mcp"}"#;
+    fs::write(
+        &config,
+        format!("{{\n // Keep this setting\n \"context_servers\": {{ {other}, }},\n \"theme\": \"Test\",\n}}\n"),
+    )
+    .unwrap();
+    assert_eq!(outcome(&changes(&home, "setup", &["zed"], false), "zed"), "connected");
+    let connected = fs::read_to_string(&config).unwrap();
+    assert!(connected.contains(other) && connected.contains("// Keep this setting"));
+    assert!(
+        jsonc::servers(&connected, "context_servers").unwrap()["ibis"]["args"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("zed"))
+    );
+    assert_eq!(outcome(&changes(&home, "remove", &["zed"], false), "zed"), "removed");
+    let disconnected = fs::read_to_string(config).unwrap();
+    assert!(disconnected.contains(other) && disconnected.contains("// Keep this setting"));
+    assert!(
+        jsonc::servers(&disconnected, "context_servers")
+            .unwrap()
+            .get("ibis")
+            .is_none()
+    );
 }

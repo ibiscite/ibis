@@ -33,7 +33,7 @@ fn shared_bibtex_reopens_with_the_same_records_and_keys() {
         {"id":"one","citation-key":"atlas2026","type":"book","title":"Invented atlas","author":[{"family":"Doe","given":"Ada"}],"publisher":"Imaginary Press","issued":{"date-parts":[[2026]]},"note":"PRIVATE","URL":"file:///home/PRIVATE/atlas.pdf"},
         {"id":"two","citation-key":"rivers2025","type":"article-journal","title":"Invented rivers","container-title":"Imaginary Journal","volume":"4","issue":"2","page":"12–20","DOI":"10.1000/Invented%2F~_#{x}^","URL":"https://example.invalid/a~b^c", "issued":{"date-parts":[[2025]]}},
         {"id":"three","citation-key":"hostile","type":"book","title":r"Invented } @misc{ \input{x} \write18{x} a--b and ``c''"},
-        {"id":"four","citation-key":"rich","type":"book","author":[{"family":"Berg","given":"Jan","dropping-particle":"van der"},{"family":"Wit","given":"Ada","non-dropping-particle":"de"},{"literal":"Invented Research and Tests"}],"title":"Invented <i>rivers</i> &amp; tides <span class=\"nocase\">DNA</span> <b>bold</b> <sub>2</sub>"}
+        {"id":"four","citation-key":"rich","type":"book","author":[{"family":"Berg","given":"Jan","dropping-particle":"van der"},{"family":"Wit","given":"Ada","non-dropping-particle":"de"},{"family":"de Vale","given":"Rui"},{"literal":"Invented Research and Tests"}],"title":"Invented <i>rivers</i> &amp; tides <span class=\"nocase\">DNA</span> <b>bold</b> <sub>2</sub>"}
     ]);
     std::fs::write(&source, records.to_string()).unwrap();
     let (code, bibtex, errors) = run(
@@ -42,6 +42,7 @@ fn shared_bibtex_reopens_with_the_same_records_and_keys() {
             "cite",
             "--format",
             "bibtex",
+            "--biblatex",
             "atlas2026",
             "rivers2025",
             "hostile",
@@ -51,6 +52,9 @@ fn shared_bibtex_reopens_with_the_same_records_and_keys() {
     // The source's private URL produces the existing source-field warning.
     assert_eq!(code, 1, "{errors}");
     assert!(!bibtex.contains("PRIVATE"));
+    assert!(bibtex.contains("author = {Doe, Ada}"), "{bibtex}");
+    assert!(bibtex.contains("{de Vale}, Rui"), "{bibtex}");
+    assert!(bibtex.contains("{Invented Research and Tests}"), "{bibtex}");
     std::fs::write(&exported, bibtex).unwrap();
     let (code, search, errors) = run(&exported, &["search", "Invented", "--json"]);
     assert_eq!(code, 0, "{errors}");
@@ -95,6 +99,50 @@ fn shared_bibtex_reopens_with_the_same_records_and_keys() {
                 assert_eq!(original[field], reopened[field], "{field}: {reopened}");
             }
         }
+    }
+}
+
+#[test]
+fn markdown_links_need_only_a_title_and_a_public_link() {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sparse-links.json");
+    let cases = [
+        (
+            "url",
+            json!({"URL":"https://example.org/lantern"}),
+            "https://example.org/lantern",
+        ),
+        (
+            "doi",
+            json!({"DOI":"10.5555/invented-lantern"}),
+            "https://doi.org/10.5555/invented-lantern",
+        ),
+        (
+            "doi-url",
+            json!({"URL":"doi:10.5555/invented-lantern"}),
+            "https://doi.org/10.5555/invented-lantern",
+        ),
+        (
+            "ftp",
+            json!({"URL":"ftp://example.org/lantern"}),
+            "ftp://example.org/lantern",
+        ),
+    ];
+    let records: Vec<_> = cases
+        .iter()
+        .map(|(key, link, _)| {
+            let mut record = json!({"id":key,"citation-key":key,"type":"webpage","title":"Invented lantern"});
+            record
+                .as_object_mut()
+                .unwrap()
+                .extend(link.as_object().unwrap().clone());
+            record
+        })
+        .collect();
+    std::fs::write(&path, json!(records).to_string()).unwrap();
+    for (key, _, expected) in cases {
+        let (code, text, errors) = run(&path, &["cite", key, "--format", "markdown-link"]);
+        assert_eq!(code, 0, "{key}: {errors}");
+        assert_eq!(text, format!("[Invented lantern]({expected})\n"));
     }
 }
 
@@ -178,7 +226,7 @@ fn a_checked_quarto_paper_builds_with_only_its_shared_bibliography() {
         "{report}"
     );
 
-    let share_args = ["share", "--document", "lanterns.qmd", "--folder", "--to", "pack"];
+    let share_args = ["pack", "--document", "lanterns.qmd", "--folder", "--to", "pack"];
     let refused = ibis(&share_args);
     let reason = String::from_utf8(refused.stderr).unwrap();
     assert!(

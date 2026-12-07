@@ -114,7 +114,7 @@ fn endnote_person(name: &str) -> Option<Value> {
         let organisation = organisation.trim();
         (!organisation.is_empty()).then(|| json!({"literal": organisation}))
     } else {
-        person(name)
+        person(name, true)
     }
 }
 

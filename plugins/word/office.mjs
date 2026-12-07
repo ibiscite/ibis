@@ -29,11 +29,17 @@ const FIELD = [
 
 /** A new, empty Addin field at `where` in `range`, with this code. */
 function newField(range, where, code) {
-  const field = range.insertOoxml(FIELD, where).fields.getFirst();
+  return placeField(range, where, code).field;
+}
+
+/** A new field and the range it was put in, to put more after it. */
+function placeField(range, where, code) {
+  const placed = range.insertOoxml(FIELD, where);
+  const field = placed.fields.getFirst();
   field.code = code;
   // Word for Windows shows a new field's code until told otherwise.
   field.showCodes = false;
-  return field;
+  return { placed, field };
 }
 
 function isZotero(field) {
@@ -90,7 +96,7 @@ async function locate(context) {
     all: found,
     body,
     notes: notes.map(({ kind, index, note, body }, at) => ({
-      kind, number: index + 1, location: count(noteBefore[at]), body, reference: note.reference,
+      kind, number: index + 1, note, location: count(noteBefore[at]), body, reference: note.reference,
     })),
   };
 }
@@ -240,7 +246,7 @@ async function writeAll(context, found, snapshot, answer, replacements) {
 function plan(found, clues, selected, notes) {
   const replacements = selected.map(({ index }) => {
     const clue = clues[index];
-    if (!clue) throw new Error("The document changed. Find Clues again.");
+    if (!clue) throw new Error("The document changed. Find Placeholders again.");
     const newNote = notes && !clue.story.number;
     return {
       ...clue, id: `clue-${index}`, newNote, footnote: newNote || clue.story.kind === "n",
@@ -262,21 +268,71 @@ function plan(found, clues, selected, notes) {
 }
 
 /**
+ * The document's headings, and for each citation the last heading before it:
+ * the field itself, or its note's reference mark in the main text.
+ */
+// Whether text ends in a word or punctuation that a citation after it needs a space after.
+export const spaceAfter = (text) => /[^\s\u0002-\u000e([{“‘"'/–—-]$/.test(text);
+
+async function againstWord(context, selection) {
+  const before = selection.paragraphs.getFirst().getRange("Start").expandTo(selection.getRange("End"));
+  before.load("text");
+  await context.sync();
+  return spaceAfter(before.text);
+}
+
+export async function sections(context) {
+  const found = await locate(context);
+  const paragraphs = context.document.body.paragraphs;
+  paragraphs.load("items/styleBuiltIn");
+  await context.sync();
+  const headings = paragraphs.items.filter((paragraph) => /^Heading[1-9]$/.test(paragraph.styleBuiltIn));
+  if (!headings.length || !found.fields.length) return { headings: [], under: {} };
+  for (const heading of headings) heading.load("text");
+  const anchor = (entry) => found.notes.find(({ kind, number }) => entry.id.startsWith(`${kind}${number}.`))?.reference ?? entry.result;
+  const places = found.fields.map((entry) => headings.map((heading) => heading.getRange("Start").compareLocationWith(anchor(entry))));
+  await context.sync();
+  const under = {};
+  found.fields.forEach((entry, at) => {
+    under[entry.id] = places[at].findLastIndex(({ value }) => value === "Before");
+  });
+  return {
+    headings: headings.map((heading) => ({ text: heading.text.trim(), level: Number(heading.styleBuiltIn.slice(7)) })),
+    under,
+  };
+}
+
+/**
  * Put an empty Zotero field at the end of the selection, never over it, in
- * a new footnote for a note style. Returns the field's id and the Word
+ * a new footnote for a note style, after a space of its own if the text
+ * before it needs one. Returns the field's id and the Word
  * objects made, which `remove` takes away by identity, not by number.
  */
 export async function placeholder(context, code, footnote) {
-  const selection = context.document.getSelection();
+  let selection = context.document.getSelection();
+  if (!footnote && code.includes("ZOTERO_BIBL")) {
+    // The bibliography's hanging indent formats its whole paragraph, so it
+    // gets a paragraph of its own after the one holding the cursor.
+    const paragraph = selection.paragraphs.getFirst();
+    paragraph.load("text");
+    await context.sync();
+    if (paragraph.text.trim()) selection = paragraph.insertParagraph("", "After").getRange("Start");
+  }
+  let space = null;
+  if (!footnote && !code.includes("ZOTERO_BIBL")) {
+    // "survey" and a citation read "survey (Vale, 2024)", as when a note style turns in-text.
+    if (await againstWord(context, selection)) space = selection.insertText(" ", "End");
+  }
   const note = footnote ? selection.insertFootnote("") : null;
-  const field = note ? newField(note.body.getRange("Start"), "Start", code) : newField(selection, "End", code);
+  const field = note ? newField(note.body.getRange("Start"), "Start", code)
+    : space ? placeField(space, "After", code).field : newField(selection, "End", code);
   await context.sync();
   const found = (await locate(context)).fields.filter((entry) => entry.field.code === code && entry.id.startsWith(note ? "n" : "b"));
   const places = found.map((entry) => entry.result.compareLocationWith(field.result));
   await context.sync();
   const at = places.findIndex((place) => place.value === "Equal");
   if (at < 0) throw new Error("Word did not keep the new field.");
-  return { id: found[at].id, made: { field, note, code } };
+  return { id: found[at].id, made: { field, note, space, code } };
 }
 
 /** Take away a placeholder Ibis made, and its footnote, if it still holds only the empty field. */
@@ -289,7 +345,82 @@ export async function remove(context, made) {
   // A note's text starts with its reference mark.
   const alone = made.note && made.note.body.text.replace(/^[\s\u0002]+/, "").trim() === made.field.result.text.trim();
   (alone ? made.note : made.field).delete();
+  made.space?.delete();
   await context.sync();
+}
+
+/**
+ * Move every citation into a new footnote at its place (`notes`) or out of its
+ * note to the note's reference, deleting a note left with nothing else, as
+ * Zotero does when a document changes between note and in-text styles. The
+ * moved field keeps its text, so the refresh after it rewrites it in the new style.
+ */
+export async function convert(context, notes) {
+  const found = await locate(context);
+  const moving = found.fields.filter((entry) => entry.field.code.includes("ZOTERO_ITEM") && Boolean(entry.note) !== notes);
+  if (notes) {
+    // Last first, so the places still to visit do not move.
+    for (const entry of [...moving].reverse()) {
+      const { code } = entry.field;
+      // The paragraph up to the field, to take away the space before it.
+      entry.field.select("Start");
+      const start = context.document.getSelection();
+      const before = start.paragraphs.getFirst().getRange("Start").expandTo(start);
+      const spaces = before.search(" ");
+      before.load("text");
+      spaces.load("items");
+      await context.sync();
+      entry.field.select("End");
+      const note = context.document.getSelection().insertFootnote("");
+      newField(note.body.getRange("Start"), "Start", code).result.insertText(entry.result.text, "Replace");
+      entry.field.delete();
+      // "text (Vale, 2024)." becomes "text.1", not "text 1."
+      if (before.text.endsWith(" ")) spaces.items.at(-1).delete();
+      await context.sync();
+    }
+    return;
+  }
+  const holders = found.notes.map((holder, index) => ({
+    holder, index, entries: moving.filter((entry) => entry.id.startsWith(`${holder.kind}${holder.number}.`)),
+  })).filter(({ entries }) => entries.length);
+  for (const item of holders) {
+    item.holder.body.load("text");
+    // The paragraph up to the reference, to know whether a citation there needs a space of its own.
+    const { reference } = item.holder;
+    item.before = reference.paragraphs.getFirst().getRange("Start").expandTo(reference.getRange("Start"));
+    item.before.load("text");
+  }
+  await context.sync();
+  // A note right after this one, its reference next to this one's, puts its
+  // citations right after this note's: "(Fen, 2023) (Vale, 2024)", not "(Fen, 2023)(Vale, 2024)".
+  holders.forEach((item, at) => {
+    const next = holders[at + 1];
+    item.joined = next?.index === item.index + 1 && next.before.text === `${item.before.text}\u0002`;
+  });
+  // Notes last first; a note's citations in order, each where its reference was.
+  for (const { holder, entries, before, joined } of holders.reverse()) {
+    let rest = holder.body.text;
+    for (const entry of entries) rest = rest.replace(entry.result.text, "");
+    // The note goes first: Word takes text put next to the reference mark into
+    // the mark, and would delete it with the note. A note's text starts with its mark.
+    const gone = !rest.replace(/[\s\u0002.,;]/g, "");
+    if (gone) holder.note.delete();
+    else for (const entry of entries) entry.field.delete();
+    // "text.1" becomes "text (Vale, 2024)."; a note at the start of a paragraph,
+    // or after a space, gives its first citation no space of its own.
+    let spaced = /[^\s\u0002-\u000e]$/.test(before.text);
+    // Each piece goes after the one before it.
+    let at = before;
+    let where = "End";
+    for (const entry of entries) {
+      if (spaced) [at, where] = [at.insertText(" ", where), "After"];
+      const { placed, field } = placeField(at, where, entry.field.code);
+      field.result.insertText(entry.result.text, "Replace");
+      [at, where, spaced] = [placed, "After", true];
+    }
+    if (gone && joined) at.insertText(" ", where);
+    await context.sync();
+  }
 }
 
 /** The document side for `client.mjs`, inside one `Word.run`. */
@@ -298,7 +429,18 @@ export function document(context) {
   return {
     app: "word",
     read: () => read(context),
-    apply: (snapshot, answer) => apply(context, snapshot, answer),
+    async apply(snapshot, answer) {
+      const written = await apply(context, snapshot, answer);
+      // Typing goes on after a new citation, as in Zotero: after its field in
+      // the text, or after its note's reference mark.
+      const made = [...placed].find(([id]) => answer.edits.some((edit) => edit.id === id))?.[1];
+      if (made) {
+        if (made.note) made.note.reference.select("End");
+        else made.field.select("End");
+        await context.sync();
+      }
+      return written;
+    },
     async clues() {
       const { clues, revision } = await locateClues(context);
       return { clues: clues.map(({ query, text }) => ({ query, text })), revision };
@@ -306,7 +448,7 @@ export function document(context) {
     async replaceClues(scan, selected, notes, format) {
       const current = await locateClues(context);
       const check = ({ revision }) => {
-        if (revision !== scan.revision) throw new Error("The document changed. Find Clues again.");
+        if (revision !== scan.revision) throw new Error("The document changed. Find Placeholders again.");
       };
       check(current);
       const ordered = plan(current.found, current.clues, selected, notes);
@@ -315,7 +457,7 @@ export function document(context) {
       check(now);
       const ready = plan(now.found, now.clues, selected, notes);
       if (!ready.replacements.every(({ id }) => answer.edits.some((edit) => edit.id === id && edit.expect === PLACEHOLDER))) {
-        throw new Error("Ibis did not format every selected clue.");
+        throw new Error("Ibis did not format every selected placeholder.");
       }
       return writeAll(context, now.found, snapshot(now.found), answer, ready.replacements);
     },
@@ -325,5 +467,129 @@ export function document(context) {
       return id;
     },
     remove: (id) => (placed.has(id) ? remove(context, placed.get(id)) : undefined),
+    // Citations and bibliographies become their text, and the document
+    // forgets its citation preferences, as Zotero's Unlink Citations does.
+    async unlink(original) {
+      const found = await locate(context);
+      checkUnchanged(snapshot(found), original);
+      for (const { field } of found.fields) field.unlink();
+      for (const item of found.properties.items) if (item.key.startsWith(PREF)) item.delete();
+      await context.sync();
+      return found.fields.length;
+    },
+    convert: (notes) => convert(context, notes),
+    sections: () => sections(context),
+    // Text typed at the cursor, as a quotation before its citation; never over a selection.
+    async type(text) {
+      const selection = context.document.getSelection();
+      const spaced = await againstWord(context, selection) ? ` ${text}` : text;
+      const typed = selection.insertText(spaced, "End");
+      typed.select("End");
+      await context.sync();
+      return {
+        async remove() {
+          typed.delete();
+          await context.sync();
+        },
+      };
+    },
+    // Shows a citation in the text: its field, or its note's reference mark.
+    async reveal(id) {
+      const found = await locate(context);
+      const entry = found.fields.find((item) => item.id === id);
+      if (!entry) return false;
+      const holder = found.notes.find(({ kind, number }) => id.startsWith(`${kind}${number}.`));
+      (holder ? holder.reference : entry.field.result).select();
+      await context.sync();
+      return true;
+    },
+  };
+}
+
+// PowerPoint and Excel have no fields, so a citation there is plain text. The
+// fields it would be stay in the file's add-in settings, so the next citation
+// numbers on and the reference list holds every work cited. Text already in
+// the file does not change when the style does.
+const LEDGER = "ibis-fields";
+
+/**
+ * The document side for `client.mjs` in PowerPoint or Excel; `rows` puts a
+ * reference list in one cell per entry. `around` gives the text before the
+ * cursor, the text a citation goes after in the same place (a cell's own),
+ * and, where the text before the cursor is not known, `settle`, which spaces
+ * a citation once it is in.
+ */
+export function textDocument(office, { rows = false, nowhere, unsaved, around = async () => ({ before: "", keep: "" }) }) {
+  const settings = office.context.document.settings;
+  const stored = () => structuredClone(settings.get(LEDGER) ?? { prefs: null, fields: [] });
+  const pending = [];
+  let before = "";
+  const read = async () => {
+    const { prefs, fields } = stored();
+    return { prefs, fields: [...fields, ...pending] };
+  };
+  const call = (failure, method, ...args) => new Promise((resolve, reject) => method(...args, (result) => {
+    if (result.status === office.AsyncResultStatus.Succeeded) resolve(result.value);
+    else reject(new Error(failure));
+  }));
+  const put = (value, coercionType) => call(nowhere,
+    office.context.document.setSelectedDataAsync.bind(office.context.document), value, { coercionType });
+  return {
+    app: "word",
+    read,
+    async placeholder(code) {
+      const id = `t${stored().fields.length + pending.length + 1}`;
+      pending.push({ id, code, text: "", note: 0 });
+      return id;
+    },
+    async remove(id) {
+      const at = pending.findIndex((field) => field.id === id);
+      if (at >= 0) pending.splice(at, 1);
+    },
+    async apply(snapshot, answer) {
+      checkUnchanged(await read(), snapshot);
+      const edits = new Map(answer.edits.map((edit) => [edit.id, edit]));
+      const ledger = stored();
+      ledger.prefs = answer.prefs;
+      ledger.fields = ledger.fields.map((field) => {
+        const edit = edits.get(field.id);
+        return edit ? { ...field, code: edit.code, text: edit.code_only ? field.text : editText(edit) } : field;
+      });
+      for (const field of pending) {
+        const edit = edits.get(field.id);
+        if (!edit) continue;
+        const lines = edit.paragraphs.map((runs) => runs.map((run) => run.text).join(""));
+        if (edit.code.includes("ZOTERO_BIBL")) {
+          if (rows) await put(lines.map((line) => [line]), office.CoercionType.Matrix);
+          else {
+            const at = await around();
+            await put(lines.join("\n"), office.CoercionType.Text);
+            await at.settle?.(lines.join("\n"), { space: false });
+          }
+          continue;
+        }
+        const text = lines.join("\n");
+        const at = await around();
+        const body = before ? `${before} ${text}` : text;
+        await put(`${at.keep}${spaceAfter(at.before) ? " " : ""}${body}`, office.CoercionType.Text);
+        await at.settle?.(body);
+        ledger.fields.push({ id: field.id, code: edit.code, text, note: 0 });
+      }
+      pending.length = 0;
+      settings.set(LEDGER, ledger);
+      await call(unsaved, settings.saveAsync.bind(settings));
+      return { written: answer.edits.length, changed: [], kept: answer.kept };
+    },
+    // A quotation goes in with its citation, in one piece.
+    async type(text) {
+      before = text;
+      return {
+        async remove() {
+          before = "";
+        },
+      };
+    },
+    sections: async () => ({ headings: [], under: [] }),
+    reveal: async () => false,
   };
 }

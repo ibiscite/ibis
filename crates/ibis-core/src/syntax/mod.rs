@@ -21,11 +21,50 @@ pub const MAX_CITATION_ITEMS: usize = 1_000;
 pub const MAX_CITATION_BYTES: usize = 1024 * 1024;
 pub const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 
-/// One BibTeX entry under `key`, written from share-safe fields by the same
-/// writer as every BibTeX export. `None` when `key` is not a usable key.
-pub fn bibtex_entry(key: &str, fields: &crate::citable::CitableFields) -> Option<String> {
+/// Which fields and text a `.bib` file is written with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum BibDialect {
+    /// Classic BibTeX, which natbib, BibTeX styles and pdfLaTeX read:
+    /// `journal`, `year`, and maths, Greek and accents as TeX.
+    Bibtex,
+    /// biblatex for Biber: `journaltitle`, `date` and Unicode text.
+    Biblatex,
+}
+
+impl BibDialect {
+    /// The dialect a `bibtex` output names in its `command`, when it names one.
+    pub fn of(output: &OutputSpec) -> Option<Self> {
+        match output {
+            OutputSpec::Key { syntax, command } if syntax == "bibtex" => match command.as_deref() {
+                Some("bibtex") => Some(Self::Bibtex),
+                Some("biblatex") => Some(Self::Biblatex),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The `bibtex` output written in this dialect.
+    pub fn output(self) -> OutputSpec {
+        OutputSpec::Key {
+            syntax: "bibtex".into(),
+            command: Some(
+                match self {
+                    Self::Bibtex => "bibtex",
+                    Self::Biblatex => "biblatex",
+                }
+                .into(),
+            ),
+        }
+    }
+}
+
+/// One `.bib` entry under `key` in `dialect`, by the same writer as every
+/// BibTeX export. `None` when `key` is not a usable key.
+pub fn bib_entry(dialect: BibDialect, key: &str, fields: &CitableFields) -> Option<String> {
     let mut out = Vec::new();
-    bibtex::write(&mut out, key, fields).ok()?;
+    bibtex::write_entry(&mut out, key, fields, dialect == BibDialect::Bibtex).ok()?;
     String::from_utf8(out).ok()
 }
 
@@ -47,6 +86,11 @@ pub enum Escaping {
     BareKeys,
     Json,
     Bibtex,
+    Ris,
+    /// Ibis's CSV template, RFC 4180 quoting.
+    Csv,
+    /// CITATION.cff: every value is written as a JSON string (a YAML scalar).
+    Cff,
     DoiLinks,
     /// Org mode has no escape character: text that Org would read as markup is
     /// not carried, with a typed loss.
@@ -120,7 +164,7 @@ impl SyntaxCapabilities {
 use CitationForm::{Narrative, Normal, YearOnly};
 use FieldSupport::{Flattened, Native, SingleItem, Unsupported};
 
-pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
+pub const CAPABILITIES: [SyntaxCapabilities; 24] = [
     SyntaxCapabilities {
         id: "pandoc",
         name: "Pandoc",
@@ -493,6 +537,60 @@ pub const CAPABILITIES: [SyntaxCapabilities; 21] = [
         escaping: Escaping::Bibtex,
     },
     SyntaxCapabilities {
+        id: "ris",
+        name: "RIS",
+        example: None,
+        syntax: "ris",
+        command: None,
+        narrative: None,
+        exports_records: true,
+        zotero_items: false,
+        forms: &[Normal],
+        single_item_forms: &[],
+        locator: Unsupported,
+        prefix: &[(Normal, Unsupported)],
+        suffix: Unsupported,
+        rich_text: Unsupported,
+        author_suppression: Unsupported,
+        escaping: Escaping::Ris,
+    },
+    SyntaxCapabilities {
+        id: "csv",
+        name: "CSV",
+        example: None,
+        syntax: "csv",
+        command: None,
+        narrative: None,
+        exports_records: true,
+        zotero_items: false,
+        forms: &[Normal],
+        single_item_forms: &[],
+        locator: Unsupported,
+        prefix: &[(Normal, Unsupported)],
+        suffix: Unsupported,
+        rich_text: Unsupported,
+        author_suppression: Unsupported,
+        escaping: Escaping::Csv,
+    },
+    SyntaxCapabilities {
+        id: "citation-cff",
+        name: "CITATION.cff",
+        example: None,
+        syntax: "citation-cff",
+        command: None,
+        narrative: None,
+        exports_records: true,
+        zotero_items: false,
+        forms: &[Normal],
+        single_item_forms: &[],
+        locator: Unsupported,
+        prefix: &[(Normal, Unsupported)],
+        suffix: Unsupported,
+        rich_text: Unsupported,
+        author_suppression: Unsupported,
+        escaping: Escaping::Cff,
+    },
+    SyntaxCapabilities {
         id: "doi-links",
         name: "DOI links",
         example: None,
@@ -540,6 +638,8 @@ pub fn capabilities(output: &OutputSpec) -> Result<&'static SyntaxCapabilities, 
     let command = match (syntax.as_str(), command.as_deref()) {
         ("biblatex", None) => Some("autocite"),
         ("latex", None) => Some("cite"),
+        // The dialect a .bib is written in; one output either way.
+        ("bibtex", Some("bibtex" | "biblatex")) => None,
         (_, command) => command,
     };
     CAPABILITIES
@@ -556,6 +656,7 @@ struct Pick<'a> {
     form: CitationForm,
     suppress: bool,
     doi_link: Option<crate::citable::DoiLink>,
+    ris: Option<String>,
 }
 
 /// The immutable snapshot is the complete resolution boundary. Engine callers
@@ -606,13 +707,14 @@ pub fn cite_with_fields(
                     && (item.locator.is_some() || item.suffix.iter().any(|run| !run.text.trim().is_empty()))),
         }
     })?;
-    let owners = key_owners(snapshot, caps.exports_records);
+    let owners = key_owners(snapshot, caps);
     let mut outcomes = Vec::with_capacity(request.items.len());
     let mut picks = Vec::with_capacity(request.items.len());
     let mut losses = Vec::new();
     let mut warnings = Vec::new();
     let mut key_bytes = 0_usize;
     let mut link_bytes = 0_usize;
+    let mut ris_bytes = 0_usize;
     let mut linked = std::collections::HashSet::new();
     // CSL-JSON keeps each record's source `id`, and two records from different
     // libraries can share one; an export naming both would be unreadable.
@@ -621,6 +723,24 @@ pub fn cite_with_fields(
         match checked[index].and_then(|record| resolve(record, item, request.form, caps, &owners, project_fields)) {
             Err(error) => outcomes.push(ItemOutcome::Refused { item: index, error }),
             Ok((record, key, form, mut doi_link)) => {
+                let ris = if caps.syntax == "ris" && !linked.contains(&record.id) {
+                    let fields = crate::citable::CitableFields::for_shared_file(record.csl.to_map());
+                    let Ok(ris) = crate::ris::record(&fields) else {
+                        outcomes.push(ItemOutcome::Refused {
+                            item: index,
+                            error: CitationError::UnsupportedOutput,
+                        });
+                        continue;
+                    };
+                    linked.insert(&record.id);
+                    ris_bytes = ris_bytes.saturating_add(ris.len());
+                    if ris_bytes > MAX_OUTPUT_BYTES {
+                        return Err(CitationError::OutputTooLarge);
+                    }
+                    Some(ris)
+                } else {
+                    None
+                };
                 if let Some(link) = &doi_link {
                     if linked.insert(&record.id) {
                         link_bytes += link.as_str().len() + usize::from(link_bytes != 0);
@@ -728,12 +848,16 @@ pub fn cite_with_fields(
                     form,
                     suppress: item.suppress_author && supports(caps.author_suppression) || form == YearOnly,
                     doi_link,
+                    ris,
                 });
                 outcomes.push(ItemOutcome::Rendered { item: index });
             }
         }
     }
-    let display = render::display(caps, &picks, request.items.len(), project_fields)?;
+    // Without a named dialect a .bib is classic BibTeX; the engine names one
+    // from the project before it cites.
+    let dialect = BibDialect::of(&request.output).unwrap_or(BibDialect::Bibtex);
+    let display = render::display(caps, &picks, request.items.len(), project_fields, dialect)?;
     let text = render::flatten(&display);
     if text.len() > MAX_OUTPUT_BYTES {
         return Err(CitationError::OutputTooLarge);
@@ -741,12 +865,23 @@ pub fn cite_with_fields(
     Ok(CitationResult::new(text, None, None, display, outcomes, losses, vec![]).with_warnings(warnings))
 }
 
-fn key_owners(snapshot: &Snapshot, exporting_records: bool) -> HashMap<&str, Option<&Record>> {
-    let mut owners: HashMap<&str, Option<&Record>> = HashMap::new();
+fn owner_key<'a>(key: &'a str, caps: &SyntaxCapabilities) -> std::borrow::Cow<'a, str> {
+    if caps.syntax == "bibtex" {
+        std::borrow::Cow::Owned(key.to_ascii_lowercase())
+    } else {
+        std::borrow::Cow::Borrowed(key)
+    }
+}
+
+fn key_owners<'a>(
+    snapshot: &'a Snapshot,
+    caps: &SyntaxCapabilities,
+) -> HashMap<std::borrow::Cow<'a, str>, Option<&'a Record>> {
+    let mut owners: HashMap<_, Option<&Record>> = HashMap::new();
     for object in snapshot.objects() {
         if let LibraryObject::Record(record) = &object.object {
             // Record files contain current keys; manuscript markers use library aliases too.
-            let aliases = if exporting_records {
+            let aliases = if caps.exports_records {
                 &[]
             } else {
                 record.aliases.as_slice()
@@ -758,10 +893,10 @@ fn key_owners(snapshot: &Snapshot, exporting_records: bool) -> HashMap<&str, Opt
                 .chain(aliases.iter().map(String::as_str))
             {
                 owners
-                    .entry(key)
+                    .entry(owner_key(key, caps))
                     .and_modify(|owner| {
                         if owner.is_some_and(|owner| {
-                            owner.id != record.id && (exporting_records || !owner.same_work_as(record, key))
+                            owner.id != record.id && (caps.exports_records || !owner.same_work_as(record, key))
                         }) {
                             *owner = None;
                         }
@@ -778,7 +913,7 @@ fn resolve<'a>(
     item: &CitationItem,
     default_form: CitationForm,
     caps: &SyntaxCapabilities,
-    owners: &HashMap<&str, Option<&Record>>,
+    owners: &HashMap<std::borrow::Cow<'_, str>, Option<&Record>>,
     project_fields: FieldProjection,
 ) -> Result<(&'a Record, &'a str, CitationForm, Option<crate::citable::DoiLink>), CitationError> {
     let form = item.form.unwrap_or(default_form);
@@ -792,6 +927,18 @@ fn resolve<'a>(
                 .ok_or(CitationError::MissingDoi)?,
         );
         record.id.key.as_str()
+    } else if caps.syntax == "ris" {
+        ""
+    } else if caps.syntax == "csv" {
+        if crate::csv::record(&project_fields(record.csl.to_map())).is_none() {
+            return Err(CitationError::UnsupportedOutput);
+        }
+        ""
+    } else if caps.syntax == "citation-cff" {
+        if !crate::cff::writable(&project_fields(record.csl.to_map())) {
+            return Err(CitationError::UnsupportedOutput);
+        }
+        ""
     } else {
         let key = record
             .citation_key()
@@ -800,7 +947,7 @@ fn resolve<'a>(
                 _ => CitationError::InvalidKey,
             })?
             .ok_or(CitationError::MissingKey)?;
-        if !matches!(owners.get(key), Some(Some(_))) {
+        if !matches!(owners.get(&*owner_key(key, caps)), Some(Some(_))) {
             return Err(CitationError::AmbiguousKey);
         }
         if key.is_empty()

@@ -203,6 +203,7 @@ pub(crate) fn serve(
         Access::Warm { turn, .. } => connection::Access::Warm {
             turn,
             draining,
+            editors: &host.editors,
             unfenced: unfenced
                 .as_ref()
                 .map(|check| check as &(dyn Fn() -> io::Result<bool> + Sync)),

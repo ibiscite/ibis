@@ -251,3 +251,12 @@ fn a_page_with_more_dois_than_one_scan_reports_gives_no_candidate() {
         None
     );
 }
+
+#[test]
+fn identifiers_can_be_printed_on_the_second_page() {
+    let mut answer = said(Stated::default(), Stated::default(), "Invented preprint");
+    answer.text[1] = "arXiv:9999.12345v2 [cs.DL]\nDOI:10.5555/invented".into();
+    let details = checked_details(answer).unwrap();
+    assert_eq!(details.arxiv.as_deref(), Some("9999.12345"));
+    assert_eq!(details.page_doi.as_deref(), Some("10.5555/invented"));
+}

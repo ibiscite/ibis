@@ -11,13 +11,14 @@ final class PickerTests: XCTestCase {
         for date in [nil, "read 2025-03-04"] as [String?] {
             let row = PickerRow(authorCount: 2, authors: ["Jon Aster", "Lena Brook"],
                                 bylines: ["Jon Aster, Lena Brook · Estuary Institute", "Aster, Brook"],
-                                citationKey: "aster-report", cite: "fixture", dateText: date, firstAuthor: "Aster",
+                                citationKey: "aster-report", cite: "fixture", command: nil,
+                                dateText: date, firstAuthor: "Aster", flag: nil,
                                 fullByline: "Jon Aster, Lena Brook · Estuary Institute",
                                 id: ItemRef(key: "aster-report", library: "fixture"), itemType: "report",
                                 journal: "Estuary Institute", kind: .report, kindLabel: "Report",
                                 matchReasons: ["Matches the title"], title: "Invented estuary report", year: nil)
             let view = ResultRow(row: row, highlighted: true, emphasized: true, added: true,
-                                 note: nil, number: 1, density: .compact, grid: PickerGrid(s: 1.5))
+                                 note: nil, number: 1, density: .compact)
             let byline = ["Invented estuary report", "Jon Aster", "Lena Brook", "Estuary Institute", "Matches the title"]
             let tail = [PickerWords.text(.cited), "Report", "aster-report"]
             XCTAssertEqual(view.spokenLabel, (byline + [date].compactMap { $0 } + tail).joined(separator: ", "))
@@ -101,17 +102,16 @@ final class PickerTests: XCTestCase {
         book,A good invented row,"Doe, Jane",2026
         book,One cell too many,"Doe, Jane",2026,extra
         """.utf8).write(to: partial)
-        for (decision, reason) in [
-            (IbisCopyOnly, PickerWord.pasteCopyOnly),
-            (IbisSecureField, .pasteSecureField),
-            (IbisAccessibilityRequired, .pasteAccessibilityRequired),
-        ] {
+        let refusals: [(IbisDelivery, CopyReason)] = [
+            (IbisCopyOnly, .copyOnly), (IbisSecureField, .secureField), (IbisAccessibilityRequired, .accessibilityRequired),
+        ]
+        for (decision, reason) in refusals {
             let library = decision == IbisCopyOnly ? partial : fixture.library
             let store = PickerStore(engine: fixture.client(), file: library) { pid, _, _ in
                 XCTAssertEqual(pid, 42)
                 return decision
             }
-            store.present(app: "com.apple.Preview", name: "Preview", pid: 42)
+            store.present(app: fixture.opening.app, name: "TextEdit", pid: 42)
             try await eventually { store.libraryReady && store.settled }
             store.useFormatOnce("apa")
             store.type("invented")
@@ -120,7 +120,12 @@ final class PickerTests: XCTestCase {
             if decision == IbisCopyOnly {
                 XCTAssertTrue(store.state?.status.contains { $0.kind == .library } == true)
             }
-            XCTAssertEqual(store.engineNotice?.text, PickerWords.text(reason))
+            XCTAssertEqual(store.screen?.deliveryPlan.reason, reason)
+            if decision == IbisCopyOnly {
+                XCTAssertEqual(store.engineNotice?.placement, .banner)
+            } else {
+                XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
+            }
             store.dismiss()
         }
 
@@ -134,16 +139,12 @@ final class PickerTests: XCTestCase {
         store.add()
         try await eventually { store.settled && store.added.count == 2 && store.canRun(.deliver) }
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "TextEdit"))
-        let settledCitation = store.state?.preview?.text
+        let settledCitation = store.state?.screen.preview?.text
         store.pasteTargetActivated(43)
+        try await eventually { store.settled && store.screen?.deliveryPlan.reason == .targetChanged }
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
-        try await eventually { store.settled }
-        XCTAssertEqual(store.engineNotice?.text, PickerWords.text(.pasteTargetChanged))
-        XCTAssertEqual(store.state?.preview?.text, settledCitation)
-        XCTAssertTrue(PickerPasteFeedback.copied(IbisTargetChanged).contains(PickerWords.text(.pasteTargetChanged)))
-        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisSecureInput, current: IbisPasted), IbisSecureInput)
-        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisPasted, current: IbisTargetChanged), IbisTargetChanged)
-        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisPasted, current: IbisPasted), IbisPasted)
+        XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
+        XCTAssertEqual(store.state?.screen.preview?.text, settledCitation)
     }
 
     @MainActor
@@ -203,31 +204,101 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.citation.first?.details.prefix, "see")
         XCTAssertEqual(store.citation.first?.note, "p. 12")
         XCTAssertNotNil(store.state?.readsAs)
-        XCTAssertTrue(store.state?.preview?.text.contains("12") == true)
+        XCTAssertTrue(store.state?.screen.preview?.text.contains("12") == true)
 
-        // Tab adds it and clears the field; the citation stays while browsing.
+        // Adding preserves the search and the citation stays while browsing.
         store.add()
-        XCTAssertEqual(store.query, "")
+        XCTAssertEqual(store.query, "see north 12")
         try await eventually { store.settled && store.added.count == 1 }
-        let ticket = store.state?.preview?.ticket
+        let ticket = store.state?.screen.preview?.ticket
         store.type("invented nonexistent result")
         try await eventually { store.settled && store.rows.isEmpty }
         XCTAssertEqual(store.added.count, 1)
-        XCTAssertEqual(store.state?.preview?.ticket, ticket)
+        XCTAssertEqual(store.state?.screen.preview?.ticket, ticket)
         XCTAssertTrue(store.escape())
         try await eventually { store.settled && store.query.isEmpty }
 
         // Details edit one reference; a second added one keeps its own.
         let added = try XCTUnwrap(store.added.first)
         store.changeDetails(added.row.id, to: added.details.with(suffix: " under glass"))
-        try await eventually { store.settled && store.state?.preview?.text.contains("under glass") == true }
+        try await eventually { store.settled && store.state?.screen.preview?.text.contains("under glass") == true }
         store.toggle(added.row.id == second ? first : second)
         try await eventually { store.settled && store.added.count == 2 }
         XCTAssertEqual(store.entry(added.row.id)?.details.suffix, " under glass")
-        XCTAssertTrue(store.deleteInEmptyField())
+        store.remove(try XCTUnwrap(store.added.last?.row.id))
         try await eventually { store.settled && store.added.count == 1 }
         store.undo()
         try await eventually { store.settled && store.added.count == 2 }
+    }
+
+    @MainActor
+    func testAddingACompoundSearchPreservesItAndUndoesAsOneAction() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.present(app: fixture.opening.app)
+        defer { store.dismiss() }
+        try await eventually { store.settled && store.canRun(.deliver) }
+
+        let query = "vale p12; fen ch3"
+        store.type(query)
+        try await eventually { store.settled && store.citation.count == 2 }
+        let references = store.citation
+        store.add()
+        try await eventually { store.settled && store.added.count == 2 }
+        XCTAssertEqual(store.state?.query, query)
+        XCTAssertEqual(store.query, query)
+        XCTAssertEqual(store.added.map(\.details), references.map(\.details))
+        store.undo()
+        try await eventually { store.settled && store.added.isEmpty }
+    }
+
+    @MainActor
+    func testMultilineRISPasteKeepsTheImportSeparators() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.present(app: fixture.opening.app)
+        defer { store.dismiss() }
+        try await eventually { store.settled && store.libraryReady }
+
+        let ris = "TY  - JOUR\r\nTI  - An Invented Observatory\r\nAU  - Vale, Ada\r\nER  -"
+        store.type("replace me")
+        XCTAssertTrue(store.pasteMultiline(ris, replacing: NSRange(location: 0, length: 10)))
+        try await eventually { store.settled && store.state?.query == ris }
+        XCTAssertNil(store.displayedQuery.rangeOfCharacter(from: .newlines))
+        XCTAssertEqual(store.displayedQuery.utf16.count, ris.utf16.count)
+        XCTAssertTrue(store.run(.addReference))
+        try await eventually { store.settled && store.engineNotice?.command == .enableOnlineLookup }
+        XCTAssertTrue(store.run(.enableOnlineLookup))
+        try await eventually { store.settled && store.screen?.addition != nil }
+        XCTAssertEqual(store.rows.first?.title, "An Invented Observatory")
+    }
+
+    @MainActor
+    func testDroppedPDFShowsTheMatchingLibraryReferenceOffline() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.present(app: fixture.opening.app)
+        defer { store.dismiss() }
+        try await eventually { store.settled && store.libraryReady }
+
+        let file = fixture.root.appendingPathComponent("Invented attachment.pdf")
+        let title = "Invented bridges and their shadows"
+        var page = CGRect(x: 0, y: 0, width: 200, height: 200)
+        let pdf = try XCTUnwrap(CGContext(file as CFURL, mediaBox: &page, [kCGPDFContextTitle as String: title] as CFDictionary))
+        pdf.beginPDFPage(nil)
+        pdf.endPDFPage()
+        pdf.closePDF()
+
+        XCTAssertTrue(store.dropFile(file))
+        try await eventually { store.settled && store.screen?.addition?.existing != nil }
+        XCTAssertEqual(store.query, file.lastPathComponent)
+        XCTAssertNotEqual(store.engineNotice?.command, .enableOnlineLookup)
+        XCTAssertEqual(store.rows.first?.title, title)
+        XCTAssertTrue(store.screen?.addition?.citation.contains(title) == true)
+        XCTAssertTrue(store.libraryReady)
     }
 
     @MainActor
@@ -240,30 +311,44 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: engine)
         var choseLibrary = false
         let panel = PickerPanel(store: store, chooseLibrary: { _ in choseLibrary = true }, useLibrary: { _ in }, defaults: TestDefaults())
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
-        try await eventually { store.catalog != nil }
+        try await eventually { store.catalog != nil && store.settled && panel.searchField?.window == nil }
         XCTAssertFalse(store.libraryReady)
         XCTAssertEqual(store.catalog?.libraries.isEmpty ?? true, true)
-        // With no footer, Shift-Tab leaves the keyboard in search.
-        let search = try XCTUnwrap(panel.searchField)
-        try await panel.waitForFocus("search has the keyboard without a library") { search.hasFocus }
+        XCTAssertFalse(store.searchVisible)
+        XCTAssertFalse(store.showsFooter)
+        XCTAssertEqual(store.screen?.enterAction, .recovery)
+        // The recovery card owns the window until a library is chosen.
         try send("\u{19}", key: UInt16(kVK_Tab), flags: [.shift], to: panel)
-        XCTAssertTrue(search.hasFocus)
+        XCTAssertTrue(panel.pickerIsOpen)
+        XCTAssertNil(panel.searchField?.window)
         XCTAssertNil(panel.keyboardFocus?.wrappedValue)
-        // Return can now lead with practice. The library command works with
-        // or without a detected Zotero source.
+        if store.screen?.empty?.primary?.id == .practice {
+            try send("\r", key: UInt16(kVK_Return), to: panel)
+            try await panel.waitForFocus("Return starts sample practice from the recovery card") {
+                store.practicing && store.settled && panel.searchField?.hasFocus == true
+            }
+        }
+        // The library command works with or without a detected Zotero source.
         try send("O", key: UInt16(kVK_ANSI_O), flags: [.command, .shift], to: panel)
-        XCTAssertTrue(choseLibrary)
+        try await eventually { choseLibrary }
         _ = try await engine.chooseLibrary(fixture.library)
         store.useSavedLibrary()
         try await eventually { store.canRun(.deliver) && store.rows.count == 2 }
+        try await panel.waitForFocus("search takes the keyboard after choosing a library") {
+            panel.searchField?.hasFocus == true
+        }
+        let search = try XCTUnwrap(panel.searchField)
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 2 }
-        // Tab moves the keyboard to the next control and adds nothing.
+        // The native clear button belongs to the search field. Tab reaches the citation.
         try await panel.waitForFocus("search has the keyboard with results") { search.hasFocus }
         try send("\t", key: UInt16(kVK_Tab), flags: [], to: panel)
-        try await eventually { panel.keyboardFocus?.wrappedValue == .format }
+        try await panel.waitForFocus("Tab moves from search to the citation") {
+            panel.keyboardFocus?.wrappedValue == .citation && !search.hasFocus
+        }
         XCTAssertTrue(store.added.isEmpty)
         XCTAssertEqual(store.query, "invented")
         panel.keyboardFocus?.wrappedValue = nil
@@ -282,7 +367,50 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.rows.count == 1 }
         XCTAssertEqual(store.query, "invented", "A new library keeps the search")
         XCTAssertTrue(store.added.isEmpty, "and starts a new citation.")
-        XCTAssertTrue(store.canRun(.deliver), store.state?.preview?.problem?.text ?? "The new citation should be ready.")
+        XCTAssertTrue(store.canRun(.deliver), store.state?.screen.notice?.text ?? "The new citation should be ready.")
+    }
+
+    @MainActor
+    func testRecordedCopyKeyReplacesOptionReturn() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.setKey(.copy, "Control+Alt+Shift+F6")
+        let store = PickerStore(engine: engine, file: fixture.library)
+        defer { store.dismiss() }
+        store.present(app: "com.example.writer")
+        try await eventually { store.settled && store.libraryReady }
+        let key = try XCTUnwrap(UnicodeScalar(NSF6FunctionKey))
+        XCTAssertEqual(store.matchingAction(String(key), modifiers: [.control, .option, .shift]), .copy)
+        XCTAssertNil(store.matchingAction("\r", modifiers: .option))
+    }
+
+    @MainActor
+    func testActivatingAPaletteRowRunsItsCommandAndRestoresTheSearch() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
+            XCTFail("Activating an Add command cannot deliver a citation")
+            return 0
+        })
+        defer { store.dismiss() }
+        store.present(app: "com.example.writer")
+        try await eventually { store.settled && store.libraryReady }
+        store.type("lantern")
+        try await eventually { store.settled && store.highlight != nil }
+        let reference = store.highlight
+        store.type(">")
+        try await eventually { store.settled && store.inPalette }
+        let command = try XCTUnwrap(store.rows.first { $0.command == .toggle }?.id)
+        let other = try XCTUnwrap(store.rows.first { $0.id != command }?.id)
+        store.highlight(other)
+        try await eventually { store.settled && store.highlight == other }
+        XCTAssertFalse(store.selectNumber(1))
+        XCTAssertTrue(store.runPalette(row: command))
+        try await eventually { store.settled && !store.inPalette }
+        XCTAssertEqual(store.query, "lantern")
+        XCTAssertEqual(store.readsAs, "Reference added.")
+        XCTAssertEqual(store.added.first?.row.id, reference)
     }
 
     @MainActor
@@ -409,7 +537,7 @@ final class PickerTests: XCTestCase {
         store.dismiss()
         store.present(app: "com.apple.TextEdit", name: "TextEdit") { (nil, "unrelated invented text") }
         try await eventually { store.settled && store.resumed != nil }
-        XCTAssertTrue(store.query.isEmpty, "the app selection cannot replace the resumed search")
+        XCTAssertEqual(store.query, "north 417", "the app selection cannot replace the resumed search")
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
         XCTAssertEqual(store.state?.format, "pandoc")
         XCTAssertEqual(store.state?.formatHeld, true)
@@ -476,6 +604,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         let owner = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier
         panel.summon()
         defer { panel.dismiss() }
@@ -487,57 +616,82 @@ final class PickerTests: XCTestCase {
         try await panel.waitForFocus("search takes the keyboard when the panel opens") {
             panel.isVisible && panel.searchField?.hasFocus == true
         }
-        store.type("invented")
-        try await eventually { store.settled && store.canRun(.deliver) && store.rows.count == 16 }
-        let search = try XCTUnwrap(panel.searchField)
-        XCTAssertTrue(search.hasFocus)
-        XCTAssertEqual(search.accessibilityLabel(), "Search references")
-        func expectedHeight() -> CGFloat {
-            let content = store.height(PickerGrid(s: store.scale))
-            let limit = panel.screen.map { $0.visibleFrame.height * 0.8 } ?? content
-            return min(content, limit)
+        try await eventually {
+            store.settled && abs(panel.frame.height - ceil(store.contentHeight)) <= 1
         }
-        func checkHeight() async throws {
-            try await eventually(details: "Frame \(panel.frame.height) pt, expected \(expectedHeight()) pt, "
-                                 + "visible screen \(panel.screen?.visibleFrame.height ?? 0) pt.") {
-                abs(panel.frame.height - expectedHeight()) < 1
+        let openingFrame = panel.frame
+        let resultsHeight = store.heightLimit
+        let search = try XCTUnwrap(panel.searchField)
+        let defaultFont = try XCTUnwrap(search.font).pointSize
+        XCTAssertEqual(defaultFont, PickerScale(.default).searchFont.pointSize)
+        func searchPosition() -> CGPoint {
+            let rect = panel.convertToScreen(search.convert(search.bounds, to: nil))
+            return CGPoint(x: rect.minX, y: rect.midY)
+        }
+        let openingSearch = searchPosition()
+        var frames: [(CGRect, CGPoint)] = []
+        let sampler = Task { @MainActor in
+            while !Task.isCancelled {
+                frames.append((panel.frame, searchPosition()))
+                try? await Task.sleep(for: .milliseconds(6))
             }
         }
-        try await checkHeight()
+        defer { sampler.cancel() }
+        store.type("invented")
+        try await eventually {
+            store.settled && store.canRun(.deliver) && store.rows.count == 16
+                && abs(panel.frame.height - resultsHeight) < 1
+        }
+        XCTAssertTrue(search.hasFocus)
+        XCTAssertEqual(search.accessibilityLabel(), "Search references")
+        XCTAssertEqual(panel.frame.width, openingFrame.width)
+        XCTAssertEqual(panel.frame.maxY, openingFrame.maxY, accuracy: 1)
 
-        // Down moves the highlight; ⇧↩ adds it and clears the field for the next search.
+        // Down moves the highlight; ⇧↩ adds it and selects the query.
         let first = store.highlight
         try send("\u{f701}", key: 125, to: panel) // Down
         try await eventually { store.settled && store.highlight != first }
         let added = try XCTUnwrap(store.highlight)
         try send("\r", key: 36, flags: [.shift], to: panel)
-        XCTAssertEqual(store.query, "")
+        XCTAssertEqual(store.query, "invented")
         try await eventually { store.settled && store.added.map(\.row.id) == [added] }
         XCTAssertTrue(search.hasFocus)
+        XCTAssertEqual(search.currentEditor()?.selectedRange, NSRange(location: 0, length: "invented".utf16.count))
 
-        // ⌘L opens the page popover for the citation; Escape closes it.
+        // ⌘L opens the page field for the citation; Escape closes it.
         try send("l", key: 37, flags: [.command], to: panel)
         XCTAssertEqual(store.editing, added)
         try send("\u{1b}", key: 53, to: panel)
         XCTAssertNil(store.editing)
 
-        // Delete in an empty field takes back the last added reference.
+        // Backspace on an empty search removes the last reference.
+        store.clearSearch()
+        try await eventually { store.settled && store.anchors[.citation] != nil && store.isAdded(added) }
         try send("\u{7f}", key: 51, to: panel)
         try await eventually { store.settled && store.added.isEmpty }
         XCTAssertEqual(store.engineNotice?.kind, .removal, "The notice says what left and how to undo it.")
+        try await eventually { panel.frame.height < resultsHeight - 1 }
+        sampler.cancel()
+        XCTAssertTrue(frames.contains { $0.0.height > openingFrame.height + 1 })
+        for (frame, position) in frames {
+            XCTAssertEqual(frame.maxY, openingFrame.maxY, accuracy: 0.5)
+            XCTAssertEqual(position.x, openingSearch.x, accuracy: 0.5)
+            XCTAssertEqual(position.y, openingSearch.y, accuracy: 0.5)
+        }
 
         // ⌘= steps through the saved sizes and stops at the largest.
         for _ in 0..<3 {
             try send("=", key: 24, flags: [.command], to: panel)
         }
         XCTAssertEqual(store.textSize, .larger)
-        try await eventually { panel.frame.width > 700 }
+        try await eventually { (panel.searchField?.font?.pointSize ?? 0) > defaultFont }
         let screen = try XCTUnwrap(panel.screen)
         XCTAssertTrue(screen.visibleFrame.insetBy(dx: -1, dy: -1).contains(panel.frame))
+        XCTAssertEqual(panel.frame.width, openingFrame.width)
 
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 16 }
-        try await checkHeight()
+        XCTAssertEqual(panel.frame.width, openingFrame.width)
         store.showNumbers(true)
         let layout = store.resultsLayout
         let target = try XCTUnwrap(layout.visibleRows.first)
@@ -571,63 +725,33 @@ final class PickerTests: XCTestCase {
         _ = try await engine.setPreference(.density, .choice(Density.compact))
         _ = try await engine.setPreference(.textSize, .choice(TextSize.larger))
         let store = PickerStore(engine: engine, file: fixture.library)
-        store.pinnedDestination = ("Invented Writer", nil, IbisCopyOnly)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
-        defer { store.dismiss() }
-        store.present(app: "com.example.invented-writer")
+        store.pinnedDestination = ("Invented Writer", IbisCopyOnly)
+        let display = try XCTUnwrap(NSScreen.main)
+        let visible = display.visibleFrame
+        // Fit two complete rows with the Larger footer while still capping the picker below its normal height.
+        let shortHeight: CGFloat = 376
+        let short = CGRect(x: visible.minX, y: visible.maxY - shortHeight, width: visible.width, height: shortHeight)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in },
+                                defaults: TestDefaults(), visibleFrame: { _ in short })
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", display)
+        defer { panel.dismiss(forDelivery: true) }
+        panel.summon()
         store.setOptionHeld(true)
-        try await eventually { store.settled && store.scale == 1.5 }
+        try await eventually { store.settled && store.textSize == .larger }
         store.type("invented")
-        try await eventually { store.settled && store.rows.count == records.count }
-
-        let grid = PickerGrid(s: store.scale)
-        let availableHeight: CGFloat = 900 * 0.8
-        XCTAssertGreaterThan(store.height(grid), availableHeight)
-        panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
-        panel.contentView?.layoutSubtreeIfNeeded()
-        panel.contentView?.displayIfNeeded()
-        try await eventually { panel.searchField != nil }
+        try await eventually {
+            store.settled && store.rows.count == records.count && !store.resultsLayout.visibleRows.isEmpty
+                && abs(panel.frame.height - store.heightLimit) <= 1
+        }
+        XCTAssertTrue(short.insetBy(dx: -1, dy: -1).contains(panel.frame))
         let searchField = try XCTUnwrap(panel.searchField)
-        searchField.focus()
         XCTAssertTrue(searchField.hasFocus)
-        XCTAssertTrue(store.optionHeld)
-        XCTAssertFalse(store.hasNotice)
-
-        // At 920 points, the eighth row just fits until the status appears.
-        let numberedHeight: CGFloat = 920 * 0.8
-        panel.setContentSize(NSSize(width: grid.width, height: numberedHeight))
-        store.showNumbers(true)
-        let eighth = store.rows[7].id
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.sections.first).rows.count, 8)
-        let eighthBottom = grid.resultsInset + grid.heading + 8 * grid.row(store.density)
-        let numbered = store.resultsLayout
-        XCTAssertGreaterThan(numbered.viewport.height, eighthBottom)
-        XCTAssertEqual(numbered.number(for: eighth), 8)
-
-        store.setOptionHeld(false)
+        XCTAssertFalse(store.hasNotice, store.engineNotice?.text ?? store.clientProblem ?? "")
+        let layout = store.resultsLayout
+        let numbered = try XCTUnwrap(layout.visibleRows.last)
+        XCTAssertTrue(store.selectNumber(try XCTUnwrap(layout.number(for: numbered))))
         try await eventually { store.settled }
-        XCTAssertTrue(store.hasNotice)
-        let clipped = store.resultsLayout
-        XCTAssertEqual(numbered.viewport.height - clipped.viewport.height, grid.status, accuracy: 0.5)
-        XCTAssertLessThan(clipped.viewport.height, eighthBottom - 0.5)
-        XCTAssertNil(clipped.number(for: eighth))
-        XCTAssertFalse(store.selectNumber(8), "A clipped row has no Command-8 action.")
-
-        store.setOptionHeld(true)
-        try await eventually { store.settled }
-        XCTAssertFalse(store.hasNotice)
-        XCTAssertEqual(store.resultsLayout.viewport, numbered.viewport)
-        XCTAssertEqual(store.resultsLayout.number(for: eighth), 8)
-        store.showNumbers(false)
-
-        panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
-        let before = store.resultsLayout.viewport
-        store.setOptionHeld(false)
-        try await eventually { store.settled }
-        let after = store.resultsLayout.viewport
-        XCTAssertEqual(before.height - after.height, grid.status, accuracy: 0.5)
-        XCTAssertEqual(after.minY, grid.header + 1)
-        XCTAssertEqual(after.maxY + grid.status + 1 + grid.footer, availableHeight, accuracy: 0.5)
+        XCTAssertFalse(store.selectNumber(9), "A clipped row has no Command-9 action.")
 
         let last = try XCTUnwrap(store.rows.last?.id)
         for _ in store.rows.dropFirst() {
@@ -636,7 +760,8 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.highlight == last }
         let bottom = store.navigationLayout
         XCTAssertTrue(bottom.visibleRows.contains(last))
-        XCTAssertEqual(bottom.offset, bottom.maximumOffset - grid.resultsInset, accuracy: 0.5)
+        XCTAssertGreaterThan(bottom.offset, 0)
+        XCTAssertLessThanOrEqual(bottom.offset, bottom.maximumOffset)
 
         let penultimate = try XCTUnwrap(store.rows.dropLast().last?.id)
         XCTAssertTrue(bottom.visibleRows.contains(penultimate))
@@ -652,7 +777,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.highlight == first }
         let top = store.navigationLayout
         XCTAssertTrue(top.visibleRows.contains(first))
-        XCTAssertEqual(top.offset, grid.resultsInset + grid.heading, accuracy: 0.5)
+        XCTAssertLessThan(top.offset, bottom.offset)
         XCTAssertTrue(searchField.hasFocus)
 
         store.type("zzqxv")
@@ -663,13 +788,75 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testCitationShelfTakesKeyboardEditsWithoutDelivering() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
+            XCTFail("Return on a chosen reference edits its details.")
+            return 0
+        })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss(forDelivery: true) }
+        try await panel.waitForFocus("Search is ready") { store.settled && panel.searchField?.hasFocus == true }
+        for (index, query) in ["north", "bridges"].enumerated() {
+            store.type(query)
+            store.add()
+            try await eventually { store.settled && store.added.count == index + 1 }
+        }
+        store.clearSearch()
+        try await eventually {
+            store.settled && panel.searchField?.hasFocus == true
+                && store.anchors[.citation] != nil && store.anchors[.results] == nil
+        }
+        let items = store.added.map(\.row.id)
+        try send("\t", key: UInt16(kVK_Tab), to: panel)
+        try await panel.waitForFocus("Tab reaches the citation shelf") { panel.keyboardFocus?.wrappedValue == .citation }
+        let command = try XCTUnwrap(store.key(for: .citationDetails))
+        XCTAssertEqual(command.key, "i")
+        XCTAssertEqual(command.modifiers, .command)
+        try send("i", key: UInt16(kVK_ANSI_I), flags: .command, to: panel)
+        // The references open inside the picker and take the arrows.
+        try await eventually { store.citationDetailsOpen && store.anchors[.emptyBody] != nil }
+        let shelf: NSWindow = panel
+        try send("\u{f703}", key: UInt16(kVK_RightArrow), flags: .option, to: shelf)
+        try await eventually(details: "Option–Right reorders the focused shelf reference", observed: shelf.focusSnapshot) {
+            store.settled && store.added.map(\.row.id) == Array(items.reversed())
+        }
+        let enter = try keyEvent("\r", key: UInt16(kVK_Return), flags: [], to: shelf)
+        if !shelf.performKeyEquivalent(with: enter) { shelf.sendEvent(enter) }
+        try await eventually(details: "Return edits the focused shelf reference",
+                             observed: "\(shelf.focusSnapshot), editing \(store.editing?.key ?? "none"), locator focused \(store.locatorField?.hasFocus ?? false)") {
+            store.editing == items[0] && store.locatorField?.hasFocus == true
+        }
+        XCTAssertTrue(store.citationDetailsOpen, "The locator is shown under its reference.")
+        let detailWindow = try XCTUnwrap(store.locatorField?.window)
+        try send("4", key: UInt16(kVK_ANSI_4), to: detailWindow)
+        try await eventually { store.details(for: items[0]).locator?.value == "4" }
+        try send("\r", key: UInt16(kVK_Return), to: detailWindow)
+        try await eventually { store.editing == nil && store.citationDetailsOpen }
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await panel.waitForFocus("Escape from the references returns to search") {
+            !store.citationDetailsOpen && panel.searchField?.hasFocus == true
+        }
+        try await panel.focus(.actions)
+        try send("s", key: UInt16(kVK_ANSI_S), to: panel)
+        try await panel.waitForFocus("Typing from the footer returns to search") {
+            panel.searchField?.hasFocus == true && store.query == "s"
+        }
+    }
+
+    @MainActor
     func testShiftTabMovesFromSearchToTheFooterAndEscapeReturns() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        store.pinnedDestination = ("TextEdit", IbisPasted)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -683,14 +870,14 @@ final class PickerTests: XCTestCase {
         try await panel.waitForFocus("search keeps the keyboard while typing") { search.hasFocus }
 
         // ⌘K lists the command with the key the engine gives it.
-        let footer = try XCTUnwrap(store.actionsMenu { _ in }.item(withTitle: store.title(.focusFooter)))
-        XCTAssertEqual(footer.keyEquivalent, "\t")
-        XCTAssertEqual(footer.keyEquivalentModifierMask, [.shift])
+        let footer = try XCTUnwrap(store.key(for: .focusFooter))
+        XCTAssertEqual(footer.key, "\t")
+        XCTAssertEqual(footer.modifiers, [.shift])
 
         func shiftTab() throws { try send("\u{19}", key: UInt16(kVK_Tab), flags: [.shift], to: panel) }
         try shiftTab()
-        try await panel.waitForFocus("Shift-Tab moves from search to Actions") {
-            panel.keyboardFocus?.wrappedValue == .actions && !search.hasFocus
+        try await panel.waitForFocus("Shift-Tab moves from search to the last footer control") {
+            panel.keyboardFocus?.wrappedValue == .delivery && !search.hasFocus
         }
         XCTAssertEqual(store.query, "north")
         XCTAssertTrue(store.added.isEmpty)
@@ -703,18 +890,41 @@ final class PickerTests: XCTestCase {
         XCTAssertFalse(panel.routeKey(enter), "The focused control gets Return.")
 
         try shiftTab()
-        try await panel.waitForFocus("Shift-Tab moves back from Actions to the delivery") {
-            panel.keyboardFocus?.wrappedValue == .delivery && !search.hasFocus
+        try await panel.waitForFocus("Shift-Tab moves from delivery to Actions") {
+            panel.keyboardFocus?.wrappedValue == .actions && !search.hasFocus
+        }
+
+        try shiftTab()
+        try await panel.waitForFocus("Shift-Tab moves back from Actions to Format") {
+            panel.keyboardFocus?.wrappedValue == .format && !search.hasFocus
         }
         try send("\t", key: UInt16(kVK_Tab), to: panel)
-        try await panel.waitForFocus("Tab moves on from the delivery to Actions") {
+        try await panel.waitForFocus("Tab moves from Format to Actions") {
             panel.keyboardFocus?.wrappedValue == .actions && !search.hasFocus
+        }
+        try send("\t", key: UInt16(kVK_Tab), to: panel)
+        try await panel.waitForFocus("Tab moves from Actions to the delivery") {
+            panel.keyboardFocus?.wrappedValue == .delivery && !search.hasFocus
         }
 
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertTrue(search.hasFocus, "Escape from a footer control returns to search.")
         XCTAssertTrue(panel.pickerIsOpen)
         XCTAssertEqual(store.query, "north")
+
+        try send("F", key: UInt16(kVK_ANSI_F), flags: [.command, .shift], to: panel)
+        try await panel.waitForFocus("the search field stays in the picker when format mode opens") {
+            store.formatMenuOpen && search.hasFocus && search.stringValue.isEmpty
+        }
+        store.searchInput("chicago")
+        try await eventually { store.formatMode?.menu?.groups.isEmpty == false && search.stringValue == "chicago" }
+        XCTAssertEqual(store.query, "north")
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await panel.waitForFocus("Escape closes the format chooser and restores search") {
+            !store.formatMenuOpen && search.hasFocus
+        }
+        XCTAssertEqual(store.query, "north")
+
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         try await eventually { store.settled && store.query.isEmpty }
 
@@ -723,14 +933,18 @@ final class PickerTests: XCTestCase {
         try send("\r", key: UInt16(kVK_Return), flags: [.shift], to: panel)
         try await eventually { store.settled && store.added.count == 1 }
         XCTAssertTrue(search.hasFocus, "⇧↩ in search adds the highlighted reference.")
-        XCTAssertEqual(store.query, "")
+        XCTAssertEqual(store.query, "north")
+        XCTAssertEqual(search.currentEditor()?.selectedRange, NSRange(location: 0, length: "north".utf16.count))
 
         try shiftTab()
-        try await panel.waitForFocus("Shift-Tab moves to Actions after an addition") {
-            panel.keyboardFocus?.wrappedValue == .actions && !search.hasFocus
+        try await panel.waitForFocus("Shift-Tab moves to delivery after an addition") {
+            panel.keyboardFocus?.wrappedValue == .delivery && !search.hasFocus
         }
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertTrue(search.hasFocus)
+        XCTAssertTrue(panel.pickerIsOpen)
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await eventually { store.settled && store.query.isEmpty }
         XCTAssertTrue(panel.pickerIsOpen)
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertFalse(panel.pickerIsOpen)
@@ -760,8 +974,11 @@ final class PickerTests: XCTestCase {
         _ = NSApplication.shared
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
+            XCTFail("A disabled delivery button must not deliver after reload.")
+            return 0
+        })
+        store.pinnedDestination = ("TextEdit", IbisPasted)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -772,23 +989,21 @@ final class PickerTests: XCTestCase {
 
         let reload: [(PickerControl, () throws -> Void)] = [
             (.format, { try send("r", key: UInt16(kVK_ANSI_R), flags: [.command], to: panel) }),
-            (.actions, {
-                let menu = store.actionsMenu { store.run($0) }
-                let item = try XCTUnwrap(menu.item(withTitle: PickerWords.text(.reload)))
-                menu.performActionForItem(at: menu.index(of: item))
-            }),
+            (.actions, { try send("r", key: UInt16(kVK_ANSI_R), flags: [.command], to: panel) }),
             (.delivery, {
                 let problem = PickerStatus(cause: .libraryRefreshFailed, fix: .reloadLibrary, item: nil,
                                            kind: .library, subject: nil, text: "The library could not be refreshed.")
-                store.actOnNotice(PickerNotice(action: .fix, actionLabel: PickerWords.text(.reload),
+                store.actOnNotice(PickerNotice(action: .fix, actionLabel: PickerWords.text(.reload), assistantOutput: nil,
                                                command: .reload, dismissible: false, kind: .problem,
-                                               opening: 0, prompt: nil, status: problem, text: problem.text))
+                                               opening: 0, placement: .banner, prompt: nil, status: problem, text: problem.text))
             }),
         ]
         for (control, start) in reload {
             try await panel.focus(control)
-            let height = panel.frame.height
+            try await eventually { abs(panel.frame.height - ceil(store.contentHeight)) < 1 }
+            let prior = panel.frame
             let delivery = store.deliveryTitle
+            let query = try XCTUnwrap(store.anchors[.query])
             try start()
             XCTAssertTrue(store.isOpening)
             XCTAssertTrue(store.showsFooter)
@@ -796,11 +1011,19 @@ final class PickerTests: XCTestCase {
             XCTAssertFalse(store.canRun(.reload))
             XCTAssertFalse(store.canRun(.format))
             XCTAssertFalse(store.canRun(.deliver))
-            try await eventually { store.settled && store.canRun(.deliver) }
-            XCTAssertEqual(panel.frame.height, height)
+            if control == .delivery {
+                try send("\r", key: UInt16(kVK_Return), to: panel)
+                XCTAssertFalse(store.returnPending)
+            }
+            try await eventually {
+                store.settled && store.canRun(.deliver) && abs(panel.frame.height - ceil(store.contentHeight)) < 1
+            }
+            XCTAssertEqual(panel.frame.maxY, prior.maxY, accuracy: 1)
+            XCTAssertEqual(try XCTUnwrap(store.anchors[.query]).minY, query.minY, accuracy: 0.5)
             XCTAssertEqual(panel.keyboardFocus?.wrappedValue, control)
             XCTAssertEqual(panel.searchField?.hasFocus, false)
-            XCTAssertNotNil(store.anchors[.delivery])
+            let button = try XCTUnwrap(store.anchors[.delivery])
+            XCTAssertLessThanOrEqual(button.maxY, panel.frame.height)
         }
     }
 
@@ -811,7 +1034,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        store.pinnedDestination = ("TextEdit", IbisPasted)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -834,7 +1057,9 @@ final class PickerTests: XCTestCase {
             XCTAssertFalse(store.canHoldFocus(control, focused: control))
             try await panel.waitForFocus("search returns when \(control) leaves") { search.hasFocus }
             try send("v", key: UInt16(kVK_ANSI_V), to: panel)
-            try await eventually { store.settled && store.query == "zzqxv" }
+            try await panel.waitForFocus("the key typed after \(control) leaves reaches search") {
+                store.settled && store.query == "zzqxv"
+            }
 
             // The control returns without taking focus back from search.
             try await typed("north")
@@ -856,7 +1081,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        store.pinnedDestination = ("TextEdit", IbisPasted)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -870,7 +1095,7 @@ final class PickerTests: XCTestCase {
         store.type("north")
         try await eventually { store.settled && store.canHoldFocus(.citation, focused: nil) }
         try await panel.focus(.actions)
-        store.keyboardFocusMoved(from: .citation, to: .actions)
+        store.keyboardFocusMoved(from: .citation)
         XCTAssertEqual(panel.keyboardFocus?.wrappedValue, .actions)
         XCTAssertFalse(search.hasFocus)
 
@@ -879,7 +1104,7 @@ final class PickerTests: XCTestCase {
         store.type("zzqx")
         try await eventually { store.settled && !store.canHoldFocus(.citation, focused: .citation) }
         XCTAssertEqual(panel.keyboardFocus?.wrappedValue, .actions)
-        store.keyboardFocusMoved(from: .citation, to: .actions)
+        store.keyboardFocusMoved(from: .citation)
         try await panel.waitForFocus("search returns when focus moved on from the citation that left") {
             search.hasFocus && panel.keyboardFocus?.wrappedValue == nil
         }
@@ -900,25 +1125,39 @@ final class PickerTests: XCTestCase {
                 deliveries += 1
                 return 1
             })
-            store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+            store.pinnedDestination = ("TextEdit", IbisPasted)
             store.performNoticeOffer = { _ in }
             store.offerNotices([.openAtLogin], completedDeliveries: 3)
             let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
-            panel.pinned = ("com.example.invented-writer", "Invented Writer", NSScreen.main)
+            panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
             panel.summon()
             defer { panel.dismiss() }
+            let trail = FocusTrail.record(panel)
+            defer { trail.stop(panel) }
+            try await eventually { store.libraryReady && store.settled }
+            store.type("lanter")
             try await eventually {
-                store.libraryReady && store.settled && store.engineNotice?.prompt == .openAtLogin && store.anchors[.status] != nil
+                store.libraryReady && store.settled && store.engineNotice?.prompt == .openAtLogin
+                    && store.anchors[.noticeAction(.respondToNotice)] != nil
+                    && store.anchors[.noticeAction(.dismissNotice)] != nil
             }
             let search = try XCTUnwrap(panel.searchField)
-            let control: PickerControl = pressed ? .actions : .notice(command)
-            try await panel.focus(control)
 
             if pressed {
+                try await panel.focus(.actions)
                 // SwiftUI draws the bordered notice button itself, so press it as a click does,
                 // while focus sits elsewhere.
                 store.run(command)
             } else {
+                try await panel.waitForFocus("search has focus before Tab") { search.hasFocus }
+                var order: [PickerControl] = [.citation, .notice(.respondToNotice)]
+                if command == .dismissNotice { order.append(.notice(.dismissNotice)) }
+                for control in order {
+                    try send("\t", key: UInt16(kVK_Tab), to: panel)
+                    try await panel.waitForFocus("Tab reaches \(control)") {
+                        panel.keyboardFocus?.wrappedValue == control && !search.hasFocus
+                    }
+                }
                 try send(" ", key: UInt16(kVK_Space), to: panel)
             }
             try await panel.waitForFocus("search returns after notice action \(command), pressed \(pressed)") {
@@ -926,7 +1165,7 @@ final class PickerTests: XCTestCase {
             }
 
             try send("n", key: UInt16(kVK_ANSI_N), to: panel)
-            try await eventually { store.query == "n" && store.settled && store.canRun(.deliver) }
+            try await eventually { store.query == "lantern" && store.settled && store.canRun(.deliver) }
             try send("\r", key: UInt16(kVK_Return), to: panel)
             try await eventually { deliveries == 1 }
         }

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use winsafe::{self as w, co};
 
-use super::capture::{Front, Selection};
+use super::capture::{Front, SelectedText, Selection};
 use super::keys::{PasteEvent, PasteKeys};
 use super::queries::{PasswordQueries, QueryWorker, display_name};
 use super::tickets::{TicketDesk, deliver_ticket};
@@ -17,6 +17,7 @@ pub use super::windows_clipboard::{sequence, write};
 
 static NAME_WORKER: LazyLock<QueryWorker> = LazyLock::new(QueryWorker::default);
 static PASSWORD_QUERIES: LazyLock<PasswordQueries> = LazyLock::new(PasswordQueries::default);
+static SELECTION_QUERIES: LazyLock<PasswordQueries> = LazyLock::new(PasswordQueries::default);
 static KEYS: Mutex<PasteKeys> = Mutex::new(PasteKeys {
     control: false,
     v: false,
@@ -35,7 +36,13 @@ pub struct Window(pub Arc<Mutex<w::HWND>>);
 /// Ibis itself, so showing the picker again keeps the earlier one.
 pub fn capture() -> (Option<Front>, Option<Window>) {
     let window = w::HWND::GetForegroundWindow();
-    let front = window.as_ref().and_then(|window| front(window, true));
+    let mut front = window.as_ref().and_then(|window| front(window, true));
+    if let Some(front) = front
+        .as_mut()
+        .filter(|front| u32::try_from(front.pid).ok() != Some(std::process::id()))
+    {
+        front.search = selected_text(front.pid);
+    }
     (front, window.map(|window| Window(Arc::new(Mutex::new(window)))))
 }
 
@@ -71,6 +78,30 @@ fn front(window: &w::HWND, capture: bool) -> Option<Front> {
     })
 }
 
+/// The selection in the focused field of the app in front, to seed the search
+/// as the Mac does. Only the selection is read, never the rest of the field,
+/// and only one short line is used; nothing of it is kept. The selection's
+/// state stays `Unknown`, so pasting is decided as before.
+fn selected_text(pid: i32) -> Option<SelectedText> {
+    let native_pid = u32::try_from(pid).ok()?;
+    SELECTION_QUERIES
+        .run(pid, ASK_LIMIT, move || {
+            if foreground_pid() != Some(pid) {
+                return None;
+            }
+            let field = uiautomation::UIAutomation::new().ok()?.get_focused_element().ok()?;
+            if field.get_process_id().ok()? != native_pid || field.is_password().unwrap_or(true) {
+                return None;
+            }
+            let pattern = field.get_pattern::<uiautomation::patterns::UITextPattern>().ok()?;
+            let [range] = pattern.get_selection().ok()?.try_into().ok()?;
+            // One unit past the limit is enough to tell that a selection is too long.
+            let limit = i32::try_from(super::capture::SHORT_SELECTION + 1).ok()?;
+            let text: String = range.get_text(limit).ok()?;
+            Selection::of_text(&text).1
+        })
+        .flatten()
+}
 /// The app's own name from its version resource, such as "Microsoft Word".
 fn described(path: &str) -> Option<String> {
     let info = w::HVERSIONINFO::GetFileVersionInfo(path).ok()?;

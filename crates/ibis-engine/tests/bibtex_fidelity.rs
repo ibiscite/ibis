@@ -122,6 +122,24 @@ fn stored_proper_nouns_acronyms_and_protected_braces_keep_their_case() {
 }
 
 #[test]
+fn mathematical_titles_keep_braces_and_scripts_through_bibtex_export() {
+    let formatter = Formatter::new().unwrap();
+    let source = article(r"title={An invented proof for \{a,b\} and $V_1^2$}");
+    let LibraryObject::Record(record) = &source.objects()[0].object else {
+        panic!("Expected one reference")
+    };
+    let csl = serde_json::to_value(&record.csl).unwrap();
+    let fields = ibis_core::citable::CitableFields::new(csl.as_object().unwrap().clone());
+    let exported = ibis_core::syntax::bib_entry(ibis_core::syntax::BibDialect::Biblatex, "invented", &fields).unwrap();
+    let reread = bib(&exported);
+    for library in [&source, &reread] {
+        let entry = format(&formatter, library, "apa");
+        assert!(entry.text.contains("{a,b}"), "{}", entry.text);
+        assert!(entry.html.unwrap().contains("V<sub>1</sub><sup>2</sup>"));
+    }
+}
+
+#[test]
 fn resolver_and_label_doi_forms_print_one_resolver_prefix() {
     let formatter = Formatter::new().unwrap();
     for doi in [
@@ -171,7 +189,7 @@ fn accepted_circa_flags_export_and_reimport_as_one_approximation() {
         let source = ibis_sources::load_file(&path).unwrap().snapshot;
         let mut request: CitationRequest = serde_json::from_value(json!({
             "items":[{"item":source.objects()[0].object.id()}],
-            "output":{"kind":"key", "syntax":"bibtex"}
+            "output":{"kind":"key", "syntax":"bibtex", "command":"biblatex"}
         }))
         .unwrap();
         let exported = ibis_core::syntax::cite(&source, &request).unwrap();

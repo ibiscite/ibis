@@ -40,6 +40,8 @@ pub struct Server {
     pub requests: Arc<Mutex<Vec<String>>>,
     #[allow(dead_code)] // Shared desktop scenarios do not replace attachment data.
     pub attachment: Arc<Mutex<serde_json::Value>>,
+    #[allow(dead_code)] // Only sharing tests supply a stored attachment's path.
+    pub attachment_file_url: Arc<Mutex<Option<String>>>,
     #[allow(dead_code)]
     pub highlight: Arc<Mutex<Option<serde_json::Value>>>,
     #[allow(dead_code)]
@@ -78,6 +80,8 @@ impl Server {
             json!({"key":"PDFA0001","version":1,"data":{"key":"PDFA0001","version":1,"dateModified":"2026-11-15T12:00:00Z","itemType":"attachment","parentItem":"SYNTH234","title":"Invented atlas PDF","contentType":"application/pdf","linkMode":"imported_file"}}),
         ));
         let attachment_data = attachment.clone();
+        let attachment_file_url = Arc::new(Mutex::new(None::<String>));
+        let file_url = attachment_file_url.clone();
         let highlight = Arc::new(Mutex::new(None::<serde_json::Value>));
         let newest_highlight = highlight.clone();
         let group_highlight = Arc::new(Mutex::new(None::<serde_json::Value>));
@@ -126,6 +130,17 @@ impl Server {
                 // SYNTH234 has a file Zotero indexed in three pages and a link.
                 let children = request.contains("/items/SYNTH234/children?");
                 let fulltext = request.contains("/items/PDFA0001/fulltext");
+                if request.contains("/items/PDFA0001/file/view/url ") {
+                    let url = file_url.lock().unwrap();
+                    let status = if url.is_some() { "200 OK" } else { "404 Not Found" };
+                    let body = url.as_deref().unwrap_or_default();
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\n\r\n{body}",
+                        body.len()
+                    );
+                    continue;
+                }
                 let no_text = request.contains("/fulltext") && !fulltext;
                 let second = added_item.lock().unwrap().clone().map(|mut item| {
                     item["key"] = json!("SYNTH567");
@@ -162,6 +177,10 @@ impl Server {
                         *attachment_data.lock().unwrap(),
                         {"key":"LINK0001","data":{"key":"LINK0001","itemType":"attachment","parentItem":"SYNTH234","title":"Invented atlas page","contentType":"text/html","linkMode":"linked_url"}}
                     ])
+                } else if request.contains("itemType=attachment") {
+                    json!([*attachment_data.lock().unwrap()])
+                } else if request.contains("itemType=note") {
+                    json!([{"key":"NOTE0001","data":{"itemType":"note","parentItem":"SYNTH234","note":"<p>Onyx stylus inventory.</p>"}}])
                 } else if fulltext {
                     fulltext_data.lock().unwrap().clone()
                 } else if empty && inventory {
@@ -229,6 +248,7 @@ impl Server {
             gone,
             requests,
             attachment,
+            attachment_file_url,
             highlight,
             group_highlight,
             fulltext,

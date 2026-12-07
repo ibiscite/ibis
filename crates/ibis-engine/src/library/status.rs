@@ -8,7 +8,6 @@ use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryId, Proble
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::error::words;
 use super::{LoadError, Source, State};
 use crate::settings::ZoteroLibrary;
 use ibis_core::contract::LibraryKind;
@@ -228,7 +227,8 @@ pub(super) fn status(library: &State) -> LibraryStatus {
         note: match &library.retained_error {
             Some(error) => {
                 let name = source.and_then(Source::name).unwrap_or_default();
-                let update = words(
+                let update = crate::catalogue::say(
+                    None,
                     "app-library-retained-not-updated",
                     &[("name", &name), ("error", &error.to_string())],
                 );
@@ -274,7 +274,7 @@ pub(super) fn status(library: &State) -> LibraryStatus {
         result.checked_at = Some(last as f64);
     }
     if result.stale && library.error.is_some() && !source_is_requested {
-        let note = words("app-library-retained-not-refreshed", &[]);
+        let note = crate::catalogue::say(None, "app-library-retained-not-refreshed", &[]);
         result.note = Some(match result.note.take() {
             Some(previous) => format!("{previous}\n{note}"),
             None => note,
@@ -288,13 +288,13 @@ pub(super) fn status(library: &State) -> LibraryStatus {
 /// with the references kept.
 fn refresh_failure(kind: LibraryKind, code: Option<ErrorCode>, reason: Option<ErrorReason>) -> String {
     match (kind, code, reason) {
-        (LibraryKind::File | LibraryKind::Folder, Some(code), Some(reason)) => {
+        (LibraryKind::File | LibraryKind::Folder | LibraryKind::Endnote, Some(code), Some(reason)) => {
             LoadError::file_refresh(EngineError::because(code, reason)).with_snapshot_context(true, false)
         }
         (LibraryKind::Zotero, Some(code), Some(reason @ ErrorReason::ZoteroSharingOff)) => {
             LoadError::Zotero(EngineError::because(code, reason)).with_snapshot_context(true, true)
         }
-        _ => words("app-library-not-refreshed", &[]),
+        _ => crate::catalogue::say(None, "app-library-not-refreshed", &[]),
     }
 }
 
@@ -305,9 +305,10 @@ fn refresh_error(kind: LibraryKind, code: Option<ErrorCode>, reason: Option<Erro
         detail: None,
         strict_cause: None,
         citation_error: None,
+        refusal: None,
     };
     Some(match kind {
-        LibraryKind::File | LibraryKind::Folder => LoadError::file_refresh(error),
+        LibraryKind::File | LibraryKind::Folder | LibraryKind::Endnote => LoadError::file_refresh(error),
         LibraryKind::Zotero => LoadError::Zotero(error),
         // The app opens no source adapter yet.
         LibraryKind::Snapshot | LibraryKind::Adapter => return None,

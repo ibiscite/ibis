@@ -218,6 +218,9 @@ impl EngineError {
         if let Some(error) = self.citation_error {
             return error.problem().info;
         }
+        if let Some(refusal) = self.refusal {
+            return refusal.problem().info;
+        }
         if let Some(cause) = self.strict_cause {
             let mut info = match cause {
                 super::StrictCause::Loss { .. } => RecoveryInfo::new("reason-strict-citation", R::ChooseStyle),
@@ -246,12 +249,24 @@ impl EngineError {
                 ErrorReason::FileReadTimeout => R::Retry,
                 ErrorReason::OnlineOnlyFile => R::DownloadFile,
                 ErrorReason::FileChanging | ErrorReason::FilePermission => R::Retry,
-                ErrorReason::AppMissing | ErrorReason::NotIbis => R::UpgradeIbis,
+                ErrorReason::AppMissing | ErrorReason::NotIbis | ErrorReason::PageImagesUnavailable => R::UpgradeIbis,
                 ErrorReason::NoAnswer => R::Retry,
-                ErrorReason::SettingsReadTimeout | ErrorReason::OnlineService => R::Retry,
-                ErrorReason::OnlineActionsOff => R::ReviewSettings,
-                ErrorReason::OnlineNotFound | ErrorReason::OnlineInput | ErrorReason::OnlineBib => R::EditInput,
+                ErrorReason::SettingsReadTimeout
+                | ErrorReason::OnlineService
+                | ErrorReason::OnlineOffline
+                | ErrorReason::OnlineLimited => R::Retry,
+                ErrorReason::OnlineActionsOff | ErrorReason::OnlineServiceOff | ErrorReason::UnpaywallEmailMissing => {
+                    R::ReviewSettings
+                }
+                ErrorReason::OnlineNotFound
+                | ErrorReason::OnlineInput
+                | ErrorReason::OnlineBib
+                | ErrorReason::OnlinePdf
+                | ErrorReason::ImportFormat => R::EditInput,
                 ErrorReason::OnlineZotero => R::OpenZotero,
+                ErrorReason::AiAddingDisabled | ErrorReason::ZoteroAddAuthorization => R::ReviewSettings,
+                ErrorReason::AdditionDuplicate => R::SearchReferences,
+                ErrorReason::AdditionChanged => R::ReviewLibrary,
                 ErrorReason::NoLibraryChosen => R::ChooseLibrary,
                 ErrorReason::ZoteroSharingOff => R::OpenZoteroSharingHelp,
                 ErrorReason::ZoteroProfileNeeded | ErrorReason::ZoteroNotFound => R::ChooseLibrary,
@@ -263,7 +278,7 @@ impl EngineError {
                 ErrorReason::CsvTemplate | ErrorReason::UnknownFormat => R::ChooseLibrary,
                 ErrorReason::LibraryCutShort => R::ReviewLibrary,
                 ErrorReason::DuplicateRecord | ErrorReason::RejectedRecord => R::EditInput,
-                ErrorReason::NoAttachmentText | ErrorReason::NoPdfText => R::ReviewLibrary,
+                ErrorReason::NoAttachmentText | ErrorReason::NoPdfText | ErrorReason::PdfIndexing => R::ReviewLibrary,
                 ErrorReason::AttachmentOutsideLibrary => R::ReviewSettings,
                 ErrorReason::NoSuchPages
                 | ErrorReason::QuoteNotFound
@@ -311,6 +326,9 @@ impl From<EngineError> for Problem {
     fn from(error: EngineError) -> Self {
         if let Some(citation) = error.citation_error {
             return citation.problem();
+        }
+        if let Some(refusal) = error.refusal {
+            return refusal.problem();
         }
         Self {
             code: error.reason.map_or_else(|| name(error.code), name),

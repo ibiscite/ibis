@@ -10,20 +10,10 @@ final class LoginOfferTests: XCTestCase {
         let item = LoginItem(readStatus: { .notRegistered }, register: {}, unregister: {})
         let offer = LoginOffer(loginItem: item, defaults: defaults)
 
-        offer.recordCitationDelivery(IbisPasted, copyOnly: false, shown: IbisPasted, decision: IbisPasted)
-        offer.recordCitationDelivery(IbisCopied, copyOnly: true, shown: IbisPasted, decision: IbisPasted)
-        XCTAssertEqual(offer.completedDeliveries, 2)
-
-        offer.recordCitationDelivery(nil, copyOnly: true, shown: IbisCopyOnly, decision: IbisCopyOnly)
-        offer.recordCitationDelivery(IbisCopied, copyOnly: false, shown: IbisPasted, decision: IbisPasted)
-        offer.recordCitationDelivery(IbisCopied, copyOnly: false, shown: IbisPasted, decision: IbisNoTarget)
-        offer.recordCitationDelivery(IbisCopied, copyOnly: false,
-                                     shown: IbisAccessibilityRequired, decision: IbisAccessibilityRequired)
-        offer.recordCitationDelivery(IbisClipboardChanged, copyOnly: false, shown: IbisPasted, decision: IbisPasted)
-        XCTAssertEqual(offer.completedDeliveries, 2)
-
-        offer.recordCitationDelivery(IbisCopied, copyOnly: false, shown: IbisCopyOnly, decision: IbisCopyOnly)
-        XCTAssertEqual(LoginOffer(loginItem: item, defaults: defaults).completedDeliveries, 3)
+        offer.recordCitationDelivery(DeliveryReceipt(countsForLogin: true, effect: .pasteSent, fix: nil, text: "Paste sent."))
+        offer.recordCitationDelivery(DeliveryReceipt(countsForLogin: true, effect: .copied(reason: nil), fix: nil, text: "Copied."))
+        offer.recordCitationDelivery(DeliveryReceipt(countsForLogin: false, effect: .writeFailed, fix: nil, text: "Try again."))
+        XCTAssertEqual(LoginOffer(loginItem: item, defaults: defaults).completedDeliveries, 2)
     }
 
     @MainActor
@@ -38,7 +28,7 @@ final class LoginOfferTests: XCTestCase {
         let offer = LoginOffer(loginItem: item, defaults: defaults)
         var receipt: UInt32 = 1
         var writes = 0
-        var decision = IbisCopied
+        var decision = IbisPasted
         let store = PickerStore(engine: fixture.client(), loginOffer: offer, writeCitation: { _ in
             writes += 1
             return receipt
@@ -52,7 +42,7 @@ final class LoginOfferTests: XCTestCase {
         if store.screen?.empty?.kind == .practiceOffer {
             store.startPractice()
             try await eventually { store.practicing && store.settled }
-            store.type("lantern")
+            store.type("shannon")
             try await eventually { store.settled && store.practiceResult?.preview != nil }
             store.deliver()
             try await eventually { store.practiceResult?.completed != nil }
@@ -62,7 +52,7 @@ final class LoginOfferTests: XCTestCase {
 
         store.file = fixture.library
         func openRealPicker() async throws {
-            store.present(app: nil)
+            store.present(app: fixture.opening.app)
             try await eventually { store.libraryReady && store.settled }
         }
         func requestDelivery() async throws {
@@ -94,22 +84,28 @@ final class LoginOfferTests: XCTestCase {
         actual = .requiresApproval
         try await openRealPicker()
         XCTAssertFalse(offerIsVisible)
-        let grid = PickerGrid(s: store.scale)
-        let heightWithoutNotice = store.height(grid)
 
         actual = .notRegistered
         decision = IbisCopyOnly
         try await openRealPicker()
-        XCTAssertEqual(store.engineNotice?.kind, .copy)
-        XCTAssertEqual(store.engineNotice?.text, PickerPasteFeedback.reason(IbisCopyOnly))
-        XCTAssertEqual(store.height(grid), heightWithoutNotice, "A notice takes room from the results")
-
-        decision = IbisCopied
-        try await openRealPicker()
-        XCTAssertTrue(offerIsVisible)
-        XCTAssertEqual(store.height(grid), heightWithoutNotice, "A notice takes room from the results")
         store.type("lantern")
-        try await eventually { store.query == "lantern" && store.settled }
+        try await eventually { store.settled && store.canRun(.deliver) }
+        XCTAssertEqual(store.screen?.deliveryPlan.action, .copy)
+        XCTAssertEqual(store.screen?.deliveryPlan.reason, .copyOnly)
+        XCTAssertNotEqual(store.engineNotice?.kind, .copy, "A remembered Copy Only choice needs no recovery notice.")
+
+        decision = IbisNoPermission
+        try await openRealPicker()
+        store.type("lantern")
+        try await eventually { store.settled && store.canRun(.deliver) }
+        XCTAssertEqual(store.engineNotice?.kind, .copy)
+        XCTAssertEqual(store.engineNotice?.status?.fix, .allowPaste)
+        XCTAssertFalse(offerIsVisible, "Unexpected copy fallback takes precedence over the login offer.")
+
+        decision = IbisPasted
+        try await openRealPicker()
+        store.type("lantern")
+        try await eventually { store.settled && store.canRun(.deliver) }
         XCTAssertTrue(offerIsVisible)
         store.dismissNotice(try XCTUnwrap(store.engineNotice))
         try await eventually { store.settled && !offerIsVisible }
@@ -121,10 +117,12 @@ final class LoginOfferTests: XCTestCase {
 
         let relaunched = PickerStore(engine: fixture.client(), file: fixture.library,
                                      loginOffer: LoginOffer(loginItem: item, defaults: defaults),
-                                     nativePasteDecision: { _, _, _ in IbisCopied })
+                                     nativePasteDecision: { _, _, _ in IbisPasted })
         defer { relaunched.dismiss() }
-        relaunched.present(app: nil)
+        relaunched.present(app: fixture.opening.app)
         try await eventually { relaunched.libraryReady && relaunched.settled }
+        relaunched.type("lantern")
+        try await eventually { relaunched.settled && relaunched.canRun(.deliver) }
         XCTAssertNil(relaunched.engineNotice?.prompt)
     }
 

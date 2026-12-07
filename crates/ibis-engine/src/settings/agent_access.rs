@@ -1,0 +1,327 @@
+//! Device-local assistant request controls and bounded activity.
+use super::{Owner, Settings, SettingsError, load, read_regular_bytes, writer_lock};
+use ibis_core::contract::settings::{
+    SettingsAiActivity, SettingsAttachmentGrant as Grant, SettingsGrantActor as Actor,
+    SettingsGrantAttribution as Attribution,
+};
+use ibis_core::contract::{EngineError, ErrorCode, LibraryId};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const LIMIT: usize = 100;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct AppGrants {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search: Option<Attribution>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub adding_denied: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outputs: Option<Attribution>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub outputs_denied: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub attachment_text: BTreeMap<LibraryId, Attachment>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Attachment {
+    pub grant: Grant,
+    pub granted: Option<Attribution>,
+}
+
+impl Attachment {
+    fn new(grant: Grant, by: Actor) -> Self {
+        Self {
+            grant,
+            granted: (grant != Grant::Off).then(|| attribution(by)),
+        }
+    }
+}
+
+pub(super) fn attribution(by: Actor) -> Attribution {
+    Attribution { by, time: now() }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+pub fn attachment_override(settings: &Settings, app: &str, library: &LibraryId) -> Option<Attachment> {
+    settings
+        .device
+        .ai_grants
+        .get(app)?
+        .attachment_text
+        .get(library)
+        .copied()
+}
+
+pub fn attachment(settings: &Settings, app: Option<&str>, library: &LibraryId) -> Attachment {
+    if let Some(rule) = app.and_then(|app| attachment_override(settings, app, library)) {
+        return rule;
+    }
+    let grant = if settings.attachment_text(library) {
+        Grant::Remember
+    } else if settings.device.attachment_text_once.contains(library) {
+        Grant::Once
+    } else {
+        Grant::Off
+    };
+    let granted = (grant != Grant::Off)
+        .then(|| settings.device.attachment_text_grants.get(library).copied())
+        .flatten();
+    Attachment { grant, granted }
+}
+
+pub fn paused(path: &Path) -> bool {
+    load(path).cites().is_ok_and(|saved| saved.device.pause_ai)
+}
+
+pub fn search_enabled(path: &Path, app: &str) -> bool {
+    load(path)
+        .cites()
+        .is_ok_and(|saved| !saved.device.ai_search_denied.contains(app))
+}
+
+pub fn outputs_enabled(settings: &Settings, app: &str) -> bool {
+    !settings.device.pause_ai
+        && crate::agent_apps::ids().any(|id| id == app)
+        && !settings
+            .device
+            .ai_grants
+            .get(app)
+            .is_some_and(|grants| grants.outputs_denied)
+}
+
+pub const MANUAL: &str = "manual";
+
+pub fn adding_app(app: &str) -> bool {
+    app == MANUAL || crate::agent_apps::ids().any(|id| id == app)
+}
+
+pub fn adding_enabled(settings: &Settings, app: &str) -> bool {
+    adding_app(app)
+        && !settings
+            .device
+            .ai_grants
+            .get(app)
+            .is_some_and(|grants| grants.adding_denied)
+}
+
+/// Consume the one-use grant under the same settings writer as remembered grants.
+pub fn take_attachment_grant(path: &Path, app: Option<&str>, library: &LibraryId) -> Result<bool, EngineError> {
+    let saved = load(path);
+    let saved = saved.cites().map_err(crate::settings::SettingsError::code)?;
+    match attachment(saved, app, library).grant {
+        Grant::Remember => return Ok(true),
+        Grant::Off => return Ok(false),
+        Grant::Once => {}
+    }
+    let (_, allowed) = super::transaction(path, |settings| {
+        if let Some(rule) = app.and_then(|app| settings.device.ai_grants.get_mut(app)?.attachment_text.get_mut(library))
+        {
+            let grant = rule.grant;
+            if grant == Grant::Once {
+                // Retain an explicit denial so a global default cannot grant a second read.
+                *rule = Attachment {
+                    grant: Grant::Off,
+                    granted: None,
+                };
+            }
+            return Ok(grant != Grant::Off);
+        }
+        if settings.attachment_text(library) {
+            return Ok(true);
+        }
+        let once = &mut settings.device.attachment_text_once;
+        let allowed = once.contains(library);
+        once.retain(|id| id != library);
+        settings.device.attachment_text_grants.remove(library);
+        Ok::<_, SettingsError>(allowed)
+    })
+    .map_err(|error| error.code())?;
+    Ok(allowed)
+}
+
+pub(super) fn change_attachment(
+    owner: &Owner,
+    app: Option<String>,
+    library: LibraryId,
+    grant: Option<Grant>,
+    by: Actor,
+) -> Result<(), EngineError> {
+    if app
+        .as_ref()
+        .is_some_and(|app| !crate::agent_apps::ids().any(|known| known == app))
+    {
+        return Err(ErrorCode::BadInput.into());
+    }
+    let _ = owner
+        .change(|settings| {
+            let device = &mut settings.device;
+            if let Some(app) = app {
+                let rules = &mut device.ai_grants.entry(app).or_default().attachment_text;
+                if let Some(grant) = grant {
+                    if !rules.contains_key(&library) && rules.len() >= super::MAX_ATTACHMENT_TEXT {
+                        return Err(too_many_grants());
+                    }
+                    rules.insert(library, Attachment::new(grant, by));
+                } else {
+                    rules.remove(&library);
+                }
+                return Ok(());
+            }
+            device.attachment_text.retain(|id| id != &library);
+            device.attachment_text_once.retain(|id| id != &library);
+            device.attachment_text_grants.remove(&library);
+            match grant.unwrap_or(Grant::Off) {
+                Grant::Off => return Ok(()),
+                Grant::Once => device.attachment_text_once.push(library.clone()),
+                Grant::Remember => device.attachment_text.push(library.clone()),
+            }
+            if device.attachment_text.len() > super::MAX_ATTACHMENT_TEXT
+                || device.attachment_text_once.len() > super::MAX_ATTACHMENT_TEXT
+            {
+                return Err(too_many_grants());
+            }
+            device.attachment_text_grants.insert(library, attribution(by));
+            Ok::<_, SettingsError>(())
+        })
+        .map_err(|error| error.code())?;
+    Ok(())
+}
+
+fn too_many_grants() -> SettingsError {
+    io::Error::new(io::ErrorKind::InvalidInput, "too many attachment grants").into()
+}
+
+/// Record a successful change in the app's configuration.
+pub fn note_connection(path: &Path, app: &str, connected: bool, by: Actor) -> Result<(), EngineError> {
+    if !crate::agent_apps::ids().any(|id| id == app) {
+        return Err(ErrorCode::BadInput.into());
+    }
+    super::transaction(path, |settings| {
+        let grants = settings.device.ai_grants.entry(app.to_owned()).or_default();
+        if connected {
+            grants.search.get_or_insert_with(|| attribution(by));
+            if !grants.outputs_denied {
+                grants.outputs.get_or_insert_with(|| attribution(by));
+            }
+        } else {
+            grants.search = None;
+            grants.outputs = None;
+            for grant in grants.attachment_text.values_mut() {
+                *grant = Attachment {
+                    grant: Grant::Off,
+                    granted: None,
+                };
+            }
+        }
+        Ok::<_, SettingsError>(())
+    })
+    .map_err(|error| error.code())?;
+    Ok(())
+}
+
+fn activity_path(settings: &Path, app: &str) -> Option<PathBuf> {
+    (app == "manual" || crate::agent_apps::ids().any(|id| id == app))
+        .then(|| settings.with_file_name(format!("ai-activity-{app}.json")))
+}
+
+fn read(path: &Path) -> Vec<SettingsAiActivity> {
+    read_regular_bytes(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub fn activity(settings: &Path, app: &str) -> Vec<SettingsAiActivity> {
+    let Some(path) = activity_path(settings, app) else {
+        return Vec::new();
+    };
+    read(&path).into_iter().take(LIMIT).collect()
+}
+
+/// The latest managed request, without any request contents.
+pub(crate) fn last_request(settings: &Path) -> Option<u64> {
+    crate::agent_apps::ids()
+        .filter_map(|app| activity(settings, app).first().map(|entry| entry.time))
+        .max()
+}
+
+pub fn clear(settings: &Path, app: &str) -> Result<(), EngineError> {
+    let path = activity_path(settings, app).ok_or(ErrorCode::BadInput)?;
+    let _lock = writer_lock(&path).map_err(|error| error.code())?;
+    super::backup::save(&path, "[]", true).map_err(|_| ErrorCode::SourceUnavailable.into())
+}
+
+/// Only callers with a recognized tool name may record a request. The log
+/// holds no response text or paths. Query text is off unless the person opts in.
+pub fn record(settings: &Path, app: &str, tool: &str, library: Option<&LibraryId>, query: Option<&str>) {
+    let Some(path) = activity_path(settings, app) else {
+        return;
+    };
+    let Ok(_lock) = writer_lock(&path) else { return };
+    let mut recent = read(&path);
+    let query = query.filter(|_| load(settings).cites().is_ok_and(|saved| saved.device.ai_log_queries));
+    recent.insert(
+        0,
+        SettingsAiActivity {
+            time: now(),
+            tool: tool.to_owned(),
+            library: library.cloned(),
+            query: query.map(|text| text.chars().filter(|c| !c.is_control()).take(200).collect()),
+        },
+    );
+    recent.truncate(LIMIT);
+    if let Ok(text) = serde_json::to_string(&recent) {
+        let _ = super::backup::save(&path, &text, true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn once_is_consumed_by_one_request_from_one_assistant() {
+        let local = tempfile::tempdir().unwrap();
+        let owner = Owner::open(local.path().join("settings.json"));
+        let library = LibraryId::new("invented-library").unwrap();
+        change_attachment(&owner, None, library.clone(), Some(Grant::Remember), Actor::CommandLine).unwrap();
+        change_attachment(
+            &owner,
+            Some("codex".into()),
+            library.clone(),
+            Some(Grant::Once),
+            Actor::Settings,
+        )
+        .unwrap();
+        let before = owner.read();
+        assert_eq!(
+            attachment(before.cites().unwrap(), Some("codex"), &library)
+                .granted
+                .unwrap()
+                .by,
+            Actor::Settings
+        );
+        let read = || take_attachment_grant(owner.path(), Some("codex"), &library).unwrap();
+        let permissions = std::thread::scope(|scope| {
+            let first = scope.spawn(read);
+            let second = read();
+            [first.join().unwrap(), second]
+        });
+        assert_eq!(permissions.into_iter().filter(|allowed| *allowed).count(), 1);
+        assert!(!take_attachment_grant(owner.path(), Some("codex"), &library).unwrap());
+        assert!(take_attachment_grant(owner.path(), None, &library).unwrap());
+    }
+}

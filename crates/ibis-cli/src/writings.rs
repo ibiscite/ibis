@@ -43,28 +43,64 @@ pub(crate) fn command() -> Command {
         Arg::new("bibliography")
             .long("bibliography")
             .value_name("FILE")
-            .help("The read-only project bibliography to check, as a .bib file")
+            .help("The project's own bibliography, as a .bib file")
             .value_parser(clap::value_parser!(PathBuf))
     };
     Command::new("projects")
         .about("Remember a project's citation output and optional bibliography")
-        .after_help("Projects stay on this computer. Their bibliography is read-only; no project choice grants paste permission.\nUse a project for one citation: ibis cite KEY --project NAME")
-        .subcommand_required(true).arg_required_else_help(true)
-        .arg(Arg::new("nightly").long("nightly").global(true).action(ArgAction::SetTrue).help("Use Ibis Nightly's project definitions"))
+        .after_help("Use a project for one citation: ibis cite KEY --project NAME")
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .arg(
+            Arg::new("nightly")
+                .long("nightly")
+                .global(true)
+                .action(ArgAction::SetTrue)
+                .help("Use Ibis Nightly's project definitions"),
+        )
         .subcommand(Command::new("list").about("List project names, formats and bibliography file names"))
         .subcommand(Command::new("schema").about("The JSON Schema of cite --project's result"))
-        .subcommand(Command::new("create").about("Create a project").arg(name()).arg(format().required_unless_present("style")).arg(style()).arg(bibliography()))
+        .subcommand(
+            Command::new("create")
+                .about("Create a project")
+                .arg(name())
+                .arg(format().required_unless_present("style"))
+                .arg(style())
+                .arg(bibliography()),
+        )
         .subcommand(Command::new("rename").about("Rename a project").arg(id()).arg(name()))
-        .subcommand(Command::new("remove").about("Remove a project and its app selections; keep its bibliography file").arg(id()))
-        .subcommand(Command::new("update").about("Change a project's output or bibliography").arg(id()).arg(format()).arg(style()).arg(bibliography().conflicts_with("no-bibliography"))
-            .arg(Arg::new("no-bibliography").long("no-bibliography").action(ArgAction::SetTrue).help("Stop checking a bibliography in this project")))
+        .subcommand(
+            Command::new("remove")
+                .about("Remove a project and its app selections; keep its bibliography file")
+                .arg(id()),
+        )
+        .subcommand(
+            Command::new("update")
+                .about("Change a project's output or bibliography")
+                .arg(id())
+                .arg(format())
+                .arg(style())
+                .arg(bibliography().conflicts_with("no-bibliography"))
+                .arg(
+                    Arg::new("no-bibliography")
+                        .long("no-bibliography")
+                        .action(ArgAction::SetTrue)
+                        .help("Stop using a bibliography in this project"),
+                )
+                .arg(
+                    Arg::new("append-bibliography")
+                        .long("append-bibliography")
+                        .value_parser(clap::value_parser!(bool))
+                        .help("Add cited references to the project bibliography (default: true when set)"),
+                ),
+        )
 }
 
 pub(super) fn failure(error: WritingError) -> Failure {
     let code = match &error {
         WritingError::NotFound => ErrorCode::NotFound,
         WritingError::ContextUnavailable => ErrorCode::SourceUnavailable,
-        WritingError::Settings(error) => ibis_engine::settings_backup::settings_code(error),
+        WritingError::Settings(error) => error.code(),
         _ => ErrorCode::BadInput,
     };
     let message = match &error {
@@ -93,6 +129,7 @@ pub(super) enum Edit {
         output: Option<OutputSpec>,
         bibliography: Option<PathBuf>,
         clear: bool,
+        append: Option<bool>,
     },
 }
 
@@ -112,6 +149,7 @@ impl Edit {
                     output,
                     bibliography,
                     clear,
+                    append,
                 } => {
                     let old = writings::find(settings, &id)?.clone();
                     writings::update(
@@ -119,6 +157,7 @@ impl Edit {
                         &id,
                         output.unwrap_or(old.format),
                         if clear { None } else { bibliography.or(old.bibliography) },
+                        append,
                     )
                 }
             })
@@ -165,12 +204,9 @@ impl From<SaveProblem> for WritingError {
 fn load(nightly: bool) -> Result<(PathBuf, settings::Settings), Failure> {
     let (_, path) = settings_backup::settings_file(nightly)?;
     let loaded = settings::load(&path);
-    let settings = loaded.cites().map_err(|problem| {
-        Failure::new(
-            ibis_engine::settings_backup::settings_code(problem),
-            ibis_engine::settings_backup::settings_message(problem),
-        )
-    })?;
+    let settings = loaded
+        .cites()
+        .map_err(|problem| Failure::new(problem.code(), ibis_engine::settings_backup::settings_message(problem)))?;
     Ok((path, settings.clone()))
 }
 
@@ -290,7 +326,7 @@ fn bibliography(args: &ArgMatches) -> Result<Option<PathBuf>, Failure> {
 }
 
 fn view(writing: &Writing) -> Value {
-    json!({"name":writing.name,"format":writing.format,
+    json!({"name":writing.name,"format":writing.format,"append_to_bibliography":writing.appends(),
         "bibliography":writing.bibliography.as_ref().and_then(|path| path.file_name()).map(|name| name.to_string_lossy())})
 }
 
@@ -379,6 +415,7 @@ pub(crate) fn run(
                     output,
                     bibliography,
                     clear,
+                    append: args.get_one::<bool>("append-bibliography").copied(),
                 }
             }
             _ => {

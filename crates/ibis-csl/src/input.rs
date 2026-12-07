@@ -17,10 +17,11 @@ pub(crate) struct StyleTraits {
     pub citation_has_issued: bool,
     /// Citations are notes: outside a document, the full first note.
     pub note: bool,
+    pub bibliography: bool,
+    /// The bibliography indents each entry's lines after the first.
+    pub hanging_indent: bool,
     /// It separates same-author, same-year works with 2020a and 2020b.
     pub year_suffix: bool,
-    /// Its in-text names join with a symbol, which cannot start a sentence.
-    pub symbol_and: bool,
 }
 
 // Read only trusted embedded CSL tags, preserving quoted attributes and skipping
@@ -31,7 +32,6 @@ pub(crate) fn style_traits(mut xml: &str) -> StyleTraits {
     let mut dependencies = BTreeMap::<&str, Vec<&str>>::new();
     let mut issued = Vec::new();
     let mut numbers = Vec::new();
-    let mut symbols = Vec::new();
     while let Some(start) = xml.find('<') {
         xml = &xml[start + 1..];
         if let Some(comment) = xml.strip_prefix("!--") {
@@ -71,11 +71,12 @@ pub(crate) fn style_traits(mut xml: &str) -> StyleTraits {
         if name == "style" {
             traits.note = trait_attribute(attrs, "class").as_deref() == Some("note");
         }
-        if matches!(name, "style" | "citation") {
-            traits.symbol_and |= trait_attribute(attrs, "and").as_deref() == Some("symbol");
-        }
         if name == "citation" {
             traits.year_suffix = trait_attribute(attrs, "disambiguate-add-year-suffix").as_deref() == Some("true");
+        }
+        if name == "bibliography" {
+            traits.bibliography = true;
+            traits.hanging_indent = trait_attribute(attrs, "hanging-indent").as_deref() == Some("true");
         }
         if name == "macro" {
             scope = attribute(attrs, "name");
@@ -89,9 +90,6 @@ pub(crate) fn style_traits(mut xml: &str) -> StyleTraits {
             }
             if name == "text" && variable.as_deref() == Some("citation-number") {
                 numbers.push(scope);
-            }
-            if name == "name" && trait_attribute(attrs, "and").as_deref() == Some("symbol") {
-                symbols.push(scope);
             }
             if let Some(called) = attribute(attrs, "macro") {
                 dependencies.entry(scope).or_default().push(called);
@@ -107,7 +105,6 @@ pub(crate) fn style_traits(mut xml: &str) -> StyleTraits {
         if seen.insert(scope) {
             traits.citation_has_issued |= issued.contains(&scope);
             traits.numeric |= numbers.contains(&scope);
-            traits.symbol_and |= symbols.contains(&scope);
             pending.extend(dependencies.get(scope).into_iter().flatten().copied());
         }
     }
@@ -222,14 +219,18 @@ fn refuses_form(
 /// that refuses the others.
 pub(crate) fn style_forms(id: &str) -> Result<Vec<CitationForm>, FormatError> {
     let style = catalog::resolve(id)?;
-    Ok(CitationForm::ALL
+    Ok(forms(&style))
+}
+
+fn forms(style: &catalog::Resolved) -> Vec<CitationForm> {
+    CitationForm::ALL
         .into_iter()
         .filter(|form| {
             let bibliography =
                 style.traits.numeric || matches!(form, CitationForm::BibliographyOnly | CitationForm::Full);
-            !refuses_form(&style, *form, bibliography, 1, false)
+            !refuses_form(style, *form, bibliography, 1, false)
         })
-        .collect())
+        .collect()
 }
 
 /// Whether this style's citations are reference entries: a numbered style
@@ -240,6 +241,10 @@ pub(crate) fn style_writes_entries(id: &str) -> Result<bool, FormatError> {
 
 pub(crate) fn style_writes_notes(id: &str) -> Result<bool, FormatError> {
     Ok(catalog::resolve(id)?.traits.note)
+}
+
+pub(crate) fn style_hangs_entries(id: &str) -> Result<bool, FormatError> {
+    Ok(catalog::resolve(id)?.traits.hanging_indent)
 }
 
 pub(crate) fn prepare(
@@ -467,10 +472,6 @@ fn prepare_with(
         // Name::OTHERS is source metadata for an incomplete name list, not an
         // institution named "others". citeproc has no data form for that marker.
         // Refuse this item rather than inventing missing authors or printing it.
-        // A symbol conjunction in the parenthetical names cannot be reused as a
-        // narrative subject. Refuse multiple names until the narrative path has
-        // its own verified name rendering.
-        let symbol_narrative = traits.symbol_and && form == CitationForm::Narrative;
         // When an item has authors, the in-text layouts of the styles checked
         // against Zotero print only these name lists; every other one is a
         // substitute after `author` or appears only in entries. A note style's
@@ -517,11 +518,10 @@ fn prepare_with(
                 )
             })
             .filter_map(|(field, value)| value.as_array().map(|names| (field, names)))
-            .any(|(field, names)| {
+            .any(|(_, names)| {
                 names
                     .iter()
                     .any(|name| name.get("literal").and_then(Value::as_str) == Some(ibis_core::model::OTHERS))
-                    || symbol_narrative && citation_names(field) && names.len() > 1
             })
         {
             outcomes.push(ItemOutcome::Refused {
@@ -923,6 +923,35 @@ pub struct ResolvedOutput {
 impl ResolvedOutput {
     pub fn new(style: &str, locale: Option<&str>) -> Result<Self, FormatError> {
         Self::with_style(catalog::resolve(style)?, locale)
+    }
+
+    /// An independent local style already checked by the engine. Its rules go
+    /// through the same resource limits as the bundled catalogue.
+    pub fn custom(id: &str, xml: Arc<str>, language: Option<&str>, locale: Option<&str>) -> Result<Self, FormatError> {
+        let language = language
+            .map(catalog::locale_tag)
+            .transpose()?
+            .unwrap_or("en-US")
+            .to_owned();
+        let style = Arc::new(catalog::Resolved {
+            id: id.to_owned(),
+            rules: id.to_owned(),
+            traits: style_traits(&xml),
+            xml,
+            language,
+            forced_locale: None,
+            sentence_titles: false,
+            verified_forms: false,
+        });
+        Self::with_style(style, locale)
+    }
+
+    pub fn forms(&self) -> Vec<CitationForm> {
+        forms(&self.style)
+    }
+
+    pub fn writes_entries(&self) -> bool {
+        self.style.traits.numeric
     }
 
     fn with_style(style: std::sync::Arc<catalog::Resolved>, locale: Option<&str>) -> Result<Self, FormatError> {

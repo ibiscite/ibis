@@ -1,4 +1,5 @@
 //! Native streams over the shared CLI parser and engine dispatcher.
+mod crash;
 mod stdio;
 
 use ibis_core::contract::{Envelope, ErrorCode, ExitCode};
@@ -61,6 +62,28 @@ fn main() -> std::process::ExitCode {
             Err(_) => 5,
         };
         termination.exit(status);
+    }
+    // A daemon panic leaves a small local report the app offers to copy; nothing is sent.
+    if matches!(
+        arguments.get(1).and_then(|argument| argument.to_str()),
+        Some("__picker_daemon" | "daemon")
+    ) {
+        crash::install();
+    }
+    // A demo engine's fresh settings folder, written by the desktop apps before
+    // they start an engine there; it refuses any folder already in use.
+    if let [_, mode, folder, source @ ..] = arguments.as_slice()
+        && mode == "__demo_profile"
+    {
+        let status = u8::from(
+            source.len() > 1
+                || ibis_engine::demo::prepare(std::path::Path::new(folder), source.first().map(std::path::Path::new))
+                    .is_err(),
+        );
+        #[cfg(unix)]
+        termination.exit(status);
+        #[cfg(not(unix))]
+        return std::process::ExitCode::from(status);
     }
     let picker = match arguments.as_slice() {
         [_, mode] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio()),

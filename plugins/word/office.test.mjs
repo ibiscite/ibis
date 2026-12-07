@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { citations, citeClues, fields, findClues, run } from "./client.mjs";
-import { document } from "./office.mjs";
+import { citations, citedRecords, citeClues, documentLanguage, fields, findClues, run, unlink } from "./client.mjs";
+import { document, textDocument } from "./office.mjs";
 
 const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}}
@@ -49,6 +49,10 @@ class Result {
   load() {}
   compareLocationWith(range) {
     return relation(this.owner.story, this.owner, range.owner);
+  }
+  // The stand-in remembers what Ibis selected to show.
+  select() {
+    this.owner.story.word.selected = this.owner;
   }
   insertText(text, where) {
     const run = { text, font: {} };
@@ -92,6 +96,52 @@ class Field {
   delete() {
     this.story.splice(this.story.indexOf(this), 1);
   }
+  // Word keeps the field's last result as plain text.
+  unlink() {
+    this.story.splice(this.story.indexOf(this), 1, new TextRange(this.story, this.result.text, (index) => this.story.word.noteAt(index)));
+  }
+  // Only fields of the main text are selected.
+  select(mode) {
+    assert.ok(mode === "Start" || mode === "End", mode);
+    this.story.word.caret = this.story.indexOf(this) + (mode === "End" ? 1 : 0);
+  }
+}
+
+// The range of what was just put in the main text, to put more after it.
+function placed(story, item) {
+  const after = (where, piece) => {
+    assert.equal(where, "After");
+    story.splice(story.indexOf(item) + 1, 0, piece);
+    return placed(story, piece);
+  };
+  return {
+    fields: { getFirst: () => item },
+    insertText: (text, where) => after(where, new TextRange(story, text, (index) => story.word.noteAt(index))),
+    insertOoxml: (xml, where) => after(where, made(story, xml)),
+  };
+}
+
+// The main text is one paragraph: what comes before a place is the text of
+// every item before it, and a space at the end of typed text is the space before the place.
+function upTo(story, index) {
+  const previous = story[index - 1];
+  const text = story.slice(0, index).map((item) => item.result?.text ?? item.text ?? "\u0002").join("");
+  const first = (where, piece) => {
+    assert.equal(where, "End");
+    story.splice(previous ? story.indexOf(previous) + 1 : 0, 0, piece);
+    return placed(story, piece);
+  };
+  return {
+    load() {},
+    text,
+    search(pattern) {
+      assert.equal(pattern, " ");
+      const trailing = previous instanceof TextRange && previous.text.endsWith(" ");
+      return { load() {}, items: trailing ? [{ delete: () => { previous.text = previous.text.slice(0, -1); } }] : [] };
+    },
+    insertText: (words, where) => first(where, new TextRange(story, words, (at) => story.word.noteAt(at))),
+    insertOoxml: (xml, where) => first(where, made(story, xml)),
+  };
 }
 
 // Ibis makes each field from Open XML: one empty Addin field with a result.
@@ -115,9 +165,10 @@ class TextRange {
     return relation(this.story, this, range.owner);
   }
   insertOoxml(xml, where) {
-    assert.equal(where, "Replace");
+    assert.ok(where === "Replace" || where === "After", where);
     const field = made(this.story, xml);
-    this.story.splice(this.story.indexOf(this), 1, field);
+    this.story.splice(this.story.indexOf(this), where === "Replace" ? 1 : 0, ...(where === "After" ? [] : [field]));
+    if (where === "After") this.story.splice(this.story.indexOf(this) + 1, 0, field);
     return inserted(field);
   }
   getRange(where) {
@@ -156,6 +207,7 @@ function storyBody(story) {
 class Word {
   constructor() {
     this.main = [];
+    Object.defineProperty(this.main, "word", { value: this });
     this.caret = 0;
     this.properties = [];
     const word = this;
@@ -175,25 +227,78 @@ class Word {
           ...storyBody(word.main),
           get text() { return storyBody(word.main).text; },
           footnotes: { load() {}, get items() { return notes(); } },
+          // Body text, then each heading Ibis can place a citation under.
+          paragraphs: {
+            load() {},
+            get items() {
+              return [{ styleBuiltIn: "Normal" }, ...word.main.filter((item) => item.heading).map((item) => ({
+                styleBuiltIn: `Heading${item.heading}`,
+                text: item.text,
+                load() {},
+                getRange: () => ({ compareLocationWith: (range) => relation(word.main, item, range.owner) }),
+              }))];
+            },
+          },
           endnotes: { load() {}, items: [] },
         },
-        getSelection: () => ({
+        // As in Word, a field or note made at the selection leaves the caret
+        // in front of it until Ibis selects past it.
+        getSelection: () => { const selection = {
+          paragraphs: { getFirst: () => ({ load() {}, text: "", getRange: (where) => {
+            assert.equal(where, "Start");
+            return { expandTo: () => upTo(this.main, this.caret) };
+          } }) },
+          getRange: (where) => ({ where }),
+          // A space typed at the caret, which the new field then follows.
+          insertText: (text, where) => {
+            assert.equal(where, "End");
+            const space = this.type(text);
+            return {
+              insertOoxml: (xml, after) => {
+                assert.equal(after, "After");
+                return selection.insertOoxml(xml, "End");
+              },
+              delete: () => space.delete(),
+              // The caret is already after it.
+              select: (mode) => assert.equal(mode, "End"),
+            };
+          },
           insertOoxml: (xml, where) => {
             assert.equal(where, "End");
-            return inserted(this.place(made(this.main, xml)));
+            const field = made(this.main, xml);
+            this.main.splice(this.caret, 0, field);
+            field.select = (mode) => {
+              assert.ok(mode === "Start" || mode === "End", mode);
+              this.caret = this.main.indexOf(field) + (mode === "End" ? 1 : 0);
+            };
+            return inserted(field);
           },
-          insertFootnote: () => {
-            const spot = this.caret;
-            this.caret += 1;
-            return this.noteAt(spot);
-          },
-        }),
+          insertFootnote: () => this.noteAt(this.caret),
+        }; return selection; },
       },
     };
   }
   noteAt(index) {
     const note = { notes: [], delete: () => this.main.splice(this.main.indexOf(note), 1) };
-    note.reference = { owner: note, compareLocationWith: (range) => relation(this.main, note, range.owner) };
+    note.reference = {
+      owner: note,
+      select: (mode = "Select") => {
+        if (mode === "Select") {
+          this.selected = note;
+          return;
+        }
+        assert.equal(mode, "End");
+        this.caret = this.main.indexOf(note) + 1;
+      },
+      compareLocationWith: (range) => relation(this.main, note, range.owner),
+      // Word takes what is put next to the mark into the mark, so the mark
+      // offers no insertText of its own: Ibis puts text after what comes before it.
+      getRange: (where) => ({ where }),
+      paragraphs: { getFirst: () => ({ getRange: () => ({ expandTo: (end) => {
+        assert.equal(end.where, "Start");
+        return upTo(this.main, this.main.indexOf(note));
+      } }) }) },
+    };
     // A note's text starts with its reference mark, as in Word.
     note.body = { ...storyBody(note.notes), get text() { return `\u0002 ${storyBody(note.notes).text}`; } };
     this.main.splice(index, 0, note);
@@ -201,6 +306,9 @@ class Word {
   }
   type(text) {
     return this.place(new TextRange(this.main, text, (index) => this.noteAt(index)));
+  }
+  heading(text, level) {
+    return this.place({ text, heading: level });
   }
   place(item) {
     this.main.splice(this.caret, 0, item);
@@ -226,7 +334,7 @@ function confirm(found, indices) {
   }));
 }
 
-test("Find Clues previews matches and Cite All writes the confirmed fields in document order", async () => {
+test("Find Placeholders previews matches and Cite All writes the confirmed fields in document order", async () => {
   const word = new Word();
   const doc = document(word.context);
   word.type("[cite: Vale lanterns, p. 7]");
@@ -270,13 +378,13 @@ test("Cite All writes notes in order and can cite a clue inside an existing note
   assert.match(word.texts()[1], /Fen/);
 });
 
-test("Cite All leaves the document alone when a clue changes after Find Clues", async () => {
+test("Cite All leaves the document alone when a clue changes after Find Placeholders", async () => {
   const word = new Word();
   const doc = document(word.context);
   const clue = word.type("[cite: Vale lanterns]");
   const found = await findClues(doc, lookup);
   clue.text = "[cite: Fen invented hills]";
-  await assert.rejects(citeClues(doc, found.scan, confirm(found, [0]), ibis, "apa"), /Find Clues again/);
+  await assert.rejects(citeClues(doc, found.scan, confirm(found, [0]), ibis, "apa"), /Find Placeholders again/);
   assert.deepEqual(word.texts(), ["[cite: Fen invented hills]"]);
 });
 
@@ -353,8 +461,9 @@ test("citations, a locator edit and a bibliography in Zotero's fields", async ()
   await apa(word, "insert", { key: "vale2024", page: "7" });
   await apa(word, "insert", { key: "fen2023" });
   await apa(word, "bibliography", {});
-  assert.deepEqual(word.texts().slice(0, 2), ["(Vale, 2024, p. 7)", "(Fen, 2023)"]);
-  const [, , bibliography] = word.main;
+  // A citation right after another gets a space of its own.
+  assert.deepEqual(word.texts().slice(0, 3), ["(Vale, 2024, p. 7)", " ", "(Fen, 2023)"]);
+  const [, , , bibliography] = word.main;
   assert.match(bibliography.code, /^ ADDIN ZOTERO_BIBL /);
   assert.equal(bibliography.result.text.split("\r").length, 2);
   assert.deepEqual(bibliography.result.indents, [[36, -36], [36, -36]]);
@@ -371,6 +480,122 @@ test("citations, a locator edit and a bibliography in Zotero's fields", async ()
   assert.deepEqual(await run("refresh", {}, document(word.context), ibis), { written: 0, changed: [], kept: [] });
 });
 
+test("an in-text citation typed against a word gets a space, and none after a space or bracket", async () => {
+  const word = new Word();
+  word.type("Marsh maps were redrawn");
+  await apa(word, "insert", { key: "vale2024" });
+  word.type(" twice, ");
+  await apa(word, "insert", { key: "fen2023" });
+  word.type(" (");
+  await apa(word, "insert", { key: "vale2024" });
+  assert.deepEqual(word.texts().map((text) => text.replace(/\(.*\)/, "C")), [
+    "Marsh maps were redrawn", " ", "C", " twice, ", "C", " (", "C",
+  ]);
+});
+
+test("a quotation found in a PDF goes in at the cursor, then its citation after a space", async () => {
+  const word = new Word();
+  word.type("As the survey says,");
+  await document(word.context).type("“The harbour was charted.”");
+  await apa(word, "insert", { key: "vale2024", page: "1" });
+  assert.deepEqual(word.texts(), ["As the survey says,", " “The harbour was charted.”", " ", "(Vale, 2024, p. 1)"]);
+});
+
+test("a quotation goes again when Ibis refuses its citation", async () => {
+  const word = new Word();
+  word.type("As the survey says,");
+  const doc = document(word.context);
+  const typed = await doc.type("“The harbour was charted.”");
+  await assert.rejects(run("insert", { style: "apa", key: "absent" }, doc, ibis), /refused/);
+  await typed.remove();
+  assert.equal(word.texts().join(""), "As the survey says,");
+});
+
+test("a citation is shown in the text: its field, or its note's reference mark", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  word.type("Marsh maps ");
+  await apa(word, "insert", { key: "vale2024" });
+  word.type(" and ");
+  await apa(word, "insert", { key: "fen2023" });
+  assert.equal(await doc.reveal("b2"), true);
+  assert.equal(word.selected, word.main.at(-1));
+  await run("refresh", { style: "chicago-notes-bibliography" }, doc, ibis);
+  assert.equal(await doc.reveal("n1.1"), true);
+  assert.ok(word.selected.notes);
+  assert.equal(await doc.reveal("b9"), false);
+});
+
+test("the Document tab groups citations under the heading before each, in the text or a note", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await apa(word, "insert", { key: "vale2024" });
+  word.heading("Methods", 2);
+  word.type("Marsh maps ");
+  await apa(word, "insert", { key: "fen2023" });
+  await apa(word, "insert", { key: "vale2024" });
+  assert.deepEqual(await doc.sections(), { headings: [{ text: "Methods", level: 2 }], under: { b1: -1, b2: 0, b3: 0 } });
+  await run("refresh", { style: "chicago-notes-bibliography" }, doc, ibis);
+  assert.deepEqual((await doc.sections()).under, { "n1.1": -1, "n2.1": 0, "n3.1": 0 });
+  assert.deepEqual(await document(new Word().context).sections(), { headings: [], under: {} });
+});
+
+test("the works a document cites export once each, with a key for every one", async () => {
+  const work = (title, family, year, extra = {}) => ({ csl: { title, author: [{ family }], issued: { "date-parts": [[year]] }, ...extra } });
+  const records = citedRecords([
+    { items: [work("Lanterns", "Øster", 2024, { type: "book" }), work("Maps", "Øster", 2024, { type: "book" })] },
+    { items: [work("Lanterns", "Øster", 2024, { type: "book" }), work("Harbours", "Vale", 2019, { "citation-key": "vale-harbours" }), { csl: undefined }] },
+  ]);
+  assert.deepEqual(records.map(({ id, type }) => [id, type]), [["oster2024", "book"], ["oster2024a", "book"], ["vale-harbours", "document"]]);
+  const { stdout } = await promisify(execFile)(process.env.IBIS || "ibis", [
+    "call", "records", "--params", JSON.stringify({ records, output: { kind: "preset", name: "bibtex" } }), "--json",
+  ]);
+  const text = JSON.parse(stdout).data.text;
+  assert.match(text, /@book\{oster2024,/);
+  assert.match(text, /@book\{oster2024a,/);
+  assert.match(text, /\{vale-harbours,/);
+});
+
+test("the pane's citation of several references keeps each locator, text around it and omitted author", async () => {
+  const id = async (query) => {
+    const { stdout } = await promisify(execFile)(process.env.IBIS || "ibis", [
+      "call", "search", "--file", library, "--params", JSON.stringify({ query, limit: 1 }), "--json",
+    ]);
+    return JSON.parse(stdout).data.hits[0].item.object.data.id;
+  };
+  const word = new Word();
+  await apa(word, "insert", { references: [
+    { id: await id("Fen clouds"), prefix: "see", locator: { term: "chapter", value: "3" } },
+    { id: await id("Vale lanterns"), locator: { term: "page", value: "8" }, suppressAuthor: true },
+  ] });
+  assert.equal(word.texts()[0], "(see Fen, 2023, Chapter 3; 2024, p. 8)");
+});
+
+test("the citation language is kept in the document's preferences and back to the style's own", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await apa(word, "insert", { key: "vale2024", page: "7" });
+  assert.match(word.texts()[0], /p\. 7\)$/);
+  await run("language", { locale: "de-DE" }, doc, ibis);
+  assert.match(word.texts()[0], /S\. 7\)$/);
+  assert.equal(await documentLanguage(doc), "de-DE");
+  await run("language", { locale: null }, doc, ibis);
+  assert.match(word.texts()[0], /p\. 7\)$/);
+  assert.equal(await documentLanguage(doc), null);
+});
+
+test("Unlink Citations leaves the text and no fields or preferences", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await apa(word, "insert", { key: "vale2024" });
+  await apa(word, "bibliography", {});
+  const texts = word.texts();
+  assert.equal(await unlink(doc), 2);
+  assert.deepEqual(word.texts(), texts);
+  assert.deepEqual((await doc.read()).fields, []);
+  assert.deepEqual(word.properties, []);
+});
+
 test("a note style puts each citation in its own footnote, numbered in order", async () => {
   const word = new Word();
   const notes = (command, values) => run(command, { style: "chicago-notes-bibliography", ...values }, document(word.context), ibis);
@@ -384,6 +609,39 @@ test("a note style puts each citation in its own footnote, numbered in order", a
     "[2] Rowan Fen, “Clouds over Invented Hills,” Journal of Made-up Weather 4 (2023): 3.",
     "[3] Fen, “Clouds over Invented Hills,” 5.",
   ]);
+});
+
+test("a restyle moves citations into footnotes and back, as Zotero does", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "fen2023" });
+  word.type("Lanterns light the way ");
+  await apa(word, "insert", { key: "vale2024" });
+  word.type("and clouds gather");
+  await run("refresh", { style: "chicago-notes-bibliography" }, document(word.context), ibis);
+  const texts = word.texts();
+  assert.equal(texts.length, 4, texts.join(" | "));
+  assert.match(texts[0], /^\[1\] Rowan Fen, “Clouds over Invented Hills,”/);
+  // "the way (Vale, 2024)" becomes "the way¹", not "the way ¹".
+  assert.equal(texts[1], "Lanterns light the way");
+  assert.match(texts[2], /^\[2\] Avery Vale, Lanterns of the North/);
+  await run("refresh", { style: "apa" }, document(word.context), ibis);
+  // A citation first in its paragraph gets no space before it.
+  assert.deepEqual(word.texts(), ["(Fen, 2023)", "Lanterns light the way", " ", "(Vale, 2024)", "and clouds gather"]);
+  assert.ok(word.main.every((item) => !item.notes));
+});
+
+test("two citations side by side stay apart through a note style and back", async () => {
+  const word = new Word();
+  word.type("Lanterns light the way");
+  await apa(word, "insert", { key: "fen2023" });
+  await apa(word, "insert", { key: "vale2024" });
+  word.type(" and clouds gather");
+  const text = "Lanterns light the way (Fen, 2023) (Vale, 2024) and clouds gather";
+  assert.equal(word.texts().join(""), text);
+  await run("refresh", { style: "chicago-notes-bibliography" }, document(word.context), ibis);
+  assert.equal(word.main.filter((item) => item.notes).length, 2);
+  await run("refresh", { style: "apa" }, document(word.context), ibis);
+  assert.equal(word.texts().join(""), text);
 });
 
 test("a reference Ibis cannot find leaves no empty field or footnote", async () => {
@@ -415,7 +673,7 @@ test("a field changed during the final Word read prevents every style edit", asy
   const edited = {
     ...doc,
     apply(snapshot, answer) {
-      word.main[1].result.insertText(manual, "Replace");
+      word.main[2].result.insertText(manual, "Replace");
       return doc.apply(snapshot, answer);
     },
   };
@@ -479,4 +737,77 @@ test("a refused footnote takes away only its own note, wherever the notes moved"
   };
   await assert.rejects(notes({ key: "absent" }, meanwhile), /refused/);
   assert.deepEqual(word.texts(), ["[1] Invented note.", "[2] Avery Vale, Lanterns of the North (Imaginary Press, 2024), 7."]);
+});
+
+// PowerPoint's and Excel's common API, as far as textDocument uses it: text
+// put at the selection, and the file's add-in settings.
+class Slides {
+  constructor() {
+    this.put = [];
+    this.values = {};
+    this.refuse = false;
+    const done = (callback, value) => callback({ status: "succeeded", value });
+    this.office = {
+      AsyncResultStatus: { Succeeded: "succeeded", Failed: "failed" },
+      CoercionType: { Text: "text", Matrix: "matrix" },
+      context: {
+        document: {
+          setSelectedDataAsync: (data, { coercionType }, callback) => {
+            if (this.refuse) return callback({ status: "failed", error: { message: "No selection" } });
+            this.put.push(coercionType === "matrix" ? data : String(data));
+            return done(callback);
+          },
+          settings: {
+            get: (name) => this.values[name] ?? null,
+            set: (name, value) => { this.values[name] = JSON.parse(JSON.stringify(value)); },
+            saveAsync: (callback) => done(callback),
+          },
+        },
+      },
+    };
+  }
+
+  // `before` is the text before the cursor; `keep`, a cell's own text.
+  doc(rows = false, before = "", keep = "") {
+    return textDocument(this.office, {
+      rows, nowhere: "Click where the citation goes.", unsaved: "Not noted.", around: async () => ({ before, keep }),
+    });
+  }
+}
+
+test("PowerPoint takes citations as text, numbered on across the file, and their reference list", async () => {
+  const slides = new Slides();
+  const ieee = (command, values, doc = slides.doc()) => run(command, { style: "ieee", defaultStyle: true, ...values }, doc, ibis);
+  await ieee("insert", { key: "fen2023", page: "3" }, slides.doc(false, "Mapped"));
+  await ieee("insert", { key: "vale2024" });
+  await ieee("insert", { key: "fen2023" });
+  // PowerPoint leaves what went in selected, so each insert settles past it.
+  const settled = [];
+  const settle = async (text, options) => { settled.push([text, options]); };
+  await ieee("bibliography", {}, textDocument(slides.office, { around: async () => ({ before: "", keep: "", settle }) }));
+  assert.deepEqual(slides.put.slice(0, 3), [" [1, p. 3]", "[2]", "[1]"]);
+  assert.match(slides.put[3], /^\[1\]\sR\. Fen, .*\n\[2\]\sA\. Vale, /);
+  assert.deepEqual(settled, [[slides.put[3], { space: false }]]);
+  // The reference list is not kept: the next one lists the same works.
+  assert.equal(slides.values["ibis-fields"].fields.length, 3);
+});
+
+test("Excel puts a reference list one entry to a cell, and a quotation with its citation in one", async () => {
+  const sheet = new Slides();
+  const doc = sheet.doc(true);
+  await doc.type("“The harbour was charted.”");
+  await run("insert", { style: "apa", key: "vale2024", page: "1" }, doc, ibis);
+  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, sheet.doc(true, "Charted in", "Charted in"), ibis);
+  await run("bibliography", { style: "apa", defaultStyle: true }, sheet.doc(true), ibis);
+  assert.equal(sheet.put[0], "“The harbour was charted.” (Vale, 2024, p. 1)");
+  assert.equal(sheet.put[1], "Charted in (Fen, 2023)");
+  assert.deepEqual(sheet.put[2].map((row) => row.length), [1, 1]);
+  assert.match(sheet.put[2][0][0], /^Fen, R\. \(2023\)/);
+});
+
+test("PowerPoint keeps no record of a citation it could not place", async () => {
+  const slides = new Slides();
+  slides.refuse = true;
+  await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, slides.doc(), ibis), /Click where the citation goes/);
+  assert.equal(slides.values["ibis-fields"], undefined);
 });

@@ -2,17 +2,39 @@
 use crate::outputs::{self, OutputInfo};
 use ibis_core::contract::OutputSpec;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::borrow::Cow;
+use std::sync::Arc;
 /// One of the engine's outputs. It crosses IPC and files as its id, and only
 /// an id the engine lists becomes one.
-#[derive(Clone, Copy)]
-pub struct OutputRef(&'static OutputInfo);
+#[derive(Clone)]
+pub struct OutputRef(Source);
+
+#[derive(Clone)]
+enum Source {
+    Bundled(&'static OutputInfo),
+    Installed(Arc<OutputInfo>),
+}
 
 impl OutputRef {
-    pub fn id(self) -> &'static str {
-        &self.0.id
+    fn from_entry(entry: Cow<'static, OutputInfo>) -> Self {
+        Self(match entry {
+            Cow::Borrowed(entry) => Source::Bundled(entry),
+            Cow::Owned(entry) => Source::Installed(Arc::new(entry)),
+        })
     }
-    pub fn spec(self) -> &'static OutputSpec {
-        &self.0.output
+
+    fn entry(&self) -> &OutputInfo {
+        match &self.0 {
+            Source::Bundled(entry) => entry,
+            Source::Installed(entry) => entry,
+        }
+    }
+
+    pub fn id(&self) -> &str {
+        &self.entry().id
+    }
+    pub fn spec(&self) -> &OutputSpec {
+        &self.entry().output
     }
 }
 
@@ -44,18 +66,18 @@ impl<'de> Deserialize<'de> for OutputRef {
 
 /// The listed output `id` names, if any.
 pub fn listed(id: &str) -> Option<OutputRef> {
-    outputs::find(id).map(OutputRef)
+    outputs::find(id).map(OutputRef::from_entry)
 }
 
 /// The output a stored id means: an id this Ibis does not list, or none,
 /// fails closed to the engine's default.
 pub fn stored(id: Option<&str>) -> OutputRef {
-    OutputRef(outputs::or_default(id))
+    OutputRef::from_entry(outputs::or_default(id))
 }
 
 /// The style a formatted app's citation is written in: the default output
 /// when it is a style, else the engine's default style.
-pub fn default_style(default: OutputRef) -> &'static str {
+pub fn default_style(default: &OutputRef) -> &str {
     match default.spec() {
         OutputSpec::Csl { style } => style,
         _ => outputs::DEFAULT_STYLE,
@@ -66,7 +88,7 @@ pub fn default_style(default: OutputRef) -> &'static str {
 /// made in the command line can name a style the picker does not list; that is
 /// refused, never replaced by a plausible wrong output.
 pub fn of_writing(output: &OutputSpec) -> Result<OutputRef, String> {
-    outputs::named(output).map(OutputRef).ok_or_else(|| {
+    outputs::named(output).map(OutputRef::from_entry).ok_or_else(|| {
         "This project's output is available in the command line. Choose a listed output there before using it in the picker."
             .into()
     })

@@ -99,6 +99,9 @@ class Writer:
             section = paragraph.TextSection
             if section and section.Name.startswith(BIBLIOGRAPHY):
                 continue
+            # Empty lines are not counted, as a person counts paragraphs.
+            if not paragraph.getString().strip():
+                continue
             paragraphs.append(paragraph)
         if not paragraphs or (self.at is not None and self.at > len(paragraphs)):
             raise ValueError("No body paragraph at the requested position.")
@@ -111,6 +114,13 @@ class Writer:
             note = self.document.createInstance(TEXT + "Footnote")
             self.body.insertTextContent(cursor, note, False)
             cursor = note.createTextCursor()
+        else:
+            # A citation is spaced from the word or citation before it.
+            before = self.body.createTextCursorByRange(cursor)
+            before.goLeft(1, True)
+            if before.String and not before.String.isspace() and before.String not in "([{“‘":
+                self.body.insertString(cursor, " ", False)
+                cursor.collapseToEnd()
         self.attach(cursor, name, bibliography)
         return next(field["id"] for field, _ in self.fields() if field["code"] == name)
 

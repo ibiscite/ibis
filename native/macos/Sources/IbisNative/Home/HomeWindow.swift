@@ -1,0 +1,144 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class HomeWindow: NSWindowController, NSWindowDelegate {
+    let store: HomeStore
+    private let closed: () -> Void
+
+    init(store: HomeStore, additions: AiAdditions?, closed: @escaping () -> Void) {
+        self.store = store
+        self.closed = closed
+        store.aiAdditions = additions
+        let content = NSHostingController(rootView: HomeRoot(store: store, additions: AiAdditionsObserver(additions)))
+        content.sizingOptions = []
+        // SwiftUI owns the title, subtitle and toolbar.
+        content.sceneBridgingOptions = [.title, .toolbars]
+        let window = HomeKeyWindow(
+            contentRect: NSRect(origin: .zero, size: MacLayout.homeSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
+        window.selectSection = { [weak store] in store?.select(index: $0) == true }
+        window.contentViewController = content
+        window.title = PickerWords.text(.app)
+        window.toolbarStyle = .unified
+        window.contentMinSize = MacLayout.homeMinimumSize
+        window.setContentSize(MacLayout.homeSize)
+        window.isReleasedWhenClosed = false
+        super.init(window: window)
+        store.window = window
+        window.delegate = self
+        window.center()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func showWindow(_ sender: Any?) {
+        super.showWindow(sender)
+        window?.makeKeyAndOrderFront(sender)
+        Task { await store.load() }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        store.close()
+        closed()
+    }
+}
+
+@MainActor
+private final class HomeKeyWindow: NSWindow {
+    var selectSection: ((Int) -> Bool)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if attachedSheet == nil,
+           event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+           let key = event.charactersIgnoringModifiers, let section = Int(key),
+           selectSection?(section - 1) == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+/// The toolbar's style menu: the bibliography and finished copy use this style.
+private struct HomeStyleChoice: View {
+    @ObservedObject var store: HomeStore
+
+    var body: some View {
+        if let words = store.model?.words {
+            CitationFormatChoice(label: words.citationStyle, prompt: words.searchStyles,
+                                 defaultLabel: words.defaultStyle, selection: $store.style,
+                                 search: store.citationStyles, compact: true)
+        } else {
+            // Holds the item's place, so the toolbar measures it before the words arrive.
+            ProgressView().controlSize(.small)
+        }
+    }
+}
+
+/// The Ibis window: the sidebar, the selected document or list, and the
+/// toolbar. The window title names what is shown, once; the subtitle says
+/// how it stands.
+private struct HomeRoot: View {
+    @ObservedObject var store: HomeStore
+    let additions: AiAdditionsObserver
+
+    var body: some View {
+        NavigationSplitView {
+            HomeSidebar(store: store, additions: additions)
+                .navigationSplitViewColumnWidth(min: MacLayout.homeSidebarWidth.lowerBound,
+                                                ideal: MacLayout.homeSidebarWidth.lowerBound,
+                                                max: MacLayout.homeSidebarWidth.upperBound)
+        } detail: {
+            HomeContent(store: store)
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle)
+        }
+        .toolbar { toolbar }
+    }
+
+    private var title: String {
+        if store.section == .thisDocument, let document = store.document { return document.name }
+        return store.model?.sections.first { $0.section == store.section }?.title ?? PickerWords.text(.app)
+    }
+
+    private var subtitle: String {
+        guard store.section == .thisDocument, store.document != nil else { return "" }
+        return store.reports[.thisDocument]?.message ?? ""
+    }
+
+    /// The style menu, Refresh, Share and Copy Bibliography, with the open
+    /// document's own actions beside them.
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) { HomeStyleChoice(store: store) }
+        if let words = store.model?.words {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button(words.refresh, systemImage: "arrow.clockwise", action: store.refreshShown)
+                    .help(words.refresh)
+                    .disabled(store.busy)
+                Button(words.share, systemImage: "square.and.arrow.up") { store.sharing = true }
+                    .help(words.share)
+                Button(words.copyBibliography, systemImage: "document.on.document", action: store.copyBibliography)
+                    .help(words.copyBibliography)
+                    .disabled(store.bibliography == nil)
+                if store.section == .thisDocument, let document = store.document {
+                    Menu {
+                        HomeExportOptions(words: words, export: store.exportDocument)
+                        if document.finishExtension != nil {
+                            Divider()
+                            Button(words.finishDocument) { store.finishDocument(style: store.style?.id) }
+                        }
+                        Divider()
+                        Button(words.openDocument) { store.openDocument(document.path) }
+                        Button(words.revealFile) { store.reveal(document.path) }
+                    } label: {
+                        Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
+                    }
+                    .help(PickerWords.text(.actionsTitle))
+                    .disabled(store.busy)
+                }
+            }
+        }
+    }
+}

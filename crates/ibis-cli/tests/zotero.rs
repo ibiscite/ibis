@@ -124,7 +124,11 @@ fn explicit_zotero_search_show_pandoc_apa_and_call_use_the_shared_engine() {
     let response: Value = serde_json::from_str(&output).unwrap();
     assert_eq!(response["data"]["hits"].as_array().unwrap().len(), 1);
     assert_eq!(
-        run(&engine, &["ibis", "--zotero", "cite", "Synthetic2026"]).1,
+        run(
+            &engine,
+            &["ibis", "--zotero", "cite", "Synthetic2026", "--format", "pandoc"]
+        )
+        .1,
         "[@Synthetic2026]\n"
     );
     assert_eq!(
@@ -254,7 +258,19 @@ fn zotero_group_flags_choose_the_libraries_read() {
     let server = Server::new();
     let engine = Engine::with_zotero_port(server.port).unwrap();
     assert_eq!(
-        run(&engine, &["ibis", "--zotero-group", "7", "cite", "Synthetic2026"]).1,
+        run(
+            &engine,
+            &[
+                "ibis",
+                "--zotero-group",
+                "7",
+                "cite",
+                "Synthetic2026",
+                "--format",
+                "pandoc"
+            ]
+        )
+        .1,
         "[@Synthetic2026]\n"
     );
     let (code, output) = run(
@@ -275,7 +291,10 @@ fn zotero_group_flags_choose_the_libraries_read() {
     let mut errors = vec![];
     let code = ibis::run_with(
         engine.clone(),
-        ["ibis", "cite", "Synthetic2026"].iter().map(Into::into).collect(),
+        ["ibis", "cite", "Synthetic2026", "--format", "pandoc"]
+            .iter()
+            .map(Into::into)
+            .collect(),
         Cursor::new(vec![]),
         vec![],
         &mut errors,
@@ -309,7 +328,7 @@ fn outline_omits_private_attachment_metadata_in_plain_and_json_output() {
     }));
     let engine = Engine::from_snapshot(Arc::new(Snapshot::new(objects).unwrap()));
     for json in [false, true] {
-        let mut args = vec!["ibis", "outline", "Example2026"];
+        let mut args = vec!["ibis", "attachments", "Example2026"];
         if json {
             args.push("--json");
         }

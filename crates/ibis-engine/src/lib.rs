@@ -56,32 +56,27 @@ pub use method::{ShellMethod, ShellRow, Turn, shell_methods};
 pub mod cayw;
 
 pub mod catalogue;
+pub use service::{IndexProgress, MAX_VERIFY_BYTES, Verification, VerifyRequest};
 
 /// Which format a citation uses (decision 0042).
 pub mod format;
 pub mod online;
 pub mod outputs;
 
+pub mod about;
 /// Each delivery pastes at most once, across processes and restarts.
 pub mod delivered;
+pub mod demo;
 pub mod diagnostics;
-pub mod about {
-    pub const BUILD_COMMIT: Option<&str> = {
-        let commit = env!("IBIS_BUILD_COMMIT");
-        if commit.is_empty() { None } else { Some(commit) }
-    };
-    pub const SOURCE: &str = env!("CARGO_PKG_REPOSITORY");
-    pub const PROBLEMS: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
-    pub const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
-    pub const LICENCE: &str = env!("CARGO_PKG_LICENSE");
-}
 /// Per-app paste choices in `apps.json`, shared by every delivering process.
 pub mod grants;
+pub mod home;
 /// Keyboard bindings for the opening shortcut and picker commands.
 pub mod keys;
 
 pub mod settings;
 pub mod settings_backup;
+mod system_actions;
 /// Open an item's PDF in Zotero rather than the item, when it has one.
 pub use ibis_sources::zotero_local::open as zotero_open;
 

@@ -208,11 +208,12 @@ fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
             3,
             "its settings file is not valid",
         ),
+        // An invalid selection is refused before Zotero's shared port can answer.
         (
-            "{\"schema_version\":2,\"library\":{\"zotero\":\"user\"}}",
-            "source-unavailable",
-            5,
-            "cannot read the Zotero library",
+            "{\"schema_version\":2,\"library\":{\"zotero\":[\"user\",\"PRIVATE_GROUP\"]}}",
+            "bad-input",
+            3,
+            "its settings file is not valid (Zotero library entry 2)",
         ),
     ] {
         home.settings(STABLE, text);
@@ -501,5 +502,52 @@ fn doctor_and_its_report_agree_on_every_check_code_and_exit_status() {
         let plain = plain_checks(&serde_json::from_str(&plain_out).unwrap());
         let report = report_checks(&serde_json::from_str(&report_out).unwrap());
         assert_eq!(plain, report, "{setup}:\n{plain_out}\n{report_out}");
+    }
+}
+
+#[test]
+fn an_endnote_xml_in_app_settings_keeps_native_names_and_matches_supported_readings() {
+    use ibis_engine::test_support::TestHome;
+    let home = TestHome::new().unwrap();
+    let library = home.path().join("Invented Export.xml");
+    let settings = home.config_dir().join("com.ibiscite.ibis/settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    std::fs::write(&library, include_str!("../../../fixtures/endnote/readings.xml")).unwrap();
+    std::fs::write(
+        settings,
+        serde_json::json!({"schema_version":2,"library":{"bibtex":library}}).to_string(),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let output = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let direct = run(&["libraries", "--file", library.to_str().unwrap()]);
+    let saved = run(&["libraries", "--app-libraries"]);
+    assert_eq!(
+        saved["data"]["libraries"][0]["id"],
+        direct["data"]["libraries"][0]["id"]
+    );
+    assert_eq!(saved["data"]["libraries"][0]["kind"], "endnote");
+    assert_eq!(
+        saved["data"]["libraries"][0]["capabilities"],
+        serde_json::json!(["bibliographic-records"])
+    );
+    for (reading, family) in [("namu hana", "나무"), ("sakura minori", "さくら"), ("林", "林")] {
+        let query = format!("a:\"{reading}\"");
+        let result = run(&["search", &query, "--app-libraries"]);
+        assert_eq!(result["data"]["hits"].as_array().map(Vec::len), Some(1), "{result}");
+        let record = &result["data"]["hits"][0]["item"]["object"]["data"];
+        assert_eq!(record["csl"]["author"][0]["family"], family);
+        let request =
+            serde_json::json!({"items":[{"item":record["id"]}], "output":{"kind":"csl","style":"apa"}}).to_string();
+        let output = run(&["call", "cite", "--params", &request, "--app-libraries"]);
+        assert!(output["data"]["text"].as_str().unwrap().contains(family), "{output}");
     }
 }

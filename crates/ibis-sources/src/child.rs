@@ -37,14 +37,15 @@ pub(crate) const MAX_MEMORY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Fixed reasons, never the child's text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ChildError {
+pub enum ChildError {
     Unavailable,
     TimedOut,
     Failed,
     TooLarge,
 }
 
-pub(crate) struct Limits {
+/// Bounds for one supervised subprocess exchange.
+pub struct Limits {
     pub time: Duration,
     pub stdout: u64,
     /// None discards diagnostics.
@@ -53,8 +54,8 @@ pub(crate) struct Limits {
     pub memory: Option<u64>,
 }
 
-/// Run an adapter as the leader of a process tree.
-pub(crate) fn run(
+/// Run one request in a supervised process tree.
+pub fn run(
     command: Command,
     request: &[u8],
     limits: Limits,

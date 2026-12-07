@@ -1,24 +1,16 @@
 //! Proposals on disk: one private JSON file each, `proposals/ID.json` beside
 //! the app's settings, as recent citations are. Each file is written whole
-//! and atomically with Unix mode 0600 in a folder with mode 0700. At most
-//! [`MAX_PENDING`] wait and [`MAX_KEPT`] are kept; the oldest decided ones go
-//! first. A file that cannot be read is left alone and listed as nothing.
-use super::{Change, FORMAT, Proposal, Source, Status, Target, WriteError, WriteProblem};
+//! and atomically with Unix mode 0600 in a folder with mode 0700. The oldest reviewed records are discarded when the journal fills. A file that cannot be read is left alone and listed as nothing.
+use super::{FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposal, Status, Target, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
-use ibis_os::atomic_file::AtomicFile;
+use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Proposals waiting for the person at most.
-pub const MAX_PENDING: usize = 100;
-/// Proposals kept at most, decided ones included.
-pub const MAX_KEPT: usize = 200;
-/// Bytes one proposal file holds at most.
-pub const MAX_PROPOSAL_BYTES: usize = 64 * 1024;
-/// Folder entries looked at, so a folder of other files stays cheap.
-const MAX_ENTRIES: usize = 4 * MAX_KEPT;
+/// Reviewed or declined additions kept for history.
+const MAX_HISTORY: usize = 200;
 const ID_DIGITS: usize = 16;
 
 /// The folder proposals are kept in.
@@ -49,7 +41,6 @@ impl Proposals {
             Err(_) => return Err(WriteProblem::StoreUnreadable.into()),
         };
         let mut proposals: Vec<Proposal> = entries
-            .take(MAX_ENTRIES)
             .filter_map(Result::ok)
             .filter_map(|entry| {
                 let name = entry.file_name();
@@ -88,18 +79,12 @@ impl Proposals {
         Ok(proposal)
     }
 
-    /// Hold this until the returned file drops: one change to proposals or a
-    /// library at a time, across Ibis processes. The operating system lets go
-    /// of it when the holder ends, so a crash never leaves it held.
+    /// Exclusively hold the journal and library writer across Ibis processes.
+    /// A stuck writer leaves other requests free to retry.
     pub(crate) fn lock(&self) -> Result<fs::File, WriteError> {
         self.folder()?;
-        let file = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.dir.join(".lock"))
-            .map_err(|_| WriteProblem::NotSaved)?;
-        file.lock().map_err(|_| WriteProblem::NotSaved)?;
+        let file = open_private(&self.dir.join(".lock")).map_err(|_| WriteProblem::NotSaved)?;
+        lock_within(&file, std::time::Duration::from_secs(3)).map_err(|_| WriteProblem::NotSaved)?;
         Ok(file)
     }
 
@@ -112,6 +97,9 @@ impl Proposals {
         after: &[u8],
         check: impl FnOnce() -> Result<(), WriteProblem>,
     ) -> Result<PathBuf, WriteError> {
+        if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
+            return Err(WriteProblem::TooLarge.into());
+        }
         let staged = AtomicFile::new(&target.path, after).map_err(|_| WriteProblem::NotWritten)?;
         let backup = self.backup_path(target)?;
         AtomicFile::new(&backup, before)
@@ -131,8 +119,7 @@ impl Proposals {
 
     /// Backups live in Ibis's data folder, isolated by resolved library identity.
     fn backup_path(&self, target: &Target) -> Result<PathBuf, WriteError> {
-        let identity = Fingerprint::of_bytes(target.resolved.as_os_str().as_encoded_bytes());
-        let dir = self.dir.with_file_name("library-backups").join(identity.as_str());
+        let dir = self.backup_directory(target);
         private_folder(&dir).map_err(|_| WriteProblem::BackupFailed)?;
         let next = backups(&dir)?
             .last()
@@ -145,6 +132,15 @@ impl Proposals {
             .to_os_string();
         name.push(format!(".ibis-backup-{next}"));
         Ok(dir.join(name))
+    }
+
+    fn backup_directory(&self, target: &Target) -> PathBuf {
+        let identity = Fingerprint::of_bytes(target.resolved.as_os_str().as_encoded_bytes());
+        self.dir.with_file_name("library-backups").join(identity.as_str())
+    }
+
+    pub(super) fn latest_backup(&self, target: &Target) -> Result<Option<PathBuf>, WriteError> {
+        Ok(backups(&self.backup_directory(target))?.pop().map(|(_, path)| path))
     }
 
     /// Only called after replacement, while holding the proposal writer lock.
@@ -164,53 +160,27 @@ impl Proposals {
         }
     }
 
-    /// Save a new pending proposal, within the bounds.
-    pub(super) fn create(
-        &self,
-        source: Source,
-        target: Target,
-        change: Change,
-        fingerprint: Option<Fingerprint>,
-    ) -> Result<Proposal, WriteError> {
-        let _lock = self.lock()?;
-        let kept = self.list()?;
-        if kept
-            .iter()
-            .filter(|proposal| proposal.status == Status::Pending)
-            .count()
-            >= MAX_PENDING
+    /// Insert within the journal's bounds while holding its writer lock.
+    pub(super) fn create(&self, mut proposal: Proposal, kept: Vec<Proposal>) -> Result<Proposal, WriteError> {
+        if proposal.unverified.is_some()
+            && kept
+                .iter()
+                .filter(|proposal| proposal.status == Status::Pending)
+                .count()
+                >= MAX_PENDING
         {
             return Err(WriteProblem::TooMany.into());
         }
         let mut decided: Vec<&Proposal> = kept
             .iter()
-            .filter(|proposal| proposal.status != Status::Pending)
+            .filter(|proposal| matches!(proposal.status, Status::Kept | Status::Rejected | Status::Undone))
             .collect();
         decided.sort_by_key(|proposal| proposal.decided_ms.unwrap_or(proposal.created_ms));
-        let mut count = kept.len();
-        for old in decided {
-            if count < MAX_KEPT {
-                break;
-            }
-            if fs::remove_file(self.path(&old.id)).is_ok() {
-                count -= 1;
-            }
+        let excess = decided.len().saturating_sub(MAX_HISTORY);
+        for old in decided.into_iter().take(excess) {
+            let _ = fs::remove_file(self.path(&old.id));
         }
-        if count >= MAX_KEPT {
-            return Err(WriteProblem::TooMany.into());
-        }
-        let created_ms = now_ms();
-        let mut proposal = Proposal {
-            ibis_proposal: FORMAT,
-            id: String::new(),
-            created_ms,
-            source,
-            target,
-            change,
-            fingerprint,
-            status: Status::Pending,
-            decided_ms: None,
-        };
+        proposal.created_ms = now_ms();
         let bytes = text(&proposal)?;
         for attempt in 0..8u64 {
             proposal.id = new_id(&bytes, attempt);
@@ -229,10 +199,15 @@ impl Proposals {
         let mut proposal = self.get(id)?;
         proposal.status = status;
         proposal.decided_ms = Some(now_ms());
-        AtomicFile::new(&self.path(id), &text(&proposal)?)
+        self.save(&proposal)?;
+        Ok(proposal)
+    }
+
+    pub(super) fn save(&self, proposal: &Proposal) -> Result<(), WriteError> {
+        AtomicFile::new(&self.path(&proposal.id), &text(proposal)?)
             .and_then(AtomicFile::replace)
             .map_err(|_| WriteProblem::NotSaved)?;
-        Ok(proposal)
+        Ok(())
     }
 
     fn path(&self, id: &str) -> PathBuf {
@@ -274,7 +249,7 @@ pub(super) fn valid_id(id: &str) -> bool {
     id.len() == ID_DIGITS && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|time| u64::try_from(time.as_millis()).unwrap_or(u64::MAX))

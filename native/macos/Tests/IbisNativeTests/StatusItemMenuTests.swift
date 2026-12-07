@@ -5,6 +5,27 @@ import XCTest
 
 final class StatusItemMenuTests: XCTestCase {
     @MainActor
+    func testRecentCitationOffersAnOptionBibliographyAndPauseStatus() throws {
+        _ = NSApplication.shared
+        let id = String(repeating: "a", count: 64)
+        let presenter = StatusItemMenu(snapshot: {
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
+                  pasteEnabled: false, pasteGranted: false, aiConnected: true, lastAiRequest: Date(),
+                  recent: [.init(bibliography: "Vale, Ada. Invented work.", id: id,
+                                 label: "Invented citation", text: "(Vale, 2026)")])
+        }, perform: { _ in })
+        let menu = presenter.menu
+        presenter.menuWillOpen(menu)
+        let primary = try XCTUnwrap(menu.item(withTitle: "Invented citation"))
+        XCTAssertEqual(primary.representedObject as? StatusItemMenu.Action, .copyRecent(id, bibliography: false))
+        let alternate = try XCTUnwrap(menu.items.first { $0.isAlternate })
+        XCTAssertEqual(alternate.representedObject as? StatusItemMenu.Action, .copyRecent(id, bibliography: true))
+        XCTAssertEqual(alternate.keyEquivalentModifierMask, .option)
+        XCTAssertTrue(menu.items.contains { ($0.representedObject as? StatusItemMenu.Action) == .pauseAi(true) })
+        XCTAssertTrue(menu.items.contains { !$0.isEnabled && $0.title.hasPrefix("Last AI request") })
+    }
+
+    @MainActor
     func testRejectedShortcutRecordingLeavesTheStatusMenuHealthy() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
@@ -87,11 +108,11 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertFalse(startup.preferences.paste)
 
         _ = try await engine.setPreference(.paste, .boolean(true))
-        let chosen = try await engine.chooseLibrary(fixture.library)
+        var fromChoice = StatusItemMenu.State()
+        let chosen = try await fromChoice.libraries.replace(with: .file(fixture.library), using: engine)
         let opened = try await engine.open(fixture.opening)
 
-        var fromChoice = StatusItemMenu.State()
-        fromChoice.choseLibrary(chosen)
+        fromChoice.appliedSettings(chosen)
         fromChoice.seed(from: startup)
         XCTAssertEqual(fromChoice.library(selection: nil).summary, try XCTUnwrap(chosen.libraries.first).name)
         XCTAssertTrue(fromChoice.pasteEnabled)
@@ -149,12 +170,19 @@ final class StatusItemMenuTests: XCTestCase {
             XCTAssertEqual(actions, previousActions)
         }
 
+        // The library's actions sit in its status line's submenu.
         func command(_ action: StatusItemMenu.Action) -> NSMenuItem? {
-            menu.items.first { ($0.representedObject as? StatusItemMenu.Action) == action }
+            (menu.items + menu.items.flatMap { $0.submenu?.items ?? [] })
+                .first { ($0.representedObject as? StatusItemMenu.Action) == action }
+        }
+
+        func perform(_ item: NSMenuItem) {
+            let owner = item.menu ?? menu
+            owner.performActionForItem(at: owner.index(of: item))
         }
 
         openMenu()
-        XCTAssertEqual(menu.items.first?.title, PickerWords.text(.open))
+        XCTAssertEqual(menu.items.first?.title, PickerWords.text(.cite))
         XCTAssertEqual(menu.items.first?.keyEquivalent, shortcut.menuKey)
         XCTAssertEqual(menu.items.first?.keyEquivalentModifierMask, shortcut.modifiers)
         XCTAssertEqual(menu.items.last?.title, PickerWords.text(.quit))
@@ -163,13 +191,15 @@ final class StatusItemMenuTests: XCTestCase {
                        "\(PickerWords.text(.app)), \(PickerWords.text(.noLibrarySelected))")
         XCTAssertNotNil(command(.recover(.choose)))
         XCTAssertNotNil(command(.allowPaste))
-        let reset = try XCTUnwrap(command(.resetPosition))
-        XCTAssertEqual(reset.title, PickerWords.text(.resetPosition))
-        XCTAssertTrue(reset.isEnabled)
-        menu.performActionForItem(at: menu.index(of: reset))
-        XCTAssertEqual(actions.popLast(), .resetPosition)
+        XCTAssertNil(command(.resetPosition))
+        let addReference = try XCTUnwrap(command(.addReference))
+        XCTAssertEqual(addReference.keyEquivalent, "n")
+        XCTAssertEqual(addReference.keyEquivalentModifierMask, .command)
+        perform(addReference)
+        XCTAssertEqual(actions.popLast(), .addReference)
 
-        state.choseLibrary(try await engine.chooseLibrary(fixture.library))
+        let chosen = try await state.libraries.replace(with: .file(fixture.library), using: engine)
+        state.appliedSettings(chosen)
         let store = PickerStore(engine: engine, file: fixture.library)
         defer { store.dismiss() }
         store.present(app: nil)
@@ -184,15 +214,20 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertNotNil(menu.item(withTitle: sourceName))
         XCTAssertEqual(statusItem.button?.accessibilityTitle(), "\(PickerWords.text(.app)), \(sourceName)")
         XCTAssertNil(command(.allowPaste))
+        let reload = try XCTUnwrap(command(.reloadLibrary))
+        XCTAssertEqual(reload.keyEquivalent, "r")
+        XCTAssertEqual(reload.keyEquivalentModifierMask, .command)
         let open = try XCTUnwrap(command(.openLibrary(selection)))
-        menu.performActionForItem(at: menu.index(of: open))
+        XCTAssertEqual(open.title, "Open \(fixture.library.lastPathComponent)")
+        XCTAssertEqual(command(.recover(.choose))?.title, "Switch Library…")
+        perform(open)
         XCTAssertEqual(actions, [.openLibrary(selection)])
 
         var zoteroReply = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any])
         zoteroReply["libraries"] = [["condition": "ready", "kind": "zotero", "name": "Zotero"]]
         let zotero = try JSONDecoder().decode(PickerOpenResult.self, from: JSONSerialization.data(withJSONObject: zoteroReply))
         state.opened(zotero)
-        menu.performActionForItem(at: menu.index(of: open))
+        perform(open)
         XCTAssertEqual(actions, [.openLibrary(selection)], "A previously available Open Library must also be rechecked.")
         openMenu()
         XCTAssertNotNil(menu.item(withTitle: "Zotero"))
@@ -222,15 +257,15 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertNil(command(.recover(.choose)))
         let recovery = StatusItemMenu.Recovery.locate(name: fixture.library.lastPathComponent, file: fixture.library)
         let find = try XCTUnwrap(command(.recover(recovery)))
-        menu.performActionForItem(at: menu.index(of: find))
+        perform(find)
         XCTAssertEqual(actions.last, .recover(recovery))
         XCTAssertEqual(statusItem.button?.accessibilityTitle(),
                        "\(PickerWords.text(.app)), \(PickerWords.text(.libraryMissing, fixture.library.lastPathComponent))")
 
-        let replacement = try await engine.chooseLibrary(moved)
-        state.choseLibrary(replacement)
+        let replacement = try await state.libraries.replace(with: .file(moved), using: engine)
+        state.appliedSettings(replacement)
         let actionsBeforeStaleFind = actions
-        menu.performActionForItem(at: menu.index(of: find))
+        perform(find)
         XCTAssertEqual(actions, actionsBeforeStaleFind, "Locate cannot act on the library that was replaced.")
         openMenu()
         XCTAssertNotNil(menu.item(withTitle: moved.lastPathComponent))
@@ -239,8 +274,8 @@ final class StatusItemMenuTests: XCTestCase {
         let invalid = fixture.root.appendingPathComponent("Invalid.csljson")
         try Data("not CSL JSON".utf8).write(to: invalid)
         let refused = try await fixture.client().open(PickerOpenRequest(
-            app: nil, file: invalid.path, identity: nil, language: PickerWords.language,
-            reload: nil, resume: nil, site: nil, summoned: nil
+            app: nil, appRun: nil, editor: nil, file: invalid.path, historyDocument: nil, identity: nil, language: PickerWords.language,
+            presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil
         ))
         XCTAssertEqual(refused.libraries.first?.condition, .unreadable)
         state.opened(refused)

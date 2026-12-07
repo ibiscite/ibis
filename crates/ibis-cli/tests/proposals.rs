@@ -1,5 +1,4 @@
-//! `ibis mcp --allow-writes` records proposals and `ibis proposals` reads and
-//! rejects them; nothing here can apply one (decision 0055).
+//! An MCP request and the CLI share the same private addition journal.
 #![cfg(test)]
 
 use ibis_engine::test_support::TestHome;
@@ -77,7 +76,7 @@ fn list(id: i64) -> serde_json::Value {
 }
 
 fn propose(id: i64) -> serde_json::Value {
-    serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "propose_add", "arguments": {
+    serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "add_reference", "arguments": {
         "fields": {"type": "book", "title": "A Second Invented Guide", "author": [{"family": "Lee", "given": "Ada"}], "issued": {"date-parts": [[2024]]}}
     }}})
 }
@@ -95,17 +94,10 @@ fn names(reply: &serde_json::Value) -> Vec<String> {
 fn agents_propose_and_the_command_line_shows_and_rejects_but_never_applies() {
     let home = Home::new();
     let replies = home.mcp(&["mcp", "--file", "refs.bib"], &[list(1), propose(2)]);
-    assert!(!names(&replies[1]).iter().any(|name| name.starts_with("propose")));
-    assert_eq!(replies[2]["error"]["message"], "Unknown tool");
-    let (_, stdout, _) = home.run(&["proposals", "list", "--json"]);
-    assert!(stdout.contains("\"proposals\":[]"), "{stdout}");
-
-    let replies = home.mcp(&["mcp", "--allow-writes", "--file", "refs.bib"], &[list(1), propose(2)]);
-    assert!(names(&replies[1]).contains(&"propose_add".to_owned()));
+    assert!(names(&replies[1]).contains(&"add_reference".to_owned()));
     let answer = &replies[2]["result"]["structuredContent"];
-    let id = answer["proposal"].as_str().unwrap().to_owned();
+    let id = answer["addition"].as_str().unwrap().to_owned();
     assert_eq!(answer["status"], "pending");
-    assert!(answer["bibtex"].as_str().unwrap().starts_with("@book{lee2024second,"));
     assert_eq!(std::fs::read_to_string(home.home.path().join("refs.bib")).unwrap(), BIB);
 
     let (status, stdout, _) = home.run(&["proposals", "list"]);
@@ -116,14 +108,14 @@ fn agents_propose_and_the_command_line_shows_and_rejects_but_never_applies() {
     );
     let (status, stdout, _) = home.run(&["proposals", "show", &id]);
     assert_eq!(status, 0);
-    assert!(stdout.contains("from Invented Client"), "{stdout}");
-    assert!(stdout.contains("After applying:\n@book{lee2024second,"), "{stdout}");
-    assert!(stdout.contains("Apply or reject it in the Ibis app."), "{stdout}");
-
+    assert!(
+        stdout.contains("Invented Client") && stdout.contains("A Second Invented Guide"),
+        "{stdout}"
+    );
     let (status, _, stderr) = home.run(&["proposals", "apply", &id]);
     assert_eq!(status, 2, "{stderr}");
     let (status, stdout, _) = home.run(&["proposals", "reject", &id]);
-    assert_eq!((status, stdout), (0, format!("Rejected {id}; no library changed.\n")));
+    assert_eq!((status, stdout), (0, format!("Declined {id}.\n")));
     let (status, _, stderr) = home.run(&["proposals", "reject", &id]);
     assert_ne!(status, 0);
     assert!(stderr.contains("applied or rejected already"), "{stderr}");
@@ -136,7 +128,7 @@ fn agents_propose_and_the_command_line_shows_and_rejects_but_never_applies() {
 fn mcp_keeps_the_choose_library_recovery_until_a_library_is_named() {
     let home = Home::new();
     std::fs::write(home.home.path().join("other.bib"), BIB.replace("lee2024", "other2024")).unwrap();
-    let mcp = ["mcp", "--allow-writes", "--file", "refs.bib", "--file", "other.bib"];
+    let mcp = ["mcp", "--file", "refs.bib", "--file", "other.bib"];
     let mut call = propose(1);
     let replies = home.mcp(&mcp, std::slice::from_ref(&call));
     let result = &replies[1]["result"];
@@ -148,7 +140,7 @@ fn mcp_keeps_the_choose_library_recovery_until_a_library_is_named() {
 
     let listed = home.mcp(
         &mcp,
-        &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "proposals", "arguments": {}}})],
+        &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "additions", "arguments": {}}})],
     );
     let libraries = listed[1]["result"]["structuredContent"]["libraries"]
         .as_array()
@@ -164,7 +156,7 @@ fn mcp_keeps_the_named_field_in_the_problem_and_the_error_text() {
     let home = Home::new();
     let mut call = propose(1);
     call["params"]["arguments"]["fields"]["note"] = json!("Invented note");
-    let replies = home.mcp(&["mcp", "--allow-writes", "--file", "refs.bib"], &[call]);
+    let replies = home.mcp(&["mcp", "--file", "refs.bib"], &[call]);
     let result = &replies[1]["result"];
     assert_eq!(result["isError"], true);
     assert_eq!(
@@ -177,32 +169,7 @@ fn mcp_keeps_the_named_field_in_the_problem_and_the_error_text() {
         })
     );
     let words = result["content"][0]["text"].as_str().unwrap();
-    assert!(
-        words.contains("Ibis did not record this proposal: `note` cannot be used in a proposal."),
-        "{words}"
-    );
-}
-
-#[test]
-fn cli_preview_shows_and_serializes_the_problem_when_the_library_disappears() {
-    let home = Home::new();
-    let replies = home.mcp(&["mcp", "--allow-writes", "--file", "refs.bib"], &[propose(1)]);
-    let id = replies[1]["result"]["structuredContent"]["proposal"].as_str().unwrap();
-
-    std::fs::remove_file(home.home.path().join("refs.bib")).unwrap();
-    let (status, stdout, _) = home.run(&["proposals", "show", id, "--json"]);
-    assert_eq!(status, 0);
-    assert_eq!(
-        serde_json::from_str::<Value>(&stdout).unwrap()["data"]["refusal"],
-        json!(WriteProblem::Unreadable.problem())
-    );
-    let (status, stdout, _) = home.run(&["proposals", "show", id]);
-    assert_eq!(status, 0);
-    assert!(stdout.contains("The library file cannot be read as text."), "{stdout}");
-    assert!(
-        stdout.contains("Check that the library file is still in place and readable."),
-        "{stdout}"
-    );
+    assert!(words.contains("`note` cannot be used in a proposal."), "{words}");
 }
 
 #[test]
@@ -220,9 +187,9 @@ fn cli_unknown_proposal_preserves_the_problem_and_points_to_the_list() {
 #[test]
 fn cli_corrupt_proposal_keeps_its_exit_category_and_can_be_proposed_again() {
     let home = Home::new();
-    let mcp = ["mcp", "--allow-writes", "--file", "refs.bib"];
+    let mcp = ["mcp", "--file", "refs.bib"];
     let replies = home.mcp(&mcp, &[propose(1)]);
-    let id = replies[1]["result"]["structuredContent"]["proposal"].as_str().unwrap();
+    let id = replies[1]["result"]["structuredContent"]["addition"].as_str().unwrap();
     let path = home.proposal_file(id);
     assert!(path.is_file());
     std::fs::write(path, "{").unwrap();
@@ -238,7 +205,7 @@ fn cli_corrupt_proposal_keeps_its_exit_category_and_can_be_proposed_again() {
         );
     }
     let replies = home.mcp(&mcp, &[propose(1)]);
-    let replacement = replies[1]["result"]["structuredContent"]["proposal"].as_str().unwrap();
+    let replacement = replies[1]["result"]["structuredContent"]["addition"].as_str().unwrap();
     assert_ne!(replacement, id);
     assert_eq!(home.run(&["proposals", "show", replacement]).0, 0);
     assert_eq!(home.run(&["proposals", "reject", replacement]).0, 0);

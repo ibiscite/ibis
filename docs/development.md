@@ -73,7 +73,7 @@ order.
 | Build the website | `node website/build.mjs` |
 | Rebuild logos and icons from `brand/` | `python3 brand/build.py` |
 | Check the newest native Nightly package on a Mac | `bash scripts/hands-on-macos.sh` |
-| Install the native Mac app you build to /Applications | `bash scripts/native-macos.sh install` |
+| Install the native Mac app you build to /Applications (it shares the bundle id and settings with the installed Ibis; quit the installed copy first, and do not run both) | `bash scripts/native-macos.sh install` |
 | Install it and open the picker on the review library | `bash scripts/native-macos.sh dev` |
 | Run CI's selection for this branch (Ubuntu) | `bash scripts/check.sh` |
 | Land: cheap checks, push, auto-merge | `bash scripts/land.sh` |
@@ -116,3 +116,13 @@ Public text states the result plainly and leaves out the conversation and mainta
 2. Give two independent reviewers from different providers the same baseline and question, with different lenses.
 3. Reconcile disagreements against code or a small experiment.
 4. Record the decision once.
+
+## Release checks
+
+Use the [release procedure](../RELEASING.md) for a Mac Nightly and the
+[first-run guide](first-run.md) when exercising a downloaded disk image.
+A local build has no Sparkle feed. Quit the installed Nightly before
+testing a local build with the same bundle identifier.
+
+Crash reports stay local. The app offers Copy Crash Report for a new report
+and sends nothing itself.

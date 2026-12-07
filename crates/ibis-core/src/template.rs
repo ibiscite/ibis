@@ -1,5 +1,5 @@
 //! Small text templates over the same share-safe fields as CSL outputs.
-use crate::citable::{CitableFields, FieldProjection};
+use crate::citable::{CitableFields, DoiLink, FieldProjection, PublicUrl};
 use crate::citation::{self, ItemSupport};
 use crate::contract::*;
 use crate::syntax::{MAX_OUTPUT_BYTES, escape};
@@ -213,9 +213,13 @@ fn parse_parts(source: &mut &str, depth: usize) -> Option<(Vec<Part>, &'static s
 fn field(fields: &CitableFields, name: &str) -> String {
     let map = fields.plain();
     let url = || {
-        map.get("URL")
-            .and_then(Value::as_str)
-            .and_then(crate::identifier::public_url)
+        let value = map.get("URL")?.as_str()?;
+        if let Some((scheme, _)) = value.split_once(':')
+            && scheme.eq_ignore_ascii_case("doi")
+        {
+            return DoiLink::new(value).map(|doi| doi.as_str().to_owned());
+        }
+        crate::identifier::public_url(value).or_else(|| PublicUrl::new(value).map(|url| url.as_str().to_owned()))
     };
     let value = match name {
         "link" => {

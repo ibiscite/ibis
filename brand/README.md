@@ -9,7 +9,12 @@ The logo, app icon and other brand files for Ibis. Use the files in [`exports/`]
 | The logo on a web page or README | `exports/ibis-logo.svg` (light backgrounds), `exports/ibis-logo-on-dark.svg` (dark) |
 | The logo where SVG is not accepted (slides, documents) | `exports/png/ibis-logo-800.png`, `exports/png/ibis-logo-on-dark-800.png` |
 | The bird alone | `exports/ibis-mark.svg`, `exports/ibis-mark-on-dark.svg` |
+| Welcome in a native app | `exports/png/ibis-mark-512.png` on light, `exports/png/ibis-mark-on-dark-512.png` on dark |
+| About in a native app | The mark, as Welcome shows it; the tiled app icon only where the system expects an app icon |
 | Mac app icon | `native/macos/icon.icns`, generated from the brand master |
+| Windows app and window icons | The generated MSIX assets in `native/windows/package/msix/Assets`; its `Ibis.ico` (16 to 256 px) is the exe and window title bar icon |
+| Linux app and window icons | `exports/png/ibis-app-icon-512.png`, registered and installed under the GTK application ID |
+| macOS menu bar, Windows notification area, GTK status item | `exports/png/ibis-menu-bar-colour.png` and `-on-dark` in colour by default, `exports/png/ibis-menu-bar.png` as a macOS template under Monochrome menu bar icon, `exports/ibis-tray-light.ico` or `exports/ibis-tray-dark.ico` on Windows, the Linux symbolic icon for GTK tray hosts that can tint it |
 | One colour (print, stickers, monochrome) | `exports/ibis-mark-flat.svg`, `-black.svg`, `-white.svg` |
 | A profile picture (GitHub, social sites) | `exports/png/ibis-avatar-512.png` |
 | GitHub's link preview | `exports/png/github-social-preview.png`: repository Settings, General, Social preview, Edit, Upload |
@@ -22,8 +27,9 @@ The logo, app icon and other brand files for Ibis. Use the files in [`exports/`]
 | The bird alone drawing itself (splash, loading, video corners) | `exports/ibis-mark-animated.svg`, `exports/ibis-mark-animated-on-dark.svg` |
 | Video title, end card and YouTube banner | `exports/png/video-title-card.png`, `-title-card-dark.png`, `-end-card.png`, `-youtube-banner.png` (1920 × 1080; banner 2560 × 1440) |
 | A YouTube thumbnail | Edit `words.thumbnail` in `settings.json`, rebuild, then use `exports/png/video-thumbnail-template.png` |
-| The quote mark from the app's citation shelf | `exports/ibis-quote-beak.svg` |
+| The quote mark from the app's citation shelf | `exports/ibis-quote-beak.svg` or `exports/macos-picker/pickerQuote*.pdf` on macOS |
 | The WinUI search mark | `exports/png/ibis-picker-mark-64.png`, tinted by the native control for each Windows theme |
+| The macOS or GTK search mark | `exports/macos-picker/pickerMark*.pdf` or `exports/png/ibis-picker-mark-{light,dark}-64.png`, in the theme's flat Scarlet |
 
 ## Rules
 
@@ -76,3 +82,16 @@ by hand.
 missing or unexpected generated file, without changing the checkout.
 
 Design explorations (the design canvas, rejected options, screenshots) stay outside the repository. When one is chosen, record it in `docs/design.md` and here.
+
+## Writing-place marks
+
+Welcome's "Where do you write?" rows and the Demo's tabs mark each place.
+Markdown uses the Markdown mark by Dustin Curtis
+(https://github.com/dcurtis/markdown-mark), dedicated to the public domain
+under CC0 1.0, redrawn as a path in
+`native/macos/Sources/IbisNative/Shared/WritingPlaceMark.swift`. LaTeX is our
+own typesetting of the word in the system serif, in the same file; no image is
+copied. Both are template drawings that take the text colour around them.
+Word shows the installed app's own icon, read at run time and never shipped.
+Google Docs and other places use system symbols: Google's logo is its
+trademark.

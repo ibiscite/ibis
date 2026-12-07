@@ -1,15 +1,15 @@
-use super::{PickerStatus, word};
+use super::PickerStatus;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::{
-    NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction, PickerNoticeCopyReason,
-    PickerNoticeKind, PickerProblemKind,
+    NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction, PickerNoticeKind,
+    PickerNoticePlacement, PickerProblemKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl NoticeOpening {
     pub fn can_teach(&self, memory: &NoticeMemory) -> bool {
-        memory.openings > 3 && self.selected_tip.is_none()
+        memory.openings > 0 && self.selected_tip.is_none()
     }
 }
 
@@ -22,29 +22,56 @@ pub(super) fn shortcut_tip(action: PickerActionId) -> Option<NoticePrompt> {
     }
 }
 
+/// The catalogue of "Did you know?" tips: each prompt, its words, and the one
+/// command that tries it, in the order they are offered.
+pub(super) const TIPS: [(NoticePrompt, &str, Option<PickerActionId>); 8] = [
+    // The footer's Commands button is always beside it.
+    (NoticePrompt::CommandsTip, "picker-tip-card-commands", None),
+    (NoticePrompt::PeekTip, "picker-tip-card-peek", None),
+    (NoticePrompt::DetailsTip, "picker-tip-card-details", None),
+    (NoticePrompt::LookupTip, "picker-tip-card-lookup", None),
+    (NoticePrompt::DragTip, "picker-tip-card-drag", None),
+    (NoticePrompt::BibliographyTip, "picker-tip-card-bibliography", None),
+    (
+        NoticePrompt::VerifyTip,
+        "picker-tip-card-verify",
+        Some(PickerActionId::VerifyCitations),
+    ),
+    (NoticePrompt::FieldTip, "picker-tip-card-fields", None),
+];
+
+/// The catalogue tip a feature's use makes needless.
+fn feature_tip(action: PickerActionId) -> Option<NoticePrompt> {
+    match action {
+        PickerActionId::Peek | PickerActionId::QuickLookPdf => Some(NoticePrompt::PeekTip),
+        PickerActionId::Page | PickerActionId::CitationDetails => Some(NoticePrompt::DetailsTip),
+        PickerActionId::DeliverBibliography => Some(NoticePrompt::BibliographyTip),
+        PickerActionId::VerifyCitations => Some(NoticePrompt::VerifyTip),
+        PickerActionId::Actions => Some(NoticePrompt::CommandsTip),
+        _ => None,
+    }
+}
+
 pub(super) fn learned(intent: &ibis_core::contract::picker::PickerIntent) -> Vec<NoticePrompt> {
     use NoticePrompt::*;
     use ibis_core::contract::picker::PickerIntent;
-    use ibis_core::search::query::{ParsedQuery, palette_input};
+    use ibis_core::search::query::{palette_input, picker_filter_tokens};
     match intent {
         PickerIntent::InputUsed {
             action: Some(action),
-            mouse: false,
-        } => shortcut_tip(*action).into_iter().collect(),
-        PickerIntent::Type { query } if super::accepts_query(query) => {
-            if palette_input(query).is_some() {
-                return vec![CommandsTip];
-            }
-            ParsedQuery::parse(query, &|| false)
-                .into_iter()
-                .flat_map(|parsed| parsed.explanation().terms)
-                .filter_map(|term| match term.field.as_deref() {
-                    Some("author") => Some(AuthorTip),
-                    Some("year") => Some(YearTip),
-                    _ => None,
-                })
-                .collect()
+            mouse,
+        } => (!mouse)
+            .then(|| shortcut_tip(*action))
+            .flatten()
+            .into_iter()
+            .chain(feature_tip(*action))
+            .collect(),
+        PickerIntent::OpenPalette => vec![CommandsTip],
+        PickerIntent::Type { query } if super::accepts_query(query) && palette_input(query).is_some() => {
+            vec![CommandsTip]
         }
+        PickerIntent::Type { query } if picker_filter_tokens(query).next().is_some() => vec![FieldTip],
+        PickerIntent::LookupPdf { .. } | PickerIntent::LookupText { .. } => vec![LookupTip],
         _ => Vec::new(),
     }
 }
@@ -55,18 +82,22 @@ pub(super) fn is_tip(prompt: NoticePrompt) -> bool {
 
 pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language) {
     let id = match notice.action {
-        Some(PickerNoticeAction::Fix) => notice
-            .status
-            .as_ref()
-            .and_then(|status| status.fix)
-            .map(|fix| fix.label_id()),
+        // A failed refresh reads again from the same button: it offers to try again.
+        Some(PickerNoticeAction::Fix) => notice.status.as_ref().and_then(|status| {
+            let fix = status.fix?;
+            Some(match (status.cause, fix) {
+                (PickerProblemKind::LibraryRefreshFailed, PickerFix::ReloadLibrary) => "picker-try-again",
+                _ => fix.label_id(),
+            })
+        }),
         Some(PickerNoticeAction::Undo) => Some("picker-undo"),
         Some(PickerNoticeAction::Respond) => match notice.prompt {
             Some(NoticePrompt::OpenAtLogin) => Some("picker-native-login-offer-turn-on"),
             Some(NoticePrompt::RestartToUpdate) => Some("picker-native-notice-restart-action"),
             _ => None,
         },
-        None => None,
+        None if matches!(notice.kind, PickerNoticeKind::ResumedDraft) => Some("picker-native-start-over"),
+        None => notice.command.map(crate::keys::label_id),
     };
     notice.command = match notice.action {
         Some(PickerNoticeAction::Undo) => Some(PickerActionId::Undo),
@@ -81,12 +112,16 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
                 PickerFix::EditLocator | PickerFix::EditCitation => PickerActionId::Page,
                 PickerFix::OpenZotero => PickerActionId::OpenSource,
                 PickerFix::AllowPaste => PickerActionId::AllowPaste,
-                PickerFix::AllowScreenRecording | PickerFix::UseCopiedScreenshot => return None,
+                PickerFix::AllowFileAccess => PickerActionId::AllowFileAccess,
+                PickerFix::AllowScreenRecording | PickerFix::UseCopiedScreenshot | PickerFix::AllowAutomation => {
+                    return None;
+                }
             })
         }),
-        None => None,
+        None if matches!(notice.kind, PickerNoticeKind::ResumedDraft) => Some(PickerActionId::StartOver),
+        None => notice.command,
     };
-    notice.action_label = id.map(|id| word(language, id, &[]));
+    notice.action_label = id.map(|id| crate::catalogue::say(language, id, &[]));
 }
 
 pub(super) fn problem(status: PickerStatus) -> PickerNotice {
@@ -99,7 +134,9 @@ pub(super) fn problem(status: PickerStatus) -> PickerNotice {
         status: Some(status),
         dismissible: false,
         prompt: None,
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
+        assistant_output: None,
     }
 }
 
@@ -114,7 +151,9 @@ pub(super) fn removal(text: String) -> PickerNotice {
         status: None,
         dismissible: false,
         prompt: None,
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
+        assistant_output: None,
     }
 }
 
@@ -133,7 +172,18 @@ pub(super) fn prompt(text: String, prompt: NoticePrompt) -> PickerNotice {
         status: None,
         dismissible: true,
         prompt: Some(prompt),
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
+        assistant_output: None,
+    }
+}
+
+/// The day's tip, as a card in the picker before anything is typed.
+pub(super) fn card(text: String, prompt: NoticePrompt, command: Option<PickerActionId>) -> PickerNotice {
+    PickerNotice {
+        placement: PickerNoticePlacement::Card,
+        command,
+        ..self::prompt(text, prompt)
     }
 }
 
@@ -147,7 +197,9 @@ pub(super) fn remark(text: String) -> PickerNotice {
         status: None,
         dismissible: false,
         prompt: None,
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
+        assistant_output: None,
     }
 }
 
@@ -155,54 +207,39 @@ pub(super) fn resumed(text: String) -> PickerNotice {
     PickerNotice {
         text,
         kind: PickerNoticeKind::ResumedDraft,
-        // Start Over lives in the menu only.
         action: None,
         action_label: None,
         command: None,
         status: None,
         dismissible: false,
         prompt: None,
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
+        assistant_output: None,
     }
 }
 
-pub(super) fn copy_notice(reason: PickerNoticeCopyReason, language: Language) -> PickerNotice {
-    let key = match reason {
-        PickerNoticeCopyReason::PasteOff => "picker-native-paste-off",
-        PickerNoticeCopyReason::NoTarget => "picker-native-paste-no-target",
-        PickerNoticeCopyReason::CopyOnly => "picker-native-paste-copy-only",
-        PickerNoticeCopyReason::TargetChanged => "picker-native-paste-target-changed",
-        PickerNoticeCopyReason::SecureField => "picker-native-paste-secure-field",
-        PickerNoticeCopyReason::SecureInput => "picker-native-paste-secure-input",
-        PickerNoticeCopyReason::NoPermission => "picker-native-paste-no-permission",
-        PickerNoticeCopyReason::AccessibilityRequired => "picker-native-paste-accessibility-required",
-        PickerNoticeCopyReason::SelectionNotShown => "picker-native-paste-selection-not-shown",
-        PickerNoticeCopyReason::Unavailable => "picker-native-paste-unavailable",
-    };
-    let text = word(language, key, &[]);
-    // Only the person can allow pasting; the notice offers the way.
-    let allow = matches!(
-        reason,
-        PickerNoticeCopyReason::NoPermission | PickerNoticeCopyReason::AccessibilityRequired
-    );
-    let status = allow.then(|| PickerStatus {
+pub(super) fn copy_notice(text: String, fix: Option<PickerFix>) -> PickerNotice {
+    let status = fix.map(|fix| PickerStatus {
         kind: PickerProblemKind::PasteNotAllowed.kind(),
         cause: PickerProblemKind::PasteNotAllowed,
         subject: None,
         text: text.clone(),
-        fix: Some(PickerFix::AllowPaste),
+        fix: Some(fix),
         item: None,
     });
     PickerNotice {
         text,
         kind: PickerNoticeKind::Copy,
-        action: allow.then_some(PickerNoticeAction::Fix),
+        action: fix.map(|_| PickerNoticeAction::Fix),
         action_label: None,
         command: None,
         status,
         dismissible: false,
         prompt: None,
+        placement: PickerNoticePlacement::Preview,
         opening: 0,
+        assistant_output: None,
     }
 }
 
@@ -212,11 +249,21 @@ pub(super) fn copy_notice(reason: PickerNoticeCopyReason, language: Language) ->
 #[serde(default)]
 pub struct NoticeMemory {
     pub previous_opening_offered: bool,
-    pub retired: BTreeSet<NoticePrompt>,
+    pub retired: BTreeSet<String>,
     #[serde(skip_serializing_if = "is_zero")]
     pub openings: u8,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    tips_shown: BTreeMap<NoticePrompt, u8>,
+    tips_shown: BTreeMap<String, u8>,
+    /// The day (counted from 1970) and the catalogue tip chosen for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    daily_tip: Option<(u32, NoticePrompt)>,
+}
+
+fn prompt_id(prompt: NoticePrompt) -> String {
+    match serde_json::to_value(prompt) {
+        Ok(serde_json::Value::String(id)) => id,
+        _ => String::new(),
+    }
 }
 
 fn is_zero(count: &u8) -> bool {
@@ -280,7 +327,7 @@ impl NoticeOpening {
         // A resumed draft outranks a small surprise: the person needs to know
         // their citation is still there.
         let remark = candidates.remark.filter(|_| candidates.resumed.is_none());
-        if let Some(notice) = candidates.problem.or(remark) {
+        if let Some(notice) = candidates.problem.or(candidates.copy).or(candidates.resumed).or(remark) {
             return Some(notice);
         }
         if let Some((prompt, notice)) = candidates.tip
@@ -288,17 +335,14 @@ impl NoticeOpening {
                 prompt,
                 NoticePrompt::PageTip | NoticePrompt::AddTip | NoticePrompt::ActionsTip
             ) || query.trim().is_empty())
-            && (self.selected_tip == Some(prompt) || self.can_teach(memory) && !memory.retired.contains(&prompt))
+            && (self.selected_tip == Some(prompt) || self.can_teach(memory) && !memory.is_retired(prompt))
         {
             self.selected_tip = Some(prompt);
             return Some(notice);
         }
-        if let Some(notice) = candidates.copy.or(candidates.resumed) {
-            return Some(notice);
-        }
         if self.can_offer {
             let offer = candidates.offers.into_iter().find(|(prompt, _)| {
-                self.selected_offer.is_none_or(|shown| shown == *prompt) && !memory.retired.contains(prompt)
+                self.selected_offer.is_none_or(|shown| shown == *prompt) && !memory.is_retired(*prompt)
             });
             if let Some((prompt, notice)) = offer {
                 self.selected_offer = Some(prompt);
@@ -311,14 +355,50 @@ impl NoticeOpening {
 
 impl NoticeMemory {
     pub fn is_empty(&self) -> bool {
-        !self.previous_opening_offered && self.retired.is_empty() && self.openings == 0 && self.tips_shown.is_empty()
+        !self.previous_opening_offered
+            && self.retired.is_empty()
+            && self.openings == 0
+            && self.tips_shown.is_empty()
+            && self.daily_tip.is_none()
     }
 
+    /// At most one catalogue tip a day: the day's choice stays until it is
+    /// dismissed, used or shown enough; then nothing more that day.
+    pub fn choose_daily_tip(&mut self, day: u32, available: impl Fn(NoticePrompt) -> bool) -> Option<NoticePrompt> {
+        if let Some((chosen_day, prompt)) = self.daily_tip
+            && chosen_day == day
+        {
+            return (!self.is_retired(prompt)).then_some(prompt);
+        }
+        let prompt = TIPS
+            .iter()
+            .map(|(prompt, ..)| *prompt)
+            .find(|prompt| available(*prompt) && !self.is_retired(*prompt))?;
+        self.daily_tip = Some((day, prompt));
+        Some(prompt)
+    }
+
+    /// The tip chosen for `day`, while it lasts.
+    pub fn daily_tip(&self, day: u32) -> Option<NoticePrompt> {
+        self.daily_tip
+            .filter(|(chosen_day, prompt)| *chosen_day == day && !self.is_retired(*prompt))
+            .map(|(_, prompt)| prompt)
+    }
+}
+
+/// Days since 1970 in UTC: the unit of "one tip a day".
+pub fn today(now: std::time::SystemTime) -> u32 {
+    now.duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| u32::try_from(since.as_secs() / 86_400).unwrap_or(u32::MAX))
+}
+
+impl NoticeMemory {
     /// A restart is answered for one update only. Once the app stops offering
     /// one, Ibis runs that update, and the next update may offer a restart
     /// again. True when this forgets an answer, so the caller saves it.
     pub fn offered(&mut self, offers: &[NoticePrompt]) -> bool {
-        !offers.contains(&NoticePrompt::RestartToUpdate) && self.retired.remove(&NoticePrompt::RestartToUpdate)
+        !offers.contains(&NoticePrompt::RestartToUpdate)
+            && self.retired.remove(&prompt_id(NoticePrompt::RestartToUpdate))
     }
 
     pub fn record(&mut self, prompt: NoticePrompt, feedback: NoticeFeedback) {
@@ -326,10 +406,10 @@ impl NoticeMemory {
             self.previous_opening_offered = true;
         }
         if matches!(feedback, NoticeFeedback::Shown) {
-            if is_tip(prompt) && !self.retired.contains(&prompt) {
-                let count = self.tips_shown.entry(prompt).or_default();
+            if is_tip(prompt) && !self.is_retired(prompt) {
+                let count = self.tips_shown.entry(prompt_id(prompt)).or_default();
                 *count += 1;
-                if *count == 2 {
+                if *count == 3 {
                     self.retire(prompt);
                 }
             }
@@ -338,9 +418,17 @@ impl NoticeMemory {
         }
     }
 
+    pub(crate) fn is_retired(&self, prompt: NoticePrompt) -> bool {
+        self.retired.contains(&prompt_id(prompt))
+    }
+
     pub(crate) fn retire(&mut self, prompt: NoticePrompt) {
-        self.tips_shown.remove(&prompt);
-        self.retired.insert(prompt);
+        self.retire_id(prompt_id(prompt));
+    }
+
+    pub(crate) fn retire_id(&mut self, id: String) {
+        self.tips_shown.remove(&id);
+        self.retired.insert(id);
     }
 }
 
@@ -421,7 +509,7 @@ mod tests {
         // Ibis restarted into it: the app offers no restart, so the next update may.
         assert!(memory.offered(&[OpenAtLogin]));
         assert!(!memory.offered(&[]));
-        assert_eq!(memory.retired, BTreeSet::from([OpenAtLogin]));
+        assert_eq!(memory.retired, BTreeSet::from([prompt_id(OpenAtLogin)]));
         assert_eq!(
             NoticeOpening::begin(&mut memory).choose(restart(), "", &memory),
             Some("restart")
@@ -434,7 +522,7 @@ mod tests {
             openings: 4,
             ..NoticeMemory::default()
         };
-        memory.retired.insert(OpenAtLogin);
+        memory.retire(OpenAtLogin);
         let mut opening = NoticeOpening::begin(&mut memory);
         let candidates = || NoticeCandidates {
             offers: vec![(OpenAtLogin, "login")],
@@ -444,7 +532,25 @@ mod tests {
         assert_eq!(opening.choose(candidates(), "moorings", &memory), None);
         assert_eq!(opening.choose(candidates(), " \t", &memory), Some("try a locator"));
         let mut opening = NoticeOpening::begin(&mut memory);
-        memory.retired.insert(ShorthandTip);
+        memory.retire(ShorthandTip);
         assert_eq!(opening.choose(candidates(), "", &memory), None);
+    }
+
+    #[test]
+    fn offers_one_unused_tip_a_day() {
+        let mut memory = NoticeMemory::default();
+        let all = |_| true;
+        assert_eq!(memory.choose_daily_tip(100, all), Some(CommandsTip));
+        // Using the feature retires its tip; nothing replaces it that day.
+        for prompt in learned(&ibis_core::contract::picker::PickerIntent::OpenPalette) {
+            memory.retire(prompt);
+        }
+        assert_eq!(memory.choose_daily_tip(100, all), None);
+        assert_eq!(memory.daily_tip(100), None);
+        assert_eq!(memory.choose_daily_tip(101, |tip| tip != PeekTip), Some(DetailsTip));
+        assert_eq!(memory.daily_tip(101), Some(DetailsTip));
+        assert_eq!(memory.daily_tip(102), None);
+        memory.record(DetailsTip, NoticeFeedback::Dismissed);
+        assert_eq!(memory.choose_daily_tip(101, all), None);
     }
 }

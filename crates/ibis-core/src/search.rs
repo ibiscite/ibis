@@ -1,22 +1,11 @@
-//! Instant keyword search with an explanation for every match.
-//!
-//! Each record's searchable text is normalised once, when an index is built,
-//! into one compact buffer, so a keystroke only scans it. Matching ignores
-//! case and accents ("garcia" finds "García"), works for any script, including
-//! CJK, and takes words in any order. Every query term must match some field,
-//! and the best match of each term counts: a whole word, then the start of a
-//! word, then inside a word (terms of three or more characters, or CJK), then
-//! one typo at the start of a word (words of five or more Latin, Greek or
-//! Cyrillic letters, first letter right). `a:`, `t:`, `j:`, `k:`, `#` and `y:`
-//! limit a term to names, title, journal, key, tags or years. "et al." and
-//! "and" are ignored. Müller is also found as "mueller", β as "beta" and
-//! kana names by their deterministic romanised readings, which a kana query
-//! is read through too, so it finds the same names written in romaji. An
-//! exact citation key always matches and ranks first, then an exact title.
-//! When nothing matches every term, the records matching most words are given
-//! instead, marked as partial.
+//! Ranked search over a prepared library snapshot. Literal metadata, spelling,
+//! notes and abstracts, and attachment text are searched in that order.
+//! Normalization, query interpretation and ranking are shared by every client.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use memchr::memmem::Finder;
 use serde::Serialize;
@@ -26,12 +15,15 @@ use unicode_normalization::char::is_combining_mark;
 use crate::identifier::{self, Identifier};
 use crate::model::{Name, is_cjk_char};
 
+mod content;
 mod pasted;
 pub mod query;
 mod readings;
 mod snapshot;
+pub use content::{SearchContent, TextAccess};
 pub use query::without_filters;
 use query::{ParsedQuery, Sort, TextTerm, Years};
+use snapshot::Entry;
 pub use snapshot::{PastedList, RecordHit, SearchScope, SnapshotIndex};
 
 /// Which part of a record matched a query term.
@@ -45,40 +37,54 @@ pub enum MatchField {
     Doi,
     Keyword,
     Container,
-    Abstract,
-    /// An ISBN, PubMed ID or arXiv ID given as the whole query.
     Identifier,
+    Publisher,
+    Collection,
+    ItemType,
+    Note,
+    Abstract,
+    Attachment,
 }
 
+type Fields = u16;
+const METADATA: usize = MatchField::Note as usize;
+const INDEXED: usize = MatchField::Attachment as usize;
+
 impl MatchField {
-    const ALL: [MatchField; 8] = [
-        MatchField::Citekey,
-        MatchField::Title,
-        MatchField::Author,
-        MatchField::Year,
-        MatchField::Doi,
-        MatchField::Keyword,
-        MatchField::Container,
-        MatchField::Abstract,
+    const ALL: [Self; INDEXED + 1] = [
+        Self::Citekey,
+        Self::Title,
+        Self::Author,
+        Self::Year,
+        Self::Doi,
+        Self::Keyword,
+        Self::Container,
+        Self::Identifier,
+        Self::Publisher,
+        Self::Collection,
+        Self::ItemType,
+        Self::Note,
+        Self::Abstract,
+        Self::Attachment,
     ];
 
     fn weight(self) -> u32 {
         match self {
-            MatchField::Citekey => 12,
-            MatchField::Title => 10,
-            MatchField::Author => 9,
-            MatchField::Doi => 9,
-            MatchField::Year => 6,
-            MatchField::Keyword => 5,
-            MatchField::Container => 3,
-            MatchField::Abstract => 1,
-            // Identifier hits are scored apart, in `by_identifier`.
-            MatchField::Identifier => 0,
+            Self::Citekey => 11,
+            Self::Title => 12,
+            Self::Author => 10,
+            Self::Year => 13,
+            Self::Doi | Self::Identifier => 9,
+            Self::Keyword | Self::Collection | Self::ItemType => 6,
+            Self::Container => 5,
+            Self::Publisher => 4,
+            Self::Note => 2,
+            Self::Abstract | Self::Attachment => 1,
         }
     }
 
-    fn bit(self) -> u8 {
-        1 << (self as u8)
+    const fn bit(self) -> Fields {
+        1 << self as u8
     }
 }
 
@@ -86,21 +92,23 @@ impl MatchField {
 const WHOLE_WORD: u32 = 4;
 const WORD_START: u32 = 3;
 const INSIDE_WORD: u32 = 2;
-const ONE_TYPO: u32 = 1;
 
 /// Fields a plain term may match, and those a typo may match (titles, people
 /// and journals): keys, identifiers, years and tags are too exact to guess
 /// at, abstracts too long.
-const ANY_FIELD: u8 = u8::MAX;
+const ANY_FIELD: Fields = Fields::MAX;
 /// Longer words and queries are pasted, not typed, and get no typo allowance.
 const MAX_TYPO_TERM: usize = 32;
 const MAX_TYPO_QUERY_TERMS: usize = 8;
-const TYPO_FIELDS: u8 = 0b0100_0110;
+const TYPO_FIELDS: Fields = MatchField::Title.bit()
+    | MatchField::Author.bit()
+    | MatchField::Container.bit()
+    | MatchField::Publisher.bit()
+    | MatchField::Collection.bit();
 
 /// One search result.
-#[derive(Debug, Clone, Serialize)]
-struct Hit<'a, T> {
-    pub reference: &'a T,
+struct Hit<'a> {
+    pub reference: &'a Entry,
     pub score: u32,
     /// Fields that matched, strongest first, so the UI can say why.
     pub matched: Vec<MatchField>,
@@ -111,140 +119,120 @@ struct Hit<'a, T> {
     pub partial: bool,
 }
 
-/// Metadata needed by the shared scorer, independent of source/model shape.
-trait SearchDocument {
-    type Identity: Ord;
-    type Source: PartialEq;
-    fn identity(&self) -> &Self::Identity;
-    fn source(&self) -> &Self::Source;
-    fn year(&self) -> Option<i32>;
-    fn exact_key(&self, query: &str) -> bool;
-    fn sort_text(&self, sort: Sort) -> Option<&str>;
-}
-
-fn key_eq(key: &str, query: &str) -> bool {
-    if key.is_ascii() {
-        key.len() == query.len() && key.bytes().map(|byte| byte.to_ascii_lowercase()).eq(query.bytes())
-    } else {
-        key.chars().flat_map(lower).eq(query.chars())
-    }
-}
 fn lower(c: char) -> impl Iterator<Item = char> {
     c.to_lowercase().map(|c| if c == 'ς' { 'σ' } else { c })
 }
-/// The normalised text of every record of an index in two buffers, abstracts
-/// apart because they are searched last. One scan finds a term in every
-/// record, and the index holds two allocations instead of eight per record.
+/// Store normalized text in contiguous buffers so a term can scan all
+/// metadata in one pass. The larger notes and abstracts are scanned only
+/// when higher-ranked fields leave room in the results.
 #[derive(Default)]
 struct Texts {
     meta: String,
-    abstracts: String,
+    secondary: String,
     records: Vec<Bounds>,
 }
 
 #[derive(Clone, Copy)]
 struct Bounds {
-    /// Where each field but the abstract ends in `meta`, in [`MatchField::ALL`] order.
-    ends: [u32; 7],
-    /// Where the title proper ends; a short title may follow it.
+    ends: [u32; INDEXED],
     title_end: u32,
-    abstract_end: u32,
+    surnames_end: u32,
 }
 
 impl Texts {
-    /// Add a record's fields in [`MatchField::ALL`] order. Each of `extras`
-    /// (a field's index and its raw text, such as the title itself, a short
-    /// title or a journal abbreviation) adds its [`spelling_aliases`] to that
-    /// field, and its own words too unless they are already there; the title
-    /// proper ends before them. Two spaces set each addition apart, so a
-    /// quoted phrase never runs from one into the next. Text past 4 GiB in
-    /// either buffer is left out, which no real library comes near.
-    fn push(&mut self, mut fields: [String; 8], extras: &[(usize, &str)]) {
-        let title_len = fields[1].len();
+    fn push(&mut self, mut fields: [String; INDEXED], surnames_len: usize, extras: &[(MatchField, &str)]) {
+        let title_len = fields[MatchField::Title as usize].len();
         for &(field, extra) in extras {
+            let field = &mut fields[field as usize];
             for extra in [normalize(extra), spelling_aliases(extra)] {
-                if !extra.is_empty() && !format!(" {} ", fields[field]).contains(&format!(" {extra} ")) {
-                    push_apart(&mut fields[field], &extra);
+                if !extra.is_empty()
+                    && !field.match_indices(&extra).any(|(at, _)| {
+                        (at == 0 || field.as_bytes()[at - 1] == b' ')
+                            && field
+                                .as_bytes()
+                                .get(at + extra.len())
+                                .is_none_or(|&after| after == b' ')
+                    })
+                {
+                    push_apart(field, &extra);
                 }
             }
         }
-        self.push_prepared(fields.each_ref().map(String::as_str), title_len);
+        self.push_prepared(fields.each_ref().map(String::as_str), title_len, surnames_len);
     }
 
-    /// Reuse normalization and spelling aliases from an unchanged record.
     fn copy_record(&mut self, previous: &Self, n: usize) {
         self.push_prepared(
-            std::array::from_fn(|bit| previous.field(n, bit)),
+            std::array::from_fn(|field| previous.field(n, field)),
             previous.title_proper(n).len(),
+            previous.records[n].surnames_end as usize - previous.span(n, MatchField::Author as usize).0,
         );
     }
 
-    fn push_prepared(&mut self, fields: [&str; 8], title_len: usize) {
-        // A space before every field makes word starts and ends checkable
-        // from the buffer alone.
-        let push = |buffer: &mut String, field: &str| {
-            if u32::try_from(buffer.len() + field.len() + 1).is_ok() {
+    fn push_prepared(&mut self, fields: [&str; INDEXED], title_len: usize, surnames_len: usize) {
+        let mut ends = [0; INDEXED];
+        for (field, text) in fields.into_iter().enumerate() {
+            let buffer = if field < METADATA {
+                &mut self.meta
+            } else {
+                &mut self.secondary
+            };
+            // The separating space makes both word edges checkable in the scan.
+            if u32::try_from(buffer.len() + text.len() + 1).is_ok() {
                 buffer.push(' ');
-                buffer.push_str(field);
+                buffer.push_str(text);
             }
-            buffer.len() as u32
-        };
-        let mut ends = [0; 7];
-        for (end, field) in ends.iter_mut().zip(fields) {
-            *end = push(&mut self.meta, field);
+            ends[field] = buffer.len() as u32;
         }
-        let title_start = ends[0] as usize + 1;
-        let title_end = (title_start + title_len).min(ends[1] as usize) as u32;
-        push(&mut self.abstracts, fields[7]);
+        let end_of = |field: MatchField, len: usize| {
+            let i = field as usize;
+            (ends[i - 1] as usize + 1 + len).min(ends[i] as usize) as u32
+        };
         self.records.push(Bounds {
             ends,
-            title_end,
-            abstract_end: self.abstracts.len() as u32,
+            title_end: end_of(MatchField::Title, title_len),
+            surnames_end: end_of(MatchField::Author, surnames_len),
         });
     }
 
     fn shrink(mut self) -> Self {
         self.meta.shrink_to_fit();
-        self.abstracts.shrink_to_fit();
+        self.secondary.shrink_to_fit();
         self.records.shrink_to_fit();
         self
     }
 
     fn heap_bytes(&self) -> usize {
-        self.meta.capacity() + self.abstracts.capacity() + self.records.capacity() * std::mem::size_of::<Bounds>()
+        self.meta.capacity() + self.secondary.capacity() + self.records.capacity() * std::mem::size_of::<Bounds>()
     }
 
-    /// Where record `n` starts in `meta` and in `abstracts`.
-    fn starts(&self, n: usize) -> (usize, usize) {
-        n.checked_sub(1).map_or((0, 0), |n| {
-            (self.records[n].ends[6] as usize, self.records[n].abstract_end as usize)
-        })
+    fn end(&self, n: usize, secondary: bool) -> usize {
+        self.records[n].ends[if secondary { INDEXED - 1 } else { METADATA - 1 }] as usize
     }
 
-    /// The span of field `bit` of record `n` in its buffer, after its space.
-    fn span(&self, n: usize, bit: usize) -> (usize, usize) {
-        let bounds = &self.records[n];
-        let (meta, abstracts) = self.starts(n);
-        let (before, end) = match bit {
-            7 => (abstracts, bounds.abstract_end as usize),
-            0 => (meta, bounds.ends[0] as usize),
-            _ => (bounds.ends[bit - 1] as usize, bounds.ends[bit] as usize),
+    fn start(&self, n: usize, secondary: bool) -> usize {
+        n.checked_sub(1).map_or(0, |n| self.end(n, secondary))
+    }
+
+    fn span(&self, n: usize, field: usize) -> (usize, usize) {
+        let end = self.records[n].ends[field] as usize;
+        let before = if field == 0 || field == METADATA {
+            self.start(n, field == METADATA)
+        } else {
+            self.records[n].ends[field - 1] as usize
         };
         ((before + 1).min(end), end)
     }
 
-    fn field(&self, n: usize, bit: usize) -> &str {
-        let (start, end) = self.span(n, bit);
-        if bit == 7 {
-            &self.abstracts[start..end]
-        } else {
-            &self.meta[start..end]
-        }
+    fn field(&self, n: usize, field: usize) -> &str {
+        let (start, end) = self.span(n, field);
+        let buffer = if field < METADATA { &self.meta } else { &self.secondary };
+        &buffer[start..end]
     }
 
     fn title_proper(&self, n: usize) -> &str {
-        let (start, _) = self.span(n, 1);
-        &self.meta[start..(self.records[n].title_end as usize).max(start)]
+        let (start, _) = self.span(n, MatchField::Title as usize);
+        &self.meta[start..self.records[n].title_end as usize]
     }
 }
 
@@ -254,16 +242,6 @@ fn push_apart(text: &mut String, words: &str) {
         text.push_str("  ");
         text.push_str(words);
     }
-}
-
-fn push_words(text: &mut String, words: &str) {
-    if words.is_empty() {
-        return;
-    }
-    if !text.is_empty() {
-        text.push(' ');
-    }
-    text.push_str(words);
 }
 
 /// Every name, normalised, followed by its given-name initials when there
@@ -276,19 +254,30 @@ fn name_text<'a>(names: impl Iterator<Item = &'a Name>) -> String {
     for name in names {
         let raw = name.display();
         let display = normalize(&raw);
-        push_words(&mut text, &display);
+        push_apart(&mut text, &display);
         push_apart(&mut aliases, &spelling_aliases(&raw));
         if let Some(reading) = readings::alias(name) {
             push_apart(&mut aliases, &reading);
         }
         // "山田 太郎" is also written without the space.
         if display.contains(' ') && display.chars().any(is_cjk_char) {
-            push_words(&mut text, &display.replace(' ', ""));
+            push_apart(&mut text, &display.replace(' ', ""));
         }
         let given = normalize(name.given.as_deref().unwrap_or(""));
         let initials: String = given.split(' ').filter_map(|word| word.chars().next()).collect();
-        if initials.chars().count() > 1 && !initials.chars().any(is_cjk_char) {
-            push_words(&mut text, &initials);
+        if !initials.is_empty() && !initials.chars().any(is_cjk_char) {
+            if initials.len() > 1 {
+                push_apart(&mut text, &initials);
+            }
+            if let Some(surname) = name
+                .family
+                .as_deref()
+                .and_then(|family| normalize(family).chars().next())
+            {
+                let mut full_initials = initials;
+                full_initials.push(surname);
+                push_apart(&mut text, &full_initials);
+            }
         }
     }
     text.push_str(&aliases);
@@ -402,19 +391,24 @@ fn spelling_aliases(text: &str) -> String {
 /// When the whole query is a DOI, ISBN, PubMed ID or arXiv ID that some
 /// records in scope carry, those records, newest first. `Some(None)` falls
 /// back to ordinary search; `None` means cancellation.
-type Ranked<'a, T> = (Vec<Hit<'a, T>>, usize);
+type Ranked<'a> = (Vec<Hit<'a>>, usize);
 
-fn by_identifier<'r, 'i, T: SearchDocument + 'r>(
-    docs: impl Iterator<Item = (&'r T, &'i [Identifier])>,
+fn by_identifier<'r, 'i>(
+    docs: impl Iterator<Item = (&'r Entry, &'i [Identifier])>,
     query: &str,
     limit: usize,
-    allowed: &impl Fn(&T) -> bool,
+    allowed: &impl Fn(&Entry) -> bool,
     stop: &dyn Fn() -> bool,
-) -> Option<Option<Ranked<'r, T>>> {
+) -> Option<Option<Ranked<'r>>> {
     if stop() {
         return None;
     }
-    let Some(wanted) = identifier::parse_query(query) else {
+    let digits = query.trim();
+    let Some(wanted) = identifier::parse_query(query).or_else(|| {
+        (digits.len() >= 5 && digits.bytes().all(|digit| digit.is_ascii_digit()))
+            .then(|| identifier::parse_lookup(digits))
+            .flatten()
+    }) else {
         return Some(None);
     };
     let field = if wanted.kind == "doi" {
@@ -454,10 +448,6 @@ fn by_identifier<'r, 'i, T: SearchDocument + 'r>(
 const STOP_CHECK_INTERVAL: usize = 4096;
 const TERM_CHECK_INTERVAL: usize = 64;
 
-fn in_scope<T: SearchDocument>(reference: &T, scope: Option<&[T::Source]>) -> bool {
-    scope.is_none_or(|sources| sources.contains(reference.source()))
-}
-
 /// When one typo is forgiven for a term.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Typo {
@@ -475,7 +465,7 @@ struct Term {
     /// How often the term was typed; each occurrence counts.
     count: u32,
     /// [`MatchField::bit`]s of the fields the term may match.
-    fields: u8,
+    fields: Fields,
     /// Short Latin-script terms match only at the start of a word, so `j`
     /// in `j smith` is an initial, not any word containing a j.
     starts_only: bool,
@@ -487,7 +477,7 @@ struct Term {
 }
 
 impl Term {
-    fn new(text: String, fields: u8, tag: bool, whole_only: bool, typo: Typo) -> Term {
+    fn new(text: String, fields: Fields, tag: bool, whole_only: bool, typo: Typo) -> Term {
         let chars: Vec<char> = text.chars().collect();
         let names = fields & MatchField::Author.bit();
         let reading = (names != 0)
@@ -514,11 +504,17 @@ struct Query {
     excluded: Vec<Term>,
     years: Vec<(Years, bool)>,
     plain: String,
-    exact: String,
+    phrase: Option<Finder<'static>>,
+    names: bool,
 }
 
 impl Query {
-    fn compile(parsed: &ParsedQuery<'_>, stop: &dyn Fn() -> bool) -> Option<Self> {
+    fn compile(parsed: &ParsedQuery<'_>, access: TextAccess<'_>, stop: &dyn Fn() -> bool) -> Option<Self> {
+        let notes = if access.notes() {
+            ANY_FIELD
+        } else {
+            ANY_FIELD & !MatchField::Note.bit()
+        };
         let mut words = Vec::new();
         let mut excluded = Vec::new();
         for (
@@ -543,7 +539,7 @@ impl Query {
                 }
                 if *negated {
                     let tag = *field == Some(MatchField::Keyword);
-                    excluded.push(Term::new(word.to_owned(), fields, tag, tag, Typo::Never));
+                    excluded.push(Term::new(word.to_owned(), fields & notes, tag, tag, Typo::Never));
                 } else {
                     words.push((word.to_owned(), fields, *quoted, typing));
                 }
@@ -578,9 +574,20 @@ impl Query {
             })
             .map(|(_, word)| word.clone())
             .collect();
+        let names = kept.len() < words.len();
         if !kept.is_empty() || parsed.fielded {
             words = kept;
         }
+        let phrase = (2..=MAX_TYPO_QUERY_TERMS)
+            .contains(&words.len())
+            .then(|| {
+                words
+                    .iter()
+                    .map(|(word, ..)| word.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .map(|words| Finder::new(words.as_bytes()).into_owned());
         let mut terms: Vec<Term> = Vec::new();
         let mut seen = BTreeMap::new();
         for (n, (text, fields, quoted, typing)) in words.into_iter().enumerate() {
@@ -611,7 +618,7 @@ impl Query {
                     slot.insert(terms.len());
                 }
             }
-            terms.push(Term::new(text, fields, tag, whole_only, typo));
+            terms.push(Term::new(text, fields & notes, tag, whole_only, typo));
         }
         // Longer terms are rarer, so records fail sooner on them.
         terms.sort_by_key(|term| std::cmp::Reverse(term.text.len()));
@@ -624,7 +631,8 @@ impl Query {
             } else {
                 normalize(parsed.raw)
             },
-            exact: parsed.raw.trim().chars().flat_map(lower).collect(),
+            phrase,
+            names,
         })
     }
 
@@ -633,7 +641,7 @@ impl Query {
     }
 }
 
-struct Candidate<'r, T> {
+struct Candidate<'r> {
     /// 3 for an exact citation key, 2 for a query equal to the key field,
     /// 1 for an exact title, otherwise 0.
     exact: u8,
@@ -642,8 +650,10 @@ struct Candidate<'r, T> {
     /// which counts only words.
     terms: usize,
     score: u32,
-    matched: u8,
-    reference: &'r T,
+    matched: Fields,
+    personal: u32,
+    number: usize,
+    reference: &'r Entry,
 }
 
 /// The passes that look for matches, cheapest and most certain first. A later
@@ -657,8 +667,11 @@ enum Pass {
     Exact,
     /// The same fields, with one typo in one term.
     Typo,
+    /// The same fields, with one typo in each of two or more terms.
+    Typos,
     /// Abstracts too, every term as typed.
     Abstract,
+    Attachment,
     /// Only when nothing else matched: records matching at least half the
     /// words (terms that are not numbers) as typed, most words first, as
     /// Meilisearch drops query words when nothing matches them all.
@@ -666,65 +679,146 @@ enum Pass {
 }
 
 /// A record's match so far: its number, score and matched field bits.
-type Partial = (usize, u32, u8);
+type Partial = (usize, u32, Fields);
 
-/// One query's metadata scans, reused by its typo/closest-match passes. Keep
-/// at most eight u16 arrays (1.6 MB at 100k); long pasted queries stay bounded.
+/// Scores for one term across the snapshot, independent of scope and ranking.
+struct TermMatches {
+    text: String,
+    fields: Fields,
+    starts_only: bool,
+    whole_only: bool,
+    scores: Vec<u16>,
+    count: usize,
+}
+
+impl TermMatches {
+    fn same_fields(&self, term: &Term) -> bool {
+        self.fields == term.fields && self.starts_only == term.starts_only && self.whole_only == term.whole_only
+    }
+
+    fn read(texts: &Texts, term: &Term, previous: &[Arc<Self>], stop: &dyn Fn() -> bool) -> Option<Arc<Self>> {
+        let compatible = |hit: &&Arc<Self>| hit.same_fields(term);
+        if let Some(exact) = previous.iter().filter(compatible).find(|hit| hit.text == term.text) {
+            return Some(exact.clone());
+        }
+        // A literal extension can only occur in records that matched the
+        // shorter term. Script readings may change the beginning of a word.
+        let shorter = (!term.whole_only && term.text.is_ascii() && term.reading.is_none())
+            .then(|| {
+                previous
+                    .iter()
+                    .filter(compatible)
+                    .filter(|hit| term.text.starts_with(&hit.text) && hit.count * 8 <= texts.records.len())
+                    .max_by_key(|hit| hit.text.len())
+            })
+            .flatten();
+        let mut scores = Vec::new();
+        if let Some(shorter) = shorter {
+            scores.resize(texts.records.len(), 0);
+            for (n, &was) in shorter.scores.iter().enumerate() {
+                if n % STOP_CHECK_INTERVAL == 0 && stop() {
+                    return None;
+                }
+                if was != 0 {
+                    scores[n] = best_in(term, texts, n, false, stop)?;
+                }
+            }
+        } else {
+            scan(term, texts, false, &mut scores, stop)?;
+        }
+        let count = scores.iter().filter(|&&best| best != 0).count();
+        Some(Arc::new(Self {
+            text: term.text.clone(),
+            fields: term.fields,
+            starts_only: term.starts_only,
+            whole_only: term.whole_only,
+            count,
+            scores,
+        }))
+    }
+
+    fn rarity(&self, records: usize) -> u32 {
+        // A damped inverse document frequency. Every record counts once,
+        // even when its title or abstract repeats the same word.
+        16 + (6.0 * ((records as f64 + 1.0) / (self.count as f64 + 1.0)).ln()).min(32.0) as u32
+    }
+}
+
+#[derive(Default)]
 struct ScanCache {
-    meta: Vec<Option<(Vec<u16>, usize)>>,
+    /// Only short typed queries share scans between keystrokes.
+    previous: Vec<Arc<TermMatches>>,
+    meta: Vec<Arc<TermMatches>>,
     scratch: Vec<u16>,
 }
 impl ScanCache {
-    fn new(terms: usize) -> Self {
-        Self {
-            meta: (0..terms.min(MAX_TYPO_QUERY_TERMS)).map(|_| None).collect(),
-            scratch: Vec::new(),
+    fn prepare(&mut self, query: &Query, texts: &Texts, stop: &dyn Fn() -> bool) -> Option<()> {
+        if query.terms.len() <= MAX_TYPO_QUERY_TERMS {
+            for term in &query.terms {
+                self.meta.push(TermMatches::read(texts, term, &self.previous, stop)?);
+            }
         }
+        Some(())
     }
+
     fn count(&self, term: usize) -> usize {
-        self.meta
-            .get(term)
-            .and_then(Option::as_ref)
-            .map_or(usize::MAX, |(_, count)| *count)
+        self.meta.get(term).map_or(usize::MAX, |matches| matches.count)
     }
+
+    fn rarity(&self, term: usize, records: usize) -> u32 {
+        self.meta.get(term).map_or(16, |matches| matches.rarity(records))
+    }
+
     fn scores<'a>(
         &'a mut self,
         query: &Query,
         term: usize,
         texts: &Texts,
-        abstracts: bool,
+        secondary: bool,
         stop: &dyn Fn() -> bool,
     ) -> Option<&'a [u16]> {
         if stop() {
             return None;
         }
-        if !abstracts && term < self.meta.len() {
-            if self.meta[term].is_none() {
-                let mut scores = Vec::new();
-                scan(&query.terms[term], texts, false, &mut scores, stop)?;
-                let count = scores.iter().filter(|&&score| score != 0).count();
-                self.meta[term] = Some((scores, count));
-            }
-            self.meta[term].as_ref().map(|(scores, _)| scores.as_slice())
-        } else {
-            scan(&query.terms[term], texts, abstracts, &mut self.scratch, stop)?;
-            Some(&self.scratch)
+        if !secondary && let Some(matches) = self.meta.get(term) {
+            return Some(&matches.scores);
         }
+        scan(&query.terms[term], texts, secondary, &mut self.scratch, stop)?;
+        Some(&self.scratch)
     }
 }
 
+/// Extra evidence changes the ordering of equally strong text matches. It
+/// never makes a query safe for automatic delivery by itself.
+pub type Affinities = BTreeMap<crate::contract::ItemRef, u32>;
+
+#[derive(Clone, Copy, Default)]
+pub struct SearchOptions<'a> {
+    pub affinities: Option<&'a Affinities>,
+    pub content: Option<&'a SearchContent>,
+    pub access: TextAccess<'a>,
+}
+
+struct Ranking<'a> {
+    exact_keys: &'a [usize],
+    options: SearchOptions<'a>,
+    scans: &'a std::sync::Mutex<Vec<Arc<TermMatches>>>,
+}
+
 /// Rank `docs`, whose text is `texts`, with the passes of [`Pass`].
-fn rank<'r, T: SearchDocument>(
-    docs: &'r [T],
+#[allow(clippy::too_many_arguments)]
+fn rank<'r>(
+    docs: &'r [Entry],
     texts: &Texts,
     parsed: &ParsedQuery<'_>,
     limit: usize,
     scoped: bool,
-    allowed: &impl Fn(&T) -> bool,
+    ranking: Ranking<'_>,
+    allowed: &impl Fn(&Entry) -> bool,
     stop: &dyn Fn() -> bool,
-) -> Option<Ranked<'r, T>> {
+) -> Option<Ranked<'r>> {
     let raw = parsed.raw;
-    let query = Query::compile(parsed, stop)?;
+    let query = Query::compile(parsed, ranking.options.access, stop)?;
     if limit == 0 {
         return Some((Vec::new(), 0));
     }
@@ -736,8 +830,50 @@ fn rank<'r, T: SearchDocument>(
             *excluded |= score != 0;
         }
     }
-    let mut candidates: Vec<Candidate<'r, T>> = Vec::new();
-    let mut packed = ScanCache::new(query.terms.len());
+    let mut candidates: Vec<Candidate<'r>> = Vec::new();
+    let mut packed = ScanCache {
+        previous: ranking
+            .scans
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone(),
+        ..ScanCache::default()
+    };
+    packed.prepare(&query, texts, stop)?;
+    let build_candidate = |n: usize, pass, score: u32, matched| {
+        let reference = &docs[n];
+        let plain = !query.plain.is_empty();
+        let exact = if pass == Pass::Exact && ranking.exact_keys.binary_search(&n).is_ok() {
+            3
+        } else if plain && texts.field(n, MatchField::Citekey as usize) == query.plain {
+            2
+        } else {
+            u8::from(plain && texts.title_proper(n) == query.plain)
+        };
+        let bonus = if pass == Pass::Exact && exact == 0 {
+            proximity(&query, texts, n, matched)
+        } else {
+            0
+        };
+        let personal = ranking
+            .options
+            .affinities
+            .and_then(|signals| signals.get(reference.identity()))
+            .copied()
+            .unwrap_or(0);
+        Candidate {
+            exact,
+            pass,
+            terms: query.terms.len(),
+            score: score
+                .saturating_add([0, 10_000, 20_000, 30_000][usize::from(exact)])
+                .saturating_add(bonus),
+            personal,
+            number: n,
+            matched: matched | if exact == 3 { MatchField::Citekey.bit() } else { 0 },
+            reference,
+        }
+    };
     let all: Vec<usize> = (0..query.terms.len()).collect();
     // A query of only unfinished or invalid hints searches nothing but keys.
     let sorted = parsed.sort != Sort::Relevance;
@@ -755,23 +891,13 @@ fn rank<'r, T: SearchDocument>(
     };
     for (n, score, matched) in exact {
         found[n] = true;
-        candidates.push(candidate(&query, &docs[n], texts, n, Pass::Exact, score, matched));
+        candidates.push(build_candidate(n, Pass::Exact, score, matched));
     }
     // An exact key is always found, even one a hint would misread.
-    for (n, reference) in docs.iter().enumerate() {
-        if n % STOP_CHECK_INTERVAL == 0 && stop() {
-            return None;
-        }
-        if !found[n] && allowed(reference) && reference.exact_key(&query.exact) {
+    for &n in ranking.exact_keys {
+        if !found[n] && allowed(&docs[n]) {
             found[n] = true;
-            candidates.push(Candidate {
-                exact: 3,
-                pass: Pass::Exact,
-                terms: query.terms.len(),
-                score: 2000,
-                matched: MatchField::Citekey.bit(),
-                reference,
-            });
+            candidates.push(build_candidate(n, Pass::Exact, 0, MatchField::Citekey.bit()));
         }
     }
 
@@ -801,28 +927,103 @@ fn rank<'r, T: SearchDocument>(
             }
             if let Some((bit, weight)) = best_typo(term, texts, n, &mut word, stop)? {
                 found[n] = true;
-                let score = weighted_score(score, weight, term.count);
-                candidates.push(candidate(
-                    &query,
-                    &docs[n],
-                    texts,
-                    n,
-                    Pass::Typo,
-                    score,
-                    matched | 1 << bit,
-                ));
+                let score = weighted_score(score, weight * packed.rarity(t, docs.len()) / 16, term.count);
+                candidates.push(build_candidate(n, Pass::Typo, score, matched | 1 << bit));
             }
         }
     }
+    // Each word may carry its own typo: what is left must match every term,
+    // as typed or with one typo, so it has two or more. Terms that are never
+    // guessed narrow the records first; each guessed term narrows them further.
+    let guessed: Vec<usize> = all
+        .iter()
+        .copied()
+        .filter(|&t| query.terms[t].typo != Typo::Never)
+        .collect();
+    if typos && guessed.len() > 1 {
+        let exact: Vec<usize> = all.iter().copied().filter(|t| !guessed.contains(t)).collect();
+        let mut records = matching(&query, docs, texts, &exact, false, allowed, &found, &mut packed, stop)?;
+        for &t in &guessed {
+            let term = &query.terms[t];
+            let rarity = packed.rarity(t, docs.len());
+            let scores = packed.scores(&query, t, texts, false, stop)?;
+            let mut kept = 0;
+            for i in 0..records.len() {
+                if i % STOP_CHECK_INTERVAL == 0 && stop() {
+                    return None;
+                }
+                let (n, score, matched) = records[i];
+                let (weight, bit) = if scores[n] != 0 {
+                    unpack(scores[n])
+                } else if let Some((bit, weight)) = best_typo(term, texts, n, &mut word, stop)? {
+                    (weight, bit)
+                } else {
+                    continue;
+                };
+                records[kept] = (
+                    n,
+                    weighted_score(score, weight * rarity / 16, term.count),
+                    matched | 1 << bit,
+                );
+                kept += 1;
+            }
+            records.truncate(kept);
+        }
+        for (n, score, matched) in records {
+            found[n] = true;
+            candidates.push(build_candidate(n, Pass::Typos, score, matched));
+        }
+    }
 
-    // Exact matching already exhausted metadata. Without abstract text this
-    // pass cannot add a hit, including when an earlier pass found fewer than limit.
+    // A later tier cannot outrank an earlier one. Finish the whole tier
+    // where the limit falls so small pages retain the same order.
+    if (sorted || candidates.len() < limit) && !query.terms.is_empty() {
+        let secondary = if texts.secondary.bytes().any(|byte| byte != b' ') {
+            matching(&query, docs, texts, &all, true, allowed, &found, &mut packed, stop)?
+        } else {
+            Vec::new()
+        };
+        for (n, score, matched) in secondary {
+            found[n] = true;
+            candidates.push(build_candidate(n, Pass::Abstract, score, matched));
+        }
+        if ranking.options.access.notes()
+            && let Some(content) = ranking.options.content
+        {
+            for (n, score, matched) in matching_content(
+                &query,
+                docs,
+                texts,
+                content,
+                MatchField::Note,
+                &found,
+                allowed,
+                ranking.options.access,
+                &packed,
+                stop,
+            )? {
+                found[n] = true;
+                candidates.push(build_candidate(n, Pass::Abstract, score, matched));
+            }
+        }
+    }
     if (sorted || candidates.len() < limit)
         && !query.terms.is_empty()
-        && texts.abstracts.bytes().any(|byte| byte != b' ')
+        && let Some(content) = ranking.options.content
     {
-        for (n, score, matched) in matching(&query, docs, texts, &all, true, allowed, &found, &mut packed, stop)? {
-            candidates.push(candidate(&query, &docs[n], texts, n, Pass::Abstract, score, matched));
+        for (n, score, matched) in matching_content(
+            &query,
+            docs,
+            texts,
+            content,
+            MatchField::Attachment,
+            &found,
+            allowed,
+            ranking.options.access,
+            &packed,
+            stop,
+        )? {
+            candidates.push(build_candidate(n, Pass::Attachment, score, matched));
         }
     }
 
@@ -833,7 +1034,7 @@ fn rank<'r, T: SearchDocument>(
     // matches. Whether this pass runs does not depend on the limit, since
     // every earlier pass runs in full when nothing has been found. Long pasted
     // queries are left out, as for typos.
-    let (hinted, words): (Vec<usize>, Vec<usize>) = all.iter().partition(|&&t| query.terms[t].fields != ANY_FIELD);
+    let (hinted, words): (Vec<usize>, Vec<usize>) = all.iter().partition(|&&t| query.terms[t].fields.count_ones() == 1);
     // Each counted word, weighted by how many times it was typed: a word typed
     // twice counts twice, the same whether or not it is still being typed.
     let words: Vec<usize> = words
@@ -849,7 +1050,7 @@ fn rank<'r, T: SearchDocument>(
     let typed = raw.len() <= 512 && query.terms.iter().all(|term| term.chars.len() <= MAX_TYPO_TERM);
     if candidates.is_empty() && short_query && typed && distinct >= 2 && identifier::parse_query(raw).is_none() {
         // Each record's words matched, score and fields; `None` when the hints leave it out.
-        let mut partial: Vec<Option<(usize, u32, u8)>> = vec![hinted.is_empty().then_some((0, 0, 0)); docs.len()];
+        let mut partial: Vec<Option<(usize, u32, Fields)>> = vec![hinted.is_empty().then_some((0, 0, 0)); docs.len()];
         if !hinted.is_empty() {
             for (n, score, matched) in
                 matching(&query, docs, texts, &hinted, false, allowed, &found, &mut packed, stop)?
@@ -885,7 +1086,7 @@ fn rank<'r, T: SearchDocument>(
             if let &Some((terms, score, matched)) = record
                 && terms >= needed
             {
-                let mut closest = candidate(&query, &docs[n], texts, n, Pass::Closest, score, matched);
+                let mut closest = build_candidate(n, Pass::Closest, score, matched);
                 closest.terms = terms;
                 candidates.push(closest);
             }
@@ -896,11 +1097,15 @@ fn rank<'r, T: SearchDocument>(
     // and Algolia rank: an exact key or title, then the pass that found the
     // record (as typed, one typo, abstract), then the field-weighted score
     // (better fields and whole words first), then newest year, then a stable order.
-    let order = |a: &Candidate<T>, b: &Candidate<T>| {
+    let order = |a: &Candidate<'_>, b: &Candidate<'_>| {
         let chosen = match parsed.sort {
             Sort::Relevance => std::cmp::Ordering::Equal,
             Sort::Year => missing_last(a.reference.year(), b.reference.year(), false),
             Sort::NewestYear => missing_last(a.reference.year(), b.reference.year(), true),
+            Sort::Title => {
+                let title = |number| Some(texts.title_proper(number)).filter(|text| !text.is_empty());
+                missing_last(title(a.number), title(b.number), false)
+            }
             sort => missing_last(
                 a.reference.sort_text(sort),
                 b.reference.sort_text(sort),
@@ -912,6 +1117,11 @@ fn rank<'r, T: SearchDocument>(
             .then(a.pass.cmp(&b.pass))
             .then(b.terms.cmp(&a.terms))
             .then(b.score.cmp(&a.score))
+            .then(b.personal.cmp(&a.personal))
+            .then_with(|| {
+                let sort = Sort::Added;
+                missing_last(a.reference.sort_text(sort), b.reference.sort_text(sort), true)
+            })
             .then_with(|| b.reference.year().cmp(&a.reference.year()))
             .then_with(|| a.reference.identity().cmp(b.reference.identity()))
     };
@@ -921,18 +1131,32 @@ fn rank<'r, T: SearchDocument>(
         candidates.truncate(limit);
     }
     candidates.sort_unstable_by(order);
+    if stop() {
+        return None;
+    }
+    if !packed.meta.is_empty() {
+        *ranking.scans.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = packed.meta;
+    }
     Some((
         candidates
             .into_iter()
             .map(|candidate| Hit {
                 reference: candidate.reference,
                 score: candidate.score,
-                matched: MatchField::ALL
-                    .iter()
-                    .filter(|field| candidate.matched & field.bit() != 0)
-                    .copied()
-                    .collect(),
-                typo: candidate.pass == Pass::Typo,
+                matched: {
+                    let mut fields: Vec<_> = MatchField::ALL
+                        .iter()
+                        .copied()
+                        .filter(|field| candidate.matched & field.bit() != 0)
+                        .collect();
+                    fields.sort_by_key(|field| std::cmp::Reverse(field.weight()));
+                    if candidate.exact == 3 {
+                        fields.retain(|field| *field != MatchField::Citekey);
+                        fields.insert(0, MatchField::Citekey);
+                    }
+                    fields
+                },
+                typo: matches!(candidate.pass, Pass::Typo | Pass::Typos),
                 partial: candidate.pass == Pass::Closest,
             })
             .collect(),
@@ -950,31 +1174,66 @@ fn missing_last<T: Ord>(a: Option<T>, b: Option<T>, reverse: bool) -> std::cmp::
     }
 }
 
-fn candidate<'r, T: SearchDocument>(
-    query: &Query,
-    reference: &'r T,
-    texts: &Texts,
-    n: usize,
-    pass: Pass,
-    score: u32,
-    matched: u8,
-) -> Candidate<'r, T> {
-    let plain = !query.plain.is_empty();
-    let exact = if pass == Pass::Exact && reference.exact_key(&query.exact) {
-        3
-    } else if plain && texts.field(n, 0) == query.plain {
-        2
-    } else {
-        u8::from(plain && texts.title_proper(n) == query.plain)
-    };
-    Candidate {
-        exact,
-        pass,
-        terms: query.terms.len(),
-        score: weighted_score(score, [0, 500, 1000, 2000][usize::from(exact)], 1),
-        matched: matched | if exact == 3 { MatchField::Citekey.bit() } else { 0 },
-        reference,
+/// Reward consecutive words first, then compact groups in either order.
+fn proximity(query: &Query, texts: &Texts, n: usize, matched: Fields) -> u32 {
+    let Some(phrase) = &query.phrase else { return 0 };
+    let mut best = 0;
+    for field in [
+        MatchField::Title,
+        MatchField::Author,
+        MatchField::Container,
+        MatchField::Collection,
+        MatchField::Doi,
+    ] {
+        if matched & field.bit() == 0 {
+            continue;
+        }
+        for text in texts.field(n, field as usize).split("  ") {
+            if occurrences(phrase, text.as_bytes()).any(|at| at == 0 || text.as_bytes()[at - 1] == b' ') {
+                best = best.max(field.weight() * 3);
+                break;
+            }
+            let mut first = usize::MAX;
+            let mut last = 0;
+            let mut occupied = 0;
+            for term in &query.terms {
+                if term.fields & field.bit() == 0 {
+                    break;
+                }
+                let Some(at) =
+                    occurrences(&term.finder, text.as_bytes()).find(|&at| at == 0 || text.as_bytes()[at - 1] == b' ')
+                else {
+                    break;
+                };
+                first = first.min(at);
+                last = last.max(at + term.text.len());
+                occupied += term.text.len().saturating_mul(term.count as usize);
+            }
+            let required: usize = query
+                .terms
+                .iter()
+                .map(|term| term.text.len() * term.count as usize)
+                .sum();
+            if occupied == required {
+                let gap = (last - first).saturating_sub(occupied);
+                best = best.max((field.weight() * 2).saturating_sub(gap.min(24) as u32));
+            }
+        }
     }
+    if query.names && matched & MatchField::Author.bit() != 0 {
+        let people = texts.field(n, MatchField::Author as usize);
+        if query
+            .terms
+            .iter()
+            .filter(|term| term.chars.iter().any(|ch| ch.is_alphabetic()))
+            .all(|term| {
+                occurrences(&term.finder, people.as_bytes()).any(|at| at == 0 || people.as_bytes()[at - 1] == b' ')
+            })
+        {
+            best += 18;
+        }
+    }
+    best
 }
 
 /// The records in scope, within the query's years and not yet `found`, that
@@ -982,13 +1241,13 @@ fn candidate<'r, T: SearchDocument>(
 /// found in every record with one scan; the rest are looked for only in the
 /// records left, unless most records are still left. `None` means cancellation.
 #[allow(clippy::too_many_arguments)]
-fn matching<T: SearchDocument>(
+fn matching(
     query: &Query,
-    docs: &[T],
+    docs: &[Entry],
     texts: &Texts,
     terms: &[usize],
     abstracts: bool,
-    allowed: &impl Fn(&T) -> bool,
+    allowed: &impl Fn(&Entry) -> bool,
     found: &[bool],
     packed: &mut ScanCache,
     stop: &dyn Fn() -> bool,
@@ -1025,12 +1284,13 @@ fn matching<T: SearchDocument>(
         }
         return Some(records);
     };
+    let rarity = packed.rarity(first, docs.len());
     for (n, &best) in packed.scores(query, first, texts, abstracts, stop)?.iter().enumerate() {
         if best != 0 && usable(n) {
             let (weight, bit) = unpack(best);
             records.push((
                 n,
-                weighted_score(year_score, weight, query.terms[first].count),
+                weighted_score(year_score, weight * rarity / 16, query.terms[first].count),
                 year_bit | 1 << bit,
             ));
         }
@@ -1043,6 +1303,7 @@ fn matching<T: SearchDocument>(
             return None;
         }
         let term = &query.terms[t];
+        let rarity = packed.rarity(t, docs.len());
         let global = records.len() * 8 > docs.len();
         let scores = if global {
             Some(packed.scores(query, t, texts, abstracts, stop)?)
@@ -1062,7 +1323,11 @@ fn matching<T: SearchDocument>(
             };
             if best != 0 {
                 let (weight, bit) = unpack(best);
-                records[kept] = (n, weighted_score(score, weight, term.count), matched | 1 << bit);
+                records[kept] = (
+                    n,
+                    weighted_score(score, weight * rarity / 16, term.count),
+                    matched | 1 << bit,
+                );
                 kept += 1;
             }
         }
@@ -1071,13 +1336,77 @@ fn matching<T: SearchDocument>(
     Some(records)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn matching_content(
+    query: &Query,
+    docs: &[Entry],
+    texts: &Texts,
+    content: &SearchContent,
+    field: MatchField,
+    found: &[bool],
+    allowed: &impl Fn(&Entry) -> bool,
+    access: TextAccess<'_>,
+    scans: &ScanCache,
+    stop: &dyn Fn() -> bool,
+) -> Option<Vec<Partial>> {
+    let mut matches = Vec::new();
+    for (id, document) in content.documents() {
+        if stop() {
+            return None;
+        }
+        let text = document.text(field);
+        if text.is_empty() || !access.permits(field, &id.library) {
+            continue;
+        }
+        let Ok(n) = docs.binary_search_by(|doc| doc.identity().cmp(id)) else {
+            continue;
+        };
+        if found[n]
+            || !allowed(&docs[n])
+            || query
+                .years
+                .iter()
+                .any(|(years, negated)| years.contains(docs[n].year()) == *negated)
+        {
+            continue;
+        }
+        let mut score = 0;
+        let mut fields = 0;
+        for (t, term) in query.terms.iter().enumerate() {
+            let best = best_in(term, texts, n, true, stop)?;
+            let (weight, bit) = if best != 0 {
+                unpack(best)
+            } else if term.fields & field.bit() != 0
+                && term.chars.len() > 1
+                && occurrences(&term.finder, text.as_bytes()).any(|at| at == 0 || text.as_bytes()[at - 1] == b' ')
+            {
+                (field.weight() * WORD_START, field as usize)
+            } else {
+                fields = 0;
+                break;
+            };
+            fields |= 1 << bit;
+            score = weighted_score(score, weight * scans.rarity(t, docs.len()) / 16, term.count);
+        }
+        if fields & field.bit() != 0
+            && !query
+                .excluded
+                .iter()
+                .any(|term| term.fields & field.bit() != 0 && term.finder.find(text.as_bytes()).is_some())
+        {
+            matches.push((n, score, fields));
+        }
+    }
+    Some(matches)
+}
+
 /// A match's weight and field bit in one number that orders like the pair:
 /// the higher weight wins and, on a tie, the later field. Zero is no match.
 fn pack(weight: u32, bit: usize) -> u16 {
-    (weight << 3 | bit as u32) as u16
+    (weight << 4 | bit as u32) as u16
 }
 fn unpack(packed: u16) -> (u32, usize) {
-    (u32::from(packed >> 3), usize::from(packed & 7))
+    (u32::from(packed >> 4), usize::from(packed & 15))
 }
 
 /// Set `packed[n]` to the best match of `term` in record `n`, for every
@@ -1094,33 +1423,21 @@ fn scan(term: &Term, texts: &Texts, abstracts: bool, packed: &mut Vec<u16>, stop
 
 /// Raise `packed[n]` to the best match of `term` alone in record `n`.
 fn scan_into(term: &Term, texts: &Texts, abstracts: bool, packed: &mut [u16], stop: &dyn Fn() -> bool) -> Option<()> {
-    let buffers: &[(bool, &str)] = if abstracts {
-        &[(false, &texts.meta), (true, &texts.abstracts)]
-    } else {
-        &[(false, &texts.meta)]
-    };
-    for &(is_abstract, buffer) in buffers {
+    for (secondary, buffer) in [(false, &texts.meta), (true, &texts.secondary)]
+        .into_iter()
+        .take(1 + usize::from(abstracts))
+    {
         let bytes = buffer.as_bytes();
         let mut n = 0;
         for (count, at) in occurrences(&term.finder, bytes).enumerate() {
             if (count + 1) % STOP_CHECK_INTERVAL == 0 && stop() {
                 return None;
             }
-            let end = |n: usize| {
-                let bounds = &texts.records[n];
-                if is_abstract {
-                    bounds.abstract_end
-                } else {
-                    bounds.ends[6]
-                }
-            };
-            while end(n) as usize <= at {
+            while texts.end(n, secondary) <= at {
                 n += 1;
             }
-            let rated = rate(term, texts, n, is_abstract, bytes, at);
-            if rated > packed[n] {
-                packed[n] = rated;
-            }
+            let rated = rate(term, texts, n, secondary, bytes, at);
+            packed[n] = packed[n].max(rated);
         }
     }
     Some(())
@@ -1147,24 +1464,19 @@ fn best_in(term: &Term, texts: &Texts, n: usize, abstracts: bool, stop: &dyn Fn(
 }
 
 fn best_alone(term: &Term, texts: &Texts, n: usize, abstracts: bool, stop: &dyn Fn() -> bool) -> Option<u16> {
-    let (meta, abstract_start) = texts.starts(n);
-    let bounds = &texts.records[n];
     let mut best = 0;
-    let buffers = [
-        (false, texts.meta.as_bytes(), meta, bounds.ends[6] as usize),
-        (
-            true,
-            texts.abstracts.as_bytes(),
-            abstract_start,
-            bounds.abstract_end as usize,
-        ),
-    ];
-    for (is_abstract, bytes, start, end) in buffers.into_iter().take(1 + usize::from(abstracts)) {
+    for (secondary, buffer) in [(false, &texts.meta), (true, &texts.secondary)]
+        .into_iter()
+        .take(1 + usize::from(abstracts))
+    {
+        let bytes = buffer.as_bytes();
+        let start = texts.start(n, secondary);
+        let end = texts.end(n, secondary);
         for (count, at) in occurrences(&term.finder, &bytes[start..end]).enumerate() {
             if (count + 1) % STOP_CHECK_INTERVAL == 0 && stop() {
                 return None;
             }
-            best = best.max(rate(term, texts, n, is_abstract, bytes, start + at));
+            best = best.max(rate(term, texts, n, secondary, bytes, start + at));
         }
     }
     Some(best)
@@ -1173,7 +1485,7 @@ fn best_alone(term: &Term, texts: &Texts, n: usize, abstracts: bool, stop: &dyn 
 /// How the occurrence of `term` at `at` of record `n` counts, packed: a whole
 /// word, the start of a word or inside one, times the weight of the field it
 /// falls in. Zero when it does not count.
-fn rate(term: &Term, texts: &Texts, n: usize, is_abstract: bool, bytes: &[u8], at: usize) -> u16 {
+fn rate(term: &Term, texts: &Texts, n: usize, secondary: bool, bytes: &[u8], at: usize) -> u16 {
     let after = at + term.text.len();
     // Every field has a space before it and a space or the buffer's end after.
     let starts = at.checked_sub(1).is_none_or(|before| bytes[before] == b' ');
@@ -1181,13 +1493,13 @@ fn rate(term: &Term, texts: &Texts, n: usize, is_abstract: bool, bytes: &[u8], a
     if !starts && (term.starts_only || term.whole_only) || !ends && term.whole_only {
         return 0;
     }
-    let bit = if is_abstract {
-        7
-    } else {
-        texts.records[n].ends.partition_point(|&end| end as usize <= at)
-    };
+    let range = if secondary { METADATA..INDEXED } else { 0..METADATA };
+    let bit = range.start + texts.records[n].ends[range].partition_point(|&end| end as usize <= at);
     let field = MatchField::ALL[bit];
     if term.fields & field.bit() == 0 || after > texts.span(n, bit).1 {
+        return 0;
+    }
+    if term.chars.len() == 1 && field == MatchField::ItemType {
         return 0;
     }
     let tier = match field {
@@ -1198,11 +1510,11 @@ fn rate(term: &Term, texts: &Texts, n: usize, is_abstract: bool, bytes: &[u8], a
         _ if starts => WORD_START,
         _ => INSIDE_WORD,
     };
-    pack(field.weight() * tier, bit)
+    let surname = field == MatchField::Author && after <= texts.records[n].surnames_end as usize;
+    pack((field.weight() + 5 * u32::from(surname)) * tier, bit)
 }
 
-/// The field and weight of the term's best match with one typo in record `n`.
-/// `None` means cancellation.
+/// The best field and weight of a misspelling of one term.
 fn best_typo(
     term: &Term,
     texts: &Texts,
@@ -1211,25 +1523,28 @@ fn best_typo(
     stop: &dyn Fn() -> bool,
 ) -> Option<Option<(usize, u32)>> {
     let mut best = None;
-    for (bit, field) in MatchField::ALL.iter().enumerate() {
+    for (bit, field) in MatchField::ALL[..METADATA].iter().enumerate() {
         if term.fields & TYPO_FIELDS & field.bit() != 0
-            && has_typo_match(texts.field(n, bit), term, word, stop)?
-            && best.is_none_or(|(_, previous)| field.weight() >= previous)
+            && let Some(edits) = typo_in(texts.field(n, bit), term, word, stop)?
         {
-            best = Some((bit, field.weight()));
+            let weight = field.weight() * (3 - u32::from(edits));
+            if best.is_none_or(|(_, previous)| weight >= previous) {
+                best = Some((bit, weight));
+            }
         }
     }
-    Some(best.map(|(bit, weight)| (bit, weight * ONE_TYPO)))
+    Some(best)
 }
 
-/// Whether a word in `text` is one typo away from `term`, as [`Typo`] allows.
-/// `None` means cancellation.
-fn has_typo_match(text: &str, term: &Term, word: &mut Vec<char>, stop: &dyn Fn() -> bool) -> Option<bool> {
+/// Compare words starting with the same letter. The first letter constraint
+/// keeps common surnames from becoming interchangeable.
+fn typo_in(text: &str, term: &Term, word: &mut Vec<char>, stop: &dyn Fn() -> bool) -> Option<Option<u8>> {
     let bytes = text.as_bytes();
     let prefix = term.typo == Typo::WordStart;
     let ascii = term.text.is_ascii();
-    // One edit never reaches past two more letters than the term has.
-    let reach = term.chars.len() + 2;
+    let limit = if term.chars.len() < 9 { 1 } else { 2 };
+    let reach = term.chars.len() + usize::from(limit) + 1;
+    let mut best = None;
     for (count, at) in memchr::memchr_iter(term.text.as_bytes()[0], bytes).enumerate() {
         if (count + 1) % STOP_CHECK_INTERVAL == 0 && stop() {
             return None;
@@ -1238,44 +1553,55 @@ fn has_typo_match(text: &str, term: &Term, word: &mut Vec<char>, stop: &dyn Fn()
             continue;
         }
         let end = memchr::memchr(b' ', &bytes[at..]).map_or(bytes.len(), |end| at + end);
-        let near = if ascii {
-            one_edit(term.text.as_bytes(), &bytes[at..end.min(at + reach)], prefix)
+        let distance = if ascii && bytes[at..end.min(at + reach)].is_ascii() {
+            edit_distance(term.text.as_bytes(), &bytes[at..end.min(at + reach)], prefix, limit)
         } else {
             word.clear();
             word.extend(text[at..end].chars().take(reach));
-            one_edit(&term.chars, word, prefix)
+            edit_distance(&term.chars, word, prefix, limit)
         };
-        if near {
-            return Some(true);
+        match distance {
+            Some(1) => return Some(Some(1)),
+            Some(2) => best = Some(2),
+            _ => {}
         }
     }
-    Some(false)
+    Some(best)
 }
 
-/// Whether `word`, or with `prefix` some start of it, is one edit away from
-/// `term`: one letter changed, added or left out, or two neighbours swapped.
-/// The first letter must be right; an exact match is not an edit.
-fn one_edit<T: PartialEq>(term: &[T], word: &[T], prefix: bool) -> bool {
+/// Bounded Damerau-style distance. Skip the common prefix and branch only at
+/// a mismatch. Recursion is at most two edits deep.
+fn edit_distance<T: PartialEq>(term: &[T], word: &[T], prefix: bool, limit: u8) -> Option<u8> {
     let same = term.iter().zip(word).take_while(|(a, b)| a == b).count();
-    if same == 0 {
-        return false;
+    let (term, word) = (&term[same..], &word[same..]);
+    if term.is_empty() {
+        let extra = if prefix { 0 } else { word.len() };
+        return (extra <= usize::from(limit)).then_some(extra as u8);
     }
-    let (t, w) = (&term[same..], &word[same..]);
-    let fits = |t: &[T], w: &[T]| if prefix { w.starts_with(t) } else { w == t };
-    if t.is_empty() {
-        // The term is a start of the word: one letter short of it.
-        return !prefix && w.len() == 1;
+    if word.is_empty() {
+        return (term.len() <= usize::from(limit)).then_some(term.len() as u8);
     }
-    (!w.is_empty() && fits(&t[1..], &w[1..]))
-        || (t.len() > 1 && w.len() > 1 && t[0] == w[1] && t[1] == w[0] && fits(&t[2..], &w[2..]))
-        || (!w.is_empty() && fits(t, &w[1..]))
-        || fits(&t[1..], w)
+    if limit == 0 {
+        return None;
+    }
+    let mut best = None;
+    let mut try_edit = |term: &[T], word: &[T]| {
+        let remaining = best.map_or(limit - 1, |edits: u8| edits.saturating_sub(2));
+        if let Some(edits) = edit_distance(term, word, prefix, remaining) {
+            best = Some(edits + 1);
+        }
+    };
+    if term.len() > 1 && word.len() > 1 && term[0] == word[1] && term[1] == word[0] {
+        try_edit(&term[2..], &word[2..]);
+    }
+    try_edit(&term[1..], &word[1..]);
+    try_edit(term, &word[1..]);
+    try_edit(&term[1..], word);
+    best
 }
 
-// Preserve the original release arithmetic even for enormous queries. Grouped
-// or reordered terms must not introduce an overflow panic in checked builds.
 fn weighted_score(score: u32, weight: u32, count: u32) -> u32 {
-    score.wrapping_add(weight.wrapping_mul(count))
+    score.saturating_add(weight.saturating_mul(count))
 }
 
 /// Lowercase, strip accents, fold letter variants and turn punctuation into spaces.
@@ -1708,11 +2034,29 @@ mod tests {
     }
 
     #[test]
+    fn each_word_may_carry_its_own_typo() {
+        let index = library();
+        // Two misspelt words find the record holding both, as each alone would.
+        for query in [
+            "smtih slepe ",
+            "slepe smtih ",
+            "smtih slepe 2020 ",
+            "consolidaton memroy ",
+        ] {
+            let hits = index.search(query, 10, None, &|| false).unwrap_or_default();
+            assert_eq!(keys(&index, query, 10), ["smith2020"], "{query:?}");
+            assert!(hits[0].typo && !hits[0].partial, "{query:?}");
+        }
+        // Every word must still match: a record with only one of them is no match.
+        assert!(keys(&index, "smtih gardnes ", 10).is_empty());
+        assert!(keys(&index, "smtih slepe 2019 ", 10).is_empty());
+    }
+
+    #[test]
     fn typos_are_not_forgiven_where_they_would_mislead() {
         let index = library();
-        // The first letter must be right, and only one term may be misspelt.
+        // The first letter must be right.
         assert!(keys(&index, "msith ", 10).is_empty());
-        assert!(keys(&index, "smtih slepe ", 10).is_empty());
         // Short words, years and numbers are never guessed.
         assert!(keys(&index, "smih ", 10).is_empty());
         assert!(keys(&index, "lyli ", 10).is_empty());

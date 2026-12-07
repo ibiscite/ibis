@@ -12,10 +12,11 @@
 #![cfg(test)]
 
 mod matrix;
+mod zotero_port;
 
 use ibis_engine::protocol::{read_response_frame, write_frame};
 use ibis_engine::test_support::TestHome;
-use matrix::zotero::{Zotero, hold_closed, zotero_item};
+use matrix::zotero::{Zotero, zotero_item};
 use matrix::{Known, Matrix, Outcome};
 use serde_json::{Value, json};
 use std::io::BufReader;
@@ -109,10 +110,10 @@ impl Picker {
 
     /// Return on a reply's preview, copying; a granted delivery is acknowledged.
     fn deliver(&mut self, reply: &Value) -> Value {
-        let preview = &state(reply)["preview"];
+        let preview = &state(reply)["screen"]["preview"];
         let delivered = self.call(
             "picker/deliver",
-            json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":false,
+            json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"copy"},
                 "delivery":"0123456789abcdef0123456789abcdef"}),
         );
         if delivered["result"].is_object() {
@@ -155,7 +156,7 @@ fn seen(reply: &Value) -> String {
     }
     let state = state(reply);
     let mut parts = Vec::new();
-    let rows: Vec<String> = state["sections"]
+    let rows: Vec<String> = state["screen"]["sections"]
         .as_array()
         .into_iter()
         .flatten()
@@ -178,8 +179,8 @@ fn seen(reply: &Value) -> String {
     }
     for (label, value) in [
         ("reads as", &state["reads_as"]),
-        ("notice", &state["notice"]["text"]),
-        ("preview", &state["preview"]["text"]),
+        ("notice", &state["screen"]["notice"]["text"]),
+        ("preview", &state["screen"]["preview"]["text"]),
         ("format", &state["screen"]["format_context"]),
     ] {
         if let Some(text) = value.as_str() {
@@ -193,7 +194,7 @@ fn seen(reply: &Value) -> String {
 }
 
 fn preview(reply: &Value) -> &str {
-    state(reply)["preview"]["text"].as_str().unwrap_or_default()
+    state(reply)["screen"]["preview"]["text"].as_str().unwrap_or_default()
 }
 
 fn expect(reply: &Value, wanted: &str, describe: &str) -> Result<(), String> {
@@ -362,14 +363,14 @@ fn changing_libraries(matrix: &mut Matrix) {
         "picker",
         "choose another file while open, same summon",
         &seen(&same),
-        if seen(&same).contains("oro2015") || seen(&same).contains("No matches in refs.bib") {
+        if seen(&same).contains("oro2015") || seen(&same).contains("Nothing in refs matches") {
             Ok(())
         } else {
             Err("expected either library's answer".into())
         },
     );
-    if seen(&same).contains("No matches in refs.bib") {
-        matrix.confusing("the open picker still searches the old library, and says \"No matches in refs.bib\"");
+    if seen(&same).contains("Nothing in refs matches") {
+        matrix.confusing("the open picker still searches the old library, and says \"Nothing in refs matches\"");
     }
     picker.open(VS_CODE, None, false);
     let next = picker.typed("oro");
@@ -438,7 +439,7 @@ fn changing_libraries(matrix: &mut Matrix) {
         "picker",
         "the file deleted",
         &seen(&gone),
-        expect(&gone, "could not be refreshed", "a notice"),
+        expect(&gone, "moved or was deleted", "a notice"),
     );
     if !seen(&gone).contains("not there") && !seen(&gone).contains("moved") && !seen(&gone).contains("missing") {
         matrix.confusing("the notice does not say the file is gone, only that it could not be refreshed");
@@ -456,7 +457,7 @@ fn changing_libraries(matrix: &mut Matrix) {
         "picker",
         "type",
         &seen(&typed),
-        expect(&typed, "No matches in empty.bib", "no matches"),
+        expect(&typed, "Nothing in empty matches", "no matches"),
     );
     matrix.confusing("an empty library looks the same as a search with no match");
 }
@@ -581,7 +582,7 @@ fn typing(matrix: &mut Matrix) {
         "picker",
         "Escape again, then the shortcut",
         &seen(&resumed),
-        expect(&resumed, "notice: Where you left off", "the citation resumed"),
+        expect(&resumed, "preview: [@vale2024, p. 12]", "the citation resumed"),
     );
     picker.act(json!({"intent":"dismiss"}));
     let elsewhere = picker.open(WORD, None, false);
@@ -635,7 +636,11 @@ fn restart(matrix: &mut Matrix) {
         "picker",
         "after a restart, a plain summon",
         &seen(&summoned),
-        expect(&summoned, "screen: Type to find a reference", "an empty draft"),
+        expect(
+            &summoned,
+            "screen: Search by anything in your library.",
+            "an empty draft",
+        ),
     );
 }
 
@@ -731,7 +736,7 @@ fn zotero(matrix: &mut Matrix) {
         );
     };
     // Held closed at once, so no real Zotero can answer in its place.
-    let Some(closed_port) = hold_closed() else {
+    let Some(closed_port) = zotero_port::hold_closed() else {
         return not_run(matrix);
     };
     picker.open(VS_CODE, None, false);
