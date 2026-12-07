@@ -89,4 +89,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: native/linux
-      - run: cargo build --locked --manifest-path native/linux/Cargo.toml
+      - run: |
+          cargo fetch --locked
+          cargo build --locked --manifest-path native/linux/Cargo.toml
