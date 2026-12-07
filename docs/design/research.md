@@ -6,7 +6,7 @@ learn where that workflow holds up and where it breaks. Start in the public
 beta, use the findings to order 0.4 work, and revisit the questions on builds
 that implement the decisions. The beta study has a
 [working issue](https://github.com/ibiscite/ibis/issues/2021). Release
-qualification follows the [roadmap](../../ROADMAP.md#definition-of-done-for-10).
+qualification follows the [roadmap](../roadmap.md#definition-of-done-for-10).
 
 ## Questions before 1.0
 

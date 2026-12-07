@@ -2,7 +2,7 @@
 
 Ibis shares a Rust engine across the CLI and native desktop shells for macOS
 (AppKit and SwiftUI), Windows (WinUI 3) and Linux (GTK 4 and libadwaita).
-This page describes this checkout. Plans live in [ROADMAP.md](../ROADMAP.md).
+This page describes this checkout. Plans live in [the roadmap](roadmap.md).
 
 ## Layers
 
@@ -365,7 +365,7 @@ One locator parser serves search, the Page field and the CLI (all 29 CSL terms, 
 A project (stored under `writings` in `settings.json`) is an optional name, format and read-only `.bib` in `settings.json` ([decision 0042](decisions/0042-formats-apps-and-writings.md)); the engine remembers one per app, and CLI/editor clients select one explicitly. `ibis_engine::app_context::Owner` accepts one typed `ContextRequest` and returns the project, format and bibliography observation together for the captured app. It owns project edits, session-only selection, bibliography reads and stale-context refusals. The desktop adds native destination names and delivery facts, opens file dialogs and writes the clipboard. Editor requests carry their own context and never borrow the captured app's bibliography. Projects grant no paste authority and receipts never carry paths. Bibliography checks, `--strict` and stale-identity rules are in [project commands](cli.md#projects).
 
 <a id="task-contexts-planned"></a>
-Cross-client task-context plans are in [the roadmap](../ROADMAP.md#m2-the-native-mac-app-the-first-numbered-release).
+Cross-client task-context plans are in [the roadmap](roadmap.md#m2-the-native-mac-app-the-first-numbered-release).
 
 ## Desktop app
 

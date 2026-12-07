@@ -1,7 +1,7 @@
 # 0058 Interface language
 
 Decided 2026-11-18 with German and Arabic, the 0.4 order's first item
-([ROADMAP.md](../../ROADMAP.md)).
+([the roadmap](../roadmap.md)).
 
 ## Decision
 

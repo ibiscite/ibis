@@ -125,7 +125,7 @@ Report vulnerabilities through the [private channels in the security policy](SEC
 
 Ibis is a solo project. The maintainer and their AI agents write it.
 Report public bugs through [GitHub Issues](https://github.com/ibiscite/ibis/issues). For development, see [GUIDE.md](GUIDE.md).
-Future work lives in [ROADMAP.md](ROADMAP.md).
+Future work lives in [the roadmap](docs/roadmap.md).
 
 ## License
 

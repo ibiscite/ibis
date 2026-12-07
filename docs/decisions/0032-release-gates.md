@@ -26,4 +26,4 @@ against the same limits as a nonblocking stretch goal. Current checks are in
 
 Windows installers are unsigned.
 
-See [the roadmap](../../ROADMAP.md#milestones) for release scope and promotion.
+See [the roadmap](../roadmap.md#milestones) for release scope and promotion.
