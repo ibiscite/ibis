@@ -15,12 +15,15 @@
 // `ibis options` name the library, as for any `ibis` command (`--file refs.bib`).
 // IBIS names the `ibis` command; the default is `ibis` on the PATH.
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { desktop, desktopSnapshot } from "./client.mjs";
+import { checkUnchanged, desktop, desktopSnapshot, editText } from "./client.mjs";
 
 const US = "\u001f";
 const RS = "\u001e";
+const placement = Symbol();
 
 // Every value reaches AppleScript as an argument, never in its source. A
 // failure names Word's error number only: its message can quote the document.
@@ -60,14 +63,27 @@ on run argv
   tell application "Microsoft Word"
     set d to active document
     set out to out & "D" & unitSep & (name of d) & recordSep
+    set capturePlacement to (count of argv) > 0
+    set caret to -1
+    set inField to false
+    set earlierNotes to 0
+    if capturePlacement and story type of selection is main text story then set caret to selection end of selection
     repeat with i from 1 to (count of fields of d)
       set c to content of field code of field i of d
-      if c contains "ZOTERO_" then
-        set out to out & "F" & unitSep & "b" & i & unitSep & (start of content of field code of field i of d) & unitSep & "0" & unitSep & c & unitSep & (my shownText(content of result range of field i of d)) & recordSep
+      set tracked to c contains "ZOTERO_"
+      if caret >= 0 or tracked then set pos to start of content of field code of field i of d
+      if caret >= 0 then
+        if caret >= pos then
+          if caret <= (end of content of result range of field i of d) then set inField to true
+        end if
+      end if
+      if tracked then
+        set out to out & "F" & unitSep & "b" & i & unitSep & pos & unitSep & "0" & unitSep & c & unitSep & (my shownText(content of result range of field i of d)) & recordSep
       end if
     end repeat
     repeat with j from 1 to (count of footnotes of d)
       set pos to start of content of note reference of footnote j of d
+      if pos < caret then set earlierNotes to earlierNotes + 1
       repeat with i from 1 to (count of fields of text object of footnote j of d)
         set c to content of field code of field i of text object of footnote j of d
         if c contains "ZOTERO_" then
@@ -88,25 +104,33 @@ on run argv
       set p to custom document property i of d
       if name of p starts with "ZOTERO_PREF_" then set out to out & "P" & unitSep & (name of p) & unitSep & (value of p) & recordSep
     end repeat
+    if capturePlacement then
+      if inField then set caret to -1
+      set out to out & "S" & unitSep & caret & unitSep & earlierNotes & unitSep & (full name of d) & recordSep
+    end if
   end tell
   return out
 end run`;
 
 /** The front document's Zotero fields in document order, a note's at its reference. */
-export function read() {
+export function read(capturePlacement = false) {
   const fields = [];
   const properties = [];
   let name = "";
-  for (const record of osascript(READ).split(RS)) {
+  let anchor;
+  for (const record of osascript(READ, capturePlacement ? ["placement"] : []).split(RS)) {
     const [kind, ...rest] = record.split(US);
     if (kind === "D") name = rest[0];
+    if (kind === "S") anchor = { at: Number(rest[0]), earlierNotes: Number(rest[1]), document: rest[2] };
     if (kind === "F") {
       const [id, at, note, code, text] = rest;
       fields.push({ id, at: Number(at), note: Number(note), code, text });
     }
     if (kind === "P") properties.push(rest);
   }
-  return desktopSnapshot(name, properties, fields);
+  const snapshot = desktopSnapshot(name, properties, fields);
+  if (anchor) snapshot[placement] = { ...anchor, positions: fields.map(({ at }) => at) };
+  return snapshot;
 }
 
 // Formatting moves the selection into the field; the caret goes back to
@@ -211,80 +235,132 @@ function write(name, prefs, edits) {
     .map((edit) => edit.id);
 }
 
-// Word gives no usable reference to a field it has just made (Zotero says
-// the same), so the new one is found again where it was made: the first
-// field of a new footnote, or the field at the selection in the text, as
-// Zotero finds it.
-const PLACEHOLDER = `
+// Insert one already formatted field, or a footnote containing it, at a
+// collapsed range. Word imports both the code and result in the same event.
+const INSERT = `
 on run argv
-  set {docName, code, inNote, marker} to argv
-  tell application "Microsoft Word"
-    set d to document docName
-    if inNote is "1" then
-      set newNote to make new footnote at d
-      -- A new note made this way holds the words "No Reference" (Zotero
-      -- overwrites them too); its text has to start empty.
-      set content of text object of newNote to ""
-      make new field at text object of newNote with properties {field type:field print date}
-      set j to entry_index of newNote
-      set content of field code of field 1 of text object of footnote j of d to code
-      set content of result range of field 1 of text object of footnote j of d to marker
-      return "n" & j & ".1"
-    end if
-    -- At the end of the selection, never over it.
-    set selection start of selection to (selection end of selection)
-    set p to selection start of selection
-    make new field at text object of selection with properties {field type:field print date}
-    set lo to p - 1
-    if lo < 0 then set lo to 0
-    set fieldZone to create range d start (lo) end (p + 2)
-    -- A field that ends at the caret lies in this range too; the new one
-    -- is the first whose code starts at or after the caret.
-    repeat with k from 1 to (count of fields of fieldZone)
-      if (start of content of field code of field k of fieldZone) >= p then
-        set i to entry_index of (field k of fieldZone)
-        set content of field code of field i of d to code
-        set content of result range of field i of d to marker
-        return "b" & i
-      end if
-    end repeat
-    error number -1728
-  end tell
-end run`;
-
-// Field numbers can change while the engine works. Clean up only at the
-// original number and only while the code and temporary result still match.
-const REMOVE = `
-on run argv
-  set {docName, which, code, marker} to argv
+  set {docIdentity, caret, filePath} to argv
+  set caret to caret as integer
+  set fragment to (POSIX file filePath) as text
   considering case, diacriticals, hyphens, punctuation and white space
     tell application "Microsoft Word"
-      set d to document docName
-      if which starts with "b" then
-        set i to (text 2 thru -1 of which) as integer
-        if i > (count of fields of d) then return
-        if content of field code of field i of d is not code then return
-        if content of result range of field i of d is marker then delete field i of d
-      else
-        set AppleScript's text item delimiters to "."
-        set j to (text 2 thru -1 of (text item 1 of which)) as integer
-        if j > (count of footnotes of d) then return
-        set holder to text object of footnote j of d
-        if (count of fields of holder) is not 1 then return
-        if content of field code of field 1 of holder is not code then return
-        if content of result range of field 1 of holder is not marker then return
-        if content of holder is marker then delete footnote j of d
-      end if
+      set d to active document
+      if full name of d is not docIdentity then return "changed"
+      if story type of selection is not main text story then return "changed"
+      if selection end of selection is not caret then return "changed"
+      set targetRange to create range d start caret end caret
+      if start of content of targetRange is not caret or end of content of targetRange is not caret then return "changed"
+      insert file at targetRange file name fragment confirm conversions false link false
     end tell
   end considering
+  return "inserted"
 end run`;
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const marker = randomUUID();
-  await desktop({
-    read,
-    placeholder: (name, code, footnote) => osascript(PLACEHOLDER, [name, code, footnote ? "1" : "0", marker]),
-    write,
-    remove: (name, id, code) => osascript(REMOVE, [name, id, code, marker]),
+function rtfText(text) {
+  return text.replace(/[\\{}\u0000-\u001f\u007f-\uffff]/g, (character) => {
+    if ("\\{}".includes(character)) return `\\${character}`;
+    if (character === "\t") return "\\tab ";
+    if (character === "\r" || character === "\n") return "\\line ";
+    return `\\u${(character.charCodeAt(0) << 16) >> 16} `;
   });
+}
+
+function rtfField(edit, footnote) {
+  const paragraphs = edit.paragraphs.map((runs) => runs.map((run) => {
+    const style = [
+      run.italic && "\\i", run.bold && "\\b", run.small_caps && "\\scaps", run.underline && "\\ul",
+      run.script === "superscript" && "\\super", run.script === "subscript" && "\\sub",
+    ].filter(Boolean).join("");
+    const text = rtfText(run.text);
+    return style ? `{${style} ${text}}` : text;
+  }).join("")).join("\\par ");
+  const field = `{\\field{\\*\\fldinst ${rtfText(edit.code)}}{\\fldrslt ${paragraphs}}}`;
+  const content = footnote ? `{\\super\\chftn}{\\footnote \\pard{\\super\\chftn} ${field}}` : field;
+  const indent = edit.hanging_indent ? "\\li720\\fi-720" : "";
+  return `{\\rtf1\\ansi\\uc0${indent} ${content}}`;
+}
+
+function insertFragment(anchor, edit, footnote) {
+  let folder;
+  try {
+    folder = mkdtempSync(join(tmpdir(), "ibis-word-"));
+  } catch {
+    throw new Error("Ibis could not prepare the Word field file.");
+  }
+  try {
+    const path = join(folder, "field.rtf");
+    try {
+      writeFileSync(path, rtfField(edit, footnote), { mode: 0o600 });
+    } catch {
+      throw new Error("Ibis could not prepare the Word field file.");
+    }
+    try {
+      return osascript(INSERT, [anchor.document, String(anchor.at), path]);
+    } catch (failure) {
+      throw new Error(`${failure.message} Word may have inserted the field. Check the document before retrying.`);
+    }
+  } finally {
+    try {
+      rmSync(folder, { recursive: true, force: true });
+    } catch {
+      throw new Error("Ibis could not remove its temporary Word file. Check the document before retrying.");
+    }
+  }
+}
+
+async function insert(snapshot, footnote, prepare, apply) {
+  const anchor = snapshot[placement];
+  if (!anchor || anchor.at < 0) throw new Error("Place the selection in the main text outside a field.");
+  const id = "new-field";
+  const position = anchor.positions.findIndex((at) => at >= anchor.at);
+  const index = position < 0 ? snapshot.fields.length : position;
+  const fields = snapshot.fields.map((field) => ({
+    ...field,
+    note: field.id.startsWith("n") && footnote && field.note > anchor.earlierNotes ? field.note + 1 : field.note,
+  }));
+  fields.splice(index, 0, { id, code: "", text: "", note: footnote ? anchor.earlierNotes + 1 : 0 });
+  const answer = await prepare({ ...snapshot, fields }, id);
+  const edit = answer.edits.find((edit) => edit.id === id);
+  if (!edit || edit.code_only) throw new Error("Ibis did not prepare a new Word field.");
+
+  const before = read(true);
+  checkUnchanged(before, snapshot);
+  if (before.name !== snapshot.name || JSON.stringify(before[placement]) !== JSON.stringify(anchor)) {
+    throw new Error("The document or selection changed while Ibis worked. Run it again.");
+  }
+  const status = insertFragment(anchor, edit, footnote);
+  if (status === "changed") throw new Error("The document or selection changed while Ibis worked. Run it again.");
+
+  // Reconcile Word's new field numbers before applying the ordinary refresh
+  // edits. The field inserted by Word never goes through the positional writer.
+  try {
+    const current = read(true);
+    if (status !== "inserted" || current.name !== snapshot.name || current[placement]?.document !== anchor.document
+        || current.prefs !== snapshot.prefs || current.fields.length !== fields.length) {
+      throw new Error("Word did not confirm the inserted field.");
+    }
+    const ids = new Map();
+    for (const [i, planned] of fields.entries()) {
+      const actual = current.fields[i];
+      const inserted = planned.id === id;
+      if (actual.note !== planned.note || (inserted
+        ? actual.code.trim() !== edit.code.trim() || actual.text !== editText(edit)
+        : actual.code !== planned.code || actual.text !== planned.text)) {
+        throw new Error("Word did not confirm the inserted field.");
+      }
+      ids.set(planned.id, actual.id);
+    }
+    const result = await apply(current, {
+      ...answer,
+      edits: answer.edits.filter((edit) => edit.id !== id).map((edit) => ({ ...edit, id: ids.get(edit.id) })),
+      kept: answer.kept.map((field) => ({ ...field, id: ids.get(field.id) })),
+    });
+    return { ...result, written: result.written + 1 };
+  } catch (failure) {
+    throw new Error(`${failure.message} Word may have inserted the field. Check the document before retrying.`);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await desktop({ read, insert, write });
 }

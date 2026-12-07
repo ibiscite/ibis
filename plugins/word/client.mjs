@@ -115,7 +115,7 @@ export async function desktop(adapter) {
     const placed = new Map();
     const doc = {
       read() {
-        const snapshot = adapter.read();
+        const snapshot = adapter.read(Boolean(adapter.insert) && (command === "insert" || command === "bibliography"));
         name ??= snapshot.name;
         if (snapshot.name !== name) throw new Error("Another document came to the front; nothing more was changed.");
         return snapshot;
@@ -126,6 +126,7 @@ export async function desktop(adapter) {
         return id;
       },
       remove: (id) => placed.has(id) && adapter.remove(name, id, placed.get(id)),
+      insert: adapter.insert,
       apply(snapshot, answer) {
         const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
         const texts = new Map(snapshot.fields.map(({ id, text }) => [id, text]));
@@ -261,9 +262,14 @@ export async function run(command, values, doc, ibis) {
     throw new Error("The selected citation changed. Read the citations again.");
   }
   if (command === "insert" || command === "bibliography") {
-    // Ask for nothing Ibis would refuse before touching the document.
+    // Determine whether the style puts new citations in footnotes.
     const cites = command === "insert" ? cite(values) : null;
     const notes = command === "insert" && (await ask(ibis, request(app, snapshot, style))).notes;
+    if (doc.insert) {
+      return doc.insert(snapshot, notes, (projected, id) => ask(ibis, request(app, projected, style, {
+        [id]: cites ? { citation: cites } : "bibliography",
+      })), (current, answer) => store(doc, current, answer));
+    }
     const id = await doc.placeholder(command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY, notes);
     try {
       const next = await doc.read();
