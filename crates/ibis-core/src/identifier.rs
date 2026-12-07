@@ -196,6 +196,10 @@ pub fn parse_query(query: &str) -> Option<Identifier> {
     })
 }
 
+pub(crate) fn is_bare_isbn(query: &str) -> bool {
+    isbn(trim_wrapping(query.trim())).is_some()
+}
+
 /// The DOI named by a complete input. Resolver query and fragment parameters
 /// belong to the URL, while encoded delimiters remain part of the DOI.
 pub fn public_doi(text: &str) -> Option<String> {
