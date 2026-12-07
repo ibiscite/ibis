@@ -10,7 +10,7 @@ on:
     types: [checks_requested]
   schedule:
     - cron: "17 5 * * *"
-    - cron: "43 5 * * 1" # Weekly full advisory check and one issue on failure.
+    - cron: "43 5 * * 1" # Weekly full advisory check with failures in the daily report.
   workflow_dispatch:
 
 # A newer pull request push replaces its superseded run.
@@ -264,9 +264,6 @@ jobs:
     name: Dependency policy and commit identities
     runs-on: *linux
     timeout-minutes: 15
-    permissions:
-      contents: read
-      issues: write # Only the weekly main run reports advisory failures.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -343,13 +340,8 @@ jobs:
       - name: Report advisory failure
         if: ${{ !cancelled() && (steps.advisories.outcome == 'failure' || steps.linux_advisories.outcome == 'failure') }}
         env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          SCHEDULE: ${{ github.event.schedule }}
-          REF: ${{ github.ref }}
           OUTCOME: failure
           BLOCKING: ${{ steps.advisory_policy.outputs.blocking }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash scripts/ci-advisories.sh report
 
   release-checks:

@@ -34,20 +34,6 @@ case ${1:-} in
       *) echo '::error::Missing advisory check result.'; exit 1 ;;
     esac
     echo '::warning::RustSec advisory check failed; see the advisory step for the report.'
-    # Only the weekly main run writes issues. One exact title, updated in place,
-    # also covers a database outage without calling it a confirmed vulnerability.
-    if [ "${EVENT:-}" = schedule ] && [ "${SCHEDULE:-}" = '43 5 * * 1' ] && [ "${REF:-}" = refs/heads/main ]; then
-      title='RustSec advisory check failing on main'
-      number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title --jq 'map(select(.title == "RustSec advisory check failing on main")) | .[0].number // empty')
-      body=$(mktemp)
-      trap 'rm -f -- "$body"' EXIT
-      printf 'The weekly full advisory check on main failed. Review the RustSec findings or database error in the [advisory check report](%s).\n' "$RUN_URL" > "$body"
-      if [ -n "$number" ]; then
-        gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file "$body"
-      else
-        gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$body"
-      fi
-    fi
     if [ "${BLOCKING:-true}" != false ]; then exit 1; fi
     ;;
   *) echo 'Usage: ci-advisories.sh policy|report' >&2; exit 2 ;;
