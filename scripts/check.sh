@@ -5,7 +5,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # Exhaustive comparison, stress and command-surface tests. Run before publishing.
 release_tests='binary(=zotero_quick_copy)
   | test(=help_and_usage_errors_have_one_envelope_at_every_visible_command)
-  | test(=random_picker_sessions_keep_their_promises)
+  | test(=session_model::random_picker_sessions_keep_their_promises)
   | test(=powershell_completions_find_commands_flags_and_values_in_context)
   | test(=document::office::tests::the_office_child_bounds_one_paragraph_references_and_diagnostics)'
 

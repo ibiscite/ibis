@@ -1,7 +1,6 @@
 #![cfg(unix)]
 
-#[path = "support/settings.rs"]
-mod fixture;
+use crate::support::settings as fixture;
 use std::fs;
 use std::os::unix::fs::FileTypeExt;
 use std::process::{Command, Stdio};
@@ -118,7 +117,7 @@ fn special_settings_files_never_block_or_replace_a_recovery_file() {
     let mut child = Command::new(std::env::current_exe().unwrap_or_else(|e| panic!("{e}")))
         .args([
             "--exact",
-            "special_settings_files_never_block_or_replace_a_recovery_file",
+            "settings_special_files::special_settings_files_never_block_or_replace_a_recovery_file",
             "--nocapture",
         ])
         .env("IBIS_SPECIAL_SETTINGS_CHILD", root.path())
