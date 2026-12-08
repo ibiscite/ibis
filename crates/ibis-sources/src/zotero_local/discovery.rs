@@ -242,6 +242,49 @@ pub struct BetterBibtex {
     /// a file are lost at the next export
     /// ([0079](../../../docs/decisions/0079-established-tools.md)).
     pub exports: Vec<PathBuf>,
+    /// The exports among `exports` whose jobs are recursive.
+    pub recursive: Vec<RecursiveExport>,
+}
+
+/// A recursive automatic export also writes a file for every collection it
+/// covers, named from the collection and its parents in the export's folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecursiveExport {
+    /// The export's own file.
+    pub path: PathBuf,
+    /// Better BibTeX joins the collections' names with a path separator, so
+    /// their files may also sit in folders below.
+    pub below: bool,
+}
+
+impl BetterBibtex {
+    /// Whether an automatic export rewrites `file`, a canonical path that
+    /// need not exist yet. Better BibTeX names a recursive export's files
+    /// from Zotero's collections, which this reading cannot see, so such an
+    /// export owns every file with its extension in its folder (or below).
+    pub fn keeps(&self, file: &Path) -> bool {
+        self.exports
+            .iter()
+            .any(|path| resolved(path).is_some_and(|path| path == file))
+            || self.recursive.iter().any(|export| {
+                let folder = (export.path.parent()).and_then(|folder| std::fs::canonicalize(folder).ok());
+                file.parent()
+                    .zip(folder)
+                    .is_some_and(|(parent, folder)| parent == folder || export.below && parent.starts_with(folder))
+                    && export.path.extension().is_none_or(|extension| {
+                        file.extension()
+                            .is_some_and(|other| other.eq_ignore_ascii_case(extension))
+                    })
+            })
+    }
+}
+
+/// `path` with links and `..` resolved; for a file not made yet, its folder's.
+fn resolved(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path).ok().or_else(|| {
+        let folder = std::fs::canonicalize(path.parent()?).ok()?;
+        Some(folder.join(path.file_name()?))
+    })
 }
 
 /// Better BibTeX's plugin file in a profile's `extensions` folder.
@@ -268,9 +311,21 @@ pub fn better_bibtex(roots: &DiscoveryRoots) -> BetterBibtex {
         let Ok(Some(text)) = read_text(&profile.join("prefs.js"), MAX_PREFERENCES_BYTES) else {
             continue;
         };
-        for path in preferences::auto_exports(&text).unwrap_or_default() {
-            let path = PathBuf::from(path);
-            if absolute(&path, roots.platform) && !found.exports.contains(&path) {
+        for export in preferences::auto_exports(&text).unwrap_or_default() {
+            let path = PathBuf::from(export.path);
+            if !absolute(&path, roots.platform) {
+                continue;
+            }
+            if export.recursive {
+                match found.recursive.iter_mut().find(|known| known.path == path) {
+                    Some(known) => known.below |= export.below,
+                    None => found.recursive.push(RecursiveExport {
+                        path: path.clone(),
+                        below: export.below,
+                    }),
+                }
+            }
+            if !found.exports.contains(&path) {
                 found.exports.push(path);
             }
         }

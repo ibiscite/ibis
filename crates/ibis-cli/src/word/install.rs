@@ -74,8 +74,11 @@ pub(super) fn remove(directory: &Path) -> Result<Status, Failure> {
             "The certificate is still trusted. Run remove again and confirm the system's question.",
         ));
     }
-    if directory.exists() {
-        fs::remove_dir_all(directory).map_err(|_| unavailable("Ibis could not remove its Word certificate files."))?;
+    match fs::remove_dir_all(directory) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            return Err(unavailable("Ibis could not remove its Word certificate files."));
+        }
+        _ => {}
     }
     remove_add_in()?;
     Ok(status(directory))
@@ -218,9 +221,8 @@ fn add_in_current(_directory: &Path) -> Option<bool> {
 
 #[cfg(target_os = "macos")]
 fn install_add_in(manifest: &Path) -> Result<(), Failure> {
-    let documents = word_documents()
-        .filter(|documents| documents.is_dir())
-        .ok_or_else(|| unavailable("Open Word once so it makes its folders, then set up again."))?;
+    let open_word = || unavailable("Open Word once so it makes its folders, then set up again.");
+    let documents = word_documents().ok_or_else(open_word)?;
     let folder = documents.join("wef");
     let target = folder.join("ibis-word.xml");
     // macOS can keep other apps out of Word's container. The manifest is
@@ -236,6 +238,12 @@ fn install_add_in(manifest: &Path) -> Result<(), Failure> {
             unavailable("Ibis could not add itself to Word's add-ins folder.")
         }
     };
+    // A folder macOS keeps Ibis out of is not a missing one.
+    match fs::metadata(&documents) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => return Err(trouble(error)),
+        _ => return Err(open_word()),
+    }
     fs::create_dir_all(&folder).map_err(trouble)?;
     let xml = fs::read(manifest).map_err(|_| unavailable("Ibis could not read its Word add-in manifest."))?;
     let place = |target: &Path| {
@@ -258,18 +266,23 @@ fn remove_add_in() -> Result<(), Failure> {
     for documents in ALSO.iter().filter_map(|app| container_documents(app)) {
         let _ = fs::remove_file(documents.join("wef").join("ibis-word.xml"));
     }
-    match sideloaded() {
-        Some(path) if path.is_file() => fs::remove_file(&path).map_err(|error| {
-            if error.kind() == std::io::ErrorKind::PermissionDenied {
-                unavailable(&format!(
-                    "Ibis removed its certificate, but macOS kept it out of Word's add-ins folder. In Finder, delete {}, then restart Word.",
-                    path.display()
-                ))
-            } else {
-                unavailable("Ibis could not remove itself from Word's add-ins folder.")
-            }
-        }),
-        _ => Ok(()),
+    sideloaded().map_or(Ok(()), |path| remove_manifest(&path))
+}
+
+/// Removes Word's copy of the manifest at `path`. Only a missing file is
+/// already done: when macOS keeps Ibis out of Word's folder, it cannot even
+/// tell whether the file is there, so the person checks in Finder.
+#[cfg(target_os = "macos")]
+fn remove_manifest(path: &Path) -> Result<(), Failure> {
+    use std::io::ErrorKind;
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => Err(unavailable(&format!(
+            "Ibis removed its certificate, but macOS kept it out of Word's add-ins folder. In Finder, delete {} if it is there, then restart Word.",
+            path.display()
+        ))),
+        Err(_) => Err(unavailable("Ibis could not remove itself from Word's add-ins folder.")),
     }
 }
 
@@ -364,5 +377,37 @@ fn remove_add_in() -> Result<(), Failure> {
         Ok(())
     } else {
         Err(unavailable("Ibis could not remove itself from Word's add-ins."))
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::remove_manifest;
+    use std::{fs, os::unix::fs::PermissionsExt as _};
+
+    #[test]
+    fn removing_the_manifest_reports_a_folder_macos_keeps_ibis_out_of() {
+        let folder = tempfile::tempdir().unwrap();
+        let wef = folder.path().join("wef");
+        fs::create_dir(&wef).unwrap();
+        let manifest = wef.join("ibis-word.xml");
+
+        // Gone already, or never there: nothing left to do.
+        assert!(remove_manifest(&manifest).is_ok());
+        assert!(remove_manifest(&folder.path().join("missing/ibis-word.xml")).is_ok());
+
+        fs::write(&manifest, "<invented/>").unwrap();
+        assert!(remove_manifest(&manifest).is_ok());
+        assert!(!manifest.exists());
+
+        // A folder Ibis may not enter hides whether the file is there.
+        fs::write(&manifest, "<invented/>").unwrap();
+        fs::set_permissions(&wef, fs::Permissions::from_mode(0o000)).unwrap();
+        let refused = remove_manifest(&manifest);
+        fs::set_permissions(&wef, fs::Permissions::from_mode(0o755)).unwrap();
+        let message = refused.err().and_then(|failure| failure.message).unwrap_or_default();
+        assert!(message.contains("In Finder, delete"), "{message}");
+        assert!(message.contains("ibis-word.xml"), "{message}");
+        assert!(manifest.exists(), "the add-in is still there for the person to delete");
     }
 }

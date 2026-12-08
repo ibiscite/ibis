@@ -486,13 +486,7 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
 /// Whether Better BibTeX rewrites the library file at `file` (0079).
 #[allow(clippy::disallowed_methods)]
 fn kept(better_bibtex: &BetterBibtex, file: &Path) -> bool {
-    let Ok(file) = std::fs::canonicalize(file) else {
-        return false;
-    };
-    better_bibtex
-        .exports
-        .iter()
-        .any(|path| std::fs::canonicalize(path).is_ok_and(|path| path == file))
+    std::fs::canonicalize(file).is_ok_and(|file| better_bibtex.keeps(&file))
 }
 
 /// How a Zotero user keeps a `.bib` current: with Better BibTeX's automatic
@@ -1361,6 +1355,7 @@ mod better_bibtex_tests {
         let installed = BetterBibtex {
             installed: true,
             exports: vec![],
+            recursive: vec![],
         };
         let none = auto_export(&installed);
         assert_eq!(none.value.as_deref(), Some("No automatic export yet"));
@@ -1374,6 +1369,7 @@ mod better_bibtex_tests {
         let keeping = BetterBibtex {
             installed: false,
             exports: vec!["/invented/thesis.bib".into(), "/invented/研究.bib".into()],
+            recursive: vec![],
         };
         let on = auto_export(&keeping);
         assert_eq!(on.value.as_deref(), Some("Better BibTeX keeps it current"));
@@ -1394,9 +1390,19 @@ mod better_bibtex_tests {
         let found = BetterBibtex {
             installed: true,
             exports: vec![folder.path().join("sub/../kept.bib"), folder.path().join("gone.bib")],
+            recursive: vec![],
         };
         assert!(kept(&found, &kept_file));
         assert!(!kept(&found, &other));
         assert!(!kept(&found, &folder.path().join("gone.bib")));
+        // A recursive export also writes its collections' files beside its own.
+        let recursive = BetterBibtex {
+            recursive: vec![ibis_sources::zotero_source::discovery::RecursiveExport {
+                path: folder.path().join("sub/../kept.bib"),
+                below: false,
+            }],
+            ..found
+        };
+        assert!(kept(&recursive, &other));
     }
 }
