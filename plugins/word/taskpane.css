@@ -38,6 +38,8 @@ ul { padding: 0; list-style: none; }
 .symbols { position: absolute; inline-size: 0; block-size: 0; }
 .icon { display: block; flex: none; inline-size: 16px; block-size: 16px; fill: currentColor; }
 [data-busy] .icon { display: none; }
+/* Icons that point along the line turn with it in right-to-left languages. */
+[dir="rtl"] .icon:has(use[href="#icon-arrow-left"], use[href="#icon-chevron-right"]) { transform: scaleX(-1); }
 #status { width: auto; margin: 12px 16px 0; }
 #status[layout="multiline"] { align-items: start; }
 #status-text { overflow-wrap: anywhere; }

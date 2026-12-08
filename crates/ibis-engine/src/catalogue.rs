@@ -44,7 +44,12 @@ pub fn use_language(language: Language) {
 /// Which way this process's interface runs: its language's direction, or a
 /// pseudo-language's in a review build, so `ar-XB` mirrors every shell.
 pub fn direction() -> ibis_core::contract::Direction {
-    pseudo().map_or_else(|| language().direction(), Pseudo::direction)
+    direction_in(language())
+}
+
+/// Which way `language` runs here, or a pseudo-language's way in its place.
+pub fn direction_in(language: Language) -> ibis_core::contract::Direction {
+    pseudo().map_or_else(|| language.direction(), Pseudo::direction)
 }
 
 /// The language this process speaks.
