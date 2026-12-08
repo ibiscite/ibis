@@ -5,7 +5,7 @@
 // Obsidian loads as it is, with no build step and no dependencies.
 "use strict";
 
-const { ItemView, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, SuggestModal } = require("obsidian");
+const { ItemView, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath } = require("obsidian");
 const { execFile, spawn } = require("child_process");
 const { homedir } = require("os");
 const { join } = require("path");
@@ -20,7 +20,26 @@ const COMMANDS = [
 ];
 // Obsidian's identity in Ibis's app list, where a per-app format is kept.
 const APP_ID = process.platform === "win32" ? "obsidian.exe" : "md.obsidian";
-const DEFAULTS = { command: "", file: "", zotero: false };
+const DEFAULTS = { command: "", file: "", zotero: false, notes: "References", template: "" };
+// A reference note when no template is chosen. In the front matter Ibis quotes
+// each value, so a title with a colon stays one value.
+const TEMPLATE = `---
+citekey: {{citekey}}
+title: {{title}}
+authors: {{authors}}
+year: {{year}}
+doi: {{doi}}
+---
+
+# {{title}}
+
+{{byline}}{{container}}
+
+{{abstract}}
+
+## Notes
+
+`;
 const NO_MATCHES = "No matching references";
 // The references panel's view type.
 const VIEW = "ibis-references";
@@ -495,6 +514,13 @@ class ReferencesView extends ItemView {
         item.createEl("div", { text: row.citation });
         item.createEl("small", { text: row.status === "not-found" ? "Not in your libraries." : "Written out in full." });
       }
+      if (row.key && row.record) {
+        const open = item.createEl("small").createEl("a", { text: " · note", href: "#" });
+        open.addEventListener("click", (event) => {
+          event.preventDefault();
+          openNote(this.plugin, row.key, row.record.csl || {});
+        });
+      }
       const lines = item.createEl("small");
       lines.createSpan({ text: " · line " });
       row.lines.forEach((number, index) => {
@@ -511,6 +537,105 @@ class ReferencesView extends ItemView {
       });
     }
     if (!answer.complete) el.createEl("small", { text: "The note is longer than Ibis reads at once; later citations are not listed." });
+  }
+}
+
+
+/** What a template may name, from a record's CSL. */
+function fields(key, csl) {
+  const people = (csl.author || csl.editor || []).map((name) => name.literal || [name.given, name.family].filter(Boolean).join(" ")).filter(Boolean);
+  const year = csl.issued && csl.issued["date-parts"] && csl.issued["date-parts"][0] && csl.issued["date-parts"][0][0];
+  return {
+    citekey: key,
+    title: csl.title || "",
+    authors: people,
+    year: year ? String(year) : "",
+    byline: byline(csl),
+    container: csl["container-title"] ? ` · ${csl["container-title"]}` : csl.publisher ? ` · ${csl.publisher}` : "",
+    publisher: csl.publisher || "",
+    doi: csl.DOI || "",
+    url: csl.URL || "",
+    abstract: csl.abstract || "",
+    type: csl.type || "",
+    date: new Date().toISOString().slice(0, 10),
+  };
+}
+
+/**
+ * A template filled in: `{{name}}` becomes the record's value. In the front
+ * matter each value is written as a quoted YAML value; in the text, as the
+ * library has it. An unknown name is left as it is.
+ */
+function fill(template, values) {
+  const head = /^---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/.exec(template);
+  const swap = (text, quoted) => text.replace(/\{\{\s*([a-z]+)\s*\}\}/g, (whole, name) => {
+    if (!(name in values)) return whole;
+    const value = values[name];
+    if (quoted) return JSON.stringify(value);
+    return Array.isArray(value) ? value.join(", ") : value;
+  });
+  if (!head) return swap(template, false);
+  return swap(head[0], true) + swap(template.slice(head[0].length), false);
+}
+
+/** A file name Obsidian accepts for a citation key. */
+function noteName(key) {
+  return key.replace(/[*"\\/<>:|?#^[\]]/g, "-");
+}
+
+/** Opens the reference's note, making it from the template the first time. */
+async function openNote(plugin, key, csl) {
+  const { vault, workspace } = plugin.app;
+  const folder = normalizePath(plugin.settings.notes.trim() || "/");
+  const path = normalizePath(`${folder}/${noteName(key)}.md`);
+  let file = vault.getAbstractFileByPath(path);
+  if (!file) {
+    let template = TEMPLATE;
+    if (plugin.settings.template.trim()) {
+      const chosen = vault.getAbstractFileByPath(normalizePath(plugin.settings.template.trim()));
+      if (!(chosen instanceof TFile)) return new Notice(`Ibis: the template ${plugin.settings.template} was not found.`);
+      template = await vault.read(chosen);
+    }
+    if (folder !== "/" && !vault.getAbstractFileByPath(folder)) await vault.createFolder(folder);
+    // A field the record lacks leaves no run of empty lines behind.
+    file = await vault.create(path, fill(template, fields(key, csl)).replace(/\n{3,}/g, "\n\n"));
+  }
+  if (!(file instanceof TFile)) return new Notice(`Ibis: ${path} is a folder, not a note.`);
+  await workspace.getLeaf(false).openFile(file);
+}
+
+/** Searches, then opens the chosen reference's note. */
+class NoteModal extends SuggestModal {
+  constructor(plugin) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.asked = 0;
+    this.setPlaceholder("Open the note for a reference: search by author, title, year or key");
+    this.emptyStateText = NO_MATCHES;
+  }
+
+  async getSuggestions(query) {
+    const asked = ++this.asked;
+    if (!query.trim()) return [];
+    await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+    if (asked !== this.asked) return [];
+    try {
+      const answer = await this.plugin.engine.call("search", { query, limit: 20 });
+      return asked === this.asked ? answer.hits.map((hit) => ({ ...reference(hit), csl: hit.item.object.data.csl || {} })) : [];
+    } catch (error) {
+      if (asked === this.asked) this.emptyStateText = error.message === NOT_INSTALLED ? NOT_INSTALLED : `Ibis: ${error.message}`;
+      return [];
+    }
+  }
+
+  renderSuggestion(item, el) {
+    el.createEl("div", { text: item.title });
+    el.createEl("small", { text: [item.details, item.key || "no citation key"].filter(Boolean).join(" · ") });
+  }
+
+  async onChooseSuggestion(item) {
+    if (!item.key) return new Notice("Ibis: this reference has no citation key to name its note.");
+    await openNote(this.plugin, item.key, item.csl);
   }
 }
 
@@ -539,6 +664,14 @@ class IbisSettings extends PluginSettingTab {
       .setDesc("Also search the local Zotero library, open or closed.")
       .addToggle((toggle) => toggle.setValue(settings.zotero).onChange(save("zotero")));
     new Setting(containerEl)
+      .setName("Reference notes folder")
+      .setDesc("Where Open reference note keeps one note for each reference, named by its citation key.")
+      .addText((text) => text.setPlaceholder("References").setValue(settings.notes).onChange(save("notes")));
+    new Setting(containerEl)
+      .setName("Reference note template")
+      .setDesc("A note in this vault to start each reference note from, using {{citekey}}, {{title}}, {{authors}}, {{year}}, {{container}}, {{publisher}}, {{doi}}, {{url}}, {{abstract}}, {{type}} and {{date}}. Leave empty for Ibis's own.")
+      .addText((text) => text.setPlaceholder("Templates/Reference.md").setValue(settings.template).onChange(save("template")));
+    new Setting(containerEl)
       .setName("ibis command")
       .setDesc("Leave empty to find it on PATH or where Ibis and Homebrew install it.")
       .addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command")));
@@ -554,6 +687,11 @@ class IbisPlugin extends Plugin {
       id: "insert-citation",
       name: "Insert citation",
       editorCallback: (editor) => new CiteModal(this, editor).open(),
+    });
+    this.addCommand({
+      id: "open-reference-note",
+      name: "Open reference note",
+      callback: () => new NoteModal(this).open(),
     });
     this.addCommand({
       id: "show-references",
@@ -602,3 +740,6 @@ class IbisPlugin extends Plugin {
 module.exports = IbisPlugin;
 module.exports.keyAt = keyAt;
 module.exports.cited = cited;
+module.exports.fill = fill;
+module.exports.fields = fields;
+module.exports.noteName = noteName;

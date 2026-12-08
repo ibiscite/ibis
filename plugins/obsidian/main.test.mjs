@@ -36,6 +36,8 @@ const obsidian = {
     async loadData() { return this.data; }
   },
   ItemView: class {},
+  TFile: class {},
+  normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
   MarkdownView: class {},
   PluginSettingTab: class {},
   Setting: class {},
@@ -195,4 +197,14 @@ test("a note's references are listed once each, with the lines citing them", { s
   ]);
   assert.equal(rows[0].record.csl.title, "Synthetic signals");
   assert.equal(rows[1].record, null);
+});
+
+test("a reference note's front matter quotes each value; its text keeps the library's", () => {
+  const { fill, fields, noteName } = IbisPlugin;
+  const csl = { title: "Tides: a \"study\"", author: [{ given: "Mira", family: "Vale" }, { literal: "Harbour Board" }], issued: { "date-parts": [[2026]] }, DOI: "10.5555/x" };
+  const values = fields("vale:2026/x", csl);
+  const note = fill("---\ntitle: {{title}}\nauthors: {{authors}}\nyear: {{year}}\nkept: {{unknown}}\n---\n# {{title}}\n{{authors}} · {{doi}}\n", values);
+  assert.equal(note, '---\ntitle: "Tides: a \\"study\\""\nauthors: ["Mira Vale","Harbour Board"]\nyear: "2026"\nkept: {{unknown}}\n---\n# Tides: a "study"\nMira Vale, Harbour Board · 10.5555/x\n');
+  assert.equal(fill("No front matter: {{citekey}}", values), "No front matter: vale:2026/x");
+  assert.equal(noteName("vale:2026/x#1"), "vale-2026-x-1");
 });
