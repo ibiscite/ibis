@@ -2,30 +2,47 @@
 set -euo pipefail
 export GH_REPO="$GITHUB_REPOSITORY"
 
-if [ "$TAG" != nightly ]; then
+if [ "$CHANNEL" != nightly ]; then
   gh release create "$TAG" dist/* --target "$GITHUB_SHA" --generate-notes --latest
   exit
 fi
 
-# Keep the existing mutable release and its assets for platforms not selected.
-test "$(gh release view nightly --json isPrerelease --jq .isPrerelease)" = true
-ref="repos/$GH_REPO/git/ref/tags/nightly"
-previous=$(gh api "$ref" --jq .object.sha)
-status=$(gh api "repos/$GH_REPO/compare/$previous...$GITHUB_SHA" --jq .status)
-case "$status" in ahead|identical) ;; *) echo "The Nightly already points to a newer or different history."; exit 1;; esac
-gh api --method POST "repos/$GH_REPO/releases/generate-notes" \
-  -f tag_name=nightly -f target_commitish="$GITHUB_SHA" --jq .body > release-notes
-printf 'Ibis Nightly %s from `%s`.\n\n' "$VERSION" "$GITHUB_SHA" > notes
-cat release-notes >> notes
+# Each Nightly is a new immutable prerelease. gh attaches every file to a
+# draft before publishing it, so the release never changes afterwards.
+previous=$(gh release list --limit 100 --json tagName \
+  --jq '[.[].tagName | select(test("^nightly-[0-9]{14}$"))] | sort | last // empty')
+notes=(--generate-notes --notes "Ibis Nightly $VERSION from \`$GITHUB_SHA\`.")
+if [ -n "$previous" ]; then notes+=(--notes-start-tag "$previous"); fi
+files=(dist/*)
+if [ -d feed ]; then files+=(feed/*); fi
+gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --prerelease --latest=false \
+  --title "Ibis Nightly $VERSION" "${notes[@]}"
+if [ ! -d feed ]; then exit; fi
 
-gh release upload nightly dist/* --clobber
-if [ -d feed ]; then
-  names=$(gh release view nightly --json assets --jq '.assets[].name')
-  for archive in feed/*.app.tar.gz; do
-    if ! grep -Fxq "${archive##*/}" <<< "$names"; then gh release upload nightly "$archive"; fi
-  done
-  # An appcast goes live only after its immutable archive has been uploaded.
-  gh release upload nightly feed/appcast-arm64.xml --clobber
+# The updates branch holds only the current feed, which ibiscite.org redirects
+# to. The feed goes live after its release, and only a newer build moves it.
+branch=updates
+path=nightly/appcast-arm64.xml
+build=${VERSION##*.}
+head=$(gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha 2>/dev/null || true)
+if [ -n "$head" ]; then
+  current=$(gh api "repos/$GH_REPO/contents/$path?ref=$head" --jq .content | base64 -d |
+    sed -n 's|.*<sparkle:version>\([0-9]*\)</sparkle:version>.*|\1|p')
+  if [ -n "$current" ] && [ "$current" -ge "$build" ]; then
+    echo "The feed already offers build $current."
+    exit
+  fi
 fi
-gh api --method PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$GITHUB_SHA" > /dev/null
-gh release edit nightly --title "Ibis Nightly" --notes-file notes --prerelease --latest=false
+blob=$(gh api "repos/$GH_REPO/git/blobs" -f encoding=base64 \
+  -f content="$(base64 < feed/appcast-arm64.xml | tr -d '\n')" --jq .sha)
+tree=$(gh api "repos/$GH_REPO/git/trees" -f "tree[][path]=$path" -f 'tree[][mode]=100644' \
+  -f 'tree[][type]=blob' -f "tree[][sha]=$blob" --jq .sha)
+parents=()
+if [ -n "$head" ]; then parents=(-f "parents[]=$head"); fi
+commit=$(gh api "repos/$GH_REPO/git/commits" -f message="Ibis Nightly $VERSION" \
+  -f tree="$tree" "${parents[@]}" --jq .sha)
+if [ -n "$head" ]; then
+  gh api --method PATCH "repos/$GH_REPO/git/refs/heads/$branch" -f sha="$commit" > /dev/null
+else
+  gh api "repos/$GH_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$commit" > /dev/null
+fi

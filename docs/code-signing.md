@@ -97,5 +97,5 @@ invalid feed signatures indefinitely. If the key and its backups are lost, use
 the verified Nightly disk image to deliver a build with a replacement public key. Tell
 users to quit Ibis and replace it with the app from the disk image for their
 Mac. Keep the existing bundle identifier and signing requirement through
-that recovery. See [Nightly downloads](https://github.com/ibiscite/ibis/releases/tag/nightly)
+that recovery. See [Nightly downloads](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true)
 and [Sparkle’s signing options](https://sparkle-project.org/documentation/customization/#security-settings).

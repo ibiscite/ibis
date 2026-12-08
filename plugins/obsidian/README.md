@@ -89,6 +89,15 @@ Keys no library has, and notes that are not found, are named under the list.
 **Ibis: Insert reference list** writes the list as plain text instead, which
 stays as it is.
 
+**Ibis: Quote from a reference's PDF** quotes the reference under the cursor,
+or one you search for. Type words from its PDF, and each passage that holds
+them is listed with the page it is printed on. Enter writes the words as the
+PDF has them, in quotation marks, with the citation and that page:
+`“Each tide rewrote the edge of the harbour” [@lee2026tidal, p. 42]`. A PDF
+that does not say which printed page a passage is on gets a citation with no
+page, and a notice asks you to add it. It reads the PDF files your library
+links to, on this computer, with nothing sent anywhere.
+
 **Ibis: Open reference note** opens one note for each reference, named by its
 citation key: the key under the cursor, or one you search for, in the folder you choose (`References` unless you change it).
 The first time, Ibis makes it from your template or its own: title, authors,
@@ -177,7 +186,8 @@ the template runs.
 - **A program outside Obsidian.** The plugin needs the `ibis` command, which
   comes with the Ibis app, and runs it.
 - **Files outside the vault.** Through `ibis`, it searches the library files
-  you name and your local Zotero library, to find what you cite. A reference
+  you name and your local Zotero library, to find what you cite, and reads a
+  reference's PDF when you quote from it. A reference
   you look up and apply is written to the first `.bib` file you name, or to
   Zotero. The plugin itself reads and writes none of them.
 - **Network, only when you look a reference up.** Choosing **Look up … online**
@@ -185,6 +195,8 @@ the template runs.
   Settings › Online: Crossref and DataCite for a DOI, arXiv for an arXiv ID,
   Open Library for an ISBN. Ibis sends nothing while Online actions is off,
   which is its default. The plugin itself makes no network requests.
+- **The clipboard, only when you ask.** The panel's **Copy** button puts the
+  reference list on the clipboard. The plugin never reads the clipboard.
 - **No account, payment, ads or telemetry.**
 
 The plugin is plain JavaScript with no build step and no dependencies. While

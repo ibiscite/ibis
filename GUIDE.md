@@ -81,7 +81,9 @@ In **Actions → Release**, choose **Run workflow** on `main`. Leave **version**
 blank for Nightly or enter a new version such as `0.3.14`. **Platforms**
 defaults to `mac`. Enter `mac,windows,linux` to ship all three.
 Mac means Apple silicon. The workflow signs the Mac app and must start the
-installed copy before publication. Nightly retains the signed Sparkle feed.
+installed copy before publication. Each Nightly is a new prerelease tagged
+`nightly-` and its time. Its signed Sparkle feed then moves on the `updates`
+branch, which ibiscite.org serves to the Mac app.
 Numbered releases also publish the MCP bundles and register them.
 Numbered releases update the Homebrew formula. Nightly has none.
 
@@ -94,7 +96,8 @@ Obsidian's community directory installs the plugin from
 plugin changes, raise `version` in `plugins/obsidian/manifest.json`, run
 `node scripts/obsidian-mirror.mjs FOLDER` into a checkout of that repository,
 commit and push, then publish a release tagged with the version alone, such as
-`0.3.14`, with `main.js`, `manifest.json` and `styles.css` attached.
+`0.3.14`, with `main.js`, `manifest.json` and `styles.css` attached. The
+repository's Attest release workflow then attests those files.
 
 Versions follow [SemVer](https://semver.org/). Dependabot sends security
 updates only. Keep signing keys private. Ask before changing secrets or removing releases

@@ -3826,6 +3826,16 @@ obsidian-service-off = Ibis: the online service this lookup needs is off. Turn i
 obsidian-add-where = Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.
 obsidian-add-to = Add to { $library }
 obsidian-cancel = Cancel
+# Quoting a reference's PDF, with the page the quotation is printed on.
+obsidian-quote-from-pdf = Quote from a reference’s PDF
+obsidian-quote-reference-placeholder = Search for the reference to quote
+obsidian-quote-placeholder = Type words from { $key }’s PDF
+obsidian-quote-type-words = Type three or more letters of the words to quote
+obsidian-quote-no-pdf = Ibis: { $key } has no PDF whose text Ibis can read.
+obsidian-quote-page = p. { $page }
+obsidian-quote-pdf-page = PDF page { $page }
+obsidian-quoted = “{ $quote }”
+obsidian-quote-page-unknown = Ibis: this PDF does not say which printed page the quotation is on, so the citation names none. Add the page by hand.
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's
 ## interface language, each by its name after `word-pane-` in camel case,
