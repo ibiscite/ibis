@@ -298,6 +298,45 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         .collect()
 }
 
+/// What macOS shows for Ibis outside its windows (Shortcuts, Spotlight, Siri
+/// and the Control Center control), by the strings file macOS reads it from:
+/// the `intent-*` messages, phrases in `AppShortcuts`, the rest in
+/// `Localizable`. A message without variables is keyed by its id, which the
+/// Swift source names; one with variables by its English text, with each
+/// variable as macOS writes it, `${name}`, as macOS keys phrases and
+/// parameter summaries.
+pub fn system_words(language: Language) -> BTreeMap<&'static str, BTreeMap<String, String>> {
+    let mut tables: BTreeMap<&'static str, BTreeMap<String, String>> = BTreeMap::new();
+    for (id, variables) in crate::catalogue::parity::variables(crate::catalogue::SOURCE) {
+        if !id.starts_with("intent-") {
+            continue;
+        }
+        let placeholders: Vec<(String, String)> = variables
+            .iter()
+            .map(|name| (name.clone(), format!("${{{name}}}")))
+            .collect();
+        let args: Vec<(&str, &str)> = placeholders
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        let key = if variables.is_empty() {
+            id.clone()
+        } else {
+            crate::catalogue::say(Language::English, &id, &args)
+        };
+        let table = if id.starts_with("intent-phrase-") {
+            "AppShortcuts"
+        } else {
+            "Localizable"
+        };
+        tables
+            .entry(table)
+            .or_default()
+            .insert(key, crate::catalogue::say(language, &id, &args));
+    }
+    tables
+}
+
 /// Words with two values, in the order the shell passes them.
 const WITH_TWO: [(&str, &str, &str, &str); 2] = [
     ("readerPageOf", "reader-page-of", "index", "count"),

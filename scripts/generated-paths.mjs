@@ -7,6 +7,7 @@ export const OUTPUTS = Object.freeze({
   cliSurface: "fixtures/cli-surface.json",
   engineSwift: "native/macos/Sources/IbisNative/EngineContract.swift",
   pickerWords: "native/macos/Sources/IbisNative/PickerWords.swift",
+  macSystemWords: "native/macos/SystemWords.json",
   macSettings: "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift",
   windowsContract: "native/windows/IbisPicker/EngineContract.g.cs",
   windowsSettings: "native/windows/IbisPicker/SettingsContract.g.cs",

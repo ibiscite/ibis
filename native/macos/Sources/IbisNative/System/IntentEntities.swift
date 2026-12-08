@@ -2,13 +2,13 @@ import AppIntents
 import Foundation
 
 struct ReferenceEntity: AppEntity {
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Reference"
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("intent-reference", defaultValue: "Reference"))
     static let defaultQuery = ReferenceEntityQuery()
 
     let id: String
-    @Property(title: "Title") var title: String
-    @Property(title: "Authors") var authors: [String]
-    @Property(title: "Year") var year: String?
+    @Property(title: LocalizedStringResource("intent-title", defaultValue: "Title")) var title: String
+    @Property(title: LocalizedStringResource("intent-authors", defaultValue: "Authors")) var authors: [String]
+    @Property(title: LocalizedStringResource("intent-year", defaultValue: "Year")) var year: String?
 
     init(_ reference: SystemReference) {
         id = reference.id
@@ -40,7 +40,7 @@ struct ReferenceEntityQuery: EntityStringQuery {
 }
 
 struct FormatEntity: AppEntity {
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Citation Format"
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("intent-citation-format", defaultValue: "Citation Format"))
     static let defaultQuery = FormatEntityQuery()
 
     let id: String
@@ -68,7 +68,7 @@ struct FormatEntityQuery: EntityStringQuery {
 }
 
 struct BibliographyStyleEntity: AppEntity {
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Bibliography Style"
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("intent-bibliography-style", defaultValue: "Bibliography Style"))
     static let defaultQuery = BibliographyStyleQuery()
 
     let id: String
@@ -106,7 +106,7 @@ private func catalogued(_ ids: [String], options: (String) async throws -> [Sett
 }
 
 struct McpClientEntity: AppEntity {
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "AI App"
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("intent-ai-app", defaultValue: "AI App"))
     static let defaultQuery = McpClientQuery()
 
     let id: String

@@ -3,9 +3,9 @@ import CIbisNative
 import Foundation
 
 struct SearchReferencesIntent: AppIntent {
-    static let title: LocalizedStringResource = "Search References"
+    static let title = LocalizedStringResource("intent-search-references", defaultValue: "Search References")
     static var parameterSummary: some ParameterSummary { Summary("Search references for \(\.$query)") }
-    @Parameter(title: "Search") var query: String
+    @Parameter(title: LocalizedStringResource("intent-search", defaultValue: "Search")) var query: String
 
     func perform() async throws -> some IntentResult & ReturnsValue<[ReferenceEntity]> {
         .result(value: try await ReferenceEntityQuery().entities(matching: query))
@@ -13,10 +13,10 @@ struct SearchReferencesIntent: AppIntent {
 }
 
 struct CiteIntent: AppIntent {
-    static let title: LocalizedStringResource = "Cite References"
+    static let title = LocalizedStringResource("intent-cite", defaultValue: "Cite References")
     static var parameterSummary: some ParameterSummary { Summary("Cite \(\.$references) in \(\.$format)") }
-    @Parameter(title: "References") var references: [ReferenceEntity]
-    @Parameter(title: "Format") var format: FormatEntity?
+    @Parameter(title: LocalizedStringResource("intent-references", defaultValue: "References")) var references: [ReferenceEntity]
+    @Parameter(title: LocalizedStringResource("intent-format", defaultValue: "Format")) var format: FormatEntity?
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
@@ -28,10 +28,10 @@ struct CiteIntent: AppIntent {
 }
 
 struct CiteRichTextIntent: AppIntent {
-    static let title: LocalizedStringResource = "Cite References as Rich Text"
+    static let title = LocalizedStringResource("intent-cite-rich-text", defaultValue: "Cite References as Rich Text")
     static var parameterSummary: some ParameterSummary { Summary("Cite \(\.$references) as rich text in \(\.$format)") }
-    @Parameter(title: "References") var references: [ReferenceEntity]
-    @Parameter(title: "Format") var format: FormatEntity?
+    @Parameter(title: LocalizedStringResource("intent-references", defaultValue: "References")) var references: [ReferenceEntity]
+    @Parameter(title: LocalizedStringResource("intent-format", defaultValue: "Format")) var format: FormatEntity?
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<AttributedString> {
@@ -43,10 +43,10 @@ struct CiteRichTextIntent: AppIntent {
 }
 
 struct BibliographyIntent: AppIntent {
-    static let title: LocalizedStringResource = "Bibliography of References"
+    static let title = LocalizedStringResource("intent-bibliography", defaultValue: "Bibliography of References")
     static var parameterSummary: some ParameterSummary { Summary("Make a bibliography of \(\.$references) in \(\.$style)") }
-    @Parameter(title: "References") var references: [ReferenceEntity]
-    @Parameter(title: "Style") var style: BibliographyStyleEntity?
+    @Parameter(title: LocalizedStringResource("intent-references", defaultValue: "References")) var references: [ReferenceEntity]
+    @Parameter(title: LocalizedStringResource("intent-style", defaultValue: "Style")) var style: BibliographyStyleEntity?
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<AttributedString> {
@@ -58,10 +58,10 @@ struct BibliographyIntent: AppIntent {
 }
 
 struct DocumentBibliographyIntent: AppIntent {
-    static let title: LocalizedStringResource = "Bibliography of a Document"
+    static let title = LocalizedStringResource("intent-document-bibliography", defaultValue: "Bibliography of a Document")
     static var parameterSummary: some ParameterSummary { Summary("Make a bibliography of \(\.$document) in \(\.$style)") }
-    @Parameter(title: "Document") var document: IntentFile
-    @Parameter(title: "Style") var style: BibliographyStyleEntity?
+    @Parameter(title: LocalizedStringResource("intent-document", defaultValue: "Document")) var document: IntentFile
+    @Parameter(title: LocalizedStringResource("intent-style", defaultValue: "Style")) var style: BibliographyStyleEntity?
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<AttributedString> {
@@ -74,9 +74,9 @@ struct DocumentBibliographyIntent: AppIntent {
 }
 
 struct LookUpIdentifierIntent: AppIntent {
-    static let title: LocalizedStringResource = "Look Up a DOI, arXiv ID, or ISBN"
+    static let title = LocalizedStringResource("intent-look-up", defaultValue: "Look Up a DOI, arXiv ID, or ISBN")
     static var parameterSummary: some ParameterSummary { Summary("Look up \(\.$identifier)") }
-    @Parameter(title: "Identifier") var identifier: String
+    @Parameter(title: LocalizedStringResource("intent-identifier", defaultValue: "Identifier")) var identifier: String
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
@@ -85,11 +85,11 @@ struct LookUpIdentifierIntent: AppIntent {
 }
 
 struct AddToLibraryIntent: AppIntent {
-    static let title: LocalizedStringResource = "Add to Library"
-    static let description = IntentDescription("Review one BibTeX entry or identifier in Ibis before adding it.")
+    static let title = LocalizedStringResource("intent-add-to-library", defaultValue: "Add to Library")
+    static let description = IntentDescription(LocalizedStringResource("intent-add-to-library-about", defaultValue: "Review one BibTeX entry or identifier in Ibis before adding it."))
     static let supportedModes: IntentModes = .foreground(.immediate)
     static var parameterSummary: some ParameterSummary { Summary("Add \(\.$reference) to the library") }
-    @Parameter(title: "BibTeX Entry or Identifier") var reference: String
+    @Parameter(title: LocalizedStringResource("intent-entry-or-identifier", defaultValue: "BibTeX Entry or Identifier")) var reference: String
 
     @MainActor
     func perform() async throws -> some IntentResult {
@@ -99,9 +99,9 @@ struct AddToLibraryIntent: AppIntent {
 }
 
 struct CheckDocumentIntent: AppIntent {
-    static let title: LocalizedStringResource = "Check Document"
+    static let title = LocalizedStringResource("intent-check-document", defaultValue: "Check Document")
     static var parameterSummary: some ParameterSummary { Summary("Check citations in \(\.$document)") }
-    @Parameter(title: "Document") var document: IntentFile
+    @Parameter(title: LocalizedStringResource("intent-document", defaultValue: "Document")) var document: IntentFile
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
@@ -112,9 +112,9 @@ struct CheckDocumentIntent: AppIntent {
 }
 
 struct CheckCitationsIntent: AppIntent {
-    static let title: LocalizedStringResource = "Check Citations"
+    static let title = LocalizedStringResource("intent-check-citations", defaultValue: "Check Citations")
     static var parameterSummary: some ParameterSummary { Summary("Check citations in \(\.$text)") }
-    @Parameter(title: "Text") var text: String
+    @Parameter(title: LocalizedStringResource("intent-text", defaultValue: "Text")) var text: String
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
@@ -123,9 +123,9 @@ struct CheckCitationsIntent: AppIntent {
 }
 
 struct CopyMcpSetupIntent: AppIntent {
-    static let title: LocalizedStringResource = "Copy MCP Setup"
+    static let title = LocalizedStringResource("intent-copy-mcp-setup", defaultValue: "Copy MCP Setup")
     static var parameterSummary: some ParameterSummary { Summary("Copy MCP setup for \(\.$app)") }
-    @Parameter(title: "AI App") var app: McpClientEntity
+    @Parameter(title: LocalizedStringResource("intent-ai-app", defaultValue: "AI App")) var app: McpClientEntity
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {

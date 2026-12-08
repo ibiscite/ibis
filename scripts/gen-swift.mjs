@@ -159,6 +159,19 @@ export function swiftBindings(schemas) {
   ].join("\n\n");
 }
 
+/** The name macOS gives a language's localization: English is "en"; every
+ * other tag in the list already is one, such as zh-Hans or pt-BR. */
+export function appleLocalization(tag) {
+  return tag === "en-US" ? "en" : tag;
+}
+
+/** The strings macOS reads for Shortcuts, App Intents and the control, by
+ * localization and strings file; native-macos.sh writes each as a .strings. */
+export function systemWords(languages) {
+  const apple = Object.fromEntries(Object.entries(languages).map(([tag, tables]) => [appleLocalization(tag), tables]));
+  return `${JSON.stringify(apple, null, 2)}\n`;
+}
+
 export function swiftWords(languages) {
   const labels = Object.keys(languages["en-US"]);
   const names = new Map();
