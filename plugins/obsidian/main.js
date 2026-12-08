@@ -725,11 +725,11 @@ class CiteModal extends SuggestModal {
   /** Shows the citation as it will be written, in the format Ibis uses here. */
   preview() {
     this.insertEl?.setText?.(this.label());
-    clearTimeout(this.previewing);
+    window.clearTimeout(this.previewing);
     const el = this.previewEl;
     if (!el) return;
     const picks = this.picks.slice();
-    this.previewing = setTimeout(async () => {
+    this.previewing = window.setTimeout(async () => {
       try {
         const text = await cite(this.plugin, picks);
         if (el.isConnected === false) return;
@@ -775,7 +775,7 @@ class CiteModal extends SuggestModal {
       message = word("typeToSearch");
     } else {
       // Typing fast asks once, for the words as they are when the typing pauses.
-      await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+      await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
       if (asked !== this.asked) return this.newest.asked === this.asked ? this.newest.found : [];
       // A leading `-` leaves out the author: `-vale p 12` writes [-@vale, p. 12].
       const suppress = /^\s*-(?=\S)/.test(query);
@@ -875,7 +875,7 @@ function pick(plugin) {
       finish(null);
     };
     // Obsidian closes the picker before it writes, so wait a turn to see whether it will.
-    modal.onClose = () => setTimeout(() => modal.choosing || modal.writing || finish(null), 0);
+    modal.onClose = () => window.setTimeout(() => modal.choosing || modal.writing || finish(null), 0);
     modal.open();
   });
 }
@@ -969,7 +969,7 @@ class KeySuggest extends EditorSuggest {
     this.ticket = {};
     try {
       if (!query) return (await offered(this.plugin, editor?.getValue?.() || "")).slice(0, this.limit);
-      await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+      await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
       if (asked !== this.asked) return [];
       return (await search(this.plugin, query, this.ticket, this.limit)).filter((item) => item.key);
     } catch {
@@ -1315,15 +1315,15 @@ class Bibliography extends MarkdownRenderChild {
     this.registerEvent(
       this.plugin.app.metadataCache.on("changed", (file) => {
         if (!this.paths.includes(file.path)) return;
-        clearTimeout(this.waiting);
-        this.waiting = setTimeout(() => this.render(), PAUSE_MS * 4);
+        window.clearTimeout(this.waiting);
+        this.waiting = window.setTimeout(() => this.render(), PAUSE_MS * 4);
       }),
     );
     this.render();
   }
 
   onunload() {
-    clearTimeout(this.waiting);
+    window.clearTimeout(this.waiting);
     this.plugin.blocks.delete(this);
   }
 
@@ -1471,8 +1471,8 @@ function livePreview(plugin) {
     eq(other) {
       return other.one.source === this.one.source && other.one.note === this.one.note && JSON.stringify(other.one.runs) === JSON.stringify(this.one.runs);
     }
-    toDOM() {
-      const span = document.createElement("span");
+    toDOM(editor) {
+      const span = editor.dom.ownerDocument.createElement("span");
       writtenInto(plugin, span, this.one);
       return span;
     }
@@ -1505,8 +1505,8 @@ function livePreview(plugin) {
       }
 
       ask(editor) {
-        clearTimeout(this.waiting);
-        this.waiting = setTimeout(async () => {
+        window.clearTimeout(this.waiting);
+        this.waiting = window.setTimeout(async () => {
           const text = editor.state.doc.toString();
           if (!plugin.settings.render || !text.includes("@")) {
             this.ranges = [];
@@ -1559,7 +1559,7 @@ function livePreview(plugin) {
       }
 
       destroy() {
-        clearTimeout(this.waiting);
+        window.clearTimeout(this.waiting);
       }
     },
     { decorations: (value) => value.decorations },
@@ -1830,7 +1830,7 @@ class NoteModal extends SuggestModal {
   async getSuggestions(query) {
     const asked = ++this.asked;
     if (!query.trim()) return [];
-    await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+    await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
     if (asked !== this.asked) return [];
     try {
       const answer = await this.plugin.engine.call("search", { query, limit: 20 });
@@ -1858,8 +1858,12 @@ class IbisSettings extends PluginSettingTab {
     this.plugin = plugin;
   }
 
-  display() {
-    const { containerEl } = this;
+  /**
+   * The rows of the tab in their groups, each drawn by its own `render`.
+   * Obsidian 1.13 and later draw them from `getSettingDefinitions`, which also
+   * puts them in the settings search; older versions call `display`.
+   */
+  groups() {
     const settings = this.plugin.settings;
     const save = (key) => async (value) => {
       settings[key] = value;
@@ -1869,58 +1873,110 @@ class IbisSettings extends PluginSettingTab {
       this.plugin.restyle();
       this.plugin.refresh(600);
     };
+    return [
+      {
+        items: [
+          {
+            name: word("libraryFiles"),
+            desc: word("libraryFilesAbout"),
+            aliases: ["BibTeX", "BibLaTeX", "CSL-JSON", "RIS"],
+            render: (setting) => setting.addTextArea((text) => text.setPlaceholder("/path/to/references.bib").setValue(settings.file).onChange(save("file"))),
+          },
+          {
+            name: "Zotero",
+            desc: word("zoteroAbout"),
+            render: (setting) => setting.addToggle((toggle) => toggle.setValue(settings.zotero).onChange(save("zotero"))),
+          },
+          {
+            name: word("command"),
+            desc: word("commandAbout"),
+            aliases: ["ibis", "PATH"],
+            render: (setting) => setting.addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command"))),
+          },
+        ],
+      },
+      {
+        heading: word("citations"),
+        items: [
+          {
+            name: word("suggest"),
+            desc: word("suggestAbout"),
+            aliases: ["@"],
+            render: (setting) =>
+              setting
+                .addDropdown((menu) => {
+                  for (const [value, label] of Object.entries(TRIGGERS)) menu.addOption(value, label);
+                  menu.setValue(settings.trigger).onChange(save("trigger"));
+                })
+                .addToggle((toggle) => toggle.setValue(settings.suggest).onChange(save("suggest"))),
+          },
+          {
+            name: word("style"),
+            desc: word("styleAbout"),
+            aliases: ["CSL"],
+            render: (setting) =>
+              setting.addDropdown((menu) => {
+                menu.addOption(settings.style, settings.style).setValue(settings.style).onChange(save("style"));
+                // The styles Ibis carries, curated ones first, once the command answers.
+                this.plugin.engine
+                  .call("styles", {})
+                  .then((answer) => {
+                    menu.selectEl.empty();
+                    const styles = answer.styles.filter((one) => one.curated);
+                    if (!styles.some((one) => one.id === settings.style)) styles.unshift({ id: settings.style, title: settings.style });
+                    for (const one of styles) menu.addOption(one.id, one.title);
+                    menu.setValue(settings.style);
+                  })
+                  .catch(() => {});
+              }),
+          },
+          {
+            name: word("render"),
+            desc: word("renderAbout"),
+            render: (setting) => setting.addToggle((toggle) => toggle.setValue(settings.render).onChange(save("render"))),
+          },
+        ],
+      },
+      {
+        heading: word("referenceNotes"),
+        items: [
+          {
+            name: word("folder"),
+            desc: word("folderAbout"),
+            render: (setting) => setting.addText((text) => text.setPlaceholder("References").setValue(settings.notes).onChange(save("notes"))),
+          },
+          {
+            name: word("template"),
+            desc: word("templateAbout", { fields: TEMPLATE_FIELDS.map((field) => `{{${field}}}`).join(", ") }),
+            render: (setting) => setting.addText((text) => text.setPlaceholder("Templates/Reference.md").setValue(settings.template).onChange(save("template"))),
+          },
+        ],
+      },
+    ];
+  }
+
+  getSettingDefinitions() {
+    // A row's `render` returns its Setting, which Obsidian would take for a cleanup function.
+    return this.groups().map(({ heading, items }) => ({
+      type: "group",
+      id: heading ?? "general",
+      heading,
+      items: items.map((item) => ({
+        ...item,
+        render: (setting) => {
+          item.render(setting);
+        },
+      })),
+    }));
+  }
+
+  display() {
+    const { containerEl } = this;
     containerEl.empty();
-    new Setting(containerEl)
-      .setName(word("libraryFiles"))
-      .setDesc(word("libraryFilesAbout"))
-      .addTextArea((text) => text.setPlaceholder("/path/to/references.bib").setValue(settings.file).onChange(save("file")));
-    new Setting(containerEl)
-      .setName("Zotero")
-      .setDesc(word("zoteroAbout"))
-      .addToggle((toggle) => toggle.setValue(settings.zotero).onChange(save("zotero")));
-    new Setting(containerEl)
-      .setName(word("command"))
-      .setDesc(word("commandAbout"))
-      .addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command")));
-    new Setting(containerEl).setName(word("citations")).setHeading();
-    new Setting(containerEl)
-      .setName(word("suggest"))
-      .setDesc(word("suggestAbout"))
-      .addDropdown((menu) => {
-        for (const [value, label] of Object.entries(TRIGGERS)) menu.addOption(value, label);
-        menu.setValue(settings.trigger).onChange(save("trigger"));
-      })
-      .addToggle((toggle) => toggle.setValue(settings.suggest).onChange(save("suggest")));
-    const style = new Setting(containerEl)
-      .setName(word("style"))
-      .setDesc(word("styleAbout"));
-    style.addDropdown((menu) => {
-      menu.addOption(settings.style, settings.style).setValue(settings.style).onChange(save("style"));
-      // The styles Ibis carries, curated ones first, once the command answers.
-      this.plugin.engine
-        .call("styles", {})
-        .then((answer) => {
-          menu.selectEl.empty();
-          const styles = answer.styles.filter((one) => one.curated);
-          if (!styles.some((one) => one.id === settings.style)) styles.unshift({ id: settings.style, title: settings.style });
-          for (const one of styles) menu.addOption(one.id, one.title);
-          menu.setValue(settings.style);
-        })
-        .catch(() => {});
-    });
-    new Setting(containerEl)
-      .setName(word("render"))
-      .setDesc(word("renderAbout"))
-      .addToggle((toggle) => toggle.setValue(settings.render).onChange(save("render")));
-    new Setting(containerEl).setName(word("referenceNotes")).setHeading();
-    new Setting(containerEl)
-      .setName(word("folder"))
-      .setDesc(word("folderAbout"))
-      .addText((text) => text.setPlaceholder("References").setValue(settings.notes).onChange(save("notes")));
-    new Setting(containerEl)
-      .setName(word("template"))
-      .setDesc(word("templateAbout", { fields: TEMPLATE_FIELDS.map((field) => `{{${field}}}`).join(", ") }))
-      .addText((text) => text.setPlaceholder("Templates/Reference.md").setValue(settings.template).onChange(save("template")));
+    for (const { heading, items } of this.groups()) {
+      if (heading) new Setting(containerEl).setName(heading).setHeading();
+      for (const { name, desc, render } of items) render(new Setting(containerEl).setName(name).setDesc(desc));
+    }
   }
 }
 
@@ -2056,8 +2112,8 @@ class IbisPlugin extends Plugin {
   }
 
   refresh(wait) {
-    clearTimeout(this.waiting);
-    this.waiting = setTimeout(() => {
+    window.clearTimeout(this.waiting);
+    this.waiting = window.setTimeout(() => {
       this.count();
       // A hidden panel reads the note again only when it shows.
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
@@ -2128,7 +2184,7 @@ class IbisPlugin extends Plugin {
   }
 
   onunload() {
-    clearTimeout(this.waiting);
+    window.clearTimeout(this.waiting);
     this.engine.stop();
   }
 }
