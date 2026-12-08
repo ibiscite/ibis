@@ -155,27 +155,44 @@ pub fn variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
 
 /// The plural categories whole numbers take in this language.
 pub fn categories(tag: &str) -> BTreeSet<&'static str> {
+    samples(tag)
+        .into_keys()
+        // Fractions take `other` where whole numbers never do (Russian).
+        .chain(["other"])
+        .collect()
+}
+
+/// The first two whole numbers up to 1000 that take each plural category in
+/// this language, or one where a category has only one (English `one`).
+pub fn samples(tag: &str) -> BTreeMap<&'static str, Vec<u32>> {
     // CLDR keeps rules by language, and a few by region (`pt-PT`).
     let Some(rules) = [tag, tag.split('-').next().unwrap_or(tag)]
         .into_iter()
         .filter_map(|tag| tag.parse::<unic_langid::LanguageIdentifier>().ok())
         .find_map(|language| PluralRules::create(language, PluralRuleType::CARDINAL).ok())
     else {
-        return BTreeSet::from(["other"]);
+        return BTreeMap::from([("other", vec![0, 2])]);
     };
-    (0..=1000_u32)
-        .filter_map(|number| rules.select(number).ok())
-        .map(|category| match category {
-            PluralCategory::ZERO => "zero",
-            PluralCategory::ONE => "one",
-            PluralCategory::TWO => "two",
-            PluralCategory::FEW => "few",
-            PluralCategory::MANY => "many",
-            PluralCategory::OTHER => "other",
-        })
-        // Fractions take `other` where whole numbers never do (Russian).
-        .chain(["other"])
-        .collect()
+    let mut samples: BTreeMap<&'static str, Vec<u32>> = BTreeMap::new();
+    for number in 0..=1000_u32 {
+        let Ok(category) = rules.select(number) else {
+            continue;
+        };
+        let numbers = samples
+            .entry(match category {
+                PluralCategory::ZERO => "zero",
+                PluralCategory::ONE => "one",
+                PluralCategory::TWO => "two",
+                PluralCategory::FEW => "few",
+                PluralCategory::MANY => "many",
+                PluralCategory::OTHER => "other",
+            })
+            .or_default();
+        if numbers.len() < 2 {
+            numbers.push(number);
+        }
+    }
+    samples
 }
 
 /// What in `translation`, a catalogue for `tag`, does not fit `english`.

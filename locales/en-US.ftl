@@ -3715,7 +3715,9 @@ cli-bib-damaged-at = The entry at line { $line } cannot be read, so Ibis leaves 
 ## The Obsidian plugin. `node scripts/gen.mjs` writes these into
 ## plugins/obsidian/main.js, each by its name after `obsidian-` in camel case,
 ## in every language. The plugin fills in each variable as it is, so no
-## translation may select on one. Counts come later, from the engine.
+## translation may select on one, except `$count`: a message with it goes
+## to the plugin as one text for each plural category, which the plugin
+## picks by the number. Write the number as `{ $count }`, not as a word.
 
 obsidian-no-matches = No matching references
 obsidian-type-to-search = Type to search your references
@@ -3805,11 +3807,15 @@ obsidian-open-reference-note = Open reference note
 obsidian-show-references = Show references in this note
 obsidian-edit-citation = Edit citation
 obsidian-open-note-for = Open note for { $key }
+# How many works a note cites, in the References view and the status bar.
+obsidian-cited-count = { $count } cited
+# How many of a note's citations are not in the libraries, after the above.
+obsidian-missing-count = { $count } missing
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's
 ## interface language, each by its name after `word-pane-` in camel case,
 ## with the locator terms above. The pane fills in each variable as it is,
-## so no translation may select on one. Counts come later, from the engine.
+## so no translation may select on one, except `$count`, as for Obsidian.
 
 word-pane-views = Ibis task pane
 word-pane-cite = Cite
@@ -3917,6 +3923,32 @@ word-pane-refusal-reference = Ibis could not find a reference in your library.
 word-pane-refusal-citation = This citation style cannot format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style cannot show the page or section you entered.
 word-pane-refusal-style-cannot-write = This citation style cannot format the document’s citations.
+# After a work's authors in the results, when the document cites it more than once.
+word-pane-cited-times =
+    { $count ->
+        [one] cited { $count } time
+       *[other] cited { $count } times
+    }
+word-pane-copied =
+    { $count ->
+        [one] Copied { $count } work as { $format }.
+       *[other] Copied { $count } works as { $format }.
+    }
+# How many of the placeholders found are ready to cite.
+word-pane-clues-ready = { $count } of { $total } ready
+word-pane-clues-cited =
+    { $count ->
+        [one] { $count } placeholder cited.
+       *[other] { $count } placeholders cited.
+    }
+word-pane-updates-made =
+    { $count ->
+        [one] { $count } update made in Word.
+       *[other] { $count } updates made in Word.
+    }
+word-pane-no-updates = No updates needed.
+# Citations whose text the writer edited by hand, which a refresh left alone.
+word-pane-kept-edited = { $count } kept as edited.
 
 ## Each language's name in that language, for Settings' Language menu.
 ## Translations leave these out, so every reader finds their own language.

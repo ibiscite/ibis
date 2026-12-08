@@ -24,6 +24,10 @@ const WORDS = {
     "chip": "{title}. Click to change its page or wording.",
     "chosen": "chosen",
     "citations": "Citations",
+    "citedCount": {
+      "one": "{count} cited",
+      "other": "{count} cited"
+    },
     "citesNothing": "Ibis: this note cites nothing in your libraries yet.",
     "citesNothingYet": "This note cites nothing yet.",
     "command": "ibis command",
@@ -53,6 +57,10 @@ const WORDS = {
     "libraryFilesAbout": "A .bib, CSL-JSON or RIS file to search, one path per line. Leave empty to use the libraries chosen in the Ibis app.",
     "listCopied": "Ibis: reference list copied.",
     "missing": "Not in your libraries.",
+    "missingCount": {
+      "one": "{count} missing",
+      "other": "{count} missing"
+    },
     "missingDetails": "Ibis: this result is missing citation details. Search again.",
     "missingKeys": "Not in your libraries: {keys}.",
     "narrative": "Author in the sentence",
@@ -109,11 +117,19 @@ const WORDS = {
 // End of generated words.
 
 // The plugin's words in Obsidian's language, which needs a restart to change.
-const WORDS_HERE = WORDS[LANGUAGES[require("obsidian").getLanguage?.()]] ?? WORDS["en-US"];
+const LANGUAGE_HERE = LANGUAGES[require("obsidian").getLanguage?.()] ?? "en-US";
+const WORDS_HERE = WORDS[LANGUAGE_HERE] ?? WORDS["en-US"];
+// The language's plural categories, which a counted word has a form for each of.
+const PLURALS = new Intl.PluralRules(LANGUAGE_HERE);
 
-/** One of the plugin's words, with each `{name}` in it filled in. */
+/**
+ * One of the plugin's words, with each `{name}` in it filled in. A counted
+ * word takes the form for its `count`'s plural category, or `other`.
+ */
 function word(name, values = {}) {
-  return WORDS_HERE[name].replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
+  const chosen = WORDS_HERE[name];
+  const text = typeof chosen === "string" ? chosen : chosen[PLURALS.select(values.count)] ?? chosen.other;
+  return text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
 }
 
 // Obsidian started from the Dock or Start menu may not see the PATH a terminal
@@ -1637,7 +1653,7 @@ class ReferencesView extends ItemView {
     el.empty();
     const missing = answer.rows.filter((row) => row.status === "not-found").length;
     // Worded as the status bar words it.
-    const summary = answer.rows.length ? `${answer.rows.length - missing} cited${missing ? ` · ${missing} missing` : ""}` : word("citesNothingYet");
+    const summary = answer.rows.length ? citedSummary(answer.rows.length - missing, missing) : word("citesNothingYet");
     // Obsidian's own pane header: icon buttons with tooltips, as Backlinks and Outline have.
     const head = el.createDiv({ cls: "nav-header ibis-panel-head" });
     const buttons = head.createDiv({ cls: "nav-buttons-container" });
@@ -1747,6 +1763,11 @@ function fields(key, csl) {
     type: csl.type || "",
     date: new Date().toISOString().slice(0, 10),
   };
+}
+
+/** How many works a note cites, and how many of its keys are not in the libraries. */
+function citedSummary(cited, missing) {
+  return [word("citedCount", { count: cited }), missing && word("missingCount", { count: missing })].filter(Boolean).join(" · ");
 }
 
 /**
@@ -2064,7 +2085,7 @@ class IbisPlugin extends Plugin {
       return;
     }
     this.status.show?.();
-    this.status.setText(`${works} cited${missing.size ? ` · ${missing.size} missing` : ""}`);
+    this.status.setText(citedSummary(works, missing.size));
     this.status.toggleClass?.("is-missing", missing.size > 0);
     this.status.setAttr?.("aria-label", word("showReferences"));
     this.status.setAttr?.("data-tooltip-position", "top");
@@ -2111,6 +2132,7 @@ class IbisPlugin extends Plugin {
 module.exports = IbisPlugin;
 module.exports.keyAt = keyAt;
 module.exports.cited = cited;
+module.exports.citedSummary = citedSummary;
 module.exports.fill = fill;
 module.exports.fields = fields;
 module.exports.noteName = noteName;

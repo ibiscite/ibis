@@ -7,9 +7,17 @@ import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 // `ibis word serve` writes this module for the language the app passes it.
 import served, { direction, language, terms as servedTerms } from "./words.mjs";
 
-/** One of the pane's words, with each `{name}` in it filled in. */
+// The language's plural categories, which a counted word has a form for each of.
+const plurals = new Intl.PluralRules(language);
+
+/**
+ * One of the pane's words, with each `{name}` in it filled in. A counted word
+ * takes the form for its `count`'s plural category, or `other`.
+ */
 function fill(name, values = {}) {
-  return served[name].replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
+  const word = served[name];
+  const text = typeof word === "string" ? word : word[plurals.select(values.count)] ?? word.other;
+  return text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
 }
 
 /** A word as text and elements, each `{name}` in it the element named, for `append`. */
@@ -57,13 +65,12 @@ const words = {
     "locator-not-printed": served.refusalLocatorNotPrinted,
     "style-cannot-write": served.refusalStyleCannotWrite,
   },
-  // Counts stay here until the engine words them (decision 0080).
-  citedTimes: (count) => `cited ${count} times`,
-  copied: (format, count) => `Copied ${count === 1 ? "1 work" : `${count} works`} as ${format}.`,
-  ready: (count, total) => `${count} of ${total} ready`,
-  cluesCited: (count) => `${count} ${count === 1 ? "placeholder" : "placeholders"} cited.`,
-  writeResult: (count) => count ? `${count} ${count === 1 ? "update" : "updates"} made in Word.` : "No updates needed.",
-  kept: (count) => `${count} kept as edited.`,
+  citedTimes: (count) => fill("citedTimes", { count }),
+  copied: (format, count) => fill("copied", { format, count }),
+  ready: (count, total) => fill("cluesReady", { count, total }),
+  cluesCited: (count) => fill("cluesCited", { count }),
+  writeResult: (count) => count ? fill("updatesMade", { count }) : served.noUpdates,
+  kept: (count) => fill("keptEdited", { count }),
 };
 
 const savedView = "ibis-word-view";

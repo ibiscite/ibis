@@ -405,6 +405,12 @@ test("a note too long for one reading says so instead of listing part of it", { 
   assert.equal(rows[0].key, "taylor2026");
 });
 
+test("a note's counts take the language's plural forms", () => {
+  const { citedSummary } = IbisPlugin;
+  assert.equal(citedSummary(1, 0), "1 cited");
+  assert.equal(citedSummary(3, 2), "3 cited · 2 missing");
+});
+
 test("cited references rank by how often and how lately they were cited", () => {
   const { ranked } = IbisPlugin;
   const now = Date.UTC(2026, 11, 8);
