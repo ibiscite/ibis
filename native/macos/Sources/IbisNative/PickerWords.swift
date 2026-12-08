@@ -403,6 +403,7 @@ enum PickerWord {
     case importPreflightChoose
     case importPreflightHelp
     case importPreflightTitle
+    case languageNameEnUS
     case lookAppearance
     case lookAppearanceDescription
     case lookDark
@@ -549,7 +550,6 @@ enum PickerWord {
     case settingsKeysLibrary
     case settingsKeysNavigation
     case settingsKeysView
-    case settingsLanguageEnglish
     case settingsLearnSearch
     case settingsLearnSearchLine
     case settingsLibraries
@@ -565,6 +565,14 @@ enum PickerWord {
     case settingsMonochromeMenuBarLine
     case settingsMonochromeMenuBarWords
     case settingsMore
+    case settingsObsidian
+    case settingsObsidianFooter
+    case settingsObsidianReopen
+    case settingsObsidianUpdate
+    case settingsObsidianVaultDisabled
+    case settingsObsidianVaultOff
+    case settingsObsidianVaultOn
+    case settingsObsidianVaultOutdated
     case settingsOnlineActions
     case settingsOnlineActionsHelp
     case settingsOnlineActionsWords
@@ -688,6 +696,8 @@ enum PickerWord {
     case settingsUpdatesWords
     case settingsViewLicence
     case settingsViewLicences
+    case settingsWelcomeAppsLine
+    case settingsWelcomeAppsStep
     case settingsWelcomeChange
     case settingsWelcomeCreate
     case settingsWelcomeCreateLine
@@ -720,6 +730,9 @@ enum PickerWord {
     case settingsWelcomeLibraryLine
     case settingsWelcomeLogin
     case settingsWelcomeLoginLine
+    case settingsWelcomeObsidianLine
+    case settingsWelcomeObsidianMore
+    case settingsWelcomeObsidianStep
     case settingsWelcomeOffice
     case settingsWelcomeOfficeButton
     case settingsWelcomeOfficeFooter
@@ -803,7 +816,7 @@ enum PickerWords {
     static let language = negotiate(Locale.preferredLanguages)
 
     /// Whether the interface language runs right to left.
-    static let rightToLeft = ([] as Set<Language>).contains(language)
+    static let rightToLeft = ibis_native_pseudo_right_to_left() || ([] as Set<Language>).contains(language)
 
     /// Lays AppKit and SwiftUI out in the interface language's direction,
     /// whatever the system's language: call it before NSApplication starts.
@@ -841,7 +854,7 @@ enum PickerWords {
     /// The template in the pseudo-language that is on, placeholders kept.
     static func pseudo(_ template: String) -> String {
         guard pseudoOn, !template.isEmpty else { return template }
-        var bytes = [UInt8](repeating: 0, count: template.utf8.count * 6 + 16)
+        var bytes = [UInt8](repeating: 0, count: template.utf8.count * 8 + 16)
         let length = withUtf8(template) { ibis_native_pseudo($0, &bytes, bytes.count) }
         return length == 0 ? template : String(decoding: bytes.prefix(length), as: UTF8.self)
     }
@@ -1252,6 +1265,7 @@ enum PickerWords {
             .importPreflightChoose: "Choose Import File",
             .importPreflightHelp: "See which entries Ibis can import from a BibTeX, RIS or EndNote XML file.",
             .importPreflightTitle: "Check Import File",
+            .languageNameEnUS: "English",
             .lookAppearance: "Appearance",
             .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
             .lookDark: "Dark",
@@ -1398,7 +1412,6 @@ enum PickerWords {
             .settingsKeysLibrary: "Library",
             .settingsKeysNavigation: "Navigation",
             .settingsKeysView: "View",
-            .settingsLanguageEnglish: "English",
             .settingsLearnSearch: "Learn from what I cite",
             .settingsLearnSearchLine: "Use citations on this computer to order equally relevant search results.",
             .settingsLibraries: "Libraries",
@@ -1414,6 +1427,14 @@ enum PickerWords {
             .settingsMonochromeMenuBarLine: "Shows the Ibis icon in one colour, like the system’s own icons.",
             .settingsMonochromeMenuBarWords: "menu bar tray icon colour color monochrome black white template",
             .settingsMore: "More options",
+            .settingsObsidian: "Obsidian",
+            .settingsObsidianFooter: "Ibis puts its plugin in the vaults you turn on and keeps it up to date.",
+            .settingsObsidianReopen: "Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.",
+            .settingsObsidianUpdate: "Update",
+            .settingsObsidianVaultDisabled: "Installed · Turned off in Obsidian’s community plugins",
+            .settingsObsidianVaultOff: "Not installed",
+            .settingsObsidianVaultOn: "Installed and on",
+            .settingsObsidianVaultOutdated: "Installed · An update is pending",
             .settingsOnlineActions: "Online actions",
             .settingsOnlineActionsHelp: "Send an identifier, link, or search phrase when you ask.",
             .settingsOnlineActionsWords: "privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
@@ -1537,6 +1558,8 @@ enum PickerWords {
             .settingsUpdatesWords: "update upgrade version new release nightly",
             .settingsViewLicence: "View Licence",
             .settingsViewLicences: "View Open Source Licences",
+            .settingsWelcomeAppsLine: "Add Ibis to the apps you write in.",
+            .settingsWelcomeAppsStep: "Cite in Office and Obsidian",
             .settingsWelcomeChange: "Change…",
             .settingsWelcomeCreate: "Start Fresh…",
             .settingsWelcomeCreateLine: "Make a new, empty file and add papers by DOI or title",
@@ -1569,6 +1592,9 @@ enum PickerWords {
             .settingsWelcomeLibraryLine: "Pick where your references live.",
             .settingsWelcomeLogin: "Open at Login",
             .settingsWelcomeLoginLine: "Ibis waits in the menu bar for your shortcut, so it opens at once.",
+            .settingsWelcomeObsidianLine: "Turn on Ibis in the vaults you write in.",
+            .settingsWelcomeObsidianMore: "More vaults are in Settings › Citing.",
+            .settingsWelcomeObsidianStep: "Cite in Obsidian",
             .settingsWelcomeOffice: "Office Add-in",
             .settingsWelcomeOfficeButton: "Add to Office",
             .settingsWelcomeOfficeFooter: "Your Mac asks for your password once. Then reopen Word, PowerPoint or Excel and choose Ibis on the Home tab.",

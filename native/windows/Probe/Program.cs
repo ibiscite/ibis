@@ -37,8 +37,8 @@ async Task CheckLibraryWarning()
             """);
 
         using var engine = new PickerEngine(cli, useDaemon: false);
-        var opened = await engine.OpenAsync(file, CancellationToken.None,
-            presentation: new PickerPresentation(Copy: CopyReason.CopyOnly, PasteReady: false));
+        var opened = await WhenRead(engine, await engine.OpenAsync(file, CancellationToken.None,
+            presentation: new PickerPresentation(Copy: CopyReason.CopyOnly, PasteReady: false)));
         if (opened.Libraries.FirstOrDefault()?.Condition != PickerLibraryCondition.Ready)
             throw new InvalidOperationException("The library with a damaged entry did not open.");
 
@@ -56,7 +56,7 @@ async Task CheckLibraryWarning()
 async Task<(string First, string FirstCitation, string Second, string SecondCitation)> ReadPicker(bool useDaemon)
 {
     using var engine = new PickerEngine(cli, useDaemon);
-    var opened = await engine.OpenAsync(library, CancellationToken.None);
+    var opened = await WhenRead(engine, await engine.OpenAsync(library, CancellationToken.None));
     if (opened.Libraries.FirstOrDefault()?.Condition != PickerLibraryCondition.Ready)
         throw new InvalidOperationException("The sample library did not open.");
 
@@ -114,4 +114,12 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
         throw new InvalidOperationException("The picker kept a result or citation after a search with no matches.");
 
     return (visible[0].Title!, visible[0].Text!, visible[1].Title!, visible[1].Text!);
+}
+
+// A library still loading after the opening's grace arrives through wait-library.
+async Task<PickerOpenResult> WhenRead(PickerEngine engine, PickerOpenResult opened)
+{
+    while (opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Loading)
+        opened = await engine.WaitLibraryAsync(opened.State.Revision, CancellationToken.None);
+    return opened;
 }

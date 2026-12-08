@@ -41,6 +41,12 @@ pub fn use_language(language: Language) {
     );
 }
 
+/// Which way this process's interface runs: its language's direction, or a
+/// pseudo-language's in a review build, so `ar-XB` mirrors every shell.
+pub fn direction() -> ibis_core::contract::Direction {
+    pseudo().map_or_else(|| language().direction(), Pseudo::direction)
+}
+
 /// The language this process speaks.
 pub fn language() -> Language {
     Language::ALL
@@ -140,9 +146,7 @@ fn pseudo_bundle(pseudo: Pseudo) -> &'static FluentBundle<FluentResource> {
     let index = Pseudo::ALL.iter().position(|each| *each == pseudo).unwrap_or_default();
     BUNDLES[index].get_or_init(|| {
         let mut bundle = new_bundle(SOURCE, Language::English);
-        bundle.set_transform(Some(match pseudo {
-            Pseudo::Accented => ibis_core::pseudo::accented,
-        }));
+        bundle.set_transform(Some(pseudo.transform()));
         bundle
     })
 }
@@ -670,5 +674,17 @@ mod tests {
             offered, expected,
             "the Language row offers the system and every language"
         );
+        for (option, language) in ibis_core::contract::settings::InterfaceLanguage::OPTIONS[1..]
+            .iter()
+            .zip(Language::ALL)
+        {
+            assert_eq!(option.label, format!("{}{}", parity::OWN_NAME, language.tag()));
+            assert_eq!(
+                say(Language::English, option.label, &[]),
+                language.name(),
+                "{} is named in its own language",
+                language.tag()
+            );
+        }
     }
 }

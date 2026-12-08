@@ -286,6 +286,8 @@ private struct SettingsPaneView: View {
                     if group.id == "appearance", let saved {
                         Section { AppearancePreview(preferences: saved.preferences) }
                     }
+                    // Obsidian sits under the writing apps, once Obsidian lists a vault.
+                    if group.id == "writing" { ObsidianSettings(pane: .shared) }
                 }
                 if pageChanged {
                     Section {
@@ -296,6 +298,8 @@ private struct SettingsPaneView: View {
             }
             .formStyle(.grouped)
             .environment(\.backgroundMaterial, nil)
+            // Obsidian's vaults are read only where they show, so no other pane makes macOS ask for a folder.
+            .onAppear { if pane == .citing { ObsidianPane.shared.refresh() } }
             .alert(SettingsDeclaration.text("settings-reset-page-confirm"), isPresented: $confirmingPageReset) {
                 Button(SettingsDeclaration.text("settings-cancel"), role: .cancel) {}
                 Button(SettingsDeclaration.text(pane.page.reset), role: .destructive) {

@@ -18,7 +18,6 @@ mod tray;
 use adw::prelude::*;
 use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
-use ibis_core::contract::ItemRef;
 use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
@@ -32,6 +31,7 @@ use ibis_core::contract::picker::{
 use ibis_core::contract::settings::{
     Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
 };
+use ibis_core::contract::{Direction, ItemRef};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
@@ -91,7 +91,15 @@ fn main() -> ExitCode {
     app.connect_startup(glib::clone!(
         #[strong]
         picker,
-        move |app| picker.start(app)
+        move |app| {
+            // GTK took its direction from the system's locale when it started;
+            // lay out in the interface language's (decision 0080).
+            gtk::Widget::set_default_direction(match catalogue::direction() {
+                Direction::LeftToRight => gtk::TextDirection::Ltr,
+                Direction::RightToLeft => gtk::TextDirection::Rtl,
+            });
+            picker.start(app)
+        }
     ));
     app.connect_activate(glib::clone!(
         #[strong]
@@ -772,6 +780,8 @@ enum Input {
     /// A summon of the open window: opens again on the same connection.
     Open(Option<u64>),
     Reload,
+    /// Ask again for an opening whose library is still being read.
+    WaitLibrary(u64),
     ReadSettings,
     ReadAiAdditions,
     SetPreference(Preference, PreferenceValue),
@@ -1993,6 +2003,7 @@ impl Picker {
                 input,
                 Input::Open(_)
                     | Input::Reload
+                    | Input::WaitLibrary(_)
                     | Input::ReadSettings
                     | Input::ReadAiAdditions
                     | Input::UseFormat(_)
@@ -2073,6 +2084,7 @@ impl Picker {
                     paste_ready: self.paste_ready(),
                     app: self.delivery.focus.app(),
                 },
+                Input::WaitLibrary(revision) => Turn::WaitLibrary(revision),
                 Input::ReadSettings => Turn::ReadSettings,
                 Input::ReadAiAdditions => Turn::ReadAiAdditions,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
@@ -2255,6 +2267,7 @@ impl Picker {
         let submitted_query = self.search.text();
         let submitted_revision = self.search_revision.get();
         let summoning = matches!(turn, Turn::Open { summoned: true, .. });
+        let waited = matches!(turn, Turn::WaitLibrary(_));
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_) | Turn::ChooseZotero);
         let sets_query = matches!(turn, Turn::RunPalette(_) | Turn::Edit(_));
         let reading_settings = matches!(turn, Turn::ReadSettings | Turn::Discover);
@@ -2481,31 +2494,38 @@ impl Picker {
                     picker.delivery.enabled.set(opened.paste_enabled);
                     picker.apply_picker_preferences(opened.picker_size, opened.search_icon, opened.double_click_sends);
                     picker.apply_look(opened.appearance, opened.density, opened.text_size);
-                    tray::set_library(opened.libraries.first().map(|library| {
-                        if library.condition == PickerLibraryCondition::Ready {
-                            tray::Library::Ready {
-                                name: library.name.clone(),
-                                opens: library.file.is_some(),
-                            }
-                        } else {
-                            let missing = library.condition == PickerLibraryCondition::Missing;
-                            let fallback = if missing {
-                                catalogue::text("picker-native-library-missing", None, &[("name", &library.name)])
+                    let loading = opened
+                        .libraries
+                        .first()
+                        .is_some_and(|library| library.condition == PickerLibraryCondition::Loading);
+                    // The tray keeps what it showed until the library is read.
+                    if !loading {
+                        tray::set_library(opened.libraries.first().map(|library| {
+                            if library.condition == PickerLibraryCondition::Ready {
+                                tray::Library::Ready {
+                                    name: library.name.clone(),
+                                    opens: library.file.is_some(),
+                                }
                             } else {
-                                catalogue::text("picker-native-library-unreadable", None, &[("name", &library.name)])
-                            };
-                            tray::Library::Problem {
-                                text: opened
-                                    .status
-                                    .iter()
-                                    .find(|status| status.kind == PickerStatusKind::Library)
-                                    .map(|status| status.text.clone())
-                                    .or(fallback)
-                                    .unwrap_or_else(|| library.name.clone()),
-                                missing: missing.then(|| library.name.clone()),
+                                let missing = library.condition == PickerLibraryCondition::Missing;
+                                let fallback = if missing {
+                                    catalogue::text("picker-native-library-missing", None, &[("name", &library.name)])
+                                } else {
+                                    catalogue::text("picker-native-library-unreadable", None, &[("name", &library.name)])
+                                };
+                                tray::Library::Problem {
+                                    text: opened
+                                        .status
+                                        .iter()
+                                        .find(|status| status.kind == PickerStatusKind::Library)
+                                        .map(|status| status.text.clone())
+                                        .or(fallback)
+                                        .unwrap_or_else(|| library.name.clone()),
+                                    missing: missing.then(|| library.name.clone()),
+                                }
                             }
-                        }
-                    }));
+                        }));
+                    }
                     picker
                         .library_file
                         .replace(opened.libraries.first().and_then(|library| library.file.clone()));
@@ -2517,10 +2537,11 @@ impl Picker {
                     }
                     // Settings open beside the picker show what the engine now reads.
                     let refresh = saved.is_none() && picker.settings.get().is_some_and(|view| view.is_visible());
-                    let needs_library = opened
-                        .libraries
-                        .first()
-                        .is_none_or(|library| library.condition != PickerLibraryCondition::Ready);
+                    let needs_library = !loading
+                        && opened
+                            .libraries
+                            .first()
+                            .is_none_or(|library| library.condition != PickerLibraryCondition::Ready);
                     if let Some(saved) = saved {
                         picker.file.take();
                         picker.pending.borrow_mut().retain(|input| {
@@ -2591,6 +2612,25 @@ impl Picker {
                             picker.search.set_position(-1);
                             picker.applying_query.set(false);
                         }
+                    }
+                    // Typed while the library loaded: the person's search, sent now it is read.
+                    if waited && !loading && !searching && picker.search.text() != opened.state.query {
+                        if picker.search.text().is_empty() {
+                            picker.applying_query.set(true);
+                            picker.search.set_text(&opened.state.query);
+                            picker.search.set_position(-1);
+                            picker.applying_query.set(false);
+                        } else {
+                            picker.search_changed();
+                        }
+                    }
+                    // A large library's first read: its loading card shows, and the
+                    // opening asks again until the library is read or names its problem.
+                    if loading {
+                        picker
+                            .pending
+                            .borrow_mut()
+                            .push_back(Input::WaitLibrary(opened.state.revision));
                     }
                     if let Some(first_open) = picker.first_open.take() {
                         let no_library = opened.libraries.is_empty();

@@ -37,6 +37,8 @@ final class PickerStore: ObservableObject {
     @Published private(set) var practicing = false
     @Published private(set) var practiceResult: PickerPracticeResult?
     @Published private(set) var isOpening = false
+    /// The opening's library is still being read: its loading card shows until it is.
+    @Published private(set) var libraryLoading = false
     @Published private(set) var isDelivering = false
     @Published private(set) var isChangingFormat = false
     private enum Failure {
@@ -175,6 +177,7 @@ final class PickerStore: ObservableObject {
 
     private let engine: EngineClient
     private let openPicker: (PickerOpenRequest) async throws -> PickerOpenResult
+    private let waitLibrary: (UInt64) async throws -> PickerOpenResult
     private let loginOffer: LoginOffer?
     private let beginCitationWrite: () -> ((PickerDeliverResult) -> UInt32)?
     private let acknowledgeNoticeShown: (PickerIntent) async throws -> Void
@@ -229,12 +232,14 @@ final class PickerStore: ObservableObject {
 
     init(engine: EngineClient, file: URL? = nil, loginOffer: LoginOffer? = nil,
          openPicker: ((PickerOpenRequest) async throws -> PickerOpenResult)? = nil,
+         waitLibrary: ((UInt64) async throws -> PickerOpenResult)? = nil,
          writeCitation: ((PickerDeliverResult) -> UInt32)? = nil,
          acknowledgeNoticeShown: ((PickerIntent) async throws -> Void)? = nil,
          now: @escaping () -> Date = Date.init,
          nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
         self.engine = engine
         self.openPicker = openPicker ?? engine.open
+        self.waitLibrary = waitLibrary ?? { try await engine.waitLibrary(revision: $0) }
         self.loginOffer = loginOffer
         if let writeCitation {
             self.beginCitationWrite = { writeCitation }
@@ -626,6 +631,7 @@ final class PickerStore: ObservableObject {
         openingTask?.cancel()
         let dismissal = dismissal
         isOpening = true
+        libraryLoading = false
         // Text typed while the library opens is the person's and must survive the reply.
         editedDuringOpen = false
         highlightHidden = false
@@ -641,8 +647,17 @@ final class PickerStore: ObservableObject {
                 highlighting = nil
                 sentDetails = [:]
                 chosenKind = [:]
-                let opened = try await openPicker(request)
+                var opened = try await openPicker(request)
                 try Task.checkCancellation()
+                // A large library's first read: its loading card shows, and the
+                // opening asks again until the library is read or names its problem.
+                while opened.libraries.first?.condition == .loading {
+                    libraryLoading = true
+                    apply(opened.state)
+                    opened = try await waitLibrary(opened.state.revision)
+                    try Task.checkCancellation()
+                }
+                libraryLoading = false
                 let sources = opened.libraries.isEmpty && ReviewState.requested == nil
                     ? try? await engine.discoverZotero() : nil
                 try Task.checkCancellation()
@@ -693,6 +708,7 @@ final class PickerStore: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 isOpening = false
+                libraryLoading = false
                 pendingReturn = nil
                 failure = .operation(error)
             }

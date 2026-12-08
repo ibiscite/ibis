@@ -2388,6 +2388,20 @@ bib-change-apply = { $count ->
         [one] Apply 1 Change
        *[other] Apply { $count } Changes
     }
+## The Ibis plugin in each Obsidian vault, in Settings and Welcome.
+settings-obsidian = Obsidian
+settings-obsidian-footer = Ibis puts its plugin in the vaults you turn on and keeps it up to date.
+settings-obsidian-vault-off = Not installed
+settings-obsidian-vault-on = Installed and on
+settings-obsidian-vault-outdated = Installed · An update is pending
+settings-obsidian-vault-disabled = Installed · Turned off in Obsidian’s community plugins
+settings-obsidian-reopen = Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.
+settings-obsidian-update = Update
+settings-welcome-obsidian-step = Cite in Obsidian
+settings-welcome-obsidian-line = Turn on Ibis in the vaults you write in.
+settings-welcome-obsidian-more = More vaults are in Settings › Citing.
+settings-welcome-apps-step = Cite in Office and Obsidian
+settings-welcome-apps-line = Add Ibis to the apps you write in.
 ## Welcome: the menu bar and the Office step.
 picker-native-cite = Cite…
 picker-native-review-additions = Review…
@@ -3366,6 +3380,8 @@ picker-native-settings-read-failed = Ibis could not read your settings.
 picker-native-settings-replace-library = Replace Library…
 picker-native-settings-paste-ready = Allowed
 picker-native-settings-paste-access-needed = Not allowed · Ibis copies instead
+picker-native-library-loading = Opening { $name }…
+picker-native-library-loading-hint = A large library can take a minute to open the first time.
 picker-native-library-missing = Can’t find { $name }.
 picker-native-library-missing-hint = It may have moved or been renamed.
 picker-library-gone = The library file moved or was deleted. Find it to cite from it again.
@@ -3531,7 +3547,6 @@ settings-accent-line = Choose the picker’s accent colour.
 settings-accent-ibis = Ibis
 settings-interface-language = Interface language
 settings-interface-language-line = Choose the language of Ibis’s menus and messages.
-settings-language-english = English
 settings-bibliography-format = Bibliography format
 settings-bibliography-format-line = Choose how Ibis copies bibliography entries from the picker.
 settings-bibliography-rich-text = Rich Text
@@ -3902,3 +3917,8 @@ word-pane-refusal-reference = Ibis could not find a reference in your library.
 word-pane-refusal-citation = This citation style cannot format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style cannot show the page or section you entered.
 word-pane-refusal-style-cannot-write = This citation style cannot format the document’s citations.
+
+## Each language's name in that language, for Settings' Language menu.
+## Translations leave these out, so every reader finds their own language.
+
+language-name-en-US = English

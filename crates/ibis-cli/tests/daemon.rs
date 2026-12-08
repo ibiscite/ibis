@@ -1585,7 +1585,14 @@ fn shell_replies_are_captured_for_the_shells() {
         shell_turn(engine, "picker/capture-policy", app),
     ));
     let open = json!({"app":"com.example.writer","language":"en-US"});
-    transcripts.push(("picker-open", shell_turn(engine, "picker/open", open)));
+    let opened = shell_turn(engine, "picker/open", open);
+    let revision = reply(&opened)["result"]["state"]["revision"].clone();
+    transcripts.push(("picker-open", opened));
+    // A library read in time leaves nothing to wait for: the opening as it stands.
+    let waited = shell_turn(engine, "picker/wait-library", json!({"revision":revision}));
+    assert_eq!(reply(&waited)["result"]["libraries"][0]["condition"], "ready");
+    assert!(reply(&waited)["result"]["state"]["revision"].as_u64() > revision.as_u64());
+    transcripts.push(("picker-wait-library", waited));
     let suggestions = shell_turn(engine, "picker/act", json!({"intent":"type","query":"a:"}));
     let hint = reply(&suggestions);
     assert!(

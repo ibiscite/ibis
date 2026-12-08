@@ -631,9 +631,29 @@ mod picker {
         }
 
         fn open_with(&mut self, request: Value) -> (bool, PickerState) {
-            let opened: PickerOpenResult = serde_json::from_value(self.call(ShellMethod::Open, request)).unwrap();
+            let opened = self.opening(request);
             let ready = opened.libraries[0].condition == PickerLibraryCondition::Ready;
             (ready, opened.state)
+        }
+
+        /// `picker/open`, the whole reply.
+        pub fn opening(&mut self, request: Value) -> PickerOpenResult {
+            serde_json::from_value(self.call(ShellMethod::Open, request)).unwrap()
+        }
+
+        /// `picker/wait-library` for the opening that showed `revision`.
+        pub fn wait(&mut self, revision: u64) -> PickerOpenResult {
+            serde_json::from_value(self.call(ShellMethod::WaitLibrary, json!({ "revision": revision }))).unwrap()
+        }
+
+        /// Wait as a shell does until the library is no longer loading.
+        pub fn wait_until_read(&mut self, mut opened: PickerOpenResult) -> PickerOpenResult {
+            let started = Instant::now();
+            while opened.libraries[0].condition == PickerLibraryCondition::Loading {
+                assert!(started.elapsed() < Duration::from_secs(10), "the read lands");
+                opened = self.wait(opened.state.revision);
+            }
+            opened
         }
 
         pub fn act(&mut self, intent: PickerIntent) -> PickerState {
@@ -943,4 +963,114 @@ fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
             assert_eq!(state.palette.unwrap().action, None, "{title}");
         }
     });
+}
+
+#[test]
+fn a_slow_first_read_answers_at_once_and_the_opening_arrives_once_read() {
+    use ibis_core::contract::picker::{PickerEmptyKind, PickerIntent, PickerLibraryCondition, PickerPresentation};
+    use std::time::{Duration, Instant};
+    let shared = picker::Shared::new();
+    // A citation in progress, kept for the next connection.
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        picker.search("atlas");
+        assert_eq!(picker.act(PickerIntent::Add).citation.len(), 1);
+        picker.act(PickerIntent::Dismiss);
+    });
+    // The next connection's first read stalls in Zotero for as long as the
+    // test holds it: longer than any one turn may take.
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|picker| {
+        let started = Instant::now();
+        let opened = picker.opening(json!({"language": "en-US", "resume": true}));
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "the opening answers at once"
+        );
+        assert!(opened.libraries[0].condition == PickerLibraryCondition::Loading);
+        assert!(opened.status.is_empty(), "a library still loading is no problem");
+        let empty = opened.state.screen.empty.as_ref().expect("the loading screen");
+        assert!(matches!(empty.kind, PickerEmptyKind::Loading));
+        assert!(empty.title.starts_with("Opening "), "{}", empty.title);
+        assert!(opened.state.citation.is_empty(), "the draft waits for its library");
+
+        // Other turns answer while it loads.
+        let started = Instant::now();
+        picker.act(PickerIntent::Presentation {
+            presentation: PickerPresentation::default(),
+        });
+        assert!(started.elapsed() < Duration::from_secs(1));
+        // A wait ends within its few seconds, still loading: not a dead engine.
+        let started = Instant::now();
+        let still = picker.wait(opened.state.revision);
+        assert!(started.elapsed() < Duration::from_secs(4));
+        assert!(still.libraries[0].condition == PickerLibraryCondition::Loading);
+
+        shared.server.pause.store(false, Ordering::SeqCst);
+        let ready = picker.wait_until_read(still);
+        assert!(ready.libraries[0].condition == PickerLibraryCondition::Ready);
+        assert_eq!(ready.state.citation.len(), 1, "the draft resumes once read");
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+    });
+}
+
+#[test]
+fn a_slow_read_that_fails_arrives_as_the_sources_own_problem() {
+    use ibis_core::contract::picker::{PickerEmptyKind, PickerFix, PickerLibraryCondition, PickerProblemKind};
+    let shared = picker::Shared::new();
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|picker| {
+        let opened = picker.opening(json!({"language": "en-US"}));
+        assert!(opened.libraries[0].condition == PickerLibraryCondition::Loading);
+        // Zotero stops sharing before it answers.
+        shared.server.sharing_off.store(true, Ordering::SeqCst);
+        shared.server.pause.store(false, Ordering::SeqCst);
+        let failed = picker.wait_until_read(opened);
+        assert!(failed.libraries[0].condition == PickerLibraryCondition::Unreadable);
+        let [problem] = failed.status.as_slice() else {
+            panic!("one problem")
+        };
+        assert!(problem.cause == PickerProblemKind::LibraryUnreadable);
+        assert!(problem.fix == Some(PickerFix::OpenZotero));
+        let empty = failed.state.screen.empty.expect("the problem screen");
+        assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
+    });
+}
+
+#[test]
+fn choosing_another_library_or_closing_discards_a_read_still_loading() {
+    use ibis_core::contract::LibraryKind;
+    use ibis_core::contract::picker::PickerLibraryCondition;
+    use std::time::{Duration, Instant};
+    let folder = tempfile::tempdir().unwrap();
+    let library = folder.path().join("invented.csljson");
+    let lighthouse = json!([{"id": "lighthouse", "type": "book", "title": "Invented lighthouse",
+        "author": [{"family": "Vale", "given": "Mira"}], "issued": {"date-parts": [[2025]]}}]);
+    std::fs::write(&library, serde_json::to_vec(&lighthouse).unwrap()).unwrap();
+    let shared = picker::Shared::new();
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|picker| {
+        let opened = picker.opening(json!({"language": "en-US"}));
+        assert!(opened.libraries[0].condition == PickerLibraryCondition::Loading);
+        // Another library opens at once while Zotero still stalls.
+        let chosen = picker.opening(json!({"language": "en-US", "file": library}));
+        assert!(chosen.libraries[0].condition == PickerLibraryCondition::Ready);
+        shared.server.pause.store(false, Ordering::SeqCst);
+        // Nothing waits any longer: the opening as it stands, never Zotero's.
+        let started = Instant::now();
+        let waited = picker.wait(opened.state.revision);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(waited.libraries[0].kind != LibraryKind::Zotero);
+        assert_eq!(picker.search("lighthouse"), ["Invented lighthouse"]);
+        assert!(picker.search("atlas").is_empty());
+    });
+    // Closing the picker while its library loads never waits for the read.
+    shared.server.pause.store(true, Ordering::SeqCst);
+    let started = Instant::now();
+    shared.connect(|picker| {
+        let opened = picker.opening(json!({"language": "en-US"}));
+        assert!(opened.libraries[0].condition == PickerLibraryCondition::Loading);
+    });
+    assert!(started.elapsed() < Duration::from_secs(3));
+    shared.server.pause.store(false, Ordering::SeqCst);
 }

@@ -687,6 +687,8 @@ rows! {
         Open "picker/open": PickerOpenRequest => PickerOpenResult { turn: Read }
         /// Wait on a separate connection for an editor to open or leave the picker.
         EditorWait "picker/editor-wait": PickerEditorWaitRequest => PickerEditorWaitResult { turn: Read }
+        /// The opening again once its library is read, or still loading after a few seconds.
+        WaitLibrary "picker/wait-library": PickerWaitLibraryRequest => PickerOpenResult { turn: Read }
         /// Open the practice, apart from any library.
         PracticeOpen "picker/practice-open": PickerPracticeOpenRequest => PickerPracticeResult { turn: Read }
         /// The practice's typing, moves and completion.

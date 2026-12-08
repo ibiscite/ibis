@@ -5,6 +5,11 @@
 #[cfg(target_os = "macos")]
 mod clipboard;
 
+#[allow(unsafe_code)]
+mod language;
+#[allow(unsafe_code)]
+pub mod text;
+
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod bridge;

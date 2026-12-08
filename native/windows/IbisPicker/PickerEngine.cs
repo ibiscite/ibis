@@ -92,6 +92,10 @@ internal sealed class PickerEngine : IDisposable
             Presentation: presentation, Reload: reload, Resume: resume, RowsFirst: true, Site: site, Summoned: summoned), cancellation);
     }
 
+    /// <summary>The opening again once its library is read, or still loading after a few seconds, inside the call deadline.</summary>
+    public Task<PickerOpenResult> WaitLibraryAsync(ulong revision, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerWaitLibrary, new PickerWaitLibraryRequest(revision), cancellation);
+
     public Task<PickerEditorWaitResult> WaitForEditorAsync(ulong after, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerEditorWait, new PickerEditorWaitRequest(after), cancellation);
 

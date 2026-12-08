@@ -1318,7 +1318,7 @@ fn picker_open_names_the_library_and_offers_its_fix() {
             &dir.path().join("settings.json"),
             Destination::App { app: None, site: None },
             source,
-            error,
+            LibraryRead::Read(error),
             Language::English,
             |scope, opening| {
                 PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), Language::English, None)
@@ -1418,7 +1418,7 @@ fn a_library_macos_keeps_out_opens_its_privacy_setting() {
         &dir.path().join("settings.json"),
         Destination::App { app: None, site: None },
         Some(&source),
-        Some(denied),
+        LibraryRead::Read(Some(denied)),
         Language::English,
         |scope, opening| {
             PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), Language::English, None)
@@ -1440,7 +1440,7 @@ fn a_library_too_large_to_read_says_how_to_make_it_readable() {
         &dir.path().join("settings.json"),
         Destination::App { app: None, site: None },
         Some(&source),
-        Some(ErrorCode::ResourceLimit.into()),
+        LibraryRead::Read(Some(ErrorCode::ResourceLimit.into())),
         Language::English,
         |scope, opening| {
             PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), Language::English, None)
@@ -1463,7 +1463,7 @@ fn unreadable_settings_say_so_before_the_library() {
         &path,
         Destination::App { app: None, site: None },
         None,
-        None,
+        LibraryRead::Read(None),
         Language::English,
         |scope, opening| {
             PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), Language::English, None)
@@ -1482,7 +1482,7 @@ fn unreadable_settings_say_so_before_the_library() {
         &path,
         Destination::App { app: None, site: None },
         Some(&library),
-        None,
+        LibraryRead::Read(None),
         Language::English,
         |scope, opening| {
             PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), Language::English, None)

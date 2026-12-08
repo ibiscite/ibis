@@ -19,9 +19,9 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// What every connection of one engine process shares.
 pub struct Services<'a> {
@@ -48,6 +48,69 @@ pub struct Checks {
 /// A check reads a whole Zotero library again at most this often, as a
 /// closed Zotero's copy costs a full read every time.
 const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// How long an opening waits for its library before it answers that the
+/// library is still loading. A library read in time opens as before.
+const OPEN_GRACE: Duration = Duration::from_secs(1);
+
+/// How long `picker/wait-library` waits for the read: well under every
+/// shell's deadline for one turn, so a slow first read is never taken for a
+/// dead engine.
+const WAIT_LIMIT: Duration = Duration::from_secs(2);
+
+/// A library read beside the connection, for an opening that answered
+/// before the read ended. It ends with the connection, or when another
+/// library is chosen; an opening of the same library waits for it.
+struct Loading {
+    source: settings::LibrarySetting,
+    cancel: Cancellation,
+    landing: Arc<Landing>,
+    /// What the opening waiting for the read resumes once it lands.
+    opening: Option<Opening>,
+    /// The revision that opening first showed: a wait from an earlier one answers at once.
+    revision: u64,
+}
+
+/// Where a library read lands: the engine that read it, or why it could
+/// not be read. A cancelled read never lands.
+#[derive(Default)]
+struct Landing {
+    read: Mutex<Option<Result<Engine, EngineError>>>,
+    landed: Condvar,
+}
+
+impl Landing {
+    fn publish(&self, stop: &Cancellation, read: Result<Engine, EngineError>) {
+        let mut landed = self.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !stop.is_cancelled() {
+            *landed = Some(read);
+            self.landed.notify_all();
+        }
+    }
+}
+
+/// What an opening asked for that waits for its library.
+#[derive(Default)]
+struct Opening {
+    language: Language,
+    presentation: Option<PickerPresentation>,
+    reload: bool,
+    fresh: bool,
+    resume: Option<PickerResume>,
+    app_run: Option<String>,
+}
+
+/// What an opening learned of its library.
+enum Library {
+    /// Read before or now: the error that kept it from being read, or why a
+    /// reload failed while the last read stays.
+    Read {
+        error: Option<EngineError>,
+        degraded: Option<Option<ErrorReason>>,
+    },
+    /// Still being read.
+    Loading,
+}
 
 /// Whether a whole read that could not start now should be tried again.
 #[derive(PartialEq, Eq)]
@@ -372,6 +435,10 @@ pub struct Connection<'a> {
     owed: bool,
     /// What the last check found, not yet taken up.
     found: Arc<Mutex<Option<Found>>>,
+    /// The library an opening still waits for.
+    loading: Option<Loading>,
+    /// The last opening's library and status, once its library was read.
+    shown: Option<(Vec<PickerLibrary>, Vec<PickerStatus>)>,
     editor: Option<editors::Request>,
     waiting_for_editors: Option<Attached>,
     shown_output: Option<Fingerprint>,
@@ -382,6 +449,7 @@ pub struct Connection<'a> {
 impl Drop for Connection<'_> {
     fn drop(&mut self) {
         self.stop_check();
+        self.stop_loading();
         self.leave_editor();
     }
 }
@@ -412,6 +480,8 @@ impl<'a> Connection<'a> {
             check: None,
             owed: false,
             found: Arc::default(),
+            loading: None,
+            shown: None,
             editor: None,
             waiting_for_editors: None,
             shown_output: None,
@@ -696,6 +766,9 @@ impl<'a> Connection<'a> {
                 Ok(ProjectUndoResult { undone, message })
             }),
             ShellMethod::Open => answer::<shell_methods::Open>(params, |request| self.open(request)),
+            ShellMethod::WaitLibrary => {
+                answer::<shell_methods::WaitLibrary>(params, |request| self.wait_library(request))
+            }
             ShellMethod::EditorWait => answer::<shell_methods::EditorWait>(params, |request| {
                 let Access::Warm { draining, .. } = self.access else {
                     return Err(ErrorCode::Usage.into());
@@ -1097,10 +1170,7 @@ impl<'a> Connection<'a> {
         self.rows_first = request.rows_first;
         let fresh = editor.is_none() && request.summoned.unwrap_or(!request.resume);
         let saved = settings::load(&self.settings);
-        let profile = saved
-            .cites()
-            .ok()
-            .and_then(|saved| saved.device.zotero_profile.as_deref());
+        let profile = saved.cites().ok().and_then(|saved| saved.device.zotero_profile.clone());
         let mut resume = if editor.is_some() {
             continuing_editor
                 .then(|| self.session.take_resume(request.resume))
@@ -1116,6 +1186,18 @@ impl<'a> Connection<'a> {
         } else {
             None
         };
+        // An opening again while the same library still loads takes over
+        // what the earlier one waited to resume.
+        if resume.is_none()
+            && request.resume
+            && editor.is_none()
+            && let Some(loading) = self
+                .loading
+                .as_mut()
+                .filter(|loading| Some(&loading.source) == source.as_ref())
+        {
+            resume = loading.opening.take().and_then(|earlier| earlier.resume);
+        }
         if fresh
             && saved.cites().is_ok_and(|saved| saved.portable.remember_search())
             && let Some(query) = self.session.last_search()
@@ -1125,84 +1207,6 @@ impl<'a> Connection<'a> {
                 resumed.query = query.to_owned();
             }
         }
-        let mut error = None;
-        // A reload that failed while the last read stays usable, and why it failed.
-        let mut degraded = None;
-        if request.reload || source != self.source {
-            self.stop_check();
-            self.owed = false;
-            *self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            if source != self.source {
-                // Each picker connection has its own library selection; file
-                // reads and formatting still use the process's shared caches.
-                self.engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
-                self.source = None;
-            }
-            let cancel = Cancellation::default();
-            let open = |engine: &Engine| {
-                source.as_ref().map_or(Ok(()), |source| {
-                    super::open_library(engine, source, request.reload, profile, &cancel)
-                })
-            };
-            // A cancelled check that published first retires this read once.
-            let opened = match open(&self.engine) {
-                Err(failure) if failure.code == ErrorCode::Cancelled => open(&self.engine),
-                opened => opened,
-            };
-            self.checked = None;
-            match opened {
-                Ok(()) => self.source = source.clone(),
-                Err(failure)
-                    if source == self.source
-                        && failure.reason != Some(ErrorReason::MissingFile)
-                        && self.engine.snapshot().is_ok_and(|snapshot| {
-                            snapshot
-                                .objects()
-                                .iter()
-                                .any(|object| matches!(object.object, LibraryObject::Record(_)))
-                        }) =>
-                {
-                    degraded = Some(failure.reason);
-                    self.checked = source.clone().map(|library| (library, Err(failure.reason)));
-                }
-                Err(failure) => {
-                    // The next opening reads the library again.
-                    self.source = None;
-                    self.checked = source.clone().map(|library| (library, Err(failure.reason)));
-                    error = Some(failure);
-                }
-            }
-        } else if let Some(source) = &source {
-            // A reference added since the last opening is found without a
-            // restart; a citation in progress keeps the copy it was made from.
-            self.take_found(resume.as_ref().is_none_or(|resume| resume.citation.is_empty()));
-            self.start_check(source);
-        }
-        let history = self.history();
-        let recent = history.recent(&self.settings, self.target.as_ref());
-        self.session.has_last_citation = history.last(&self.settings).is_some();
-        let reference_list = request
-            .app_run
-            .as_deref()
-            .filter(|_| editor.is_none())
-            .and_then(|run| history.app_runs.open(run, self.target.as_ref()));
-        // Each opening reads what settings choose for the picker.
-        let choices = saved
-            .cites()
-            .map(|saved| saved.portable.picker_choices())
-            .unwrap_or_default();
-        self.session.set_choices(&self.engine, choices);
-        let refusal = if editor.is_none() {
-            delivery::opening_refusal(
-                &self.settings,
-                crate::SYSTEM,
-                self.target.as_ref().map(|app| (app, self.target_identity.as_deref())),
-                saved.cites().is_ok_and(|saved| saved.portable.paste()),
-                self.access.permits_paste(),
-            )
-        } else {
-            None
-        };
         if editor.is_none() && resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
         }
@@ -1229,6 +1233,232 @@ impl<'a> Connection<'a> {
                 self.session.suppress_notices();
             }
         }
+        let whole = resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
+        let library = self.read_library(source.clone(), request.reload, profile, whole)?;
+        let mut opening = Opening {
+            language: request.language,
+            presentation: request.presentation,
+            reload: request.reload,
+            fresh,
+            resume,
+            app_run: request.app_run,
+        };
+        let result = self.finish_open(source.as_ref(), library, &mut opening);
+        // Still loading: what the opening resumes waits with the read.
+        if let Some(loading) = self.loading.as_mut() {
+            loading.opening = Some(opening);
+            loading.revision = result.state.revision;
+        }
+        Ok(result)
+    }
+
+    /// Read the opening's library when it changed or a reload asks for it,
+    /// beside the connection, and wait a moment for the read. The same library
+    /// still loading for an earlier opening is waited for, not read again.
+    fn read_library(
+        &mut self,
+        source: Option<settings::LibrarySetting>,
+        reload: bool,
+        profile: Option<String>,
+        whole: bool,
+    ) -> Result<Library, EngineError> {
+        let joins = source.is_some()
+            && self
+                .loading
+                .as_ref()
+                .is_some_and(|loading| Some(&loading.source) == source.as_ref());
+        if !joins {
+            if !reload && source == self.source {
+                if let Some(source) = &source {
+                    // A reference added since the last opening is found without a
+                    // restart; a citation in progress keeps the copy it was made from.
+                    self.take_found(whole);
+                    self.start_check(source);
+                }
+                return Ok(Library::Read {
+                    error: None,
+                    degraded: None,
+                });
+            }
+            self.stop_check();
+            self.owed = false;
+            *self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            self.stop_loading();
+            if source != self.source {
+                // Each picker connection has its own library selection; file
+                // reads and formatting still use the process's shared caches.
+                // Nothing of the last library stays searchable while this one loads.
+                self.engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
+                self.source = None;
+            }
+            let Some(source) = source else {
+                self.checked = None;
+                return Ok(Library::Read {
+                    error: None,
+                    degraded: None,
+                });
+            };
+            self.start_loading(source, reload, profile)?;
+        }
+        Ok(match self.wait_loading(OPEN_GRACE) {
+            Some((loading, read)) => self.take_up(loading.source, read),
+            None => Library::Loading,
+        })
+    }
+
+    /// Start reading a library on an engine of its own, which replaces the
+    /// connection's once the read succeeds.
+    fn start_loading(
+        &mut self,
+        source: settings::LibrarySetting,
+        reload: bool,
+        profile: Option<String>,
+    ) -> Result<(), EngineError> {
+        let engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
+        let cancel = Cancellation::default();
+        let landing = Arc::new(Landing::default());
+        let (stop, landed, library) = (cancel.clone(), landing.clone(), source.clone());
+        let spawned = std::thread::Builder::new()
+            .name("ibis-picker-load".into())
+            .spawn(move || {
+                let open = || super::open_library(&engine, &library, reload, profile.as_deref(), &stop);
+                // A cancelled check that published first retires this read once.
+                let opened = match open() {
+                    Err(failure) if failure.code == ErrorCode::Cancelled && !stop.is_cancelled() => open(),
+                    opened => opened,
+                };
+                landed.publish(&stop, opened.map(|()| engine));
+            });
+        if spawned.is_err() {
+            landing.publish(&cancel, Err(ErrorCode::SourceUnavailable.into()));
+        }
+        self.loading = Some(Loading {
+            source,
+            cancel,
+            landing,
+            opening: None,
+            revision: 0,
+        });
+        Ok(())
+    }
+
+    /// Cancel the library read without waiting for it: a stalled source may
+    /// hold it, and a cancelled read never lands.
+    fn stop_loading(&mut self) {
+        if let Some(loading) = self.loading.take() {
+            loading.cancel.cancel();
+        }
+    }
+
+    /// Wait up to `limit` for the library read, and take it once it landed.
+    /// A draining engine stops waiting.
+    fn wait_loading(&mut self, limit: Duration) -> Option<(Loading, Result<Engine, EngineError>)> {
+        let draining = match &self.access {
+            Access::Warm { draining, .. } => Some(*draining),
+            Access::Private { .. } => None,
+        };
+        let read = {
+            let landing = &self.loading.as_ref()?.landing;
+            let deadline = Instant::now() + limit;
+            let mut read = landing.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            loop {
+                if let Some(read) = read.take() {
+                    break read;
+                }
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() || draining.is_some_and(|draining| draining.load(Ordering::Acquire)) {
+                    return None;
+                }
+                read = landing
+                    .landed
+                    .wait_timeout(read, left.min(Duration::from_millis(100)))
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .0;
+            }
+        };
+        Some((self.loading.take()?, read))
+    }
+
+    /// Use a library read that landed: its engine, or why it could not be
+    /// read. A reload that failed keeps the last read while it still cites.
+    fn take_up(&mut self, source: settings::LibrarySetting, read: Result<Engine, EngineError>) -> Library {
+        self.checked = None;
+        match read {
+            Ok(engine) => {
+                self.engine = engine;
+                self.source = Some(source);
+                Library::Read {
+                    error: None,
+                    degraded: None,
+                }
+            }
+            Err(failure)
+                if self.source.as_ref() == Some(&source)
+                    && failure.reason != Some(ErrorReason::MissingFile)
+                    && self.engine.snapshot().is_ok_and(|snapshot| {
+                        snapshot
+                            .objects()
+                            .iter()
+                            .any(|object| matches!(object.object, LibraryObject::Record(_)))
+                    }) =>
+            {
+                self.checked = Some((source, Err(failure.reason)));
+                Library::Read {
+                    error: None,
+                    degraded: Some(failure.reason),
+                }
+            }
+            Err(failure) => {
+                // The next opening reads the library again.
+                self.source = None;
+                self.checked = Some((source, Err(failure.reason)));
+                Library::Read {
+                    error: Some(failure),
+                    degraded: None,
+                }
+            }
+        }
+    }
+
+    /// `picker/wait-library`: the opening once its library is read, or
+    /// still loading after a few seconds. With nothing loading, the opening
+    /// as it stands.
+    fn wait_library(&mut self, request: PickerWaitLibraryRequest) -> Result<PickerOpenResult, EngineError> {
+        let Some(loading) = &self.loading else {
+            return self.shown_opening();
+        };
+        // A wait from an earlier opening answers at once.
+        let limit = if request.revision < loading.revision {
+            Duration::ZERO
+        } else {
+            WAIT_LIMIT
+        };
+        match self.wait_loading(limit) {
+            Some((loading, read)) => {
+                let source = loading.source.clone();
+                let mut opening = loading.opening.unwrap_or_default();
+                let library = self.take_up(loading.source, read);
+                Ok(self.finish_open(Some(&source), library, &mut opening))
+            }
+            None => {
+                let (source, mut opening) = self
+                    .loading
+                    .as_mut()
+                    .map(|loading| (loading.source.clone(), loading.opening.take().unwrap_or_default()))
+                    .ok_or(ErrorCode::NotFound)?;
+                let result = self.finish_open(Some(&source), Library::Loading, &mut opening);
+                if let Some(loading) = self.loading.as_mut() {
+                    loading.opening = Some(opening);
+                }
+                Ok(result)
+            }
+        }
+    }
+
+    /// The last finished opening as it stands now, its session unchanged.
+    fn shown_opening(&mut self) -> Result<PickerOpenResult, EngineError> {
+        let (libraries, status) = self.shown.clone().ok_or(ErrorCode::NotFound)?;
+        let editor = self.editor.clone();
         let (session, engine) = (&mut self.session, &self.engine);
         let mut result = super::open_result(
             &self.settings,
@@ -1239,24 +1469,91 @@ impl<'a> Connection<'a> {
                 },
                 super::Destination::Editor,
             ),
-            source.as_ref(),
-            error,
-            request.language,
-            |scope, mut opening| {
-                opening.paste_refusal = refusal;
-                opening.history_document.clone_from(&self.history_document);
-                opening.presentation = request.presentation.unwrap_or_default();
+            None,
+            super::LibraryRead::Read(None),
+            self.language,
+            |_, _| session.state(engine),
+        );
+        result.libraries = libraries;
+        result.status = status;
+        self.show_format_choices(&mut result.state);
+        Ok(result)
+    }
+
+    /// Answer an opening from what its library read found: the session
+    /// opened over it, or over the library still loading. What waits for
+    /// the library (a resumed draft, the reference list, a milestone) waits
+    /// in `opening` until it is read.
+    fn finish_open(
+        &mut self,
+        source: Option<&settings::LibrarySetting>,
+        library: Library,
+        opening: &mut Opening,
+    ) -> PickerOpenResult {
+        let (read, degraded) = match library {
+            Library::Read { error, degraded } => (super::LibraryRead::Read(error), degraded),
+            Library::Loading => (super::LibraryRead::Loading, None),
+        };
+        let loading = matches!(read, super::LibraryRead::Loading);
+        let saved = settings::load(&self.settings);
+        let history = self.history();
+        let recent = history.recent(&self.settings, self.target.as_ref());
+        self.session.has_last_citation = history.last(&self.settings).is_some();
+        let editor = self.editor.clone();
+        let reference_list = opening
+            .app_run
+            .as_deref()
+            .filter(|_| editor.is_none() && !loading)
+            .and_then(|run| history.app_runs.open(run, self.target.as_ref()));
+        let resume = if loading { None } else { opening.resume.take() };
+        // Each opening reads what settings choose for the picker.
+        let choices = saved
+            .cites()
+            .map(|saved| saved.portable.picker_choices())
+            .unwrap_or_default();
+        self.session.set_choices(&self.engine, choices);
+        let refusal = if editor.is_none() {
+            delivery::opening_refusal(
+                &self.settings,
+                crate::SYSTEM,
+                self.target.as_ref().map(|app| (app, self.target_identity.as_deref())),
+                saved.cites().is_ok_and(|saved| saved.portable.paste()),
+                self.access.permits_paste(),
+            )
+        } else {
+            None
+        };
+        let language = opening.language;
+        let presentation = opening.presentation.clone().unwrap_or_default();
+        let history_document = self.history_document.clone();
+        let (session, engine) = (&mut self.session, &self.engine);
+        let mut result = super::open_result(
+            &self.settings,
+            editor.as_ref().map_or(
+                super::Destination::App {
+                    app: self.target.as_ref(),
+                    site: self.site.as_ref(),
+                },
+                super::Destination::Editor,
+            ),
+            source,
+            read,
+            language,
+            |scope, mut pending| {
+                pending.paste_refusal = refusal;
+                pending.history_document = history_document;
+                pending.presentation = presentation;
                 if let Some(reason) = degraded {
-                    opening.problem = Some(super::refresh_failed(request.language, reason));
+                    pending.problem = Some(super::refresh_failed(language, reason));
                 }
-                let ready = opening.ready();
-                opening.reference_list = reference_list;
+                let ready = pending.ready();
+                pending.reference_list = reference_list;
                 session.open(
                     engine,
-                    opening,
+                    pending,
                     scope.clone(),
                     recent,
-                    request.language,
+                    language,
                     resume.filter(|_| ready),
                 )
             },
@@ -1269,7 +1566,7 @@ impl<'a> Connection<'a> {
         // fresh as its opening; one still loading leaves the file alone.
         self.saved = (!ready).then(|| (PickerDraft::default(), Instant::now()));
         if ready {
-            if request.reload && degraded.is_none() {
+            if opening.reload && degraded.is_none() {
                 self.session.set_remark(crate::catalogue::say(
                     self.language,
                     "library-reloaded",
@@ -1278,7 +1575,7 @@ impl<'a> Connection<'a> {
                         &super::actions::library_display_name(result.libraries[0].kind, &result.libraries[0].name),
                     )],
                 ));
-            } else if fresh && degraded.is_none() {
+            } else if opening.fresh && degraded.is_none() {
                 self.milestone();
             }
             self.keep();
@@ -1309,7 +1606,10 @@ impl<'a> Connection<'a> {
         }
         self.show_format_choices(&mut result.state);
         self.show_assistant_output(&mut result.state);
-        Ok(result)
+        if !loading {
+            self.shown = Some((result.libraries.clone(), result.status.clone()));
+        }
+        result
     }
 
     fn milestone(&mut self) {

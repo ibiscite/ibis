@@ -72,6 +72,15 @@ reports changed; a read that would start over (Zotero restarted, sharing back
 on) runs whole on an engine of its own, which the next opening without a
 citation in progress takes up. A slow, closed or refusing Zotero never delays
 the picker or its copies.
+An opening that must read its library (a new one, a reload) reads it on an
+engine of its own beside the connection and waits a second for it. A library
+not read by then answers `loading`; the shell asks `picker/wait-library`,
+which waits at most two seconds, well inside each shell's deadline for one
+turn, until the opening arrives ready or with the source's own problem. What
+the opening resumes waits with the read. Choosing another library or closing
+the connection cancels the read; an opening of the same library waits for it.
+Putting the picker away keeps the read, so the next summon takes it up rather
+than starting again, and nothing it read shows until then.
 The WinUI and GTK pickers reach the daemon through `ibis __picker_daemon`.
 Every picker reads and writes the Nightly app's settings folder, the one
 `--app-libraries` reads (`settings::Channel`). A summon of the GTK picker's

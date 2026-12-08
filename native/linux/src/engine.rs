@@ -11,7 +11,7 @@ use ibis_core::contract::picker::{
     PickerEditorWaitResult, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
     PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest,
     PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
-    PickerWhyFormat, PickerWhyFormatRequest, ShellError,
+    PickerWaitLibraryRequest, PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest,
@@ -113,6 +113,8 @@ pub enum Turn {
         /// The app the picker was summoned over, when Linux can name it.
         app: Option<crate::desktop_focus::App>,
     },
+    /// The opening again once its library is read, or still loading after a few seconds.
+    WaitLibrary(u64),
     ReadSettings,
     ReadAiAdditions,
     SetPreference(Preference, PreferenceValue),
@@ -219,6 +221,9 @@ impl Stream {
                 self.open(editor, file, reload, summoned, paste_ready)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
             }
+            Turn::WaitLibrary(revision) => self
+                .call::<shell_methods::WaitLibrary>(&PickerWaitLibraryRequest { revision })
+                .map(|opened| Reply::Opened(Box::new(opened), None)),
             Turn::ReadAiAdditions => self.ai_additions(0).map(Box::new).map(Reply::AiAdditions),
             Turn::ReadSettings => self
                 .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
@@ -578,7 +583,7 @@ mod tests {
                 "settings/licences" => decode::<SettingsLicencesResult>(reply.clone(), *id).map(drop),
                 "settings/import" | "settings/export" => decode::<SettingsBackupResult>(reply.clone(), *id).map(drop),
                 "welcome/lookup" => decode::<WelcomeLookupResult>(reply.clone(), *id).map(drop),
-                "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
+                "picker/open" | "picker/wait-library" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
                 "picker/editor-wait" => decode::<PickerEditorWaitResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
                 "picker/format-menu" => {

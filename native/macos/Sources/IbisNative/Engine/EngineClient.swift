@@ -160,6 +160,23 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// The opening again once its library is read, or still loading after a
+    /// few seconds. The read lives on this connection, so a lost link fails
+    /// rather than reconnecting.
+    func waitLibrary(revision: UInt64) async throws -> PickerOpenResult {
+        try await readShown(PickerWaitLibraryMethod.self, PickerWaitLibraryRequest(revision: revision))
+    }
+
+    /// An opening for callers with nothing to show while a large library
+    /// loads: it returns once the library is read, or could not be.
+    func openWhenRead(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
+        var opened = try await open(request)
+        while opened.libraries.first?.condition == .loading {
+            opened = try await waitLibrary(revision: opened.state.revision)
+        }
+        return opened
+    }
+
     /// A practice opening is safe to retry. The sample lives on that connection,
     /// so subsequent turns fail on a lost link and never recreate or replay it.
     func openPractice(_ language: Language) async throws -> PickerPracticeResult {
@@ -605,7 +622,12 @@ final class EngineClient: @unchecked Sendable {
                                               language: opening.language, presentation: opening.presentation,
                                               reload: opening.reload, resume: true,
                                               rowsFirst: opening.rowsFirst, site: opening.site, summoned: false)
-            _ = try exchange(PickerOpenMethod.self, continued, on: connected)
+            var replayed = try exchange(PickerOpenMethod.self, continued, on: connected)
+            // A new engine may read a large library again: the call goes on once it is read.
+            while replayed.libraries.first?.condition == .loading {
+                replayed = try exchange(PickerWaitLibraryMethod.self,
+                                        PickerWaitLibraryRequest(revision: replayed.state.revision), on: connected)
+            }
             restoredSession = true
         }
         socket = connected
