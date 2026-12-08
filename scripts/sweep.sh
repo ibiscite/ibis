@@ -261,7 +261,7 @@ while IFS= read -r line; do
   case "$line" in 'worktree '*) ;; *) continue ;; esac
   notes="${line#worktree }/.local"
   [ -d "$notes" ] || continue
-  size=$(media "$notes" -print0 | xargs -0 du -sk 2>/dev/null | awk '{s += $1} END {print s + 0}')
+  size=$(media "$notes" -exec du -sk {} + | awk '{s += $1} END {print s + 0}')
   [ "$size" -gt 0 ] || continue
   say "clear $((size / 1024)) MB of old captures in $notes"
   $dry || { media "$notes" -delete; find "$notes" -mindepth 1 -type d -empty -delete 2>/dev/null; }
