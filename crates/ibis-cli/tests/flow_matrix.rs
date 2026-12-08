@@ -190,7 +190,8 @@ fn seen(reply: &Value) -> String {
     for status in state["status"].as_array().into_iter().flatten() {
         parts.push(format!("status: {}", status["text"].as_str().unwrap_or("")));
     }
-    parts.join("; ")
+    // What people read, without the isolate marks around names.
+    ibis_engine::catalogue::unmarked(&parts.join("; "))
 }
 
 fn preview(reply: &Value) -> &str {

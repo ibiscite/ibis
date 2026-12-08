@@ -197,6 +197,7 @@ footer > .text { border-top: var(--border-width) solid var(--separator); padding
 .code pre { flex: 1; min-width: 0; margin: 0; padding: var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--website-type-label)/1.6 var(--mono); tab-size: 8; }
 .code code { display: inline; padding: 0; background: none; color: inherit; font: inherit; white-space: inherit; }
 .code .prompt { opacity: .55; }
+.code .word { display: inline-block; max-inline-size: 100%; }
 .code .stderr { color: color-mix(in srgb, var(--scarlet) 55%, white); }
 .copy { flex: none; position: relative; display: inline-grid; place-items: center; width: var(--control-h); height: var(--control-h); padding: 0; border: 0; border-radius: var(--r-small); background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; cursor: pointer; opacity: .8; }
 .code:not(.single) .copy { margin-top: calc(var(--space-2) + (1.6 * var(--website-type-label) - var(--control-h)) / 2); }

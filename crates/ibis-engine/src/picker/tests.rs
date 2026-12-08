@@ -569,7 +569,10 @@ fn typed_references_read_as_the_citation_that_will_be_delivered() {
             .all(|entry| !entry.added && entry.details.locator.is_some())
     );
     assert_eq!(state.citation[0].note.as_deref(), Some("p. 12"));
-    assert_eq!(state.reads_as.as_deref(), Some("Chapter 3 · then 1 more reference"));
+    assert_eq!(
+        state.reads_as.as_deref().map(crate::catalogue::unmarked).as_deref(),
+        Some("Chapter 3 · then 1 more reference")
+    );
     let preview = state.screen.preview.unwrap();
     assert!(preview.text.contains("12") && preview.text.contains('3'));
     let nodes = preview.display.nodes;
@@ -783,7 +786,7 @@ fn why_format_offers_a_one_time_choice_and_a_guarded_default_without_a_destinati
         )
         .unwrap();
     assert_eq!(why.options.len(), 2);
-    assert!(why.reason.contains("suggests APA"));
+    assert!(crate::catalogue::unmarked(&why.reason).contains("suggests APA"));
     let alternative = &why.options[1];
     let once = alternative.use_once.as_ref().unwrap().id.clone();
     assert_ne!(why.options[0].text, alternative.text);
@@ -1173,7 +1176,8 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
     );
     let found = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     assert_eq!(found.screen.delivery_plan.action, DeliveryAction::Paste);
-    assert_eq!(found.screen.delivery_plan.title, "Paste into TextEdit");
+    // The app's name keeps its own direction in any language's sentence.
+    assert_eq!(found.screen.delivery_plan.title, "Paste into \u{2068}TextEdit\u{2069}");
     assert!(found.screen.empty.is_none());
 
     let missed = act(&mut picker, &engine, json!({"intent":"type","query":"zzznevermatched"}));
@@ -1181,9 +1185,12 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
     assert_eq!(missed.screen.delivery_plan.title, "Copy Citation");
     let empty = missed.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::NoMatches));
-    assert_eq!(empty.title, "No matches for “zzznevermatched”");
     assert_eq!(
-        empty.detail.as_deref(),
+        crate::catalogue::unmarked(&empty.title),
+        "No matches for “zzznevermatched”"
+    );
+    assert_eq!(
+        empty.detail.as_deref().map(crate::catalogue::unmarked).as_deref(),
         Some("Nothing in references matches. Look it up, or try fewer words.")
     );
     assert!(matches!(empty.secondary.unwrap().id, PickerActionId::ClearSearch));
@@ -1338,9 +1345,12 @@ fn picker_open_names_the_library_and_offers_its_fix() {
     let empty = unreadable.state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
     // The library by its name, never its file extension.
-    assert_eq!(empty.title, "Ibis couldn’t read references");
     assert_eq!(
-        empty.detail.as_deref(),
+        crate::catalogue::unmarked(&empty.title),
+        "Ibis couldn’t read references"
+    );
+    assert_eq!(
+        empty.detail.as_deref().map(crate::catalogue::unmarked).as_deref(),
         Some("The library file does not contain valid reference data.")
     );
     assert!(matches!(empty.primary.unwrap().id, PickerActionId::ChooseLibrary));
@@ -1587,7 +1597,7 @@ fn picker_words_reject_transport_diagnostics() {
 #[test]
 fn delivery_receipts_name_the_effect_and_the_platform_key() {
     let copied = |system, reason, app: Option<&str>| {
-        receipt(
+        let text = receipt(
             system,
             PickerDeliveryReceiptRequest {
                 language: Language::English,
@@ -1598,7 +1608,8 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
                 word_automation_denied: false,
             },
         )
-        .text
+        .text;
+        crate::catalogue::unmarked(&text)
     };
     assert_eq!(
         copied(System::Windows, Some(CopyReason::ElevatedApp), Some("Word")),
@@ -1620,7 +1631,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             word_automation_denied: false,
         },
     );
-    assert_eq!(sent.text, "Paste sent to Word.");
+    assert_eq!(crate::catalogue::unmarked(&sent.text), "Paste sent to Word.");
     let uncertain = receipt(
         System::Windows,
         PickerDeliveryReceiptRequest {
@@ -1635,7 +1646,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         },
     );
     assert_eq!(
-        uncertain.text,
+        crate::catalogue::unmarked(&uncertain.text),
         "Ibis couldn’t finish sending paste. Check Word and press Ctrl+V there only if the citation is missing."
     );
 }
@@ -1855,7 +1866,10 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
     let state = act(&mut picker, &engine, json!({"intent":"run-palette"}));
     assert_eq!(state.query, "lantern2019");
     assert!(state.palette.is_none());
-    assert_eq!(state.reads_as.as_deref(), Some("Open Reference…"));
+    assert_eq!(
+        state.reads_as.as_deref().map(crate::catalogue::unmarked).as_deref(),
+        Some("Open Reference…")
+    );
     let effect = state.palette_effect.unwrap();
     assert_eq!(effect.action, PickerActionId::OpenReference);
     assert_eq!(effect.uri.as_deref(), Some("https://example.net/invented"));

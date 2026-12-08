@@ -1147,9 +1147,6 @@ look-text-size-description =
 look-text-smaller = Smaller
 look-default-text = Default
 look-larger-text = Larger
-look-sample-title = The quiet garden
-look-sample-authors = Mira Vale and Noah Reed
-look-sample-journal = Journal of Imagined Studies
 citations-default = Default format
 
 citations-default-description = Used in word processors, mail and browsers when the app has no remembered format.
@@ -1195,8 +1192,6 @@ output-description-gb-numeric = GB/T 7714-2025 (numeric)
 output-description-gb-author-date = GB/T 7714-2025 (author-date)
 output-description-gb-note = GB/T 7714-2025 (notes)
 citations-filter-formats = Filter formats
-look-sample-title-2 = Paths through the orchard
-look-sample-title-3 = A map of quiet places
 
 # Quiet feedback, counted on this device only.
 delight-ibis = Ibis
@@ -1466,7 +1461,6 @@ setup-no-shortcut = No shortcut is set.
 setup-open-without-shortcut = Open Ibis from the menu bar or tray.
 setup-opening-line = Reading your library. Zotero can stay closed.
 setup-samples = Try Sample References
-setup-samples-help = Three invented ones to try
 setup-sample-label = Sample
 setup-sample-title = Sample references
 # The Welcome window on first run and in the Help menu. $value is the step's number and $count how many there are.

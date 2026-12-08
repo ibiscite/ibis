@@ -96,6 +96,27 @@ pub const GROUPS: [&str; 10] = [
     "refusal",
 ];
 
+/// Whether arguments are set apart with Unicode's first-strong isolate
+/// marks, U+2068 and U+2069, so a right-to-left title in a left-to-right
+/// sentence, or the other way round, keeps its own order (decision 0080).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Marks {
+    /// Terminals, agents, files and anything copied read plain text.
+    Plain,
+    /// The interface: each argument with a letter in it, except one the
+    /// message selects on. Numbers and the engine's own keys stay as they are.
+    Isolated,
+}
+
+/// U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE.
+const ISOLATE: (char, char) = ('\u{2068}', '\u{2069}');
+
+/// Interface text without its isolate marks, for what is copied or pasted
+/// and for a check of its wording.
+pub fn unmarked(text: &str) -> String {
+    text.chars().filter(|c| *c != ISOLATE.0 && *c != ISOLATE.1).collect()
+}
+
 fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
     static BUNDLES: [OnceLock<FluentBundle<FluentResource>>; Language::ALL.len()] =
         [const { OnceLock::new() }; Language::ALL.len()];
@@ -111,8 +132,8 @@ fn new_bundle(source: &str, language: Language) -> FluentBundle<FluentResource> 
     let resource = FluentResource::try_new(source.to_owned()).unwrap_or_else(|(resource, _)| resource);
     let tag: unic_langid::LanguageIdentifier = language.tag().parse().unwrap_or_default();
     let mut bundle = FluentBundle::new_concurrent(vec![tag]);
-    // Terminals, agents, native menus and accessible names read plain
-    // text: no invisible direction marks around arguments.
+    // Fluent would isolate every placeable, numbers too. [`format_in`]
+    // isolates only the interface's arguments that carry letters.
     bundle.set_use_isolating(false);
     // A duplicate id keeps the first; the catalogue tests refuse both.
     let _ = bundle.add_resource(resource);
@@ -198,25 +219,37 @@ pub fn text(id: &str, attribute: Option<&str>, args: &[(&str, &str)]) -> Option<
 
 /// [`text`] in a given language, whatever this process speaks.
 pub fn text_in(language: Language, id: &str, attribute: Option<&str>, args: &[(&str, &str)]) -> Option<String> {
+    marked_in(language, id, attribute, args, Marks::Plain)
+}
+
+fn marked_in(
+    language: Language,
+    id: &str,
+    attribute: Option<&str>,
+    args: &[(&str, &str)],
+    marks: Marks,
+) -> Option<String> {
     let mut values = FluentArgs::new();
     for (name, value) in args {
         values.set(*name, FluentValue::from(*value));
     }
-    format_in(language, id, attribute, &values)
+    format_in(language, id, attribute, &values, marks)
 }
 
 /// One of the app's own sentences, in a language or, with `None`, the one this
-/// process speaks. The one lookup every module uses; a missing message reads as
-/// its id, which the catalogue test makes impossible.
+/// process speaks, its arguments isolated as [`Marks::Isolated`] says. The
+/// lookup the interface uses; a missing message reads as its id, which the
+/// catalogue test makes impossible. Text for a terminal, an agent or a file
+/// is [`text`].
 pub fn say(language: impl Into<Option<Language>>, id: &str, args: &[(&str, &str)]) -> String {
     let language = language.into().unwrap_or_else(self::language);
-    text_in(language, id, None, args).unwrap_or_else(|| id.to_owned())
+    marked_in(language, id, None, args, Marks::Isolated).unwrap_or_else(|| id.to_owned())
 }
 
 /// [`text`] with numeric `counts`, so Fluent applies the language's plural
 /// categories to them.
 pub fn counted(id: &str, args: &[(&str, &str)], counts: &[(&str, usize)]) -> Option<String> {
-    counted_in(language(), id, args, counts)
+    counted_with_marks(language(), id, args, counts, Marks::Plain)
 }
 
 pub(crate) fn counted_in(
@@ -225,6 +258,16 @@ pub(crate) fn counted_in(
     args: &[(&str, &str)],
     counts: &[(&str, usize)],
 ) -> Option<String> {
+    counted_with_marks(language, id, args, counts, Marks::Isolated)
+}
+
+fn counted_with_marks(
+    language: Language,
+    id: &str,
+    args: &[(&str, &str)],
+    counts: &[(&str, usize)],
+    marks: Marks,
+) -> Option<String> {
     let mut values = FluentArgs::new();
     for (name, value) in args {
         values.set(*name, FluentValue::from(*value));
@@ -232,7 +275,7 @@ pub(crate) fn counted_in(
     for (name, count) in counts {
         values.set(*name, *count);
     }
-    format_in(language, id, None, &values)
+    format_in(language, id, None, &values, marks)
 }
 
 /// Whether `id`, what every audience is told to do and the app's Settings
@@ -273,10 +316,16 @@ pub(crate) fn count_with(language: Language, id: &str, count: usize, args: &[(&s
     for (name, value) in args {
         values.set(*name, *value);
     }
-    format_in(language, id, None, &values)
+    format_in(language, id, None, &values, Marks::Isolated)
 }
 
-fn format_in(language: Language, id: &str, attribute: Option<&str>, values: &FluentArgs<'_>) -> Option<String> {
+fn format_in(
+    language: Language,
+    id: &str,
+    attribute: Option<&str>,
+    values: &FluentArgs<'_>,
+    marks: Marks,
+) -> Option<String> {
     let bundle = bundle_for(language, id, attribute);
     let message = bundle.get_message(id)?;
     let pattern = match attribute {
@@ -284,8 +333,90 @@ fn format_in(language: Language, id: &str, attribute: Option<&str>, values: &Flu
         None => message.value()?,
     };
     let mut errors = Vec::new();
-    let text = bundle.format_pattern(pattern, Some(values), &mut errors);
+    let text = match marks {
+        Marks::Plain => bundle.format_pattern(pattern, Some(values), &mut errors),
+        Marks::Isolated => {
+            let mut selectors = std::collections::BTreeSet::new();
+            selected(bundle, pattern, &mut selectors, 0);
+            let isolated: FluentArgs<'_> = values
+                .iter()
+                .map(|(name, value)| match value {
+                    FluentValue::String(text) if !selectors.contains(name) && text.chars().any(char::is_alphabetic) => {
+                        (name, FluentValue::from(format!("{}{text}{}", ISOLATE.0, ISOLATE.1)))
+                    }
+                    other => (name, other.clone()),
+                })
+                .collect();
+            bundle.format_pattern(pattern, Some(&isolated), &mut errors)
+        }
+    };
     Some(text.into_owned())
+}
+
+/// The variables a pattern selects on, in it or in a message it refers to,
+/// which see the same arguments. Terms get their own, so are not followed.
+fn selected<'b>(
+    bundle: &'b FluentBundle<FluentResource>,
+    pattern: &'b fluent_syntax::ast::Pattern<&'b str>,
+    found: &mut std::collections::BTreeSet<&'b str>,
+    depth: usize,
+) {
+    use fluent_syntax::ast::{Expression, InlineExpression, PatternElement};
+    fn inline<'b>(
+        bundle: &'b FluentBundle<FluentResource>,
+        expression: &'b InlineExpression<&'b str>,
+        found: &mut std::collections::BTreeSet<&'b str>,
+        depth: usize,
+    ) {
+        match expression {
+            InlineExpression::MessageReference { id, attribute } => {
+                let referred = bundle.get_message(id.name).and_then(|message| match attribute {
+                    Some(name) => message.get_attribute(name.name).map(|attribute| attribute.value()),
+                    None => message.value(),
+                });
+                if let Some(referred) = referred {
+                    selected(bundle, referred, found, depth + 1);
+                }
+            }
+            InlineExpression::Placeable { expression } => placeable(bundle, expression, found, depth),
+            _ => {}
+        }
+    }
+    fn placeable<'b>(
+        bundle: &'b FluentBundle<FluentResource>,
+        expression: &'b Expression<&'b str>,
+        found: &mut std::collections::BTreeSet<&'b str>,
+        depth: usize,
+    ) {
+        match expression {
+            Expression::Inline(expression) => inline(bundle, expression, found, depth),
+            Expression::Select { selector, variants } => {
+                let mut chosen = selector;
+                while let InlineExpression::FunctionReference { arguments, .. } = chosen {
+                    let Some(first) = arguments.positional.first() else {
+                        break;
+                    };
+                    chosen = first;
+                }
+                if let InlineExpression::VariableReference { id } = chosen {
+                    found.insert(id.name);
+                }
+                inline(bundle, selector, found, depth);
+                for variant in variants {
+                    selected(bundle, &variant.value, found, depth);
+                }
+            }
+        }
+    }
+    // A cycle is a broken catalogue; the catalogue tests refuse one.
+    if depth > 8 {
+        return;
+    }
+    for element in &pattern.elements {
+        if let PatternElement::Placeable { expression } = element {
+            placeable(bundle, expression, found, depth);
+        }
+    }
 }
 
 /// The sentence for a code, then what this audience can do about it, if anything.
@@ -325,7 +456,12 @@ fn render_in(
     context: Option<ibis_core::contract::CitationSurface>,
     args: &[(&str, &str)],
 ) -> String {
-    let text = |id, attribute, args| text_in(language, id, attribute, args);
+    let marks = if audience == Audience::App {
+        Marks::Isolated
+    } else {
+        Marks::Plain
+    };
+    let text = |id, attribute, args| marked_in(language, id, attribute, args, marks);
     if audience == Audience::Cli && context.is_none() {
         let detail = if args.iter().any(|(key, value)| *key == "form" && *value != "normal") {
             text(id, Some("cli-form"), args)
@@ -707,6 +843,32 @@ mod tests {
                 .as_deref()
                 .map(|text| text.starts_with("The ")),
             Some(true)
+        );
+    }
+
+    /// The interface isolates each argument with letters, so a title keeps
+    /// its own direction; a selector, a number, a terminal and a file do not.
+    #[test]
+    fn interface_text_isolates_names_and_nothing_else() {
+        let args = [("name", "Ibis"), ("platform", "windows")];
+        // `$platform` chooses a variant in the message it refers to.
+        assert_eq!(
+            say(Language::English, "general-login-needs-approval", &args),
+            "macOS is waiting for your approval. Turn on \u{2068}Ibis\u{2069} in Settings > Apps > Startup."
+        );
+        assert_eq!(
+            text_in(Language::English, "general-login-needs-approval", None, &args).as_deref(),
+            Some("macOS is waiting for your approval. Turn on Ibis in Settings > Apps > Startup.")
+        );
+        assert_eq!(
+            count_in(Language::English, "picker-result-count", 3)
+                .as_deref()
+                .map(|text| text.contains('\u{2068}')),
+            Some(false)
+        );
+        assert_eq!(
+            unmarked(&say(Language::English, "general-login-needs-approval", &args)),
+            text_in(Language::English, "general-login-needs-approval", None, &args).unwrap()
         );
     }
 

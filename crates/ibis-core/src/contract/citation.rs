@@ -494,6 +494,20 @@ pub struct ClipboardContent<'a> {
     pub rtf: Option<&'a str>,
 }
 
+impl<'a> ClipboardContent<'a> {
+    /// The forms an app should receive. HTML with no tags carries no italics,
+    /// small capitals, links or entries, so the copy goes as plain text and
+    /// the app keeps the font at its cursor instead of taking the rich copy's.
+    pub fn new(text: &'a str, html: Option<&'a str>, rtf: Option<&'a str>) -> Self {
+        let styled = html.is_some_and(|html| html.contains('<'));
+        Self {
+            text,
+            html: html.filter(|_| styled),
+            rtf: rtf.filter(|_| styled),
+        }
+    }
+}
+
 impl CitationResult {
     /// Outcomes are complete only when every item is represented once, in input order,
     /// without any refusal. The request boundary additionally checks the expected count.
@@ -517,11 +531,7 @@ impl CitationResult {
                 .flatten()
                 .all(|text| !text.contains('\0'))
             && self.content_matches_hash())
-        .then_some(ClipboardContent {
-            text: &self.text,
-            html: self.html.as_deref(),
-            rtf: self.rtf.as_deref(),
-        })
+        .then(|| ClipboardContent::new(&self.text, self.html.as_deref(), self.rtf.as_deref()))
     }
 
     pub fn new(
@@ -659,6 +669,22 @@ mod tests {
             strict: false,
             output_locale: Some("ja-JP".into()),
         });
+    }
+
+    #[test]
+    fn only_styled_html_goes_as_rich_text() {
+        let rich = |html: &'static str| ClipboardContent::new("text", Some(html), Some("{\\rtf1 text}"));
+        assert_eq!(rich("(Watson &#38; Crick, 1953)").html, None);
+        assert_eq!(rich("(Watson &#38; Crick, 1953)").rtf, None);
+        assert_eq!(ClipboardContent::new("text", None, Some("{\\rtf1 text}")).rtf, None);
+        for styled in [
+            "<i>Nature</i>",
+            "<a href=\"https://doi.org/10.1038/171737a0\">doi</a>",
+            "<div class=\"csl-entry\">Watson</div>",
+        ] {
+            assert_eq!(rich(styled).html, Some(styled));
+            assert!(rich(styled).rtf.is_some());
+        }
     }
 
     #[test]

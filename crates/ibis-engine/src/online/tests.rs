@@ -310,7 +310,10 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
         .citations()
         .commit(SessionId::PICKER, &preview.ticket, &preview.content_hash)
         .unwrap();
-    assert!(checked.check(&engine).unwrap().content().html.is_some());
+    let guard = checked.check(&engine).unwrap();
+    assert_eq!(guard.content().text, "(Fen, 2025)");
+    assert!(guard.content().html.is_none(), "a plain citation goes as plain text");
+    drop(guard);
     let word = checked.citation().word_citation().unwrap();
     let reference = &word.references[0];
     let fields = dispatch(
