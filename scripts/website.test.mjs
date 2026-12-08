@@ -44,6 +44,8 @@ test("public build has four canonical routes, local assets, safe headers and no 
           if (file) await readFile(new URL(`../${file}`, import.meta.url));
           continue;
         }
+        // The Worker answers /download/*; every other local link is a file.
+        if (url.pathname === "/download/mac") continue;
         const file = join(dir, url.pathname.endsWith("/") ? `${url.pathname}index.html` : url.pathname);
         const target = await readFile(file, "utf8");
         if (url.hash) assert.ok(target.includes(`id="${decodeURIComponent(url.hash.slice(1))}"`), `${path}: ${reference}`);

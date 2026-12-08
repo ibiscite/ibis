@@ -32,8 +32,10 @@ server or network access is needed.
 Use Cloudflare Workers static assets with its Git integration, on the free plan.
 Connect `ibiscite/ibis`, production branch `main`, root directory the repository
 root, build command `node website/build.mjs`, deploy command
-`npx wrangler deploy`. `wrangler.jsonc` sets the output to `website/dist`;
-there is no Worker script. Use Node 22.13 or newer in the build environment.
+`npx wrangler deploy`. `wrangler.jsonc` sets the output to `website/dist`.
+A small Worker, `worker.mjs`, runs only for `/download/*`: `/download/mac`
+reads the Mac update feed and redirects to that release's disk image, or to
+the `nightly` disk image if the feed is missing or odd. Use Node 22.13 or newer in the build environment.
 Cloudflare manages deployment credentials; no GitHub workflow or secrets are
 needed. Installers remain on GitHub Releases.
 
@@ -44,7 +46,7 @@ Always Use HTTPS on. Domain and DNS settings are the maintainer's.
 it also sets `text/markdown; charset=utf-8` for both setup paths and
 `text/plain; charset=utf-8` for `/llms.txt`. Workers static assets apply these
 overrides to the extensionless `/setup` file and inherit the wildcard security
-headers; the existing assets-only Wrangler configuration needs no Worker script.
+headers.
 Brand assets cache for one hour. SVGs have a separate sandboxed policy allowing
 their embedded animation styles, and workers.dev preview links send
 `X-Robots-Tag: noindex`. Missing paths get `404.html` with a 404 status. Pull
