@@ -32,10 +32,13 @@ const obsidian = {
     addSettingTab() {}
     registerView() {}
     registerEditorExtension() {}
+    registerEditorSuggest(suggest) { this.suggests = [...(this.suggests || []), suggest]; }
+    async saveData(data) { this.saved = data; }
     registerEvent() {}
     async loadData() { return this.data; }
   },
   ItemView: class {},
+  EditorSuggest: class { constructor(app) { this.app = app; } },
   TFile: class {},
   normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
   MarkdownView: class {},
@@ -78,8 +81,16 @@ test("searching and choosing inserts the citation in Obsidian's format", { skip:
   const { opened, editor } = await modal({ file: references });
   const found = await opened.getSuggestions("synthetic signals");
   const rendered = [];
-  opened.renderSuggestion(found[0], { createEl(_, { text }) { rendered.push(text); } });
-  assert.deepEqual(rendered, ["Synthetic signals", "Taylor and Dale, 2026 · taylor2026"]);
+  // An element that keeps the text written into it, at any depth.
+  const element = () => {
+    const make = (_, options = {}) => {
+      if (options.text) rendered.push(options.text);
+      return element();
+    };
+    return { createEl: make, createDiv: (options) => make("div", options), createSpan: (options) => make("span", options), addClass() {} };
+  };
+  opened.renderSuggestion(found[0], element());
+  assert.deepEqual(rendered, ["Synthetic signals", "Taylor and Dale, 2026", "Imaginary Press", "taylor2026"]);
   await opened.onChooseSuggestion(found[0]);
   assert.equal(editor.value, "See [@taylor2026].");
 });
@@ -174,6 +185,82 @@ test("searches fired together while the command is still being found start one i
   plugin.onunload();
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(running().length, 0);
+});
+
+test("a citation is edited in place, after wide characters, keeping its pages", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const line = "灯 🏮 See [see @taylor2026, p. 12; @dale2025] now.";
+  const editor = {
+    value: `# Notes\n\nFirst paragraph [@dale2025].\n\n${line}`,
+    getCursor() { return { line: 4, ch: line.indexOf("@dale") + 2 }; },
+    getValue() { return this.value; },
+    replaceRange(text, from, to) {
+      const lines = this.value.split("\n");
+      lines[from.line] = lines[from.line].slice(0, from.ch) + text + lines[to.line].slice(to.ch);
+      this.value = lines.join("\n");
+    },
+  };
+  let opened;
+  const open = Modal.prototype.open;
+  Modal.prototype.open = function () { opened = this; };
+  await plugin.commands.find((c) => c.id === "edit-citation").editorCallback(editor);
+  Modal.prototype.open = open;
+  assert.ok(opened, notices.at(-1));
+  assert.deepEqual(opened.picks.map(IbisPlugin.picked), ["see @taylor2026, p. 12", "@dale2025"]);
+  opened.picks.reverse();
+  const [update] = await opened.getSuggestions("");
+  await opened.onChooseSuggestion(update);
+  assert.equal(editor.value.split("\n")[4], "灯 🏮 See [@dale2025; see @taylor2026, p. 12] now.");
+
+  // Outside a citation nothing opens; every part of one is kept as it was.
+  const edit = async (text, ch) => {
+    const note = { ...editor, value: text, getCursor: () => ({ line: 0, ch }) };
+    opened = null;
+    Modal.prototype.open = function () { opened = this; };
+    await plugin.commands.find((c) => c.id === "edit-citation").editorCallback(note);
+    Modal.prototype.open = open;
+    if (opened) await opened.onChooseSuggestion((await opened.getSuggestions(""))[0]);
+    return note.value;
+  };
+  assert.equal(await edit("No citation here.", 3), "No citation here.");
+  assert.equal(opened, null);
+  // Ibis writes a page followed by words in braces, as Pandoc reads it surely.
+  for (const [text, written] of [
+    ["As [@dale2025, p. 4, emphasis added].", "As [@dale2025, {p. 4}, emphasis added]."],
+    ["As @dale2025 says.", "As @dale2025 says."],
+    ["As [see -@dale2025, ch. 2].", "As [see -@dale2025, chap. 2]."],
+    ["As @dale2025 [ch. 2] says.", "As @dale2025 [chap. 2] says."],
+  ]) {
+    assert.equal(await edit(text, 6), written);
+  }
+});
+
+test("typing @ suggests references and writes the key", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const [suggest] = plugin.suggests;
+  const line = (text) => ({ getLine: () => text });
+  assert.equal(suggest.onTrigger({ line: 0, ch: 9 }, line("mail a@b.")), null);
+  // Code and front matter start no citation.
+  const note = (...lines) => ({ getLine: (n) => lines[n] });
+  assert.equal(suggest.onTrigger({ line: 0, ch: 5 }, note("`x @d")), null);
+  assert.equal(suggest.onTrigger({ line: 2, ch: 4 }, note("Text", "```", "x @d")), null);
+  assert.equal(suggest.onTrigger({ line: 1, ch: 11 }, note("---", "author: @me", "---")), null);
+  assert.ok(suggest.onTrigger({ line: 4, ch: 4 }, note("---", "a: 1", "---", "", "x @d")));
+  const context = suggest.onTrigger({ line: 0, ch: 11 }, line("See [-@synt"));
+  assert.deepEqual([context.start.ch, context.query], [6, "synt"]);
+  const [found] = await suggest.getSuggestions(context);
+  assert.equal(found.key, "taylor2026");
+  let value = "See [-@synt";
+  suggest.context = { ...context, editor: { replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); }, setCursor() {} } };
+  suggest.selectSuggestion(found);
+  assert.equal(value, "See [-@taylor2026");
+  assert.deepEqual(plugin.settings.recent, ["taylor2026"]);
+  const lately = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
+  assert.deepEqual(lately.map((item) => item.key), ["taylor2026"]);
+  // A key no library holds any more is left out; the rest keep their order.
+  await IbisPlugin.remember(plugin, [{ key: "gone2020" }, { key: "dale2025" }]);
+  const again = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
+  assert.deepEqual(again.map((item) => item.key), ["dale2025", "taylor2026"]);
 });
 
 test("the key under the pointer is the one written after @", () => {
