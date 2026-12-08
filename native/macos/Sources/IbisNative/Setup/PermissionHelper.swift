@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CIbisNative
 
 /// macOS lets no app switch on its own Accessibility access. Welcome asks once;
@@ -14,6 +15,7 @@ final class PermissionHelper {
     private static let askedKey = "pasteAccessAsked"
     private let defaults: PreferenceStore
     private let grantCheck: () -> Bool
+    private let listedCheck: () -> Bool
     private let requestAccess: () -> Void
     private var watch: Task<Void, Never>?
     private let guide = PermissionGuide()
@@ -24,9 +26,11 @@ final class PermissionHelper {
 
     init(defaults: PreferenceStore = UserDefaults.standard,
          granted: @escaping () -> Bool = { ibis_native_paste_granted() },
+         listed: @escaping () -> Bool = { AXIsProcessTrusted() },
          requestAccess: @escaping () -> Void = { ibis_native_request_paste_access() }) {
         self.defaults = defaults
         self.grantCheck = granted
+        self.listedCheck = listed
         self.requestAccess = requestAccess
     }
 
@@ -99,20 +103,34 @@ final class PermissionHelper {
         return alert
     }
 
+    /// The guide closes as soon as Ibis is on in the list. macOS can go on
+    /// reporting the ⌘V half as off in a running app, so waiting for the whole
+    /// grant left the guide open after the person had done everything.
     private func watchGrant(_ granted: @escaping @MainActor () -> Void) {
         watch?.cancel()
         watch = Task { [weak self] in
+            var confirmed = false
             for _ in 0 ..< 600 {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard let self, !Task.isCancelled else { return }
+                if !confirmed, self.isGranted || self.listedCheck() {
+                    confirmed = true
+                    self.confirmListed()
+                }
                 if self.isGranted {
-                    self.guide.close()
-                    NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
                     granted()
                     return
                 }
             }
             self?.guide.close()
         }
+    }
+
+    /// The switch is on: the guide steps away with a tap and a small "Allowed".
+    private func confirmListed() {
+        let guided = guide.isOpen
+        guide.close()
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        if guided { NoticeHUD.shared.show(PickerWords.text(.settingsPasteReady), kind: .confirmation) }
     }
 }

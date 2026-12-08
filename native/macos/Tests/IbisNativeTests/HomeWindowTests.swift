@@ -20,8 +20,12 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(window.frame.height, 480)
         let sections = try XCTUnwrap(store.model?.sections)
         try await eventually { window.title == sections.first?.title }
-        XCTAssertTrue(store.select(index: sections.count - 1))
-        try await eventually { window.title == sections.last?.title }
+        XCTAssertTrue(store.select(index: sections.count - 2))
+        try await eventually { window.title == sections[sections.count - 2].title }
+        // Share opens its sheet with the chosen references, never an empty page.
+        store.share([HomeReference(item: ItemRef(key: "vale2024lanterns", library: "fixture"), title: "Lanterns")])
+        XCTAssertTrue(store.sharing)
+        XCTAssertEqual(window.title, sections[sections.count - 2].title)
     }
 
     func testHomeJobsThroughTheDaemon() async throws {

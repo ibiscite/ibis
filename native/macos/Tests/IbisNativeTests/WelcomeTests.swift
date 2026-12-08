@@ -66,7 +66,7 @@ final class WelcomeTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         var requests = 0
-        let permissions = PermissionHelper(defaults: TestDefaults(), granted: { false }, requestAccess: { requests += 1 })
+        let permissions = PermissionHelper(defaults: TestDefaults(), granted: { false }, listed: { false }, requestAccess: { requests += 1 })
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
