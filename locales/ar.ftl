@@ -785,6 +785,150 @@ picker-assistant-insert = راجع الاستشهاد
 picker-assistant-export = احفظ التصدير…
 picker-assistant-export-done = حُفظ التصدير المقترح.
 
+shortcuts-open = افتح Ibis
+shortcuts-description = انقر الاختصار، ثم اكتب اختصارًا جديدًا. يلغي Esc.
+shortcuts-record = اكتب اختصارًا…
+shortcuts-use-default = استخدم الافتراضي
+shortcuts-change = غيّر…
+shortcuts-not-assigned = غير معيّن
+shortcuts-awaiting-approval = ينتظر الاختصار الموافقة في نافذة سطح المكتب.
+shortcuts-open-from-launcher = افتح Ibis من مشغّل التطبيقات لإعداد الاختصار.
+shortcuts-parent-unavailable = تعذّر على Ibis فتح نافذة اختصارات سطح المكتب.
+shortcuts-configure-failed = تعذّر على سطح المكتب فتح إعدادات الاختصارات. حاول مجددًا.
+shortcuts-failed = تعذّر على Ibis تغيير الاختصار. حاول مجددًا.
+shortcuts-read-failed = تعذّر على Ibis التحقق من الاختصار. جرّب إعادة فتح الإعدادات.
+shortcuts-refusal-invalid = لا يستطيع Ibis استخدام تركيبة المفاتيح هذه. جرّب اختصارًا آخر.
+shortcuts-refusal-needs-modifier = أدرج Control أو Alt أو Command. لا يكفي Shift وحده.
+shortcuts-refusal-app-shortcut = يُستخدم هذا الاختصار لأوامر التطبيق. أضف مفتاح تعديل آخر.
+shortcuts-refusal-alt-gr = يُستخدم Ctrl+Alt مع مفتاح كتابة لـ AltGr في Windows. جرّب اختصارًا آخر.
+shortcuts-refusal-in-use = قد يستخدم تطبيق آخر أو النظام هذا الاختصار. جرّب غيره.
+shortcuts-refusal-unavailable =
+    { $platform ->
+        [windows] قد يستخدم تطبيق آخر هذا الاختصار. افتح Ibis من قائمة ابدأ.
+       *[linux] الاختصارات العامة غير متاحة على سطح المكتب هذا. افتح Ibis من مشغّل التطبيقات.
+    }
+shortcuts-refusal-not-saved = يعمل الاختصار الآن، لكن تعذّر على Ibis حفظه للمرة القادمة. حاول مجددًا.
+shortcuts-command-format = غيّر التنسيق
+shortcuts-command-pin = أبقِ النافذة مفتوحة
+shortcuts-command-keys = اختصارات لوحة المفاتيح
+shortcuts-command-more = المزيد
+shortcuts-command-change-last = غيّر آخر استشهاد
+shortcuts-command-source = افتح المصدر
+shortcuts-command-settings = الإعدادات
+shortcuts-command-quit = أنهِ Ibis
+shortcuts-picker-conflict = يُستخدم هذا الاختصار لـ { $command }. جرّب اختصارًا آخر.
+shortcuts-region-search = أثناء البحث
+shortcuts-region-library = مكتبتك
+shortcuts-region-picker = في أي مكان في Ibis
+shortcuts-region-menu = في قائمة
+shortcuts-region-system = افتح Ibis
+shortcuts-region-citation = في الاستشهاد
+shortcuts-action-change-last = عدّل الاستشهاد الذي لصقته للتو
+shortcuts-action-source = افتح المصدر
+shortcuts-action-choose-source = اختر مكتبة
+shortcuts-action-reveal-source = اعرض المصدر في مجلده
+shortcuts-action-open = من أي تطبيق
+shortcuts-action-copy = الصق الاستشهاد أو انسخه
+shortcuts-action-paste = الصق الاستشهاد
+shortcuts-action-copy-only = انسخ الاستشهاد
+shortcuts-action-add = أضف مرجعًا آخر
+shortcuts-action-move = تنقّل بين النتائج
+shortcuts-action-pick = الصق نتيجة أو انسخها برقمها
+shortcuts-action-peek = ألقِ نظرة على المرجع المميّز
+shortcuts-action-escape = عد خطوة أو أخفِ
+shortcuts-action-format = غيّر التنسيق
+shortcuts-action-more = إجراءات أخرى
+shortcuts-action-pin = أبقِ النافذة مفتوحة
+shortcuts-action-keys = اعرض اختصارات لوحة المفاتيح
+shortcuts-action-settings = افتح الإعدادات
+shortcuts-action-quit = أنهِ Ibis
+shortcuts-action-undo = تراجع
+shortcuts-action-text-size = كبّر النص أو صغّره
+shortcuts-action-citation-move = تنقّل بين المراجع
+shortcuts-action-citation-remove = أزل المرجع
+shortcuts-action-citation-reorder = انقل المرجع
+shortcuts-action-citation-open = اعرض تفاصيله
+shortcuts-action-citation-focus = انتقل إلى الاستشهاد
+shortcuts-action-inspector = اعرض تفاصيل الاستشهاد
+shortcuts-action-send = أرسل إلى محررك
+shortcuts-action-menu-move = تنقّل في القائمة
+shortcuts-action-menu-ends = انتقل إلى العنصر الأول أو الأخير
+shortcuts-action-menu-choose = اختر العنصر
+shortcuts-action-menu-leave = غادر القائمة وعد إلى البحث
+shortcuts-or = أو
+shortcuts-filter = صفِّ الاختصارات
+shortcuts-empty = لا إجراءات مطابقة
+shortcuts-action-find-open = افتح PDF، أو اعرض العنصر
+palette-back = رجوع
+palette-run = نفّذ
+palette-recent = الأخيرة
+palette-citation = هذا الاستشهاد
+palette-library = هذه المكتبة
+palette-ibis = Ibis
+palette-word = مستند Word هذا
+palette-peek = ألقِ نظرة على المرجع
+palette-actions-title = الأوامر
+palette-search-actions = ابحث في الأوامر
+palette-no-actions = لا إجراءات مطابقة
+palette-running = { $action }…
+palette-added = أُضيف المرجع.
+palette-removed = أُزيل المرجع.
+palette-style-order = يُستخدم ترتيب المراجع في التنسيق.
+palette-your-order = يُحافظ على ترتيبك للمراجع.
+palette-undone = أُلغي تعديل الاستشهاد.
+palette-redone = أُعيد تعديل الاستشهاد.
+palette-started-over = مُسح الاستشهاد.
+palette-cleared = مُسح البحث.
+palette-dismissed = تُجوهل الإشعار.
+palette-open-reference = افتح المرجع
+palette-open-at-page = افتح عند الصفحة
+palette-reveal-in-zotero = اكشف في Zotero
+palette-page-example = اختر مرجع PDF، ثم اكتب ‎>open at page 42.
+palette-search-formats = ابحث في التنسيقات
+palette-no-formats = لا تنسيقات مطابقة
+palette-choose = اختر
+palette-no-matches = لا تطابقات
+palette-use-again = استخدم { $format } في { $app } مجددًا
+palette-use-for-app = استخدمه لـ { $app }
+palette-use-default = استخدمه في كل مكان
+palette-use-this-paste = استخدمه لهذا اللصق
+palette-style-unavailable = غير متاح الآن
+palette-preview-example = مثلًا
+palette-preview-key = ما يلصقه Ibis
+palette-preview-more =
+    { $count ->
+        [zero] ولا شيء آخر
+        [one] وواحد آخر
+        [two] واثنان آخران
+        [few] و{ $count } أخرى
+        [many] و{ $count } أخرى
+       *[other] و{ $count } أخرى
+    }
+palette-preview-unavailable = لا معاينة لهذا التنسيق.
+palette-words-source = افتح ملف مجلد مكتبة اعرض open file folder zotero show library
+palette-words-reveal-source = مجلد ملف موقع finder explorer folder file location
+palette-words-choose-source = مكتبة ملف افتح بدّل غيّر library file bib zotero open switch change
+palette-words-project-entry = قائمة المراجع مدخل مفقود انسخ bibliography bib entry missing copy
+palette-words-project-choose = قائمة المراجع تحقق مشروع bibliography bib check project
+palette-words-project-stop = قائمة المراجع تحقق أوقف bibliography bib check stop
+palette-words-format = نمط ناتج تنسيق مشاركة تصدير style output apa pandoc latex syntax share export bibtex doi json
+palette-words-share = شارك صدّر أرسل انسخ المراجع share export send copy references
+palette-words-peek = تفاصيل معاينة نظرة معلومات details preview quick look info
+palette-words-change-last = عدّل استبدل الاستشهاد السابق مجددًا edit replace previous citation again
+palette-words-reference-list = قائمة المراجع الأعمال المستشهد بها مدخلات الصق انسخ bibliography references works cited list paste copy
+palette-words-citation-focus = تركيز مرجع استشهاد focus token reference citation
+palette-words-citation-edit = عدّل صفحة محدد تفاصيل استشهاد edit page locator details citation
+palette-words-citation-move-left = انقل أعد الترتيب السابق مرجع استشهاد move reorder previous reference citation
+palette-words-citation-move-right = انقل أعد الترتيب التالي مرجع استشهاد move reorder next reference citation
+palette-words-citation-remove = أزل احذف مرجع استشهاد remove delete token reference citation
+palette-words-keep-order = ترتيب فرز تسلسل order sort sequence
+palette-words-session-references = قائمة المراجع السجل المستشهد به bibliography history cited list references
+palette-words-forget-recent = امسح السجل الخصوصية الأخيرة clear history privacy recents
+palette-words-pin = ثبّت عائم ابقَ أبقِ مفتوحًا pin float stay keep open
+palette-words-keys = لوحة المفاتيح اختصارات مفاتيح مساعدة keyboard shortcuts keys help hotkeys
+palette-words-settings = التفضيلات الخيارات الإعداد preferences options configure
+palette-words-quit = خروج إغلاق إيقاف exit close stop
+
 ## Settings
 
 app-tray-settings = الإعدادات…
@@ -1369,6 +1513,249 @@ settings-doi-enable = اسمح بالبحث عبر الإنترنت في الإ�
 settings-project-append = اسمح بالإضافة إلى قائمة مراجع هذا المشروع
 settings-library-include = أدرجها في بحث المنتقي
 settings-library-include-line = ابحث في هذه المكتبة المحفوظة عند فتح Ibis.
+
+setup-sources-title = أين توجد مراجعك؟
+setup-sources-line =
+    { $platform ->
+        [linux] يجد Ibis المرجع وينسخ استشهاده لتلصقه حيث تكتب. إنه يقرأ مكتبتك فقط، ولا يغيّرها أبدًا.
+       *[other] يجد Ibis المرجع ويلصق استشهاده حيث تكتب. إنه يقرأ مكتبتك فقط، ولا يغيّرها أبدًا.
+    }
+setup-return-hint = بعد ذلك، افتح Ibis من أي تطبيق بـ { $shortcut }.
+setup-shortcut-unavailable = الاختصار غير متاح. افتح Ibis من شريط القوائم أو علبة النظام.
+setup-no-shortcut = لم يُعيَّن اختصار.
+setup-open-without-shortcut = افتح Ibis من شريط القوائم أو علبة النظام.
+setup-opening-line = تجري قراءة مكتبتك. يمكن أن يبقى Zotero مغلقًا.
+setup-samples = جرّب مراجع نموذجية
+setup-samples-help = ثلاثة مراجع مخترعة للتجربة
+setup-sample-label = نموذج
+setup-sample-title = مراجع نموذجية
+setup-own-library = استخدم مكتبتك
+setup-own-library-help = اختر Zotero أو ملف مكتبة بدلًا من النماذج
+setup-empty-line = أضف إليها مراجع، أو اختر مكتبة أخرى.
+setup-zotero = Zotero
+setup-find-libraries = ابحث عنها على هذا الحاسوب
+setup-found-in = عُثر عليها في { $folder }
+setup-choose-found = اختر مكتبة عُثر عليها
+setup-found-title = المكتبات الموجودة على هذا الحاسوب
+setup-find-help = Zotero وملفات ‎.bib القريبة
+setup-look-again = ابحث مجددًا
+setup-looking = يجري البحث عن Zotero وملفات ‎.bib…
+setup-cut-short = بعض المجلدات أكبر من أن يُبحث فيها كاملة. اختر الملف بنفسك إن لم يكن مدرجًا.
+setup-nothing-found = لم يُعثر على Zotero ولا على ملفات ‎.bib قريبة. اختر الملف بنفسك.
+setup-missing-title = تعذّر العثور على { $name }
+setup-missing-line = ربما نُقل، أو أن قرصه غير متصل.
+setup-find = ابحث عن { $name }
+setup-find-file-help = اختر مكانه الحالي
+setup-unreadable-title = تعذّرت قراءة { $name }
+setup-zotero-closed-title = افتح Zotero لقراءة مكتبتك
+setup-zotero-closed-line = يقرؤها Ibis عادةً وZotero مغلق، لكن ليس هذه المرة.
+setup-zotero-missing-title = تعذّر على Ibis العثور على مكتبة Zotero
+setup-zotero-missing-line = إن لم يكن Zotero مثبّتًا، ثبّته وافتحه مرة واحدة. سيتابع Ibis من تلقاء نفسه.
+setup-zotero-access-off-title = لا يشارك Zotero مكتبتك
+setup-zotero-access-off-waiting = سيتابع Ibis من تلقاء نفسه بعد تفعيله.
+setup-open-zotero-help = يتابع Ibis من تلقاء نفسه بعد فتحه
+setup-open-file-help = اعرض الملف في تطبيقه
+setup-add-references-help = أضف المراجع هناك
+setup-zotero-profiles-title = أي ملف شخصي في Zotero؟
+setup-zotero-profiles-line = Zotero مغلق. اختر الملف الشخصي الذي يُقرأ.
+setup-zotero-profiles-failed = تعذّر على Ibis سرد ملفاتك الشخصية في Zotero. افتح Zotero وسيتابع Ibis من تلقاء نفسه.
+setup-zotero-saved-copy = اختر ملفًا شخصيًا للبحث في مكتبته الشخصية المحفوظة.
+setup-other-title = تعذّر فتح { $name }
+setup-the-library = المكتبة
+setup-try-again = حاول مجددًا
+setup-try-again-help = اقرأ المكتبة مجددًا
+setup-another = استخدم مكتبة أخرى
+setup-another-help = Zotero أو ملف مكتبة آخر
+setup-found-on =
+    { $platform ->
+        [macos] موجود على هذا الـ Mac
+        [windows] موجود على هذا الحاسوب
+       *[other] موجود على هذا الحاسوب
+    }
+setup-zotero-access-off = لقراءة مراجعك، فعّل في Zotero › الإعدادات › متقدم الخيار «السماح للتطبيقات الأخرى على هذا الحاسوب بالتواصل مع Zotero».
+setup-zotero-open = Zotero مفتوح.
+setup-zotero-installed = Zotero موجود على هذا الحاسوب.
+setup-bib-found =
+    { $count ->
+        [zero] لم يُعثر على ملفات ‎.bib.
+        [one] عُثر على ملف ‎.bib واحد.
+        [two] عُثر على ملفي ‎.bib.
+        [few] عُثر على { $count } ملفات ‎.bib.
+        [many] عُثر على { $count } ملفًا ‎.bib.
+       *[other] عُثر على { $count } ملف ‎.bib.
+    }
+general-login-description = يُبقي الاختصار جاهزًا بعد إعادة التشغيل.
+general-login-when =
+    { $platform ->
+        [windows] تسجيل الدخول
+       *[other] تسجيل الدخول
+    }
+general-login-unsupported = لا يستطيع هذا النظام تشغيل { $name } عند { general-login-when }. يمكنك إضافته في { general-login-place }.
+general-login-needs-approval = ينتظر macOS موافقتك. فعّل { $name } في { general-login-place }.
+general-login-refused = لم يسمح النظام لـ { $name } بتغيير هذا. يمكنك تغييره في { general-login-place }.
+general-login-unreadable = تعذّر على { $name } التحقق مما إذا كان يبدأ عند { general-login-when }. انظر في { general-login-place }.
+general-menu-bar-label = اعرض في شريط القوائم
+general-placement = أين يُفتح Ibis
+general-placement-description = على الشاشة التي تعمل عليها، ما لم تنقل Ibis إلى هناك.
+general-placement-words = موضع شاشة عرض زاوية وسط يُفتح position screen display corner center
+general-placement-centre = الوسط
+general-placement-top-left = أعلى اليسار
+general-placement-top-right = أعلى اليمين
+general-placement-bottom-left = أسفل اليسار
+general-placement-bottom-right = أسفل اليمين
+general-menu-bar-description = إن كان مخفيًا، افتح Ibis من التطبيقات للعودة إلى هنا.
+general-paste-title = اللصق
+general-behavior-title = السلوك
+general-paste-label = الصق في التطبيق الذي أتيت منه
+general-paste-key =
+    { $platform ->
+        [macos] ⌘V
+       *[other] Ctrl+V
+    }
+general-paste-description = وإلا فإن Ibis ينسخ وتضغط أنت { general-paste-key }.
+# $list is the system’s permission-list name, not an interface message code.
+general-paste-allowed = مسموح في الخصوصية والأمن › { $list }
+general-paste-allowed-note = يضغط Ibis ⌘V مرة واحدة، وفقط في التطبيق الذي فتحته منه.
+general-paste-guide-title = اسمح لـ Ibis باللصق نيابةً عنك
+general-paste-guide-why =
+    { $platform ->
+        [macos] للصق بأمان، يحتاج Ibis إلى إذن تسهيلات الاستخدام ليعرف أي نافذة تستقبل لوحة المفاتيح، وإلى إذن بضغط ⌘V. لا يقرأ أبدًا ما تكتبه.
+       *[other] للصق مباشرة، يتحقق Ibis من النافذة التي تستقبل لوحة المفاتيح ويضغط Ctrl+V. لا يقرأ أبدًا ما تكتبه.
+    }
+general-paste-step-open = انقر «افتح إعدادات النظام».
+general-paste-step-allow = في الخصوصية والأمن › { $list }، فعّل { $name }.
+general-paste-step-return = عد إلى مستندك وافتح Ibis مجددًا. اضغط Enter لتحاول مجددًا.
+general-paste-pane = الخصوصية والأمن › { $list }
+general-paste-drag = اسحب { $name } إلى { $list }
+general-paste-drag-keyboard = اضغط لفتح إعدادات النظام.
+general-paste-drag-fallback = إن لم يكن Ibis في القائمة، اسحبه إليها.
+general-paste-drag-failed = تعذّر سحب هذه النسخة من Ibis. استخدم زر + في إعدادات النظام لإضافتها.
+general-paste-waiting = في انتظار موافقتك…
+general-paste-unreadable = تعذّر على Ibis قراءة هذا الإذن، لذا يبقى اللصق معطّلًا حتى يتمكن من ذلك.
+general-paste-granted = اللصق مفعّل.
+general-paste-return-failed = تعذّرت العودة إلى استشهادك. افتح Ibis باختصارك للمتابعة.
+general-paste-stale = مفعّل بالفعل، لكنه ما زال ينتظر؟ في إعدادات النظام، أزل { $name } من القائمة، وأضف هذه النسخة مجددًا، ثم فعّلها.
+general-rows = الصفوف
+general-rows-description = تعرض الصفوف المريحة سطرين لكل مرجع؛ وتعرض الصفوف المضغوطة سطرًا واحدًا، فيتسع المزيد.
+general-density-compact = مضغوطة
+general-density-comfortable = مريحة
+general-small-surprises-label = مفاجآت صغيرة
+general-small-surprises-description = اعرض ملاحظة قصيرة حين تبلغ إنجازًا.
+general-show-tips-label = اعرض النصائح
+general-show-tips-description = نصيحة «هل تعلم؟» واحدة يوميًا في المنتقي.
+general-show-copy-receipt-label = اعرض تأكيد النسخ
+general-show-copy-receipt-description = يؤكد إيصال قصير كل استشهاد ينسخه Ibis.
+general-show-copied-text-label = اعرض النص المنسوخ
+general-show-copied-text-description = يعرض إيصال النسخ الاستشهاد الذي نسخه.
+# The Welcome window on first run and in the Help menu. $value is the step's number and $count how many there are.
+onboarding-title = مرحبًا بك في Ibis
+onboarding-progress = الخطوة { $value } من { $count }
+onboarding-back = رجوع
+onboarding-next = متابعة
+onboarding-done = تم
+onboarding-paste-title =
+    { $platform ->
+        [macos] دع Ibis يلصق نيابةً عنك
+        [windows] يلصق Ibis نيابةً عنك
+        [linux] دع Ibis يلصق نيابةً عنك
+       *[other] تلصق أنت بـ Ctrl+V
+    }
+onboarding-paste-line =
+    { $platform ->
+        [macos] يطلب منك macOS السماح بذلك مرة واحدة. وحتى ذلك الحين، أو مع إيقاف اللصق، ينسخ Ibis الاستشهاد وتضغط أنت ⌘V.
+        [windows] يلصق Enter الاستشهاد في التطبيق الذي أتيت منه. وينسخه Alt+Enter بدلًا من ذلك.
+        [linux] في Wayland، يطلب منك سطح المكتب السماح بذلك مرة واحدة. وحتى ذلك الحين، أو مع إيقاف اللصق، ينسخ Ibis الاستشهاد وتضغط أنت Ctrl+V.
+       *[other] ينسخ Ibis الاستشهاد، وتضغط أنت Ctrl+V حيث تكتب.
+    }
+onboarding-shortcut-title = افتح Ibis من أي تطبيق
+onboarding-shortcut-line =
+    { $platform ->
+        [linux] اضغط الاختصار أينما تكتب. يمكن لإعدادات نظامك تغييره.
+       *[other] اضغط الاختصار أينما تكتب. اختر غيره إن كان تطبيق ما يستخدمه بالفعل.
+    }
+onboarding-try-title =
+    { $platform ->
+        [macos] جرّبه حيث تكتب
+       *[other] جرّبه
+    }
+onboarding-try-shortcut = اضغط { $value } في أي تطبيق.
+onboarding-try-line =
+    { $platform ->
+        [macos] انتقل إلى التطبيق الذي تكتب فيه. تعرض لك بطاقة عائمة المفاتيح التي تفتح Ibis هناك.
+       *[other] اكتب بضع كلمات من عنوان أو اسم مؤلف، ثم اضغط Enter.
+    }
+onboarding-try-label = ابحث في مكتبتك
+onboarding-try-help = يفتح المنتقي لتجرّب البحث.
+onboarding-practice-label = تمرّن بمراجع نموذجية
+onboarding-practice-help = جرّب بحثًا واستشهادًا داخل Ibis.
+onboarding-practice-button = جرّبه
+onboarding-show-keys = اعرض المفاتيح
+onboarding-show-keys-label = جرّب الاختصار
+onboarding-show-keys-line = تبقى البطاقة ظاهرة أثناء تنقّلك بين التطبيقات.
+onboarding-card-title = اضغط { $value } لفتح Ibis
+onboarding-card-line = تُغلق هذه البطاقة حين يُفتح Ibis.
+onboarding-card-taken = يستخدم تطبيق آخر { $value }.
+onboarding-card-change = غيّر الاختصار
+onboarding-card-close = أغلق
+look-text-size-line = حجم الكلمات في المنتقي وفي الإعدادات.
+look-appearance-description = اتبع النظام، أو اختر فاتحًا أو داكنًا لـ Ibis.
+look-accent = لون التمييز
+look-accent-description = لون التحديد والأزرار: لون تمييز الـ Mac، أو قرمزي Ibis.
+look-accent-system =
+    { $platform ->
+        [macos] اتبع الـ Mac
+       *[other] اتبع النظام
+    }
+look-accent-ibis = قرمزي Ibis
+look-accent-words = لون قرمزي أحمر colour color scarlet red
+look-window-size = حجم النافذة
+look-window-size-description = الحجم الذي يُفتح به المنتقي.
+look-window-small = صغير
+look-window-medium = متوسط
+look-window-large = كبير
+look-window-custom = مخصّص
+look-window-custom-note = اسحب حافة المنتقي لضبط حجمك الخاص. يتذكره Ibis لكل شاشة.
+look-text-size = حجم النص
+look-text-size-description =
+    { $platform ->
+        [macos] حجم الكلمات في Ibis وفي الإعدادات، بمعزل عن حجم نص الـ Mac نفسه.
+       *[other] حجم الكلمات في Ibis وفي الإعدادات، بمعزل عن حجم نص النظام نفسه.
+    }
+look-text-smaller = أصغر
+look-default-text = افتراضي
+look-larger-text = أكبر
+look-sample-title = الحديقة الهادئة
+look-sample-authors = ميرا فيل ونوح ريد
+look-sample-journal = مجلة الدراسات المتخيَّلة
+look-sample-title-2 = دروب عبر البستان
+look-sample-title-3 = خريطة للأماكن الهادئة
+about-automatic = ابحث عن التحديثات تلقائيًا
+about-automatic-description = يقرأ ملف تحديث صغيرًا من GitHub بضع مرات يوميًا.
+about-check = ابحث عن تحديثات
+about-check-label = ابحث عن تحديثات
+about-check-description = اعرف ما إذا كان إصدار أحدث من Ibis جاهزًا للتثبيت.
+about-checking = يجري البحث…
+about-check-failed = تعذّر على Ibis البحث عن التحديثات. حاول مجددًا.
+about-check-newest = لديك أحدث إصدار.
+about-check-busy = يبحث Ibis بالفعل، أو أن تحديثًا ينتظر إجابتك.
+about-copied = نُسخ
+about-copy-version = انسخ الإصدار
+about-version-copied = نُسخ الإصدار.
+about-copy-failed = تعذّر نسخ الإصدار.
+about-mission = اختصار واحد للاستشهاد من مكتبتك في أي تطبيق.
+about-fact-thoth = في مصر القديمة كان أبو منجل رمزًا لتحوت، إله الكتابة.
+about-fact-scarlet = يكتسب أبو منجل القرمزي لونه من الروبيان والسرطانات التي يأكلها.
+about-fact-bill = يجد أبو منجل طعامه باللمس، إذ يسبر الطين بمنقاره الطويل المعقوف.
+about-fact-flight = يطير أبو منجل في تشكيل على هيئة حرف V، ويتناوب على المقدمة.
+about-fact-label = معلومة عن أبي منجل
+about-updates = التحديثات
+about-links = الروابط
+about-website = الموقع الإلكتروني
+about-source = الشيفرة المصدرية
+about-problem = أبلغ عن مشكلة
+about-licences = التراخيص
+about-free = برمجيات حرة بموجب AGPL 3.0
+about-unavailable = لا تحدّث هذه النسخة نفسها. تأتي التحديثات من حيث ثبّتها، مثل Microsoft Store.
 
 ## The Word pane and Obsidian
 
