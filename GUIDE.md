@@ -60,6 +60,7 @@ shared machine:
   in code you did not touch.
 - Remove your worktree once its PR merges. `bash scripts/sweep.sh` removes every
   merged, clean and idle worktree, and runs when a Claude session starts here.
+  Claude sessions also cap Cargo at four build jobs (`.claude/settings.json`).
 
 Windows and Linux Nightlies can ship after the
 [first-citation check](docs/compatibility.md#first-citation-check).
