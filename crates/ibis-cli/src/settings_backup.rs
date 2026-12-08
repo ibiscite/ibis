@@ -3,25 +3,19 @@
 //! (`ibis_engine::settings_backup`); this module only finds the app's settings
 //! file and words the result. Paste approvals are never read or written.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
 use ibis_core::contract::{ErrorCode, ExitCode};
 use ibis_core::destination::System;
 use ibis_engine::DispatchResult;
-use ibis_engine::settings::Channel;
 use ibis_engine::settings_backup::{self as backup, Backup, BackupError, Note};
 use serde_json::{Value, json};
 
-use crate::{Failure, bounded, human::cli};
+use crate::{Failure, human::cli};
 
 pub(crate) fn command() -> clap::Command {
     use clap::{Arg, ArgAction, Command};
-    let nightly = Arg::new("nightly")
-        .long("nightly")
-        .action(ArgAction::SetTrue)
-        .help("Use Ibis Nightly's settings instead of the stable app's");
     let key = Arg::new("key")
         .required(true)
         .help("The key shown in the setting's help, such as row_year");
@@ -31,8 +25,7 @@ pub(crate) fn command() -> clap::Command {
         .subcommand(
             Command::new("get")
                 .about("Read a setting by its settings-file key")
-                .arg(key.clone())
-                .arg(nightly.clone()),
+                .arg(key.clone()),
         )
         .subcommand(
             Command::new("set")
@@ -42,8 +35,7 @@ pub(crate) fn command() -> clap::Command {
                     Arg::new("value")
                         .required(true)
                         .help("A value such as true, compact, null or a JSON list"),
-                )
-                .arg(nightly.clone()),
+                ),
         )
         .arg_required_else_help(true)
         .subcommand(
@@ -60,8 +52,7 @@ pub(crate) fn command() -> clap::Command {
                         .long("force")
                         .action(ArgAction::SetTrue)
                         .help("Replace FILE if it exists"),
-                )
-                .arg(nightly.clone()),
+                ),
         )
         .subcommand(
             Command::new("import")
@@ -78,56 +69,18 @@ pub(crate) fn command() -> clap::Command {
                         .long("dry-run")
                         .action(ArgAction::SetTrue)
                         .help("Show what would change and change nothing"),
-                )
-                .arg(nightly),
+                ),
         )
 }
 
-/// The settings file a command uses: Nightly's when asked; otherwise the
-/// stable app's, or Nightly's when only Nightly has settings here.
-pub(crate) fn settings_file(nightly: bool) -> Result<(&'static str, PathBuf), Failure> {
-    let stable = profile_file(false)?;
-    let night = profile_file(true)?;
-    if nightly {
-        return Ok(night);
-    }
-    let present = |path: &Path| {
-        fs::symlink_metadata(path).is_ok() || fs::symlink_metadata(path.with_extension("json.bak")).is_ok()
-    };
-    let (stable_path, night_path) = (stable.1.clone(), night.1.clone());
-    // A stalled settings folder is reported after the deadline, never taken as absent.
-    let only_nightly = bounded(move || !present(&stable_path) && present(&night_path))
-        .ok_or_else(|| Failure::new(ErrorCode::SourceUnavailable, cli("cli-settings-folder-timeout", &[])))?;
-    Ok(if only_nightly { night } else { stable })
-}
-
-pub(super) fn profile_file(nightly: bool) -> Result<(&'static str, PathBuf), Failure> {
+/// The app's settings file, and the app's name for messages.
+pub(crate) fn settings_file() -> Result<(&'static str, PathBuf), Failure> {
     let directory = ibis_engine::identity::config_dir()
         .ok_or_else(|| Failure::new(ErrorCode::Usage, cli("cli-settings-no-folder", &[])))?;
-    let channel = if nightly { Channel::Nightly } else { Channel::Stable };
-    Ok((channel.app(), directory.join(channel.profile()).join("settings.json")))
-}
-
-/// Managed connections follow the picker profile when it exists. Both their
-/// libraries and permission decisions come from that same profile.
-pub(super) fn assistant_settings_file() -> Result<(&'static str, PathBuf), Failure> {
-    let (app, nightly) = profile_file(true)?;
-    let present = nightly.clone();
-    let exists = bounded(move || {
-        fs::symlink_metadata(&present).is_ok() || fs::symlink_metadata(present.with_extension("json.bak")).is_ok()
-    })
-    .ok_or_else(|| Failure::new(ErrorCode::SourceUnavailable, cli("cli-settings-folder-timeout", &[])))?;
-    if exists {
-        Ok((app, nightly))
-    } else {
-        profile_file(false)
-    }
-}
-
-pub(super) fn is_nightly(path: &Path) -> bool {
-    path.parent()
-        .and_then(Path::file_name)
-        .is_some_and(|name| name == Channel::Nightly.profile())
+    Ok((
+        ibis_engine::settings::APP,
+        directory.join(ibis_engine::settings::PROFILE).join("settings.json"),
+    ))
 }
 
 pub(crate) fn run(matches: &ArgMatches, backend: &crate::headless::Backend<'_>) -> Result<DispatchResult, Failure> {
@@ -140,7 +93,7 @@ pub(crate) fn run(matches: &ArgMatches, backend: &crate::headless::Backend<'_>) 
 }
 
 fn setting_value(args: &ArgMatches) -> Result<DispatchResult, Failure> {
-    let (_, path) = settings_file(args.get_flag("nightly"))?;
+    let (_, path) = settings_file()?;
     let key = args
         .get_one::<String>("key")
         .ok_or_else(|| Failure::from(ibis_core::contract::EngineError::new(ErrorCode::BadInput)))?;
@@ -167,7 +120,7 @@ fn setting_value(args: &ArgMatches) -> Result<DispatchResult, Failure> {
 }
 
 fn export(args: &ArgMatches) -> Result<DispatchResult, Failure> {
-    let (app, path) = settings_file(args.get_flag("nightly"))?;
+    let (app, path) = settings_file()?;
     let text = backup::export_file(path, ibis_core::VERSION).map_err(|error| backup_failure(&error))?;
     let destination = args.get_one::<PathBuf>("output").filter(|path| path.as_os_str() != "-");
     let Some(destination) = destination.cloned() else {
@@ -189,8 +142,7 @@ fn export(args: &ArgMatches) -> Result<DispatchResult, Failure> {
 }
 
 fn import(args: &ArgMatches, backend: &crate::headless::Backend<'_>) -> Result<DispatchResult, Failure> {
-    let nightly = args.get_flag("nightly");
-    let (app, path) = settings_file(nightly)?;
+    let (app, path) = settings_file()?;
     let chosen = args
         .get_one::<PathBuf>("backup")
         .cloned()

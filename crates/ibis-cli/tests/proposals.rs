@@ -40,7 +40,10 @@ impl Home {
 
     fn proposal_file(&self, id: &str) -> PathBuf {
         let config = self.home.config_dir();
-        config.join("com.ibiscite.ibis/proposals").join(format!("{id}.json"))
+        config
+            .join(ibis_engine::settings::PROFILE)
+            .join("proposals")
+            .join(format!("{id}.json"))
     }
 
     /// MCP replies, by request id, to an initialized session sending `calls`.

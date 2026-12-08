@@ -18,7 +18,7 @@ fn library(home: &TestHome) -> Result<std::path::PathBuf> {
 }
 
 fn settings(home: &TestHome, text: &str) -> Result {
-    let folder = home.config_dir().join("com.ibiscite.ibis");
+    let folder = home.config_dir().join(ibis_engine::settings::PROFILE);
     std::fs::create_dir_all(&folder)?;
     std::fs::write(folder.join("settings.json"), text)?;
     Ok(())
@@ -178,7 +178,7 @@ fn a_checked_selection_checks_the_apps_project_bibliography() -> Result {
         &bibliography,
         "@book{taylor2026,title={Different work},doi={10.5555/imaginary-other}}\n",
     )?;
-    let settings = root.config_dir().join("com.ibiscite.ibis");
+    let settings = root.config_dir().join(ibis_engine::settings::PROFILE);
     std::fs::create_dir_all(&settings)?;
     std::fs::write(
         settings.join("settings.json"),

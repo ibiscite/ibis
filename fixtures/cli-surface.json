@@ -5419,38 +5419,6 @@
               "LOCATOR"
             ]
           },
-          "nightly": {
-            "action": "SetTrue",
-            "allowHyphenValues": false,
-            "allowNegativeNumbers": false,
-            "arity": {
-              "max": 0,
-              "min": 0
-            },
-            "conflicts": [],
-            "default": [
-              "false"
-            ],
-            "delimiter": null,
-            "exclusive": false,
-            "global": false,
-            "help": "Read the project or the app's formats from Ibis Nightly's settings",
-            "hidden": false,
-            "ignoreCase": false,
-            "index": null,
-            "last": false,
-            "long": "nightly",
-            "longAliases": [],
-            "possibleValues": {},
-            "requireEquals": false,
-            "required": false,
-            "short": null,
-            "shortAliases": [],
-            "spelling": "--nightly",
-            "terminator": null,
-            "trailingVarArg": false,
-            "valueNames": []
-          },
           "omit-author": {
             "action": "Append",
             "allowHyphenValues": false,
@@ -10135,38 +10103,6 @@
             "trailingVarArg": false,
             "valueNames": []
           },
-          "nightly": {
-            "action": "SetTrue",
-            "allowHyphenValues": false,
-            "allowNegativeNumbers": false,
-            "arity": {
-              "max": 0,
-              "min": 0
-            },
-            "conflicts": [],
-            "default": [
-              "false"
-            ],
-            "delimiter": null,
-            "exclusive": false,
-            "global": true,
-            "help": "Use Ibis Nightly's project definitions",
-            "hidden": false,
-            "ignoreCase": false,
-            "index": null,
-            "last": false,
-            "long": "nightly",
-            "longAliases": [],
-            "possibleValues": {},
-            "requireEquals": false,
-            "required": false,
-            "short": null,
-            "shortAliases": [],
-            "spelling": "--nightly",
-            "terminator": null,
-            "trailingVarArg": false,
-            "valueNames": []
-          },
           "source": {
             "action": "Append",
             "allowHyphenValues": false,
@@ -11460,38 +11396,6 @@
             "short": "h",
             "shortAliases": [],
             "spelling": "--help",
-            "terminator": null,
-            "trailingVarArg": false,
-            "valueNames": []
-          },
-          "nightly": {
-            "action": "SetTrue",
-            "allowHyphenValues": false,
-            "allowNegativeNumbers": false,
-            "arity": {
-              "max": 0,
-              "min": 0
-            },
-            "conflicts": [],
-            "default": [
-              "false"
-            ],
-            "delimiter": null,
-            "exclusive": false,
-            "global": true,
-            "help": "Use Ibis Nightly's journal",
-            "hidden": false,
-            "ignoreCase": false,
-            "index": null,
-            "last": false,
-            "long": "nightly",
-            "longAliases": [],
-            "possibleValues": {},
-            "requireEquals": false,
-            "required": false,
-            "short": null,
-            "shortAliases": [],
-            "spelling": "--nightly",
             "terminator": null,
             "trailingVarArg": false,
             "valueNames": []
@@ -13833,38 +13737,6 @@
                 "trailingVarArg": false,
                 "valueNames": []
               },
-              "nightly": {
-                "action": "SetTrue",
-                "allowHyphenValues": false,
-                "allowNegativeNumbers": false,
-                "arity": {
-                  "max": 0,
-                  "min": 0
-                },
-                "conflicts": [],
-                "default": [
-                  "false"
-                ],
-                "delimiter": null,
-                "exclusive": false,
-                "global": false,
-                "help": "Use Ibis Nightly's settings instead of the stable app's",
-                "hidden": false,
-                "ignoreCase": false,
-                "index": null,
-                "last": false,
-                "long": "nightly",
-                "longAliases": [],
-                "possibleValues": {},
-                "requireEquals": false,
-                "required": false,
-                "short": null,
-                "shortAliases": [],
-                "spelling": "--nightly",
-                "terminator": null,
-                "trailingVarArg": false,
-                "valueNames": []
-              },
               "output": {
                 "action": "Set",
                 "allowHyphenValues": false,
@@ -13968,38 +13840,6 @@
                 "short": null,
                 "shortAliases": [],
                 "spelling": "KEY",
-                "terminator": null,
-                "trailingVarArg": false,
-                "valueNames": []
-              },
-              "nightly": {
-                "action": "SetTrue",
-                "allowHyphenValues": false,
-                "allowNegativeNumbers": false,
-                "arity": {
-                  "max": 0,
-                  "min": 0
-                },
-                "conflicts": [],
-                "default": [
-                  "false"
-                ],
-                "delimiter": null,
-                "exclusive": false,
-                "global": false,
-                "help": "Use Ibis Nightly's settings instead of the stable app's",
-                "hidden": false,
-                "ignoreCase": false,
-                "index": null,
-                "last": false,
-                "long": "nightly",
-                "longAliases": [],
-                "possibleValues": {},
-                "requireEquals": false,
-                "required": false,
-                "short": null,
-                "shortAliases": [],
-                "spelling": "--nightly",
                 "terminator": null,
                 "trailingVarArg": false,
                 "valueNames": []
@@ -14112,38 +13952,6 @@
                 "terminator": null,
                 "trailingVarArg": false,
                 "valueNames": []
-              },
-              "nightly": {
-                "action": "SetTrue",
-                "allowHyphenValues": false,
-                "allowNegativeNumbers": false,
-                "arity": {
-                  "max": 0,
-                  "min": 0
-                },
-                "conflicts": [],
-                "default": [
-                  "false"
-                ],
-                "delimiter": null,
-                "exclusive": false,
-                "global": false,
-                "help": "Use Ibis Nightly's settings instead of the stable app's",
-                "hidden": false,
-                "ignoreCase": false,
-                "index": null,
-                "last": false,
-                "long": "nightly",
-                "longAliases": [],
-                "possibleValues": {},
-                "requireEquals": false,
-                "required": false,
-                "short": null,
-                "shortAliases": [],
-                "spelling": "--nightly",
-                "terminator": null,
-                "trailingVarArg": false,
-                "valueNames": []
               }
             },
             "argumentsRequiredElseHelp": false,
@@ -14216,38 +14024,6 @@
                 "short": null,
                 "shortAliases": [],
                 "spelling": "KEY",
-                "terminator": null,
-                "trailingVarArg": false,
-                "valueNames": []
-              },
-              "nightly": {
-                "action": "SetTrue",
-                "allowHyphenValues": false,
-                "allowNegativeNumbers": false,
-                "arity": {
-                  "max": 0,
-                  "min": 0
-                },
-                "conflicts": [],
-                "default": [
-                  "false"
-                ],
-                "delimiter": null,
-                "exclusive": false,
-                "global": false,
-                "help": "Use Ibis Nightly's settings instead of the stable app's",
-                "hidden": false,
-                "ignoreCase": false,
-                "index": null,
-                "last": false,
-                "long": "nightly",
-                "longAliases": [],
-                "possibleValues": {},
-                "requireEquals": false,
-                "required": false,
-                "short": null,
-                "shortAliases": [],
-                "spelling": "--nightly",
                 "terminator": null,
                 "trailingVarArg": false,
                 "valueNames": []

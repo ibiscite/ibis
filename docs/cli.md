@@ -92,9 +92,8 @@ named with it and checks what every source promises; see
 with `--file` or choose it as a library in Ibis.
 
 Without explicit libraries, `search`, `show`, `cite`, `libraries` and `call`
-of the first three use the app's choice. Stable settings take precedence;
-Nightly is used when only it has settings. Missing, damaged, newer or unusable
-settings fail without backup or other-channel fallback. `serve` and `mcp`
+of the first three use the app's choice. Missing, damaged, newer or unusable
+settings fail without backup fallback. `serve` and `mcp`
 use app libraries only with `--app-libraries`.
 
 ## Commands
@@ -305,7 +304,6 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
 | `--style STYLE_ID` | Format with any CSL style instead; list them with: ibis styles |
 | `--project NAME` | Use this project's output and bibliography; list names with: ibis projects list |
-| `--nightly` | Read the project or the app's formats from Ibis Nightly's settings |
 | `--document PATH` | Use an explicit document's bibliography/csl front matter to select a project |
 | `--strict` | Refuse citations with losses, refusals or source problems |
 | `--for-app APP_ID` | Use the format Ibis uses for this app from its settings, a macOS bundle ID or Windows executable; --style or --format stands in for your usual format |
@@ -604,7 +602,6 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `KEY` | The key shown in the setting's help, such as row_year |
-| `--nightly` | Use Ibis Nightly's settings instead of the stable app's |
 
 **`ibis settings set`**: Set a preference by its settings-file key
 
@@ -612,7 +609,6 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `KEY` | The key shown in the setting's help, such as row_year |
 | `VALUE` | A value such as true, compact, null or a JSON list |
-| `--nightly` | Use Ibis Nightly's settings instead of the stable app's |
 
 **`ibis settings export`**: Write a backup of the app's settings, without paste approvals or window places
 
@@ -620,7 +616,6 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `FILE` | The backup file to write; without one, or with -, the backup goes to stdout |
 | `--force` | Replace FILE if it exists |
-| `--nightly` | Use Ibis Nightly's settings instead of the stable app's |
 
 **`ibis settings import`**: Restore a backup into the app's settings, keeping the replaced settings as settings.json.bak
 
@@ -628,7 +623,6 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `FILE` | The backup file to restore |
 | `--dry-run` | Show what would change and change nothing |
-| `--nightly` | Use Ibis Nightly's settings instead of the stable app's |
 
 **`ibis projects`**: Remember a project's citation output and optional bibliography
 
@@ -1359,8 +1353,7 @@ ibis projects remove "Revised Field Guide"
 
 Create requires `--format` or `--style`; update retains omitted fields.
 Rename updates app selections; remove leaves files intact. Definitions and
-selections stay on this computer, outside backups. `--nightly` selects Nightly's
-settings. Busy or failed saves preserve the old file. Handwritten definitions
+selections stay on this computer, outside backups. Busy or failed saves preserve the old file. Handwritten definitions
 need no ID or revision:
 
 ```json
@@ -1414,7 +1407,7 @@ Documents use styles; Markdown, LaTeX, Typst and code editors use key syntaxes.
 IDs are macOS bundle IDs or Windows executable names, with or without folders,
 on any OS (for example `com.microsoft.Word` or `WINWORD.EXE` suggests APA,
 `md.obsidian` Pandoc, `TeXShop` BibLaTeX). `--format`/`--style` stands in for
-your usual format of that kind; `--nightly` selects Nightly settings.
+your usual format of that kind.
 Unreadable settings stop the command. MCP's `for_app` follows the same rule.
 
 Clients that show search results can pass the selected item's ID and full
@@ -1444,7 +1437,7 @@ covers Linux sessions without `XDG_RUNTIME_DIR`. If the engine stops during a
 command that only reads (or `bib export`, which writes the same bytes again),
 the command runs again on a new engine or in its own process. A command that
 changes something says the engine stopped, since it may or may not have
-finished. Stable and Nightly share
+finished. Every channel shares
 the endpoint. A newer build can replace the daemon, and an older CLI or MCP
 client uses its own engine when it meets an incompatible newer daemon. An
 MCP client keeps its session and handles requests it has yet to send.

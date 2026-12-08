@@ -14,7 +14,11 @@ struct Library {
 
 impl Library {
     fn allow_outside(&self, on: bool) {
-        let path = self.home.config_dir().join("com.ibiscite.ibis/settings.json");
+        let path = self
+            .home
+            .config_dir()
+            .join(ibis_engine::settings::PROFILE)
+            .join("settings.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(
             path,

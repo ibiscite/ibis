@@ -7,12 +7,7 @@ use ibis_engine::test_support::TestHome;
 use std::path::PathBuf;
 
 const BIB: &str = "@book{lee2024,\n  title = {An Invented Field Guide},\n  author = {Lee, Ada},\n  year = {2024}\n}\n";
-const STABLE: &str = "com.ibiscite.ibis";
-const NIGHTLY: &str = if cfg!(target_os = "macos") {
-    "com.ibiscite.ibis.native"
-} else {
-    "com.ibiscite.ibis.nightly"
-};
+const PROFILE: &str = ibis_engine::settings::PROFILE;
 
 /// One invented computer: its own home folder and app settings.
 struct Computer {
@@ -77,23 +72,23 @@ fn json(stdout: &str) -> serde_json::Value {
 #[test]
 fn import_mentions_the_backup_file_only_when_it_saves_replaced_settings() {
     let source = Computer::new();
-    source.settings(STABLE, &serde_json::json!({"output": "ieee"}));
+    source.settings(PROFILE, &serde_json::json!({"output": "ieee"}));
     let backup = source.file("settings-backup.json");
     assert_eq!(source.run(&["settings", "export", &backup]).0, 0);
 
     let destination = Computer::new();
-    let replaced = destination.settings_path(STABLE).with_extension("json.bak");
+    let replaced = destination.settings_path(PROFILE).with_extension("json.bak");
     let (code, stdout, stderr) = destination.run(&["settings", "import", &backup]);
     assert_eq!(code, 0, "{stderr}");
-    assert_eq!(destination.saved(STABLE)["output"], "ieee");
+    assert_eq!(destination.saved(PROFILE)["output"], "ieee");
     assert!(!replaced.exists());
     assert!(!stdout.contains("settings.json.bak"), "{stdout}");
 
     let previous = b"{\"output\":\"apa\"}";
-    std::fs::write(destination.settings_path(STABLE), previous).unwrap();
+    std::fs::write(destination.settings_path(PROFILE), previous).unwrap();
     let (code, stdout, stderr) = destination.run(&["settings", "import", &backup]);
     assert_eq!(code, 0, "{stderr}");
-    assert_eq!(destination.saved(STABLE)["output"], "ieee");
+    assert_eq!(destination.saved(PROFILE)["output"], "ieee");
     assert_eq!(std::fs::read(replaced).unwrap(), previous);
     assert!(
         stdout.contains("The replaced settings are kept as settings.json.bak."),
@@ -106,7 +101,7 @@ fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
     let first = Computer::new();
     let library = first.library();
     first.settings(
-        STABLE,
+        PROFILE,
         &serde_json::json!({"library": {"bibtex": library}, "output": "ieee", "update_checks": true,
             "picker_windows": {"display-1": {"width": 600, "height": 400, "custom_size": true, "x": 1, "y": 2}}}),
     );
@@ -128,10 +123,10 @@ fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
     let second = Computer::new();
     second.library();
     second.settings(
-        STABLE,
+        PROFILE,
         &serde_json::json!({"density": "comfortable", "update_checks": false}),
     );
-    let before = std::fs::read_to_string(second.settings_path(STABLE)).unwrap();
+    let before = std::fs::read_to_string(second.settings_path(PROFILE)).unwrap();
     let copied = second.file("Ibis settings.json");
     std::fs::copy(&backup, &copied).unwrap();
 
@@ -141,7 +136,7 @@ fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
     assert!(stdout.contains("Default format: default → ieee"), "{stdout}");
     assert!(stdout.contains("Library: default → refs.bib"), "{stdout}");
     assert!(stdout.contains("Nothing changed"), "{stdout}");
-    assert_eq!(std::fs::read_to_string(second.settings_path(STABLE)).unwrap(), before);
+    assert_eq!(std::fs::read_to_string(second.settings_path(PROFILE)).unwrap(), before);
 
     let (code, stdout, stderr) = second.run(&["settings", "import", &copied, "--json"]);
     assert_eq!(code, 0, "{stderr}");
@@ -159,14 +154,14 @@ fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
         !stdout.contains(&*first.home.path().to_string_lossy())
             && !stdout.contains(&*second.home.path().to_string_lossy())
     );
-    let saved = second.saved(STABLE);
+    let saved = second.saved(PROFILE);
     assert_eq!(saved["output"], "ieee");
     assert_eq!(
         saved["update_checks"], false,
         "the update question stays this computer's"
     );
     assert!(saved.get("picker_windows").is_none());
-    let replaced = second.settings_path(STABLE).with_extension("json.bak");
+    let replaced = second.settings_path(PROFILE).with_extension("json.bak");
     assert_eq!(std::fs::read_to_string(replaced).unwrap(), before);
 
     // The restored library is this computer's own copy.
@@ -176,39 +171,30 @@ fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
 }
 
 #[test]
-fn backup_and_restore_choose_the_platform_nightly_profile() {
+fn backup_and_restore_use_the_apps_one_profile() {
     let computer = Computer::new();
-    computer.settings(NIGHTLY, &serde_json::json!({"output": "ieee"}));
+    computer.settings(PROFILE, &serde_json::json!({"output": "ieee"}));
     let (code, stdout, stderr) = computer.run(&["settings", "export", "--json"]);
     assert_eq!(code, 0, "{stderr}");
-    let nightly = json(&stdout);
-    assert_eq!(nightly["data"]["app"], "Ibis Nightly");
-    assert_eq!(nightly["data"]["backup"]["settings"]["output"], "ieee");
+    let exported = json(&stdout);
+    assert_eq!(exported["data"]["app"], "Ibis");
+    assert_eq!(exported["data"]["backup"]["settings"]["output"], "ieee");
 
-    computer.settings(STABLE, &serde_json::json!({"output": "apa"}));
-    let (code, stdout, stderr) = computer.run(&["settings", "export", "--json"]);
-    assert_eq!(code, 0, "{stderr}");
-    assert_eq!(json(&stdout)["data"]["app"], "Ibis");
-    let (code, stdout, stderr) = computer.run(&["settings", "export", "--nightly", "--json"]);
-    assert_eq!(code, 0, "{stderr}");
-    assert_eq!(json(&stdout), nightly);
-
-    let backup = computer.file("Nightly settings.json");
-    std::fs::write(&backup, serde_json::to_vec(&nightly["data"]["backup"]).unwrap()).unwrap();
-    computer.settings(NIGHTLY, &serde_json::json!({"output": "mla"}));
-    let (code, stdout, stderr) = computer.run(&["settings", "import", "--nightly", &backup, "--json"]);
+    let backup = computer.file("Settings.json");
+    std::fs::write(&backup, serde_json::to_vec(&exported["data"]["backup"]).unwrap()).unwrap();
+    computer.settings(PROFILE, &serde_json::json!({"output": "mla"}));
+    let (code, stdout, stderr) = computer.run(&["settings", "import", &backup, "--json"]);
     assert_eq!(code, 0, "{stderr}");
     let report = json(&stdout);
-    assert_eq!(report["data"]["app"], "Ibis Nightly");
+    assert_eq!(report["data"]["app"], "Ibis");
     assert_eq!(report["data"]["restored"], true);
-    assert_eq!(computer.saved(NIGHTLY)["output"], "ieee");
-    assert_eq!(computer.saved(STABLE)["output"], "apa");
+    assert_eq!(computer.saved(PROFILE)["output"], "ieee");
 }
 
 #[test]
 fn export_goes_to_stdout_and_never_replaces_a_file_unless_asked() {
     let computer = Computer::new();
-    computer.settings(STABLE, &serde_json::json!({"density": "compact", "shortcut": "Alt+K"}));
+    computer.settings(PROFILE, &serde_json::json!({"density": "compact", "shortcut": "Alt+K"}));
     let (code, stdout, _) = computer.run(&["settings", "export"]);
     assert_eq!(code, 0);
     let backup = json(&stdout);
@@ -245,8 +231,8 @@ fn export_goes_to_stdout_and_never_replaces_a_file_unless_asked() {
 #[test]
 fn foreign_damaged_and_newer_backups_change_nothing() {
     let computer = Computer::new();
-    computer.settings(STABLE, &serde_json::json!({"density": "comfortable"}));
-    let before = std::fs::read_to_string(computer.settings_path(STABLE)).unwrap();
+    computer.settings(PROFILE, &serde_json::json!({"density": "comfortable"}));
+    let before = std::fs::read_to_string(computer.settings_path(PROFILE)).unwrap();
     let write = |name: &str, text: &str| {
         let path = computer.file(name);
         std::fs::write(&path, text).unwrap();
@@ -255,7 +241,7 @@ fn foreign_damaged_and_newer_backups_change_nothing() {
     for (path, code, words) in [
         (write("notes.txt", "Invented notes"), 3, "not an Ibis settings backup"),
         (
-            computer.settings_path(STABLE).to_string_lossy().into_owned(),
+            computer.settings_path(PROFILE).to_string_lossy().into_owned(),
             3,
             "settings file, not a backup",
         ),
@@ -282,21 +268,24 @@ fn foreign_damaged_and_newer_backups_change_nothing() {
         );
         assert!(stdout.is_empty());
         assert!(!stderr.contains("roomy"), "no value from the file is repeated");
-        assert_eq!(std::fs::read_to_string(computer.settings_path(STABLE)).unwrap(), before);
+        assert_eq!(
+            std::fs::read_to_string(computer.settings_path(PROFILE)).unwrap(),
+            before
+        );
     }
     // This computer's settings are from a newer Ibis: left alone.
     let backup = computer.file("good.json");
     assert_eq!(computer.run(&["settings", "export", &backup]).0, 0);
-    computer.settings(STABLE, &serde_json::json!({"schema_version": 99}));
+    computer.settings(PROFILE, &serde_json::json!({"schema_version": 99}));
     let (code, _, stderr) = computer.run(&["settings", "import", &backup]);
     assert_eq!(code, 6, "{stderr}");
-    assert_eq!(computer.saved(STABLE), serde_json::json!({"schema_version": 99}));
+    assert_eq!(computer.saved(PROFILE), serde_json::json!({"schema_version": 99}));
 }
 
 #[test]
 fn import_previews_and_restores_the_owners_automatic_recovery_copy() {
     let computer = Computer::new();
-    let target = computer.settings(STABLE, &serde_json::json!({"output":"ieee", "density":"compact"}));
+    let target = computer.settings(PROFILE, &serde_json::json!({"output":"ieee", "density":"compact"}));
     let source = target.with_extension("json.bak");
     std::fs::rename(&target, &source).unwrap();
     let source = source.strip_prefix(computer.home.path()).unwrap().to_str().unwrap();
@@ -306,7 +295,7 @@ fn import_previews_and_restores_the_owners_automatic_recovery_copy() {
     assert!(!target.exists());
     let (code, stdout, stderr) = computer.run(&["settings", "import", source]);
     assert_eq!(code, 0, "{stderr}");
-    assert_eq!(computer.saved(STABLE)["output"], "ieee");
+    assert_eq!(computer.saved(PROFILE)["output"], "ieee");
     assert!(
         !stdout.contains("The replaced settings are kept as settings.json.bak."),
         "{stdout}"

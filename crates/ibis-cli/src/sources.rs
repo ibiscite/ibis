@@ -113,7 +113,7 @@ pub(crate) fn keep(engine: &crate::headless::Backend<'_>, matches: &ArgMatches) 
             "name the folder to keep with --file, such as --file ~/Papers",
         ));
     }
-    let (_, settings) = crate::settings_backup::settings_file(false)?;
+    let (_, settings) = crate::settings_backup::settings_file()?;
     let cancel = Cancellation::default();
     let mut reports = Vec::new();
     let mut text = String::new();

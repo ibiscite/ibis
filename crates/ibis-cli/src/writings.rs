@@ -51,13 +51,6 @@ pub(crate) fn command() -> Command {
         .after_help("Use a project for one citation: ibis cite KEY --project NAME")
         .subcommand_required(true)
         .arg_required_else_help(true)
-        .arg(
-            Arg::new("nightly")
-                .long("nightly")
-                .global(true)
-                .action(ArgAction::SetTrue)
-                .help("Use Ibis Nightly's project definitions"),
-        )
         .subcommand(Command::new("list").about("List project names, formats and bibliography file names"))
         .subcommand(Command::new("schema").about("The JSON Schema of cite --project's result"))
         .subcommand(
@@ -201,8 +194,8 @@ impl From<SaveProblem> for WritingError {
     }
 }
 
-fn load(nightly: bool) -> Result<(PathBuf, settings::Settings), Failure> {
-    let (_, path) = settings_backup::settings_file(nightly)?;
+fn load() -> Result<(PathBuf, settings::Settings), Failure> {
+    let (_, path) = settings_backup::settings_file()?;
     let loaded = settings::load(&path);
     let settings = loaded
         .cites()
@@ -247,9 +240,9 @@ pub(crate) fn chosen(args: &ArgMatches) -> Result<Context, Failure> {
         });
     }
     let settings = if app.is_some() {
-        crate::app_libraries::format_settings(args.get_flag("nightly"))?
+        crate::app_libraries::format_settings()?
     } else {
-        load(args.get_flag("nightly"))?.1
+        load()?.1
     };
     let writing = if let Some(name) = name {
         Some(writings::find(&settings, name).cloned().map_err(failure)?)
@@ -335,7 +328,6 @@ pub(crate) fn run(
     args: &ArgMatches,
     backend: &crate::headless::Backend<'_>,
 ) -> Result<DispatchResult, Failure> {
-    let nightly = args.get_flag("nightly");
     let (action, args) = args
         .subcommand()
         .ok_or_else(|| Failure::new(ErrorCode::Usage, cli("cli-writing-action-needed", &[])))?;
@@ -347,7 +339,7 @@ pub(crate) fn run(
             exit_code: ExitCode::Ok,
         });
     }
-    let (path, settings) = load(nightly)?;
+    let (path, settings) = load()?;
     let result = if action == "list" {
         let rows: Vec<_> = settings.device.writings.iter().map(view).collect();
         let text = if rows.is_empty() {

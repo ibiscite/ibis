@@ -1,6 +1,6 @@
 //! Inspect the journal shared by the MCP server and Ibis.
 
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgMatches, Command};
 use ibis_core::contract::{ErrorCode, ExitCode, Language};
 use ibis_engine::write::{Proposal, Proposals};
 use ibis_engine::{Cancellation, DispatchResult};
@@ -19,13 +19,6 @@ pub(crate) fn command() -> Command {
         .about("Inspect AI reference additions or decline a pending request")
         .subcommand_required(true)
         .arg_required_else_help(true)
-        .arg(
-            Arg::new("nightly")
-                .long("nightly")
-                .global(true)
-                .action(ArgAction::SetTrue)
-                .help("Use Ibis Nightly's journal"),
-        )
         .subcommand(Command::new("list").about("List addition requests, newest first"))
         .subcommand(
             Command::new("show")
@@ -36,7 +29,7 @@ pub(crate) fn command() -> Command {
 }
 
 pub(crate) fn run(matches: &ArgMatches) -> Result<DispatchResult, Failure> {
-    let (_, settings) = settings_backup::settings_file(matches.get_flag("nightly"))?;
+    let (_, settings) = settings_backup::settings_file()?;
     let store = Proposals::beside(&settings);
     let id = |args: &ArgMatches| args.get_one::<String>("id").cloned().unwrap_or_default();
     let (data, text) = match matches.subcommand() {
