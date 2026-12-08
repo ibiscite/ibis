@@ -112,9 +112,9 @@ pub struct DemoStep {
     pub id: DemoEvent,
     pub title: &'static str,
     pub hint: &'static str,
-    /// The step's key on this system, in the engine's binding words; none
-    /// means the person's shortcut for opening Ibis.
-    pub keys: Option<&'static str>,
+    /// The step's primary key on this system; none means the person's
+    /// shortcut for opening Ibis.
+    pub keys: Option<ibis_core::contract::picker::PickerKeyChord>,
 }
 
 /// What the picker did in the demo, as shells report it.
@@ -182,7 +182,7 @@ pub fn demo(system: System) -> Demo {
         id,
         title,
         hint,
-        keys: action.and_then(|action| keys::defaults(action, system).first().copied()),
+        keys: action.and_then(|action| keys::default_chords(action, system).into_iter().next()),
     };
     let turn = |role, tool, text| DemoTurn { role, tool, text };
     Demo {

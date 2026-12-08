@@ -58,6 +58,8 @@ shared machine:
   the full suite.
 - Rebase on `origin/main` right before you push, and again when Checks fails
   in code you did not touch.
+- Give work that needs no Mac app (engine, CLI, docs, website) to a
+  cloud session; it builds as on Ubuntu above and hands off through GitHub.
 - Remove your worktree once its PR merges. `bash scripts/sweep.sh` removes every
   merged, clean and idle worktree, and runs when a Claude session starts here.
   Claude sessions also cap Cargo at four build jobs (`.claude/settings.json`).

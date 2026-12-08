@@ -1,0 +1,41 @@
+name: Warm Rust cache
+
+# Pull requests may read caches saved on main, never one another's. Building
+# the dependencies here once per lockfile lets every Quick check start warm.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/**
+      - .github/workflows/warm-cache.yml
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-cache
+  cancel-in-progress: true
+
+jobs:
+  quick:
+    name: Warm Quick check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    # Matches Quick check, whose cache key includes these.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: quick
+      - run: cargo clippy --lib --bins --locked
+      - run: cargo test --locked --no-run

@@ -58,6 +58,22 @@ internal static class OpeningShortcut
         return key is { } code ? (modifiers, code) : null;
     }
 
+    /// <summary>The opening shortcut as Windows writes it, such as Ctrl+Shift+Y, as picker keys are shown.</summary>
+    internal static string Shown(string binding)
+    {
+        var (modifierNames, key) = Split(binding);
+        KeyModifier[] modifiers = modifierNames.Split('+', StringSplitOptions.RemoveEmptyEntries)
+            .Select(modifier => modifier.ToLowerInvariant() switch
+            {
+                "control" or "ctrl" => KeyModifier.Control,
+                "alt" => KeyModifier.Alt,
+                "shift" => KeyModifier.Shift,
+                _ => KeyModifier.Command,
+            })
+            .ToArray();
+        return PickerKeys.Shown(new PickerKeyChord(key, modifiers));
+    }
+
     /// <summary>Why Ibis will not take this shortcut, as a word id, or null when it may try.</summary>
     internal static string? Refusal(string binding, IEnumerable<string> pickerKeys)
     {

@@ -349,7 +349,7 @@ public sealed partial class PickerWindow
     private void ChangeOpeningShortcut(SettingsRows origin, string? binding)
     {
         string wanted = binding ?? OpeningShortcut.Default;
-        if (OpeningShortcut.Refusal(wanted, savedSettings?.Keys.SelectMany(key => key.Keys) ?? []) is { } refusal)
+        if (OpeningShortcut.Refusal(wanted, savedSettings?.Keys.SelectMany(key => key.Keys).Select(PickerKeys.Written) ?? []) is { } refusal)
         {
             origin.CompleteOpening(SettingsDeclaration.Text(refusal));
             return;

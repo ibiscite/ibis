@@ -233,6 +233,18 @@ fn forms(style: &catalog::Resolved) -> Vec<CitationForm> {
         .collect()
 }
 
+/// Each style's forms and whether it writes entries, from one read of the
+/// catalogue. A style that cannot be read is `None`.
+pub(crate) fn describe_styles(ids: &[&str]) -> Vec<Option<(Vec<CitationForm>, bool)>> {
+    match catalog::resolve_all(ids) {
+        Ok(styles) => styles
+            .into_iter()
+            .map(|style| style.ok().map(|style| (forms(&style), style.traits.numeric)))
+            .collect(),
+        Err(_) => vec![None; ids.len()],
+    }
+}
+
 /// Whether this style's citations are reference entries: a numbered style
 /// cannot number one citation without the document.
 pub(crate) fn style_writes_entries(id: &str) -> Result<bool, FormatError> {

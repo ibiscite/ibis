@@ -38,7 +38,7 @@ pub(super) struct ScreenInput<'a> {
     pub can_copy_entry: bool,
     pub notice: Option<&'a PickerNotice>,
     pub citation_problem: Option<&'a PickerStatus>,
-    pub keys: &'a std::collections::BTreeMap<PickerActionId, Vec<String>>,
+    pub keys: &'a std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
     pub online: &'a [PickerActionId],
     pub text_size: Size,
 }
@@ -261,12 +261,10 @@ impl ScreenInput<'_> {
                     group: (!group.is_empty()).then(|| w(group)),
                     enabled,
                     refusal: (!enabled).then(|| self.refusal(id, refusal)),
-                    keys: self.keys.get(&id).cloned().unwrap_or_else(|| {
-                        crate::keys::defaults(id, crate::SYSTEM)
-                            .iter()
-                            .map(|key| (*key).to_owned())
-                            .collect()
-                    }),
+                    keys: self.keys.get(&id).map_or_else(
+                        || crate::keys::default_chords(id, crate::SYSTEM),
+                        |keys| keys.iter().map(crate::keys::Binding::chord).collect(),
+                    ),
                 }
             })
             .collect::<Vec<_>>();
@@ -435,7 +433,7 @@ impl ScreenInput<'_> {
             .filter(|(label, _)| search_prompt.is_some() || *label == "picker-key-close")
             .map(|(label, keys)| PickerKey {
                 label: w(label),
-                keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+                keys: keys.iter().map(crate::keys::navigation_chord).collect(),
                 group: Some(w("picker-keys-navigation")),
             })
             .chain(

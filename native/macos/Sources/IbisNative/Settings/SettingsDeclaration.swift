@@ -49,7 +49,7 @@ enum DemoRole: String, Hashable, Sendable {
 struct DemoStep: Hashable, Sendable {
     let hint: String
     let id: DemoEvent
-    let keys: String?
+    let keys: PickerKeyChord?
     let title: String
 }
 struct DemoTab: Hashable, Sendable {
@@ -2025,37 +2025,37 @@ enum SettingsDeclaration {
                 DemoStep(
                     hint: "demo-step-add-hint",
                     id: .add,
-                    keys: "Shift+Return",
+                    keys: PickerKeyChord(key: "Return", modifiers: [.shift]),
                     title: "demo-step-add"
                 ),
                 DemoStep(
                     hint: "demo-step-locator-hint",
                     id: .locator,
-                    keys: "Command+l",
+                    keys: PickerKeyChord(key: "l", modifiers: [.command]),
                     title: "demo-step-locator"
                 ),
                 DemoStep(
                     hint: "demo-step-format-hint",
                     id: .format,
-                    keys: "Shift+Command+f",
+                    keys: PickerKeyChord(key: "f", modifiers: [.shift, .command]),
                     title: "demo-step-format"
                 ),
                 DemoStep(
                     hint: "demo-step-peek-hint",
                     id: .peek,
-                    keys: "Command+y",
+                    keys: PickerKeyChord(key: "y", modifiers: [.command]),
                     title: "demo-step-peek"
                 ),
                 DemoStep(
                     hint: "demo-step-bibliography-hint",
                     id: .bibliography,
-                    keys: "Command+Return",
+                    keys: PickerKeyChord(key: "Return", modifiers: [.command]),
                     title: "demo-step-bibliography"
                 ),
                 DemoStep(
                     hint: "demo-step-commands-hint",
                     id: .commands,
-                    keys: "Command+k",
+                    keys: PickerKeyChord(key: "k", modifiers: [.command]),
                     title: "demo-step-commands"
                 )
             ],

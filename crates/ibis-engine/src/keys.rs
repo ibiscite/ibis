@@ -8,43 +8,34 @@
 //! person may change, the rest are fixed aliases such as F5 for Reload. The
 //! engine refuses a custom key that another Ibis key or the system already
 //! uses, so every shell can register the effective keys as they arrive.
+//! Shells receive each key as a [`PickerKeyChord`], never as text to split.
 
-use ibis_core::contract::picker::PickerActionId;
+use ibis_core::contract::picker::{KeyModifier as Modifier, PickerActionId, PickerKeyChord};
 use ibis_core::contract::settings::SettingsRowId;
 use ibis_core::destination::System;
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// A modifier, in the order a binding is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Modifier {
-    Control,
-    Alt,
-    Shift,
-    Command,
+/// Modifiers in the order a binding is written.
+const MODIFIERS: [Modifier; 4] = [Modifier::Control, Modifier::Alt, Modifier::Shift, Modifier::Command];
+
+const fn modifier_name(modifier: Modifier) -> &'static str {
+    match modifier {
+        Modifier::Control => "Control",
+        Modifier::Alt => "Alt",
+        Modifier::Shift => "Shift",
+        Modifier::Command => "Command",
+    }
 }
 
-impl Modifier {
-    const ALL: [Self; 4] = [Self::Control, Self::Alt, Self::Shift, Self::Command];
-
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Control => "Control",
-            Self::Alt => "Alt",
-            Self::Shift => "Shift",
-            Self::Command => "Command",
-        }
-    }
-
-    fn parse(name: &str) -> Option<Self> {
-        Some(match name.to_ascii_lowercase().as_str() {
-            "control" | "ctrl" => Self::Control,
-            "alt" | "option" => Self::Alt,
-            "shift" => Self::Shift,
-            "command" | "cmd" => Self::Command,
-            _ => return None,
-        })
-    }
+fn modifier(name: &str) -> Option<Modifier> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "control" | "ctrl" => Modifier::Control,
+        "alt" | "option" => Modifier::Alt,
+        "shift" => Modifier::Shift,
+        "command" | "cmd" => Modifier::Command,
+        _ => return None,
+    })
 }
 
 /// Keys named by a word rather than the character they type.
@@ -82,7 +73,7 @@ impl Binding {
             parts.push("+");
         }
         let key = parts.pop().filter(|key| !key.is_empty())?;
-        let mut modifiers = parts.into_iter().map(Modifier::parse).collect::<Option<Vec<_>>>()?;
+        let mut modifiers = parts.into_iter().map(modifier).collect::<Option<Vec<_>>>()?;
         modifiers.sort();
         let count = modifiers.len();
         modifiers.dedup();
@@ -99,6 +90,14 @@ impl Binding {
 
     fn has(&self, modifier: Modifier) -> bool {
         self.modifiers.contains(&modifier)
+    }
+
+    /// The key as the contract carries it to shells.
+    pub fn chord(&self) -> PickerKeyChord {
+        PickerKeyChord {
+            modifiers: MODIFIERS.into_iter().filter(|modifier| self.has(*modifier)).collect(),
+            key: self.key.clone(),
+        }
     }
 
     fn is_function_key(&self) -> bool {
@@ -136,10 +135,22 @@ impl Binding {
     }
 }
 
+impl From<&PickerKeyChord> for Binding {
+    fn from(chord: &PickerKeyChord) -> Self {
+        let mut modifiers = chord.modifiers.clone();
+        modifiers.sort();
+        modifiers.dedup();
+        Self {
+            modifiers,
+            key: chord.key.clone(),
+        }
+    }
+}
+
 impl fmt::Display for Binding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for modifier in Modifier::ALL.into_iter().filter(|modifier| self.has(*modifier)) {
-            write!(formatter, "{}+", modifier.name())?;
+        for modifier in MODIFIERS.into_iter().filter(|modifier| self.has(*modifier)) {
+            write!(formatter, "{}+", modifier_name(modifier))?;
         }
         formatter.write_str(&self.key)
     }
@@ -480,43 +491,73 @@ pub const COMMANDS: [PickerActionId; 32] = {
     ]
 };
 
+/// A key the navigation help names, with its modifiers.
+type Navigation = (&'static [Modifier], &'static str);
+
 /// Fixed navigation handled by the toolkit and the picker, alongside the
 /// command bindings above. The context determines which keys do useful work.
-pub(crate) fn navigation_keys(palette: bool, mac: bool) -> &'static [(&'static str, &'static [&'static str])] {
+/// The run `1–9` is no single key, so these are written as chords.
+pub(crate) fn navigation_keys(palette: bool, mac: bool) -> &'static [(&'static str, &'static [Navigation])] {
+    const UP_DOWN: &[Navigation] = &[(&[], "Up"), (&[], "Down")];
+    const ESCAPE: &[Navigation] = &[(&[], "Escape")];
     if palette {
         &[
-            ("picker-key-move", &["Up", "Down"]),
-            ("picker-key-run-action", &["Return"]),
-            ("picker-key-close", &["Escape"]),
+            ("picker-key-move", UP_DOWN),
+            ("picker-key-run-action", &[(&[], "Return")]),
+            ("picker-key-close", ESCAPE),
         ]
     } else if mac {
         &[
-            ("picker-key-move", &["Up", "Down"]),
-            ("picker-key-next-control", &["Tab"]),
-            ("picker-key-close", &["Escape"]),
-            ("picker-key-remove-last", &["Backspace"]),
-            ("picker-key-move-token", &["Left", "Right"]),
-            ("picker-key-deliver-by-number", &["Command+1–9"]),
+            ("picker-key-move", UP_DOWN),
+            ("picker-key-next-control", &[(&[], "Tab")]),
+            ("picker-key-close", ESCAPE),
+            ("picker-key-remove-last", &[(&[], "Backspace")]),
+            ("picker-key-move-token", &[(&[], "Left"), (&[], "Right")]),
+            ("picker-key-deliver-by-number", &[(&[Modifier::Command], "1–9")]),
         ]
     } else {
         &[
-            ("picker-key-move", &["Up", "Down"]),
-            ("picker-key-next-control", &["Tab", "Shift+Tab"]),
-            ("picker-key-close", &["Escape"]),
-            ("picker-key-deliver-by-number", &["Alt+1–9"]),
+            ("picker-key-move", UP_DOWN),
+            ("picker-key-next-control", &[(&[], "Tab"), (&[Modifier::Shift], "Tab")]),
+            ("picker-key-close", ESCAPE),
+            ("picker-key-deliver-by-number", &[(&[Modifier::Alt], "1–9")]),
         ]
     }
 }
-/// Each picker command's effective keys on one system, written for shells.
+
+/// A navigation key as the contract carries it.
+pub(crate) fn navigation_chord((modifiers, key): &Navigation) -> PickerKeyChord {
+    PickerKeyChord {
+        modifiers: modifiers.to_vec(),
+        key: (*key).to_owned(),
+    }
+}
+
+/// A command's default keys on one system, as the contract carries them.
+pub fn default_chords(command: PickerActionId, system: System) -> Vec<PickerKeyChord> {
+    defaults(command, system)
+        .iter()
+        .filter_map(|key| Binding::parse(key))
+        .map(|binding| binding.chord())
+        .collect()
+}
+
+/// Chords in the engine's written form, for tests that compare keys as text.
+#[cfg(test)]
+pub(crate) fn written(chords: &[PickerKeyChord]) -> Vec<String> {
+    chords.iter().map(|chord| Binding::from(chord).to_string()).collect()
+}
+
+/// Each picker command's effective keys on one system.
 pub fn picker_keys(
     system: System,
     open: Option<&str>,
     custom: &BTreeMap<PickerActionId, String>,
-) -> BTreeMap<PickerActionId, Vec<String>> {
+) -> BTreeMap<PickerActionId, Vec<Binding>> {
     effective(system, open, custom)
         .into_iter()
         .filter_map(|(target, keys)| match target {
-            Target::Command(command) => Some((command, keys.iter().map(ToString::to_string).collect())),
+            Target::Command(command) => Some((command, keys)),
             Target::Open => None,
         })
         .collect()
@@ -547,6 +588,38 @@ mod tests {
         }
         for unreadable in ["", "Control+", "Hyper+y", "Control+Control+y", "Control+yy"] {
             assert_eq!(Binding::parse(unreadable), None, "{unreadable}");
+        }
+    }
+
+    #[test]
+    fn every_key_reaches_shells_as_a_chord_that_writes_back_the_same() {
+        use Modifier::{Alt, Command, Control, Shift};
+        let chord = |modifiers: &[Modifier], key: &str| PickerKeyChord {
+            modifiers: modifiers.to_vec(),
+            key: key.to_owned(),
+        };
+        for (written, expected) in [
+            ("Control++", chord(&[Control], "+")),
+            ("Control+Shift++", chord(&[Control], "+")),
+            ("command+shift+F", chord(&[Shift, Command], "f")),
+            ("Option+Command+Return", chord(&[Alt, Command], "Return")),
+            ("Shift+F10", chord(&[Shift], "F10")),
+            ("Control+,", chord(&[Control], ",")),
+        ] {
+            let binding = Binding::parse(written).unwrap_or_else(|| panic!("{written}"));
+            assert_eq!(binding.chord(), expected, "{written}");
+            assert_eq!(Binding::from(&expected), binding, "{written}");
+        }
+        for system in SYSTEMS {
+            for command in COMMANDS {
+                let chords = default_chords(command, system);
+                assert_eq!(chords.len(), defaults(command, system).len(), "{system:?} {command:?}");
+                assert_eq!(written(&chords), defaults(command, system), "{system:?} {command:?}");
+                for chord in &chords {
+                    assert!(chord.modifiers.is_sorted(), "{system:?} {chord:?}");
+                    assert!(chord.key == "+" || !chord.key.contains('+'), "{system:?} {chord:?}");
+                }
+            }
         }
     }
 
