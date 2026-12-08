@@ -82,6 +82,44 @@ final class DemoTests: XCTestCase {
         }
     }
 
+    /// Word shows the file name in its title bar, so it reads as the Demo's essay.
+    @MainActor
+    func testTheWordEssayHasAReadableName() {
+        let first = DemoSession.wordDocumentName()
+        let next = DemoSession.wordDocumentName()
+        let base = "\(SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.title)) \(SettingsDeclaration.text("demo-tab-word"))"
+        for name in [first, next] {
+            XCTAssertTrue(name.hasPrefix(base) && name.hasSuffix(".docx"), name)
+            XCTAssertNil(name.range(of: "[0-9A-F]{6}", options: .regularExpression), name)
+        }
+        XCTAssertNotEqual(first, next)
+    }
+
+    /// The pack and the check name the works their drafts cite, from the library, before any run.
+    @MainActor
+    func testScenesNameTheWorksTheirDraftsCite() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let session = try XCTUnwrap(DemoSession.start(binary: fixture.binary))
+        defer { session.end() }
+        let share = try XCTUnwrap(session.document.tabs.first { $0.id == .share })
+        await session.readCitations(share)
+        let citations = try XCTUnwrap(session.sceneCitations[.share])
+        let draft = try XCTUnwrap(session.manuscript(share))
+        XCTAssertFalse(citations.isEmpty)
+        for key in citations.flatMap(DemoSceneView.keys) { XCTAssertTrue(draft.contains(key), key) }
+        let works = citations.flatMap { $0.works ?? [] }
+        XCTAssertEqual(works.count, 3, "\(works)")
+        XCTAssertTrue(works.contains { $0.contains("Computing Machinery") }, "\(works)")
+
+        let check = try XCTUnwrap(session.document.tabs.first { $0.id == .check })
+        await session.readCitations(check)
+        let checked = try XCTUnwrap(session.sceneCitations[.check])
+        XCTAssertEqual(checked.count, 2)
+        XCTAssertEqual(checked.filter { ($0.works ?? []).isEmpty }.count, 1, "the missing reference names no work")
+    }
+
     @MainActor
     func testPresentationEditorOnlyShowsTheScrollerForOverflow() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }

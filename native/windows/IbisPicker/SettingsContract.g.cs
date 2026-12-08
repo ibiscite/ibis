@@ -3,7 +3,7 @@
 
 namespace IbisPicker;
 
-internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Entry, string Example, string ExampleContinue, string ExampleLine, string ExternalFailed, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
+internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Entry, string Example, string ExampleContinue, string ExampleLine, string ExternalFailed, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, string Scene, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
 internal enum DemoEvent { Cite, Add, Locator, Format, Peek, Bibliography, Commands }
 internal enum DemoRole { Person, Tool, Assistant }
 internal sealed record DemoStep(string Hint, DemoEvent Id, PickerKeyChord? Keys, string Title);
@@ -1934,6 +1934,7 @@ internal static partial class SettingsDeclaration {
             "demo-replay-scene",
             "demo-reset",
             "demo-reset-line",
+            "demo-scene",
             [
                 new DemoStep("demo-step-cite-hint", DemoEvent.Cite, null, "demo-step-cite"),
                 new DemoStep(
@@ -2363,6 +2364,7 @@ internal static partial class SettingsDeclaration {
             ["demo-replay-scene"] = "Replay Scene",
             ["demo-reset"] = "Start Over",
             ["demo-reset-line"] = "Clears the document and the tour.",
+            ["demo-scene"] = "Scene",
             ["demo-share-action"] = "Preview Reading Pack",
             ["demo-step-add"] = "Cite two at once",
             ["demo-step-add-hint"] = "Add one with this key, then choose another and press Return.",

@@ -1524,6 +1524,7 @@ demo-present = Present
 demo-end-presentation = End Presentation
 demo-presenter-notes = Presenter Notes
 demo-replay-scene = Replay Scene
+demo-scene = Scene
 demo-previous-scene = Previous Scene
 demo-next-scene = Next Scene
 demo-library-copy = Demo Library Copy

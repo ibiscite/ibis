@@ -345,6 +345,7 @@ enum PickerWord {
     case demoReplayScene
     case demoReset
     case demoResetLine
+    case demoScene
     case demoShareAction
     case demoStepAdd
     case demoStepAddHint
@@ -1207,6 +1208,7 @@ enum PickerWords {
             .demoReplayScene: "Replay Scene",
             .demoReset: "Start Over",
             .demoResetLine: "Clears the document and the tour.",
+            .demoScene: "Scene",
             .demoShareAction: "Preview Reading Pack",
             .demoStepAdd: "Cite two at once",
             .demoStepAddHint: "Add one with this key, then choose another and press Return.",
