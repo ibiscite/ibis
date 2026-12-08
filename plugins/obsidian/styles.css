@@ -197,7 +197,7 @@
   -webkit-line-clamp: 1;
 }
 
-.cm-tooltip:has(> .ibis-hover) {
+.cm-tooltip.ibis-hover-host {
   background-color: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
@@ -257,8 +257,13 @@
 
 .ibis-entry-text {
   padding-left: 1.5em;
-  text-indent: -1.5em;
   line-height: var(--line-height-normal);
+}
+
+/* A hanging indent: the first line starts 1.5em left of the rest. */
+.ibis-entry-text::before {
+  content: "";
+  margin-left: -1.5em;
 }
 
 .ibis-links {
@@ -281,8 +286,7 @@
 
 /* A citation whose reference is not in the libraries. */
 .ibis-unresolved {
-  text-decoration: underline wavy var(--text-error);
-  text-decoration-skip-ink: none;
+  border-bottom: 1px dashed var(--text-error);
 }
 
 /* An ibis-bibliography block: the reference list, kept current. */

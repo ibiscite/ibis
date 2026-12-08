@@ -191,6 +191,8 @@ the template runs.
   Settings › Online: Crossref and DataCite for a DOI, arXiv for an arXiv ID,
   Open Library for an ISBN. Ibis sends nothing while Online actions is off,
   which is its default. The plugin itself makes no network requests.
+- **The clipboard, only when you ask.** The panel's **Copy** button puts the
+  reference list on the clipboard. The plugin never reads the clipboard.
 - **No account, payment, ads or telemetry.**
 
 The plugin is plain JavaScript with no build step and no dependencies. While

@@ -94,7 +94,8 @@ Obsidian's community directory installs the plugin from
 plugin changes, raise `version` in `plugins/obsidian/manifest.json`, run
 `node scripts/obsidian-mirror.mjs FOLDER` into a checkout of that repository,
 commit and push, then publish a release tagged with the version alone, such as
-`0.3.14`, with `main.js`, `manifest.json` and `styles.css` attached.
+`0.3.14`, with `main.js`, `manifest.json` and `styles.css` attached. The
+repository's Attest release workflow then attests those files.
 
 Versions follow [SemVer](https://semver.org/). Dependabot sends security
 updates only. Keep signing keys private. Ask before changing secrets or removing releases
