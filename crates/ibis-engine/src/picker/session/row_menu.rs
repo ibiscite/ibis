@@ -182,47 +182,52 @@ impl PickerSession {
                 .filter_map(|object| pdf_parent(&object.object))
                 .collect()
         };
-        sections
-            .iter()
-            .flat_map(|section| &section.rows)
-            .filter_map(|row| {
-                let lookup = self.online.lookup().and_then(|snapshot| snapshot.get(&row.id));
-                let LibraryObject::Record(record) = &lookup.or_else(|| snapshot.get(&row.id))?.object else {
-                    return None;
-                };
-                let local = self.local_pdfs.as_ref().is_some_and(|pdfs| {
-                    pdfs.available && pdfs.item == row.id && self.highlight.as_ref() == Some(&row.id)
-                });
-                let pdf = lookup.is_none() && (zotero || pdfs.contains(&row.id));
-                let commands = [PickerRowAction::AddLookupBibtex, PickerRowAction::AddLookupZotero]
-                    .into_iter()
-                    .filter_map(|id| {
-                        let action = save_lookup(id)?;
-                        (lookup.is_some() && online.contains(&action)).then_some((id, crate::keys::label_id(action)))
-                    })
-                    .chain(commands(
-                        row,
-                        record,
-                        Offers {
-                            zotero: zotero && lookup.is_none(),
-                            pdf,
-                            page: pdf.then(|| self.row_page(&row.id)).flatten(),
-                            quick_look: local,
-                            finder,
-                            bibdesk: bibdesk && lookup.is_none(),
-                        },
-                    ))
-                    .map(|(id, label)| PickerRowCommand {
-                        id,
-                        label: crate::catalogue::say(self.language, label, &[]),
-                    })
-                    .collect();
-                Some(PickerRowMenu {
-                    item: row.id.clone(),
-                    commands,
+        let mut menus: Vec<PickerRowMenu> = Vec::new();
+        let rows = sections.iter().flat_map(|section| &section.rows).filter_map(|row| {
+            let lookup = self.online.lookup().and_then(|snapshot| snapshot.get(&row.id));
+            let LibraryObject::Record(record) = &lookup.or_else(|| snapshot.get(&row.id))?.object else {
+                return None;
+            };
+            let local = self
+                .local_pdfs
+                .as_ref()
+                .is_some_and(|pdfs| pdfs.available && pdfs.item == row.id && self.highlight.as_ref() == Some(&row.id));
+            let pdf = lookup.is_none() && (zotero || pdfs.contains(&row.id));
+            let commands = [PickerRowAction::AddLookupBibtex, PickerRowAction::AddLookupZotero]
+                .into_iter()
+                .filter_map(|id| {
+                    let action = save_lookup(id)?;
+                    (lookup.is_some() && online.contains(&action)).then_some((id, crate::keys::label_id(action)))
                 })
-            })
-            .collect()
+                .chain(commands(
+                    row,
+                    record,
+                    Offers {
+                        zotero: zotero && lookup.is_none(),
+                        pdf,
+                        page: pdf.then(|| self.row_page(&row.id)).flatten(),
+                        quick_look: local,
+                        finder,
+                        bibdesk: bibdesk && lookup.is_none(),
+                    },
+                ))
+                .map(|(id, label)| PickerRowCommand {
+                    id,
+                    label: crate::catalogue::say(self.language, label, &[]),
+                })
+                .collect::<Vec<_>>();
+            Some((row.id.clone(), commands))
+        });
+        for (item, commands) in rows {
+            match menus.iter_mut().find(|menu| menu.commands == commands) {
+                Some(menu) => menu.items.push(item),
+                None => menus.push(PickerRowMenu {
+                    items: vec![item],
+                    commands,
+                }),
+            }
+        }
+        menus
     }
 
     pub(super) fn run_row_action(

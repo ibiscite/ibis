@@ -3220,7 +3220,7 @@ impl Picker {
         menu.append_section(None, &section);
         let commands = gio::Menu::new();
         for (index, command) in (self.row_menus.borrow().iter())
-            .filter(|menu| menu.item == item)
+            .filter(|menu| menu.items.contains(&item))
             .flat_map(|menu| &menu.commands)
             .enumerate()
         {

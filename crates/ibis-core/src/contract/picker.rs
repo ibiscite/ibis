@@ -760,9 +760,11 @@ pub struct PickerCitationToken {
     pub added: bool,
 }
 
+/// One menu and every listed reference it belongs to: references with the
+/// same commands share it, so a reply carries a few menus, not one per row.
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerRowMenu {
-    pub item: ItemRef,
+    pub items: Vec<ItemRef>,
     pub commands: Vec<PickerRowCommand>,
 }
 
