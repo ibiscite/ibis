@@ -376,9 +376,12 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   const [found] = await suggest.getSuggestions(context);
   assert.equal(found.key, "taylor2026");
   let value = "See [-@synt";
-  suggest.context = { ...context, editor: { replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); }, setCursor() {} } };
+  suggest.context = { ...context, editor: { replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); }, setCursor() {}, getLine() { return value; } } };
   suggest.selectSuggestion(found);
   assert.equal(value, "See [-@taylor2026");
+  // The key just chosen does not open the list again; typing on does.
+  assert.equal(suggest.onTrigger({ line: 0, ch: 17 }, line(value)), null);
+  assert.ok(suggest.onTrigger({ line: 0, ch: 18 }, line(`${value}x`)));
   assert.deepEqual(Object.keys(plugin.picks), ["taylor2026"]);
   assert.equal(plugin.app.local["ibis-picks"].taylor2026.count, 1);
   const lately = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
@@ -457,20 +460,26 @@ test("a note's csl and lang properties choose its style, as Pandoc reads them", 
   assert.deepEqual(IbisPlugin.noteStyle(plugin, "b.md"), { style: "apa", locale: null });
   assert.deepEqual(IbisPlugin.noteStyle(plugin, "c.md"), { style: "apa", locale: null });
   assert.deepEqual(IbisPlugin.noteStyle(plugin, undefined), { style: "apa", locale: null });
+  // Text just typed wins over Obsidian's cache, which catches up later.
+  assert.deepEqual(IbisPlugin.noteStyle(plugin, "a.md", "---\ncsl: 'nature.csl'\ntags: [x]\n---\nSee [@a]."), { style: "nature", locale: null });
+  assert.deepEqual(IbisPlugin.noteStyle(plugin, "a.md", "No properties [@a]."), { style: "ieee", locale: "de-DE" });
 });
 
 test("Markdown keeps a reference's own asterisks and brackets as text", () => {
   const runs = [{ text: "Vale, A. (2026). " }, { text: "On *stars* [and] _wind_ ", italic: true }, { text: "Press." }];
   assert.equal(IbisPlugin.markdown(runs), "Vale, A. (2026). *On \\*stars\\* \\[and\\] \\_wind\\_* Press.");
+  // Nature raises its citation numbers; H2O lowers its 2.
+  assert.equal(IbisPlugin.markdown([{ text: "Waves" }, { text: "3", script: "superscript" }]), "Waves<sup>3</sup>");
+  assert.equal(IbisPlugin.markdown([{ text: "H" }, { text: "2", script: "subscript" }, { text: "O" }]), "H<sub>2</sub>O");
 });
 
 test("a reference note's front matter is typed for Bases; its text keeps the library's", () => {
   const { fill, fields, noteName } = IbisPlugin;
-  const csl = { title: "Tides: a \"study\"", author: [{ given: "Mira", family: "Vale" }, { literal: "Harbour Board" }], issued: { "date-parts": [[2026]] }, DOI: "10.5555/x", "container-title": "Coastal Notes", type: "article-journal" };
+  const csl = { title: "Tides: a \"study\"", author: [{ given: "Mira", family: "Vale" }, { given: "Jan", "non-dropping-particle": "van den", family: "Berg" }, { literal: "Harbour Board" }], issued: { "date-parts": [[2026]] }, DOI: "10.5555/x", "container-title": "Coastal Notes", type: "article-journal" };
   const values = fields("vale:2026/x", csl);
   const note = fill("---\ntitle: {{title}}\nauthors: {{authors}}\nyear: {{year}}\nvenue: {{venue}}\nurl: {{url}}\nadded: {{date}}\nkept: {{unknown}}\n---\n# {{title}}\n{{authors}} · {{year}} · {{doi}}\n", values);
   const today = new Date().toISOString().slice(0, 10);
-  assert.equal(note, `---\ntitle: "Tides: a \\"study\\""\nauthors: ["Mira Vale","Harbour Board"]\nyear: 2026\nvenue: "Coastal Notes"\nurl: \nadded: ${today}\nkept: {{unknown}}\n---\n# Tides: a "study"\nMira Vale, Harbour Board · 2026 · 10.5555/x\n`);
+  assert.equal(note, `---\ntitle: "Tides: a \\"study\\""\nauthors: ["Mira Vale","Jan van den Berg","Harbour Board"]\nyear: 2026\nvenue: "Coastal Notes"\nurl: \nadded: ${today}\nkept: {{unknown}}\n---\n# Tides: a "study"\nMira Vale, Jan van den Berg, Harbour Board · 2026 · 10.5555/x\n`);
   assert.equal(fill("No front matter: {{citekey}}", values), "No front matter: vale:2026/x");
   assert.equal(fields("x", { issued: { "date-parts": [["2031"]] } }).year, 2031);
   assert.equal(noteName("vale:2026/x#1"), "vale-2026-x-1");
@@ -578,6 +587,19 @@ test("other plugins search, cite and list through api.v1", { skip: !process.env.
   await assert.rejects(ibis.cite(["gone2020"]), /@gone2020\u2069 is not in your libraries/);
   await assert.rejects(ibis.references("Nowhere.md"), /no note at \u2068Nowhere.md\u2069/);
   assert.ok(Object.isFrozen(ibis));
+});
+
+test("a library file that is gone is left out with one notice; with none left, searching says why", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const gone = join(tmpdir(), "ibis-gone-library.bib");
+  notices.length = 0;
+  const { opened, plugin } = await modal({ file: `${gone}\n${references}` });
+  const [found] = await opened.getSuggestions("synthetic signals");
+  assert.equal(found.key, "taylor2026");
+  await opened.getSuggestions("synthetic");
+  assert.equal(notices.filter((text) => text.includes(gone)).length, 1);
+  plugin.settings.file = gone;
+  plugin.engine.stop();
+  await assert.rejects(plugin.api.v1.search("synthetic"), (error) => error.message.startsWith("No library file was found:") && error.message.includes(gone));
 });
 
 test("edit citation is offered only with the cursor in a citation", () => {

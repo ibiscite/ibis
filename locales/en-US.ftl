@@ -3776,7 +3776,7 @@ obsidian-folder-not-note = Ibis: { $path } is a folder, not a note.
 obsidian-open-note-placeholder = Open the note for a reference: search by author, title, year or key
 obsidian-no-key-to-name = Ibis: this reference has no citation key to name its note.
 obsidian-library-files = Library files
-obsidian-library-files-about = A .bib, CSL-JSON or RIS file to search, one path per line. Leave empty to use the libraries chosen in the Ibis app.
+obsidian-library-files-about = A .bib, CSL-JSON or RIS file to search, one path per line: a full path, one starting with ~/, or one in this vault, such as References/library.bib. Leave empty to use the libraries chosen in the Ibis app.
 obsidian-zotero-about = Also search the local Zotero library, open or closed.
 obsidian-command = ibis command
 obsidian-command-about = Leave empty to use the Ibis app’s own, or find it on PATH or where Ibis and Homebrew install it. Kept on this computer only.
@@ -3826,6 +3826,15 @@ obsidian-look-up = Look up { $id } online
 obsidian-look-up-about = Not in your libraries. Ibis shows the entry before adding it.
 obsidian-online-off = Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.
 obsidian-service-off = Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Online › Online services, then try again.
+# A citation whose reference Ibis has but cannot write in the chosen style.
+obsidian-unwritten = Ibis cannot write this reference in the style. Its record may be incomplete, such as an author list that ends in “and others”.
+# A library file named in the plugin's settings that is not on this computer.
+obsidian-library-not-found = Ibis: { $path } was not found, so it is left out. Check Library files in this plugin’s settings.
+obsidian-no-library = No library file was found: { $path }. Check Library files in this plugin’s settings.
+obsidian-library-gone = Ibis: a library file was not found. Check Library files in this plugin’s settings.
+# The ibis command the plugin keeps running stopped by itself.
+obsidian-stopped-because = Ibis stopped: { $reason }
+obsidian-stopped-unexpectedly = Ibis stopped unexpectedly. Try again, or update Ibis.
 obsidian-add-where = Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.
 obsidian-add-to = Add to { $library }
 obsidian-cancel = Cancel

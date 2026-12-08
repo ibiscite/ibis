@@ -6,6 +6,11 @@ with [Ibis](https://ibiscite.org), a free and open-source reference app, which
 must be installed on the same computer. It runs on Obsidian for Mac, Windows
 and Linux, not on phones and tablets.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/hero-dark.png">
+  <img alt="A note citing Turing, Shannon, LeCun and Vaswani in APA, with the reference list in the side panel and a hover card for Attention Is All You Need" src="https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/hero-light.png">
+</picture>
+
 **Ibis: Insert citation** searches your references with the `ibis` command
 and inserts the citation at the cursor, in the format Ibis uses for Obsidian:
 Pandoc keys such as `[@vale2024lanterns]` unless you chose another in Ibis.
@@ -42,6 +47,8 @@ first. If another plugin, such as
 Natural Language Dates, also answers `@`, set the trigger to `[@` (only inside
 square brackets) or `@@` (Enter writes a single `@`).
 
+![Typing @deep lists LeCun, Silver and Krizhevsky; Enter cites LeCun, a page is added, and the citation shows as (LeCun et al., 2015, p. 436)](https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/picker.gif)
+
 **Ibis: Edit citation at cursor** opens the picker on the citation the cursor
 is in, with each reference, page, signal, words after and author form already
 set. Add one, take one back or change one, and Enter writes the new citation
@@ -66,10 +73,14 @@ prints it in this note: `(Vale, 2024a, p. 12)`, `[3]`, or a note's number in a
 footnote style. Numbers, year letters and later short forms come from the
 whole note, as a finished document would have them, and the panel's list
 agrees. The source shows when the cursor enters a citation, and on hover. A
-citation whose reference is in no library is underlined in red. A note's own
+citation whose reference is in no library is underlined in red. One the style
+cannot write, such as a record whose author list ends in "and others", keeps
+its source, underlined in amber, and its tooltip says why. A note's own
 `csl` and `lang` properties, as Pandoc reads them (`csl: ieee.csl`,
 `lang: en-GB`), choose its style and language. This needs an `ibis` command
 newer than 0.3.13; with an older one, citations show as written.
+
+![The note's csl property changes from Chicago to IEEE to Nature to APA, and the citations, a callout and the reference list follow](https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/styles.gif)
 
 **A live reference list.** A code block named `ibis-bibliography` shows the
 note's reference list in its style and writes it again whenever the note
@@ -111,9 +122,13 @@ date. **Ibis: Open references base** makes a base in the same folder that
 lists your reference notes, newest first, with a second view grouped by type.
 Change it as you like; Ibis makes it only once.
 
+![The references base: eight reference notes with key, title, authors, year, type and venue, newest first](https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/base.png)
+
 With a reference note open, the panel also lists the notes that cite it, as
 Backlinks lists the notes that link to one. Any note whose `citekey` property
 names a key gets this list.
+
+![The reference note for LeCun, Bengio and Hinton (2015), with its typed properties, cited in two notes](https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/citedin.png)
 
 It needs Obsidian 1.8.7 or later on a desktop and an `ibis` command that
 supports `cite --request --for-app` ([install](https://github.com/ibiscite/ibis/blob/main/docs/cli.md#install)). It does not run on Obsidian's phone
@@ -144,8 +159,10 @@ Settings › Community plugins.
 
 ## Settings
 
-- **Library files:** a `.bib`, CSL-JSON or RIS file per line. Empty means the
-  libraries chosen in the Ibis app.
+- **Library files:** a `.bib`, CSL-JSON or RIS file per line, as a full path,
+  from `~/`, or in the vault (`References/library.bib`). Empty means the
+  libraries chosen in the Ibis app. A file that is not there is left out, and
+  a notice names it.
 - **Zotero:** also search the local Zotero library, open or closed.
 - **Suggest references as you type:** the trigger, `@`, `[@` or `@@`, and a
   switch to turn suggestions off.
