@@ -243,6 +243,7 @@ fn checked(manuscript: Manuscript, text: &str) -> Result<Manuscript, Refusal> {
     }
     let sound = manuscript.citations.iter().all(|cited| {
         fits(&cited.place)
+            && cited.end.as_ref().is_none_or(|end| fits(end) && *end > cited.place)
             && !cited.cites.is_empty()
             && cited
                 .quote
@@ -586,6 +587,7 @@ mod tests {
         let cited = |key: &str, line| Cited {
             scan: false,
             place: Place { line, column: 4 },
+            end: None,
             narrative: false,
             cites: vec![Cite {
                 key: key.into(),
@@ -604,6 +606,11 @@ mod tests {
         );
         assert_eq!(checked(answer(vec![cited("vale2024", 9)]), text), Err(Refusal::Damaged));
         assert_eq!(checked(answer(vec![cited("", 1)]), text), Err(Refusal::Damaged));
+        let backwards = Cited {
+            end: Some(Place { line: 1, column: 2 }),
+            ..cited("vale2024", 1)
+        };
+        assert_eq!(checked(answer(vec![backwards]), text), Err(Refusal::Damaged));
     }
 
     #[test]

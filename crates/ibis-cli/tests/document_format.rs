@@ -422,9 +422,8 @@ fn a_word_or_opendocument_draft_is_checked_like_a_text_manuscript() {
         ("draft.odt", ManuscriptKind::Odt, 1),
     ] {
         let request = CheckRequest {
-            document: folder.path(name),
-            set: None,
-            quotes: false,
+            document: Some(folder.path(name)),
+            ..CheckRequest::default()
         };
         let checked = folder
             .engine

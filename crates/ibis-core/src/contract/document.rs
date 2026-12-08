@@ -77,6 +77,10 @@ pub struct Cite {
 #[serde(deny_unknown_fields)]
 pub struct Cited {
     pub place: Place,
+    /// Just after the citation's last character, so `place` to `end` is the
+    /// whole citation. None where places count paragraphs (Word, OpenDocument).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<Place>,
     /// The key fields identify Zotero records in an office Scan marker.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scan: bool,

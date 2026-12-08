@@ -44,11 +44,18 @@ fn csl_json_output() -> OutputSpec {
 }
 
 /// Check a manuscript's citations against the open libraries.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckRequest {
     /// The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument.
-    pub document: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<PathBuf>,
+    /// Instead of `document`: the manuscript's whole text, as an editor holds
+    /// it. Needs `kind`; quotations are not looked up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<TextKind>,
     /// A reference set (a CSL-JSON file `export` wrote) the cited records
     /// must still match: a lock file for co-authors and builds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,6 +64,10 @@ pub struct CheckRequest {
     /// cited reference's attachments, and on the cited page.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quotes: bool,
+    /// Also list every citation read, with where it starts and ends and its
+    /// parts, so an editor can change one in place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cited: bool,
 }
 
 /// Export the records a manuscript cites.
@@ -116,6 +127,9 @@ pub struct Checked {
     pub read: Read,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub set_offers: Vec<SetOffer>,
+    /// Every citation read, in document order, when the request asked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cited: Vec<Cited>,
 }
 
 /// What a manuscript is written in.
@@ -480,7 +494,11 @@ impl Engine {
         let scanned = self.scan_manuscript_with_links(path, true, cancel)?;
         let online = scanned.as_ref().ok().map(Scanned::online);
         let citations = scanned.as_ref().map(Scanned::citations).unwrap_or_default();
-        Ok((self.checked(scanned, None, false, cancel)?.value, online, citations))
+        Ok((
+            self.checked(scanned, None, false, false, cancel)?.value,
+            online,
+            citations,
+        ))
     }
 
     /// Read `document` and look up every key it cites. Word and OpenDocument
@@ -587,6 +605,7 @@ impl Engine {
                 .iter()
                 .map(|cited| Cited {
                     place: place(&cited.place),
+                    end: None,
                     scan: cited.scan,
                     narrative: cited.narrative,
                     cites: cited.cites.clone(),
@@ -730,7 +749,11 @@ impl Engine {
         request: &CheckRequest,
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
-        let mut scanned = self.scan_manuscript(&request.document, cancel)?;
+        let mut scanned = match (&request.document, &request.text, request.kind) {
+            (Some(document), None, None) => self.scan_manuscript(document, cancel)?,
+            (None, Some(text), Some(kind)) if !request.quotes => self.scan(kind, text, cancel)?,
+            _ => return Err(error(ErrorCode::BadInput)),
+        };
         let set = match &request.set {
             None => None,
             Some(set) => Some(match ibis_sources::document::read(set, MAX_SET_BYTES, stop(cancel)) {
@@ -747,7 +770,7 @@ impl Engine {
         if let (Some(path), Some(Ok(_)), Ok(scanned)) = (&request.set, &set, &mut scanned) {
             self.resolve_set_pins(path, scanned, cancel)?;
         }
-        self.checked(scanned, set, request.quotes, cancel)
+        self.checked(scanned, set, request.quotes, request.cited, cancel)
     }
 
     /// Resolve the named citations for a pack, retaining the library snapshot
@@ -782,7 +805,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
         let scanned = self.scan_manuscript(document, cancel)?;
-        self.checked(scanned, set.map(Ok), false, cancel)
+        self.checked(scanned, set.map(Ok), false, false, cancel)
     }
 
     /// Check a manuscript's text, sent rather than read from a file, and
@@ -795,7 +818,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
         let scanned = self.scan(kind, text, cancel)?;
-        self.checked(scanned, set.map(Ok), false, cancel)
+        self.checked(scanned, set.map(Ok), false, false, cancel)
     }
 
     fn checked(
@@ -803,6 +826,7 @@ impl Engine {
         scanned: Result<Scanned, Refusal>,
         set: Option<Result<Vec<Value>, Refusal>>,
         quotes: bool,
+        cited: bool,
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
         let checked = |value| {
@@ -875,6 +899,11 @@ impl Engine {
         checked(CheckResult::Checked(Checked {
             read: scanned.read(),
             set_offers,
+            cited: if cited {
+                scanned.manuscript.citations
+            } else {
+                Vec::new()
+            },
         }))
     }
 
