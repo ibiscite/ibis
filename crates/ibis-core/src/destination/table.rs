@@ -194,6 +194,7 @@ pub const APPS: &[App] = &[
     app(Macos, "net.kovidgoyal.kitty", "kitty", None, Terminal),
     app(Macos, "com.github.wez.wezterm", "WezTerm", None, Terminal),
     app(Macos, "org.alacritty", "Alacritty", None, Terminal),
+    app(Macos, "com.superlogical.rex", "Rex", None, Terminal),
     app(Macos, "dev.warp.warp-stable", "Warp", None, Terminal),
     app(Macos, "com.mitchellh.ghostty", "Ghostty", None, Terminal),
     app(Macos, "co.zeit.hyper", "Hyper", None, Terminal),

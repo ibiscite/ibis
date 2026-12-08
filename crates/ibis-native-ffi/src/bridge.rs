@@ -484,8 +484,7 @@ impl From<CopyReason> for IbisDelivery {
         match reason {
             CopyReason::PasteOff => Self::PasteOff,
             CopyReason::NoTarget => Self::NoTarget,
-            CopyReason::UnknownApp
-            | CopyReason::CopyOnly
+            CopyReason::CopyOnly
             | CopyReason::Terminal
             | CopyReason::RemoteDesktop
             | CopyReason::VirtualMachine
@@ -770,7 +769,7 @@ mod tests {
         );
         capture.paste = Ok(None);
 
-        for id in ["com.apple.Finder", "com.apple.Preview"] {
+        for id in ["com.apple.Terminal", "com.superlogical.Rex"] {
             if let Some(app) = &mut capture.target.app {
                 app.id = id.into();
             }

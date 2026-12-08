@@ -23,9 +23,10 @@ Ibis, citations included. Native proof, timing and permission rules are in
 Pasting is on by default; Settings › General › Pasting turns it off. Terminals,
 remote desktops, VMs, elevated apps, secure input and uncertain targets only
 copy. Recognized editors whose paste key means something else also only copy.
-An unknown app with a proven target asks for Paste or Copy only in the format
-chooser. Either choice requires a successful save and a fresh Enter. A format
-choice alone grants no paste permission. App identity and storage are defined
+An app Ibis does not know pastes by default, like a known ordinary app, when
+the target is proven and permission is granted. Copy Only per app stays
+available in Settings and wins over the default. A format choice alone changes
+no paste permission. App identity and storage are defined
 in [0031](0031-what-ibis-remembers-per-app.md).
 
 Saving a delivery choice revokes pending paste proofs. A delayed successful
@@ -51,3 +52,5 @@ If opening could not read it, final delivery requires no selection. Controls
 that do not report selection are an explicit qualification limit: Ibis cannot
 prove what text a paste there replaces. Windows currently does not read the
 selection.
+
+Unknown apps (maintainer, 2026-12-08): an app missing from the destination table pastes by default, like a known ordinary app. Terminals (Rex is listed), remote desktops, VMs, nonstandard-shortcut editors, elevated apps, secure fields and unproven targets still only copy. Copy Only per app still wins.

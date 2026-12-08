@@ -2019,7 +2019,6 @@ picker-paste-refusal =
         [paste-off] Pasting is off in Settings.
         [unsupported-system] Automatic paste is unavailable here.
         [no-target] There’s no app to paste into.
-        [unknown-app] Allow automatic paste for this app in Settings.
         [copy-only] Copy Only is set for this app.
         [nonstandard-shortcut] Use this app’s own paste command.
         [target-changed] The target app or window changed.
@@ -3004,7 +3003,6 @@ cli-project-helper = it belongs to an @xdata entry, which cannot be cited
 cli-project-commented = it is inside @comment, which some tools still read
 cli-project-key-doubt = Key may name another reference (line { $line }): { $reason }
 cli-destination-paste = note: Ibis pastes into { $name }.
-cli-destination-unknown = note: Ibis does not know this app, so it asks before pasting.
 cli-destination-unsupported = note: Ibis copies here, because it cannot paste on this system yet.
 cli-destination-terminal = note: Ibis copies for { $name }, because a paste runs there as typed input.
 cli-destination-remote = note: Ibis copies for { $name }, because keystrokes reach another system there.

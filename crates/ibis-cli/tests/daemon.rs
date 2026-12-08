@@ -3320,7 +3320,7 @@ fn app_delivery_settings_change_the_plan_and_forget_the_rule() {
         grant
     };
     let first = open(&mut engine);
-    assert_eq!(first["screen"]["delivery_plan"]["reason"], "unknown-app");
+    assert_eq!(first["screen"]["delivery_plan"]["action"], "paste");
     deliver(&mut engine, &first);
     let learned = engine.call("settings/read", json!({"operation":"read"}));
     assert_eq!(
@@ -3345,7 +3345,7 @@ fn app_delivery_settings_change_the_plan_and_forget_the_rule() {
     assert_eq!(deliver(&mut engine, &about_to_copy)["plan"]["action"], "copy");
 
     assert_eq!(edit(&mut engine, Value::Null)["app_deliveries"], json!([]));
-    assert_eq!(open(&mut engine)["screen"]["delivery_plan"]["reason"], "unknown-app");
+    assert_eq!(open(&mut engine)["screen"]["delivery_plan"]["action"], "paste");
     engine.close();
 }
 

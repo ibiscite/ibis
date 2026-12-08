@@ -203,8 +203,7 @@ fn manual_accessibility_policy(
     enabled: bool,
 ) -> bool {
     use ibis_core::destination::{Decision, PastePermission, System, Target, decide};
-    // Activation follows paste policy, including explicit approval of unknown
-    // apps. Refused classes, Copy only and paste-off never enable a provider.
+    // Activation follows paste policy, which pastes into unknown apps too. Refused classes, Copy only and paste-off never enable a provider.
     decide(
         &Target {
             system: System::Macos,
@@ -310,7 +309,6 @@ impl<H: Host> Mac<H> {
                     CopyReason::RemoteDesktop => Some("policy.remote_desktop"),
                     CopyReason::VirtualMachine => Some("policy.virtual_machine"),
                     CopyReason::NonstandardShortcut => Some("policy.nonstandard_shortcut"),
-                    CopyReason::UnknownApp => Some("policy.unknown_app"),
                     CopyReason::NoTarget => Some("policy.no_target"),
                     CopyReason::SecureInput => Some("secure_input"),
                     CopyReason::SelectionNotShown | CopyReason::CitationNotSelected => Some("selection"),
@@ -737,7 +735,13 @@ mod tests {
             Some(AppPaste::Paste),
             true
         ));
-        assert!(!manual_accessibility_policy(&front, unknown(), None, true));
+        assert!(manual_accessibility_policy(&front, unknown(), None, true));
+        assert!(!manual_accessibility_policy(
+            &front,
+            unknown(),
+            Some(AppPaste::CopyOnly),
+            true
+        ));
         assert!(manual_accessibility_policy(&front, chrome(), None, true));
         assert!(!manual_accessibility_policy(
             &front,

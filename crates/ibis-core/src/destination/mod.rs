@@ -151,8 +151,6 @@ pub enum CopyReason {
     PasteOff,
     UnsupportedSystem,
     NoTarget,
-    /// An unrecognised app has no explicit paste approval.
-    UnknownApp,
     CopyOnly,
     TargetChanged,
     ClipboardChanged,
@@ -249,7 +247,6 @@ pub fn decide(target: &Target, permission: PastePermission) -> Decision {
             Some(PasteSafety::VirtualMachine) => CopyReason::VirtualMachine,
             Some(PasteSafety::NonstandardShortcut) => CopyReason::NonstandardShortcut,
             _ if permission.app == Some(AppPaste::CopyOnly) => CopyReason::CopyOnly,
-            None if permission.app != Some(AppPaste::Paste) => CopyReason::UnknownApp,
             _ if !permission.granted => CopyReason::NoPermission,
             _ => return Decision::Paste,
         }

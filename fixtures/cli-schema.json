@@ -6853,11 +6853,6 @@
                 "type": "string"
               },
               {
-                "const": "unknown-app",
-                "description": "An unrecognised app has no explicit paste approval.",
-                "type": "string"
-              },
-              {
                 "const": "secure-input",
                 "description": "System-wide secure typing is enabled, possibly by another app.",
                 "type": "string"
@@ -11051,11 +11046,6 @@
                   "nonstandard-shortcut",
                   "no-permission"
                 ],
-                "type": "string"
-              },
-              {
-                "const": "unknown-app",
-                "description": "An unrecognised app has no explicit paste approval.",
                 "type": "string"
               },
               {
@@ -30566,11 +30556,6 @@
                   "nonstandard-shortcut",
                   "no-permission"
                 ],
-                "type": "string"
-              },
-              {
-                "const": "unknown-app",
-                "description": "An unrecognised app has no explicit paste approval.",
                 "type": "string"
               },
               {

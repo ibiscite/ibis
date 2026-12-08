@@ -732,7 +732,7 @@ internal sealed class CitationReviewStatusConverter : JsonConverter<CitationRevi
 }
 
 [JsonConverter(typeof(CopyReasonConverter))]
-public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, UnknownApp, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste }
+public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste }
 
 internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
 {
@@ -752,7 +752,6 @@ internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
         "virtual-machine" => CopyReason.VirtualMachine,
         "nonstandard-shortcut" => CopyReason.NonstandardShortcut,
         "no-permission" => CopyReason.NoPermission,
-        "unknown-app" => CopyReason.UnknownApp,
         "secure-input" => CopyReason.SecureInput,
         "paste-unavailable" => CopyReason.PasteUnavailable,
         "accessibility-required" => CopyReason.AccessibilityRequired,
@@ -778,7 +777,6 @@ internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
         CopyReason.VirtualMachine => "virtual-machine",
         CopyReason.NonstandardShortcut => "nonstandard-shortcut",
         CopyReason.NoPermission => "no-permission",
-        CopyReason.UnknownApp => "unknown-app",
         CopyReason.SecureInput => "secure-input",
         CopyReason.PasteUnavailable => "paste-unavailable",
         CopyReason.AccessibilityRequired => "accessibility-required",
