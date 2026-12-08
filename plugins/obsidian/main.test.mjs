@@ -286,6 +286,23 @@ test("a note's references are listed once each, with the lines citing them", { s
   assert.equal(rows[1].record, null);
 });
 
+test("a note's reference list comes in the chosen style, as Markdown too", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const { rows } = await IbisPlugin.cited(plugin, "As [@taylor2026, p. 3] and @dale2025 and @missing2020.");
+  const entries = await IbisPlugin.bibliography(plugin, rows);
+  // APA orders by author: Dale before Taylor; the missing key has no entry.
+  assert.deepEqual(entries.map((entry) => entry.row.key), ["dale2025", "taylor2026"]);
+  assert.equal(IbisPlugin.markdown(entries[0].runs), "Dale, M. (2025). *Invented data*. Imaginary Press.");
+  plugin.settings.style = "chicago-notes-bibliography";
+  const chicago = await IbisPlugin.bibliography(plugin, rows);
+  assert.match(IbisPlugin.markdown(chicago[0].runs), /^Dale, Morgan\. \*Invented Data\*\./);
+});
+
+test("Markdown keeps a reference's own asterisks and brackets as text", () => {
+  const runs = [{ text: "Vale, A. (2026). " }, { text: "On *stars* [and] _wind_ ", italic: true }, { text: "Press." }];
+  assert.equal(IbisPlugin.markdown(runs), "Vale, A. (2026). *On \\*stars\\* \\[and\\] \\_wind\\_* Press.");
+});
+
 test("a reference note's front matter quotes each value; its text keeps the library's", () => {
   const { fill, fields, noteName } = IbisPlugin;
   const csl = { title: "Tides: a \"study\"", author: [{ given: "Mira", family: "Vale" }, { literal: "Harbour Board" }], issued: { "date-parts": [[2026]] }, DOI: "10.5555/x" };

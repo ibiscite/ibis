@@ -228,3 +228,32 @@
   flex-direction: column;
   gap: 0;
 }
+
+/* The references panel: its reference list in the chosen style. */
+.ibis-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-bottom: var(--size-4-3);
+}
+
+.ibis-panel-head p {
+  flex: 1 1 auto;
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.ibis-entry-text {
+  padding-left: 1.5em;
+  text-indent: -1.5em;
+  line-height: var(--line-height-normal);
+}
+
+.ibis-links {
+  display: block;
+}
+
+.ibis-entry .ibis-links {
+  padding-left: 1.5em;
+}

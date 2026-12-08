@@ -20,7 +20,9 @@ const COMMANDS = [
 ];
 // Obsidian's identity in Ibis's app list, where a per-app format is kept.
 const APP_ID = process.platform === "win32" ? "obsidian.exe" : "md.obsidian";
-const DEFAULTS = { command: "", file: "", zotero: false, notes: "References", template: "", recent: [], suggest: true };
+// The reference list's style when none is chosen.
+const DEFAULT_STYLE = "apa";
+const DEFAULTS = { command: "", file: "", zotero: false, notes: "References", template: "", recent: [], suggest: true, style: DEFAULT_STYLE };
 // A reference note when no template is chosen. In the front matter Ibis quotes
 // each value, so a title with a colon stays one value.
 const TEMPLATE = `---
@@ -821,6 +823,69 @@ async function cited(plugin, text) {
   return { rows: [...rows.values()], complete: answer.complete };
 }
 
+/**
+ * The note's reference list in the chosen CSL style, in the style's order:
+ * each entry's runs of text with their italics and bold, and the row it is.
+ */
+async function bibliography(plugin, rows) {
+  const found = rows.filter((row) => row.record && row.record.id);
+  if (!found.length) return [];
+  const answer = await plugin.engine.call("cite", {
+    items: found.map((row) => ({ item: row.record.id })),
+    form: "bibliography-only",
+    output: { kind: "csl", style: plugin.settings.style || DEFAULT_STYLE },
+  });
+  return (answer.display?.nodes || [])
+    .filter((node) => Number.isInteger(node.item) && found[node.item])
+    .map((node) => ({ row: found[node.item], runs: node.content.filter((run) => run.text.trim() || run.text === " ") }));
+}
+
+/** One entry's runs as Markdown: `*italic*` and `**bold**`, the rest escaped. */
+function markdown(runs) {
+  return runs
+    .map((run) => {
+      const text = run.text.replace(/([\\`*_[\]<>#|])/g, "\\$1");
+      const mark = (run.bold ? "**" : "") + (run.italic ? "*" : "");
+      if (!mark || !text.trim()) return text;
+      // Markdown emphasis cannot start or end with a space, so the spaces stay outside.
+      const [, lead, middle, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
+      return `${lead}${mark}${middle}${[...mark].reverse().join("")}${trail}`;
+    })
+    .join("")
+    .trim();
+}
+
+/** Writes an entry's runs into `el` as text, never as markup. */
+function runsInto(el, runs) {
+  for (const run of runs) {
+    let target = el;
+    if (run.bold) target = target.createEl("strong");
+    if (run.italic) target = target.createEl("em");
+    if (target === el) el.appendText(run.text);
+    else target.setText(run.text);
+  }
+}
+
+/** The ids of the Zotero libraries Ibis reads, whose references Zotero can open. */
+async function zoteroLibraries(plugin) {
+  const answer = await plugin.engine.call("libraries", { action: "list" });
+  return new Set(answer.libraries.filter((library) => library.kind === "zotero").map((library) => library.id));
+}
+
+/** Opens the reference's PDF in Zotero, or selects the reference when it has none. */
+async function openInZotero(plugin, key) {
+  for (const target of [{ kind: "pdf" }, { kind: "reveal" }]) {
+    try {
+      const answer = await plugin.engine.call("zotero-link", { item: { by: "key", value: key }, target });
+      window.open(answer.uri);
+      return;
+    } catch {
+      // No PDF: show the reference instead.
+    }
+  }
+  new Notice(`Ibis: Zotero could not open @${key}.`);
+}
+
 /** A hover card for citation keys, in the editor's own tooltip. */
 function hover(plugin) {
   let codemirror;
@@ -895,41 +960,88 @@ class ReferencesView extends ItemView {
       return;
     }
     if (asked !== this.asked) return;
+    // The reference list in the chosen style; without it, each reference's card.
+    let entries = null;
+    let zotero = new Set();
+    try {
+      entries = await bibliography(this.plugin, answer.rows);
+      zotero = await zoteroLibraries(this.plugin);
+    } catch {
+      // An older ibis, or a style it does not have: the cards still show.
+    }
+    if (asked !== this.asked) return;
     el.empty();
     const missing = answer.rows.filter((row) => row.status === "not-found").length;
     const summary = answer.rows.length ? `${answer.rows.length} cited${missing ? `, ${missing} not in your libraries` : ""}` : "This note cites nothing yet.";
-    el.createEl("p", { text: summary });
+    const head = el.createDiv({ cls: "ibis-panel-head" });
+    head.createEl("p", { text: summary });
+    if (entries && entries.length) {
+      const text = entries.map((entry) => markdown(entry.runs)).join("\n\n");
+      const copy = head.createEl("button", { text: "Copy list" });
+      copy.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(text);
+        new Notice("Ibis: reference list copied.");
+      });
+      const insert = head.createEl("button", { text: "Insert list" });
+      insert.addEventListener("click", () => this.plugin.note?.editor?.replaceSelection(`${text}\n`));
+    }
+    const listed = new Set();
+    for (const entry of entries || []) {
+      listed.add(entry.row);
+      const item = el.createDiv({ cls: "ibis-reference ibis-entry" });
+      runsInto(item.createDiv({ cls: "ibis-entry-text" }), entry.runs);
+      this.links(item.createEl("small", { cls: "ibis-links" }), entry.row, zotero.has(entry.row.record.id.library));
+    }
     for (const row of answer.rows) {
+      if (listed.has(row)) continue;
       const item = el.createDiv({ cls: "ibis-reference" });
       if (row.key) card(item, row.key, row.record);
       else {
         item.createEl("div", { text: row.citation });
         item.createEl("small", { text: row.status === "not-found" ? "Not in your libraries." : "Written out in full." });
       }
-      if (row.key && row.record) {
-        const note = item.createEl("small", { text: " · " });
-        const open = note.createEl("a", { text: "note", href: "#" });
-        open.addEventListener("click", (event) => {
-          event.preventDefault();
-          openNote(this.plugin, row.key, row.record.csl || {});
-        });
-      }
-      const lines = item.createEl("small");
-      lines.createSpan({ text: " · line " });
-      row.lines.forEach((number, index) => {
-        if (index) lines.createSpan({ text: ", " });
-        const link = lines.createEl("a", { text: String(number), href: "#" });
-        link.addEventListener("click", (event) => {
-          event.preventDefault();
-          const editor = this.plugin.note?.editor;
-          if (!editor) return;
-          editor.setCursor({ line: number - 1, ch: 0 });
-          editor.scrollIntoView({ from: { line: number - 1, ch: 0 }, to: { line: number - 1, ch: 0 } }, true);
-          this.app.workspace.setActiveLeaf(this.plugin.note.leaf, { focus: true });
-        });
-      });
+      this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
     }
     if (!answer.complete) el.createEl("small", { text: "The note is longer than Ibis reads at once; later citations are not listed." });
+  }
+
+  /** A reference's note, Zotero and the lines citing it, as links. */
+  links(el, row, inZotero) {
+    const parts = [];
+    if (row.key && row.record) {
+      const open = createEl("a", { text: "note", href: "#" });
+      open.addEventListener("click", (event) => {
+        event.preventDefault();
+        openNote(this.plugin, row.key, row.record.csl || {});
+      });
+      parts.push(open);
+    }
+    if (inZotero) {
+      const zotero = createEl("a", { text: "Zotero", href: "#" });
+      zotero.addEventListener("click", (event) => {
+        event.preventDefault();
+        openInZotero(this.plugin, row.key);
+      });
+      parts.push(zotero);
+    }
+    const lines = createSpan({ text: row.lines.length > 1 ? "lines " : "line " });
+    row.lines.forEach((number, index) => {
+      if (index) lines.appendText(", ");
+      const link = lines.createEl("a", { text: String(number), href: "#" });
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        const editor = this.plugin.note?.editor;
+        if (!editor) return;
+        editor.setCursor({ line: number - 1, ch: 0 });
+        editor.scrollIntoView({ from: { line: number - 1, ch: 0 }, to: { line: number - 1, ch: 0 } }, true);
+        this.app.workspace.setActiveLeaf(this.plugin.note.leaf, { focus: true });
+      });
+    });
+    parts.push(lines);
+    parts.forEach((part, index) => {
+      if (index) el.appendText(" · ");
+      el.appendChild(part);
+    });
   }
 }
 
@@ -1061,6 +1173,23 @@ class IbisSettings extends PluginSettingTab {
       .setName("Suggest references as you type @")
       .setDesc("Typing @ in a note lists matching references; Enter writes the citation key.")
       .addToggle((toggle) => toggle.setValue(settings.suggest).onChange(save("suggest")));
+    const style = new Setting(containerEl)
+      .setName("Reference list style")
+      .setDesc("The citation style of the references panel's list, and of Insert reference list.");
+    style.addDropdown((menu) => {
+      menu.addOption(settings.style, settings.style).setValue(settings.style).onChange(save("style"));
+      // The styles Ibis carries, curated ones first, once the command answers.
+      this.plugin.engine
+        .call("styles", {})
+        .then((answer) => {
+          menu.selectEl.empty();
+          const styles = answer.styles.filter((one) => one.curated);
+          if (!styles.some((one) => one.id === settings.style)) styles.unshift({ id: settings.style, title: settings.style });
+          for (const one of styles) menu.addOption(one.id, one.title);
+          menu.setValue(settings.style);
+        })
+        .catch(() => {});
+    });
     new Setting(containerEl)
       .setName("Reference notes folder")
       .setDesc("Where Open reference note keeps one note for each reference, named by its citation key.")
@@ -1090,6 +1219,20 @@ class IbisPlugin extends Plugin {
       id: "edit-citation",
       name: "Edit citation at cursor",
       editorCallback: (editor) => editCitation(this, editor),
+    });
+    this.addCommand({
+      id: "insert-reference-list",
+      name: "Insert reference list",
+      editorCallback: async (editor) => {
+        try {
+          const { rows } = await cited(this, editor.getValue());
+          const entries = await bibliography(this, rows);
+          if (!entries.length) return new Notice("Ibis: this note cites nothing in your libraries yet.");
+          editor.replaceSelection(`${entries.map((entry) => markdown(entry.runs)).join("\n\n")}\n`);
+        } catch (error) {
+          new Notice(error.message);
+        }
+      },
     });
     this.addCommand({
       id: "open-reference-note",
@@ -1151,3 +1294,5 @@ module.exports.citationAt = citationAt;
 module.exports.KeySuggest = KeySuggest;
 module.exports.picked = picked;
 module.exports.remember = remember;
+module.exports.bibliography = bibliography;
+module.exports.markdown = markdown;
