@@ -717,6 +717,63 @@ class CiteModal extends SuggestModal {
 }
 
 /**
+ * Opens the picker and answers the citation chosen, as text, without writing
+ * it anywhere; null when the picker closes with nothing chosen.
+ */
+function pick(plugin) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (text) => {
+      if (done) return;
+      done = true;
+      resolve(text);
+    };
+    const editor = { getCursor: () => ({ line: 0, ch: 0 }), getValue: () => "", replaceRange: (text) => finish(text) };
+    const modal = new CiteModal(plugin, editor);
+    const write = modal.write.bind(modal);
+    modal.write = async (make) => {
+      modal.writing = true;
+      await write(make);
+      finish(null);
+    };
+    // Obsidian closes the picker before it writes, so wait a turn to see whether it will.
+    modal.onClose = () => setTimeout(() => modal.choosing || modal.writing || finish(null), 0);
+    modal.open();
+  });
+}
+
+/**
+ * What other plugins and scripts can ask of Ibis, as
+ * `app.plugins.plugins.ibis.api.v1`. Templater, QuickAdd and Dataview scripts
+ * use it to search, cite and list references without their own copy of Ibis.
+ */
+function api(plugin) {
+  const asReference = async (one) => {
+    if (typeof one !== "string") return one;
+    const shown = await lookUp(plugin, one.replace(/^@/, ""), true);
+    if (!shown) throw new Error(`Ibis: @${one.replace(/^@/, "")} is not in your libraries.`);
+    return reference({ item: shown });
+  };
+  return Object.freeze({
+    /** References matching words, a key or a DOI, best first. */
+    search: (query, options = {}) => search(plugin, String(query), {}, options.limit || 20),
+    /** The citation for references from search, or citation keys, as Obsidian writes it. */
+    cite: async (references) => cite(plugin, await Promise.all([].concat(references).map(asReference))),
+    /** Opens the picker; answers the chosen citation's text, or null. */
+    pick: () => pick(plugin),
+    /** A text's citations and reference list in the style its note names. */
+    written: (text, path) => written(plugin, String(text), path),
+    /** A note's reference list in its style, one Markdown entry each. */
+    references: async (path) => {
+      const file = plugin.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) throw new Error(`Ibis: no note at ${path}.`);
+      const found = await written(plugin, await plugin.app.vault.cachedRead(file), path);
+      return found.entries.map((entry) => markdown(entryRuns(entry)));
+    },
+  });
+}
+
+/**
  * The cursor is in code or front matter, where `@` starts no citation: inline
  * code on its line, a fenced block above it, or the note's opening `---` block.
  */
@@ -890,7 +947,12 @@ async function noteEntries(plugin, text, rows, path) {
   const byKey = new Map(rows.filter((row) => row.key && row.record).map((row) => [row.key, row]));
   return found.entries
     .filter((entry) => byKey.has(entry.key))
-    .map((entry) => ({ row: byKey.get(entry.key), runs: [...(entry.margin || []), ...(entry.margin?.length ? [{ text: " " }] : []), ...entry.content] }));
+    .map((entry) => ({ row: byKey.get(entry.key), runs: entryRuns(entry) }));
+}
+
+/** A reference list entry's runs: its number or label, then its text. */
+function entryRuns(entry) {
+  return [...(entry.margin || []), ...(entry.margin?.length ? [{ text: " " }] : []), ...entry.content];
 }
 
 /** One entry's runs as Markdown: `*italic*` and `**bold**`, the rest escaped. */
@@ -1080,7 +1142,7 @@ class Bibliography extends MarkdownRenderChild {
     el.empty();
     el.addClass("ibis-bibliography");
     for (const entry of found.entries) {
-      const runs = [...(entry.margin || []), ...(entry.margin?.length ? [{ text: " " }] : []), ...entry.content];
+      const runs = entryRuns(entry);
       runsInto(el.createDiv({ cls: "ibis-entry-text" }), runs);
     }
     const missing = new Set(found.citations.flatMap((one) => one.missing));
@@ -1608,6 +1670,8 @@ class IbisPlugin extends Plugin {
     await this.loadSettings();
     this.found = null;
     this.engine = new Engine(this);
+    // For other plugins and scripts: app.plugins.plugins.ibis.api.v1.
+    this.api = { v1: api(this) };
     this.addCommand({
       id: "insert-citation",
       name: "Insert citation",
@@ -1771,3 +1835,4 @@ module.exports.noteStyle = noteStyle;
 module.exports.ranked = ranked;
 module.exports.blockOptions = blockOptions;
 module.exports.blockText = blockText;
+module.exports.api = api;

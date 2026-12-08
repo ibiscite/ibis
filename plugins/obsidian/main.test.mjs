@@ -437,3 +437,16 @@ test("a reference list block reads its options and the notes it lists", async ()
   const own = await blockText(plugin, blockOptions(""), "Book/Index.md");
   assert.deepEqual(own, { paths: ["Book/Index.md"], missing: [], text: "Here [@c]." });
 });
+
+test("other plugins search, cite and list through api.v1", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const ibis = plugin.api.v1;
+  const [found] = await ibis.search("synthetic");
+  assert.equal(found.key, "taylor2026");
+  assert.equal(await ibis.cite([found]), "[@taylor2026]");
+  assert.equal(await ibis.cite(["@taylor2026", "dale2025"]), "[@taylor2026; @dale2025]");
+  assert.equal(await ibis.cite({ ...found, locator: { term: "page", value: "4" } }), "[@taylor2026, p. 4]");
+  await assert.rejects(ibis.cite(["gone2020"]), /@gone2020 is not in your libraries/);
+  await assert.rejects(ibis.references("Nowhere.md"), /no note at Nowhere.md/);
+  assert.ok(Object.isFrozen(ibis));
+});

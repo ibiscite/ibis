@@ -114,6 +114,24 @@ To turn the inserted keys into a document, export with Pandoc and the
 [Ibis filter](../pandoc/README.md), for example through the Pandoc plugin for
 Obsidian.
 
+## For other plugins and scripts
+
+Templater, QuickAdd, Dataview and your own scripts can ask Ibis through
+`app.plugins.plugins.ibis.api.v1`:
+
+| Call | Answers |
+| --- | --- |
+| `search(words, { limit })` | References matching words, a key or a DOI, best first |
+| `cite(references)` | The citation as the plugin writes it, for references from `search` or keys such as `"vale2024lanterns"` |
+| `pick()` | Opens the picker; the chosen citation's text, or `null` |
+| `references(path)` | A note's reference list in its style, one Markdown entry each |
+| `written(text, path)` | Each citation in a text and its list, in the style the note names |
+
+A reference from `search` can carry a page: `cite({ ...found, locator: { term:
+"page", value: "12" } })`. In a Templater template,
+`<% await app.plugins.plugins.ibis.api.v1.pick() %>` inserts a citation where
+the template runs.
+
 ## What it runs and reads
 
 The plugin is plain JavaScript with no build step and no dependencies. While
