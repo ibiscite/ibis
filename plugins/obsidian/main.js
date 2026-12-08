@@ -873,6 +873,33 @@ function keyAt(line, at) {
   return null;
 }
 
+/**
+ * The cursor at `at` is in a citation: on a key such as `@vale2024`, or in
+ * square brackets that hold one, such as `[see @vale2024, p. 4]`.
+ */
+function onCitation(line, at) {
+  if (keyAt(line, at)) return true;
+  const open = line.lastIndexOf("[", at - 1);
+  if (open < 0 || line.slice(open, at).includes("]")) return false;
+  const close = line.indexOf("]", at);
+  return close >= 0 && line.slice(open, close).includes("@");
+}
+
+/** Opens the reference note of the key under the cursor, or the note picker. */
+async function openNoteAtCursor(plugin) {
+  const editor = plugin.app.workspace.getActiveViewOfType(MarkdownView)?.editor;
+  const cursor = editor?.getCursor("from");
+  const found = cursor && keyAt(editor.getLine(cursor.line), cursor.ch);
+  if (!found) return new NoteModal(plugin).open();
+  try {
+    const record = await lookUp(plugin, found.key);
+    if (!record) return new Notice(`Ibis: @${found.key} is not in your libraries.`);
+    await openNote(plugin, found.key, record.csl);
+  } catch (error) {
+    new Notice(error.message);
+  }
+}
+
 /** The record a citation key names in the libraries, or null when none does. */
 async function lookUp(plugin, key, whole = false) {
   try {
@@ -1680,7 +1707,13 @@ class IbisPlugin extends Plugin {
     this.addCommand({
       id: "edit-citation",
       name: "Edit citation at cursor",
-      editorCallback: (editor) => editCitation(this, editor),
+      // Offered only with the cursor in a citation.
+      editorCheckCallback: (checking, editor) => {
+        const cursor = editor.getCursor("from");
+        if (!onCitation(editor.getLine(cursor.line), cursor.ch)) return false;
+        if (!checking) editCitation(this, editor);
+        return true;
+      },
     });
     this.addCommand({
       id: "insert-live-reference-list",
@@ -1705,7 +1738,7 @@ class IbisPlugin extends Plugin {
     this.addCommand({
       id: "open-reference-note",
       name: "Open reference note",
-      callback: () => new NoteModal(this).open(),
+      callback: () => openNoteAtCursor(this),
     });
     this.addCommand({
       id: "show-references",
@@ -1713,6 +1746,17 @@ class IbisPlugin extends Plugin {
       callback: () => this.reveal(),
     });
     this.registerEditorSuggest(new KeySuggest(this));
+    // Right-clicking a citation offers to edit it and to open its note.
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu, editor) => {
+        const cursor = editor.getCursor("from");
+        const line = editor.getLine(cursor.line);
+        if (!onCitation(line, cursor.ch)) return;
+        menu.addItem((item) => item.setTitle("Edit citation").setIcon("quote").onClick(() => editCitation(this, editor)));
+        const found = keyAt(line, cursor.ch);
+        if (found) menu.addItem((item) => item.setTitle(`Open note for @${found.key}`).setIcon("file-text").onClick(() => openNoteAtCursor(this)));
+      }),
+    );
     // Each note as the chosen style prints it, for the last few texts read.
     this.written = new Map();
     this.registerMarkdownPostProcessor((el, ctx) => renderCitations(this, el, ctx));
@@ -1836,3 +1880,5 @@ module.exports.ranked = ranked;
 module.exports.blockOptions = blockOptions;
 module.exports.blockText = blockText;
 module.exports.api = api;
+module.exports.onCitation = onCitation;
+module.exports.editCitation = editCitation;

@@ -33,8 +33,9 @@ square brackets) or `@@` (Enter writes a single `@`).
 **Ibis: Edit citation at cursor** opens the picker on the citation the cursor
 is in, with each reference, page, signal, words after and author form already
 set. Add one, take one back or change one, and Enter writes the new citation
-in its place. It needs an `ibis` command newer than 0.3.13; an older one
-says to update Ibis.
+in its place. The command is offered only with the cursor in a citation, and
+right-clicking a citation offers it too. It needs an `ibis` command newer
+than 0.3.13; an older one says to update Ibis.
 
 Hold the pointer over a citation key such as `@vale2024lanterns` to see the
 reference it names, or that no library has it. **Ibis: Show references in this
@@ -71,7 +72,7 @@ Keys no library has, and notes that are not found, are named under the list.
 stays as it is.
 
 **Ibis: Open reference note** opens one note for each reference, named by its
-citation key, in the folder you choose (`References` unless you change it).
+citation key: the key under the cursor, or one you search for, in the folder you choose (`References` unless you change it).
 The first time, Ibis makes it from your template or its own: title, authors,
 year, DOI and abstract. It never changes a note that is already there. The
 panel's **note** link opens the same note.

@@ -215,7 +215,7 @@ test("a citation is edited in place, after wide characters, keeping its pages", 
   let opened;
   const open = Modal.prototype.open;
   Modal.prototype.open = function () { opened = this; };
-  await plugin.commands.find((c) => c.id === "edit-citation").editorCallback(editor);
+  await IbisPlugin.editCitation(plugin, editor);
   Modal.prototype.open = open;
   assert.ok(opened, notices.at(-1));
   assert.deepEqual(opened.picks.map(IbisPlugin.picked), ["see @taylor2026, p. 12", "@dale2025"]);
@@ -229,7 +229,7 @@ test("a citation is edited in place, after wide characters, keeping its pages", 
     const note = { ...editor, value: text, getCursor: () => ({ line: 0, ch }) };
     opened = null;
     Modal.prototype.open = function () { opened = this; };
-    await plugin.commands.find((c) => c.id === "edit-citation").editorCallback(note);
+    await IbisPlugin.editCitation(plugin, note);
     Modal.prototype.open = open;
     if (opened) await opened.onChooseSuggestion((await opened.getSuggestions(""))[0]);
     return note.value;
@@ -449,4 +449,16 @@ test("other plugins search, cite and list through api.v1", { skip: !process.env.
   await assert.rejects(ibis.cite(["gone2020"]), /@gone2020 is not in your libraries/);
   await assert.rejects(ibis.references("Nowhere.md"), /no note at Nowhere.md/);
   assert.ok(Object.isFrozen(ibis));
+});
+
+test("edit citation is offered only with the cursor in a citation", () => {
+  const { onCitation } = IbisPlugin;
+  const line = "See [see @vale2024, p. 4] and @fen2023. A [link] and [x] @y.";
+  assert.equal(onCitation(line, line.indexOf("p. 4")), true);
+  assert.equal(onCitation(line, line.indexOf("[see")), false);
+  assert.equal(onCitation(line, line.indexOf("[see") + 1), true);
+  assert.equal(onCitation(line, line.indexOf("fen")), true);
+  assert.equal(onCitation(line, line.indexOf("and @")), false);
+  assert.equal(onCitation(line, line.indexOf("link")), false);
+  assert.equal(onCitation(line, line.indexOf("x]")), false);
 });
