@@ -208,3 +208,14 @@ test("a reference note's front matter quotes each value; its text keeps the libr
   assert.equal(fill("No front matter: {{citekey}}", values), "No front matter: vale:2026/x");
   assert.equal(noteName("vale:2026/x#1"), "vale-2026-x-1");
 });
+
+test("a note too long for one reading says so instead of listing part of it", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const long = "[@taylor2026] ".repeat(5000) + "\n".repeat(20000);
+  await assert.rejects(IbisPlugin.cited(plugin, long), /longer than the panel reads at once/);
+  const huge = "x".repeat(2 * 1024 * 1024);
+  await assert.rejects(IbisPlugin.cited(plugin, huge), /longer than the panel reads at once/);
+  // The server is still there for the next note.
+  const { rows } = await IbisPlugin.cited(plugin, "As [@taylor2026].");
+  assert.equal(rows[0].key, "taylor2026");
+});

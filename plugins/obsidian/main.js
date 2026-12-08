@@ -41,6 +41,9 @@ doi: {{doi}}
 
 `;
 const NO_MATCHES = "No matching references";
+// The most note text the panel sends to `ibis verify`, and what it says beyond that.
+const VERIFY_BYTES = 64 * 1024;
+const TOO_LONG = "This note is longer than the panel reads at once (64 KB), so its citations are not listed.";
 // The references panel's view type.
 const VIEW = "ibis-references";
 // How long typing pauses before a search is sent.
@@ -414,6 +417,8 @@ function card(el, key, record) {
  * once, in the order first cited, with the lines that cite it.
  */
 async function cited(plugin, text) {
+  // Ibis reads at most this much pasted text at once.
+  if (Buffer.byteLength(text) > VERIFY_BYTES) throw new Error(TOO_LONG);
   const answer = await plugin.engine.call("verify", { text });
   const rows = new Map();
   for (const found of answer.citations) {
@@ -496,7 +501,7 @@ class ReferencesView extends ItemView {
     } catch (error) {
       if (asked !== this.asked) return;
       el.empty();
-      el.createEl("p", { text: error.message === NOT_INSTALLED ? NOT_INSTALLED : `Ibis could not read this note's citations: ${error.message}` });
+      el.createEl("p", { text: [NOT_INSTALLED, TOO_LONG].includes(error.message) ? error.message : `Ibis could not read this note's citations: ${error.message}` });
       return;
     }
     if (asked !== this.asked) return;
