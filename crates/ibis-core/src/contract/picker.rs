@@ -46,6 +46,11 @@ pub struct PickerOpenRequest {
     /// draft refreshes the current window, and a request to start over opens it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summoned: Option<bool>,
+    /// Answer typing and moving with the rows first, leaving the citation
+    /// `preview_pending` until the shell sends the `preview` intent. Each
+    /// shell sets it; a client that wants every reply complete leaves it off.
+    #[serde(default)]
+    pub rows_first: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -476,6 +481,13 @@ pub struct PickerPreviewResult {
     pub warnings: Vec<PickerWarning>,
 }
 
+/// Text to show in place of a citation still being formatted.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerShownPreview {
+    pub text: String,
+    pub display: DisplayTree,
+}
+
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerWarning {
     pub item: Option<usize>,
@@ -709,6 +721,14 @@ pub struct PickerScreen {
     pub sort: PickerSort,
     pub sort_options: Vec<PickerSortOption>,
     pub preview: Option<PickerPreviewResult>,
+    /// The highlighted citation is not formatted yet: `preview` is empty
+    /// until the shell sends the `preview` intent. Return waits for it.
+    #[serde(default)]
+    pub preview_pending: bool,
+    /// While `preview_pending`, the citation shown before, to keep on screen.
+    /// It is never the one Return delivers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shown_preview: Option<PickerShownPreview>,
     pub addition: Option<PickerAddition>,
     pub tokens: Vec<PickerCitationToken>,
     pub row_menus: Vec<PickerRowMenu>,
@@ -1057,6 +1077,8 @@ pub enum PickerIntent {
     Move {
         step: i32,
     },
+    /// Format the highlighted citation that a reply left `preview_pending`.
+    Preview,
     /// Tab: what is typed and highlighted joins the citation, and the field clears.
     Add,
     ReopenLast,

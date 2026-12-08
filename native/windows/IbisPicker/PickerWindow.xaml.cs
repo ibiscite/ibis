@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Windows.Graphics;
@@ -536,6 +537,9 @@ public sealed partial class PickerWindow : Window
 
     private async Task Copy(PickerEngine engine, long source, long input, bool copyOnly, bool waiting, ItemRef? seen, DeliveryPlan? shownPlan)
     {
+        // The rows came first: format the highlighted row's citation before delivering it.
+        if (IsCurrent(source, input) && PreviewPending)
+            ApplyReply(await engine.ActAsync(new PickerIntentPreview(), closing.Token), source, input);
         if (!IsCurrent(source, input) || preview is not { } selected || shownState is not { } state)
             return;
         // An early Enter may deliver a decided citation or the highlight already shown when it was pressed.
@@ -675,6 +679,27 @@ public sealed partial class PickerWindow : Window
         });
     }
 
+    /// <summary>The engine sent the rows and left the highlighted citation to format next.</summary>
+    private bool PreviewPending => !Practicing && shownState?.Screen.PreviewPending == true;
+
+    /// <summary>
+    /// Once the typed and moved turns are done, ask for the citation they left pending, so fast typing
+    /// and arrowing never wait on citation formatting.
+    /// </summary>
+    private bool NextPreviewTurn([NotNullWhen(true)] out Func<PickerEngine, Task>? turn)
+    {
+        turn = null;
+        if (!PreviewPending || askedForPreview)
+            return false;
+        askedForPreview = true;
+        long source = libraryRevision;
+        long input = inputRevision;
+        turn = engine => Act(engine, new PickerIntentPreview(), source, input);
+        return true;
+    }
+
+    private bool askedForPreview;
+
     private async void Enqueue(Func<PickerEngine, Task> turn)
     {
         if (engine is null || closing.IsCancellationRequested)
@@ -687,8 +712,12 @@ public sealed partial class PickerWindow : Window
         running = true;
         try
         {
-            while (!closing.IsCancellationRequested && engine is { } connected && turns.TryDequeue(out var next))
+            while (!closing.IsCancellationRequested && engine is { } connected)
             {
+                if (turns.TryDequeue(out var next))
+                    askedForPreview = false;
+                else if (!NextPreviewTurn(out next))
+                    break;
                 try
                 {
                     await next(connected);
@@ -749,8 +778,9 @@ public sealed partial class PickerWindow : Window
                 }
 
                 preview = state.Screen.Action(PickerActionId.Copy).Enabled ? state.Screen.Preview : null;
-                // With nothing to deliver there is no primary at all, never a disabled one.
-                CopyCitation.Visibility = preview is not null ? Visibility.Visible : Visibility.Collapsed;
+                // With nothing to deliver there is no primary at all, never a disabled one. A citation
+                // still being formatted keeps the button, and Return waits for it.
+                CopyCitation.Visibility = preview is not null || PreviewPending ? Visibility.Visible : Visibility.Collapsed;
                 ShowPreviewStrip();
             }
             finally

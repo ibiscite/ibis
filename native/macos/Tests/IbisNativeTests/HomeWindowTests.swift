@@ -52,7 +52,7 @@ final class HomeWindowTests: XCTestCase {
         let document = PickerHistoryDocument(identity: String(repeating: "a", count: 64), name: "Invented Draft.md")
         _ = try await picker.open(PickerOpenRequest(
             app: "com.apple.TextEdit", appRun: nil, editor: nil, file: fixture.library.path, historyDocument: document,
-            identity: nil, language: .enUS, presentation: nil, reload: nil, resume: nil, site: nil, summoned: nil
+            identity: nil, language: .enUS, presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil
         ))
         let picked = try await picker.act(.type(query: "lanterns"))
         let preview = try XCTUnwrap(picked.screen.preview)

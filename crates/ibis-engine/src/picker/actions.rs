@@ -477,6 +477,8 @@ impl ScreenInput<'_> {
             sort: PickerSort::default(),
             sort_options: Vec::new(),
             preview: None,
+            preview_pending: false,
+            shown_preview: None,
             addition: None,
             tokens: Vec::new(),
             row_menus: Vec::new(),

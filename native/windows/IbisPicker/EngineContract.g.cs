@@ -2633,6 +2633,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentScreenText), "screen-text")]
 [JsonDerivedType(typeof(PickerIntentHighlight), "highlight")]
 [JsonDerivedType(typeof(PickerIntentMove), "move")]
+[JsonDerivedType(typeof(PickerIntentPreview), "preview")]
 [JsonDerivedType(typeof(PickerIntentAdd), "add")]
 [JsonDerivedType(typeof(PickerIntentReopenLast), "reopen-last")]
 [JsonDerivedType(typeof(PickerIntentRowAction), "row-action")]
@@ -2678,6 +2679,7 @@ public sealed partial record PickerIntentHighlight(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentMove(
     [property: JsonPropertyName("step"), JsonRequired] long Step) : PickerIntent;
+public sealed partial record PickerIntentPreview : PickerIntent;
 public sealed partial record PickerIntentAdd : PickerIntent;
 public sealed partial record PickerIntentReopenLast : PickerIntent;
 public sealed partial record PickerIntentRowAction(
@@ -2903,6 +2905,7 @@ public sealed partial record PickerOpenRequest(
     [property: JsonPropertyName("presentation")] PickerPresentation? Presentation = null,
     [property: JsonPropertyName("reload")] bool? Reload = null,
     [property: JsonPropertyName("resume")] bool? Resume = null,
+    [property: JsonPropertyName("rows_first")] bool? RowsFirst = null,
     [property: JsonPropertyName("site")] string? Site = null,
     [property: JsonPropertyName("summoned")] bool? Summoned = null);
 
@@ -3333,10 +3336,12 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("format_owner")] string? FormatOwner = null,
     [property: JsonPropertyName("notice")] PickerNotice? Notice = null,
     [property: JsonPropertyName("preview")] PickerPreviewResult? Preview = null,
+    [property: JsonPropertyName("preview_pending")] bool? PreviewPending = null,
     [property: JsonPropertyName("reference_list")] PickerReferenceList? ReferenceList = null,
     [property: JsonPropertyName("remembered_format_owner")] string? RememberedFormatOwner = null,
     [property: JsonPropertyName("scope_suggestions")] PickerScopeSuggestion[]? ScopeSuggestions = null,
-    [property: JsonPropertyName("search_prompt")] string? SearchPrompt = null);
+    [property: JsonPropertyName("search_prompt")] string? SearchPrompt = null,
+    [property: JsonPropertyName("shown_preview")] PickerShownPreview? ShownPreview = null);
 
 public sealed partial record PickerSection(
     [property: JsonPropertyName("kind"), JsonRequired] PickerSectionKind Kind,
@@ -3375,6 +3380,10 @@ internal sealed class PickerSectionKindConverter : JsonConverter<PickerSectionKi
     public override void Write(Utf8JsonWriter writer, PickerSectionKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record PickerShownPreview(
+    [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 [JsonConverter(typeof(PickerSizeConverter))]
 public enum PickerSize { Compact, Standard, Large }

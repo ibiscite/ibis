@@ -491,6 +491,32 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testRowsArriveFirstAndReturnDeliversTheRowOnceItsCitationIsFormatted() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        var written: [String] = []
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
+            written.append(grant.text)
+            return 1
+        }, nativePasteDecision: { _, _, _ in IbisCopied })
+        store.present(app: "com.apple.TextEdit", name: "TextEdit")
+        defer { store.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        // The store asks for the citation the rows left pending, unprompted.
+        store.type("invented")
+        try await eventually { store.settled && store.screen?.preview != nil }
+        let first = try XCTUnwrap(store.screen?.preview?.text)
+        let before = store.highlight
+        // Return as soon as the moved row shows: it delivers that row's citation.
+        store.move(1)
+        try await eventually { store.highlight != before }
+        store.deliver()
+        try await eventually { written.count == 1 && !store.isDelivering }
+        XCTAssertNotEqual(written.first, first)
+        XCTAssertFalse(store.screen?.previewPending ?? false)
+    }
+
+    @MainActor
     func testAPageCorrectedBeforeItsReplyKeepsTheCorrection() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

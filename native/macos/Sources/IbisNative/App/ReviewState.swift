@@ -852,7 +852,7 @@ enum ReviewState: String, CaseIterable {
     private func recordReviewCitation(using engine: EngineClient, file: URL?) async throws {
         _ = try await engine.open(PickerOpenRequest(app: "com.apple.TextEdit", appRun: nil, editor: nil, file: file?.path,
             historyDocument: nil, identity: nil, language: .enUS, presentation: nil,
-            reload: nil, resume: nil, site: nil, summoned: nil))
+            reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil))
         let state = try await engine.act(.type(query: "lantern"))
         guard let preview = state.screen.preview else { throw CocoaError(.fileReadCorruptFile) }
         _ = try await engine.deliver(PickerDeliverRequest(contentHash: preview.contentHash,

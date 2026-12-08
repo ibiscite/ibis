@@ -2213,6 +2213,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case screenText(lines: [String])
     case highlight(item: ItemRef)
     case move(step: Int64)
+    case preview
     case add
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
@@ -2298,6 +2299,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case let .move(step):
             try container.encode("move", forKey: .intent)
             try container.encode(step, forKey: .step)
+        case .preview:
+            try container.encode("preview", forKey: .intent)
         case .add:
             try container.encode("add", forKey: .intent)
         case .reopenLast:
@@ -2487,6 +2490,7 @@ struct PickerOpenRequest: Codable, Hashable, Sendable {
     let presentation: PickerPresentation?
     let reload: Bool?
     let resume: Bool?
+    let rowsFirst: Bool?
     let site: String?
     let summoned: Bool?
 
@@ -2501,6 +2505,7 @@ struct PickerOpenRequest: Codable, Hashable, Sendable {
         case presentation = "presentation"
         case reload = "reload"
         case resume = "resume"
+        case rowsFirst = "rows_first"
         case site = "site"
         case summoned = "summoned"
     }
@@ -2899,6 +2904,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let noMatchActions: [PickerAction]
     let notice: PickerNotice?
     let preview: PickerPreviewResult?
+    let previewPending: Bool?
     let referenceList: PickerReferenceList?
     let rememberedFormatOwner: String?
     let rowMenus: [PickerRowMenu]
@@ -2906,6 +2912,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let searchPrompt: String?
     let sections: [PickerSection]
     let showActionRow: Bool
+    let shownPreview: PickerShownPreview?
     let sort: PickerSort
     let sortOptions: [PickerSortOption]
     let tokens: [PickerCitationToken]
@@ -2929,6 +2936,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case noMatchActions = "no_match_actions"
         case notice = "notice"
         case preview = "preview"
+        case previewPending = "preview_pending"
         case referenceList = "reference_list"
         case rememberedFormatOwner = "remembered_format_owner"
         case rowMenus = "row_menus"
@@ -2936,6 +2944,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case searchPrompt = "search_prompt"
         case sections = "sections"
         case showActionRow = "show_action_row"
+        case shownPreview = "shown_preview"
         case sort = "sort"
         case sortOptions = "sort_options"
         case tokens = "tokens"
@@ -2954,6 +2963,11 @@ enum PickerSectionKind: String, Codable, Hashable, Sendable {
     case citedHere = "cited-here"
     case recentlyAdded = "recently-added"
     case pasted = "pasted"
+}
+
+struct PickerShownPreview: Codable, Hashable, Sendable {
+    let display: DisplayTree
+    let text: String
 }
 
 enum PickerSize: String, Codable, Hashable, Sendable {

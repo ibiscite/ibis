@@ -90,6 +90,9 @@ struct PickerCitationShelf: View {
     private var citationLine: Text {
         if let preview {
             Text(CitationText.styled(preview.display, fallback: preview.text, scale: scale, style: .title3))
+        } else if let shown = store.screen?.shownPreview {
+            // The citation shown before, while the highlighted one is formatted.
+            Text(CitationText.styled(shown.display, fallback: shown.text, scale: scale, style: .title3))
         } else {
             Text(store.screen?.chosenLabel ?? "").font(scale.font(.title3))
         }

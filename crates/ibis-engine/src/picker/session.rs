@@ -88,6 +88,10 @@ pub struct PickerSession {
     redo: Option<PickerUndo>,
     rendered: Option<CachedPreview>,
     entries: super::Entries,
+    /// The next reply leaves a changed citation unformatted (`preview_pending`).
+    defer_preview: bool,
+    /// The citation last shown, kept on screen while the next is pending.
+    last_shown: Option<PickerShownPreview>,
     format_previews: HashMap<String, PickerFormatPreviewResult>,
     peeks: peek::Peeks,
     problem: Option<PickerStatus>,
@@ -516,6 +520,11 @@ impl PickerSession {
         self.highlight_card = None;
     }
 
+    /// Whether the next reply leaves a changed citation unformatted.
+    pub(super) fn defer_preview(&mut self, defer: bool) {
+        self.defer_preview = defer;
+    }
+
     /// A delivery spent its ticket but its write failed: the next state renders a new one.
     pub fn forget_preview(&mut self) {
         self.rendered = None;
@@ -747,6 +756,7 @@ impl PickerSession {
                     self.chosen = Some(item);
                 }
             }
+            Preview => {}
             Move { step } => {
                 if self.palette_input().is_some() {
                     self.palette_highlight = moved(&self.palette_rows, self.palette_highlight.as_ref(), step);
@@ -1429,6 +1439,8 @@ impl PickerSession {
             .collect();
         let format = self.format();
         let keep_order = self.keep_order && entries.len() > 1;
+        let defer = std::mem::take(&mut self.defer_preview) && !self.practice;
+        let mut pending = false;
         let (preview, render_problem) = match &format {
             Some(format) if !entries.is_empty() && !self.blocked() => {
                 let unchanged = self.rendered.as_ref().is_some_and(|cached| {
@@ -1441,7 +1453,13 @@ impl PickerSession {
                                 && before.details == after.details
                         })
                 });
-                if !unchanged {
+                if !unchanged && defer {
+                    // Rows first: no citation for these rows exists until the
+                    // shell asks, so nothing earlier can be delivered for them.
+                    self.rendered = None;
+                    engine.citations().invalidate(SessionId::PICKER);
+                    pending = true;
+                } else if !unchanged {
                     let mut draft = super::citation_draft(
                         entries.iter().map(|entry| (&entry.row, &entry.details)),
                         format,
@@ -1501,6 +1519,8 @@ impl PickerSession {
         let can_deliver = preview.as_ref().is_some_and(|preview| {
             !preview.ticket.is_empty() && !preview.content_hash.is_empty() && !preview.text.is_empty()
         });
+        // A pending citation is offered as deliverable: Return waits for it.
+        let offers_delivery = can_deliver || pending;
         let input = self.palette_input().map(str::to_owned);
         let shares = self.shares_references();
         let mut delivery_plan = if self.is_editor() {
@@ -1511,7 +1531,7 @@ impl PickerSession {
                 crate::SYSTEM,
                 self.delivery_target(),
                 if shares { None } else { self.delivery_refusal() },
-                !can_deliver || !self.paste_ready(),
+                !offers_delivery || !self.paste_ready(),
                 shares,
             )
         };
@@ -1550,7 +1570,7 @@ impl PickerSession {
                         | CopyReason::NonstandardShortcut
                 )
             })
-            .filter(|_| can_deliver)
+            .filter(|_| offers_delivery)
             .and(delivery_plan.recovery.as_ref())
             .map(|text| {
                 notice::copy_notice(
@@ -1726,7 +1746,7 @@ impl PickerSession {
             scope: self.scope.as_ref(),
             format: format.as_deref(),
             held: self.held.is_some(),
-            can_deliver,
+            can_deliver: offers_delivery,
             can_copy_entry: can_deliver
                 && self
                     .rendered
@@ -1842,7 +1862,7 @@ impl PickerSession {
             screen.addition = self.online.addition(language, &screen.actions);
             if !self.opening.ready() && self.online.has_lookup() {
                 screen.empty = None;
-                screen.show_action_row = can_deliver;
+                screen.show_action_row = offers_delivery;
             }
         }
         if palette.is_none() && !self.practice && self.opening.ready() {
@@ -1874,6 +1894,16 @@ impl PickerSession {
         }
         screen.sections = sections;
         screen.preview = (can_deliver && screen.show_action_row).then_some(preview).flatten();
+        screen.preview_pending = pending && screen.show_action_row;
+        if let Some(shown) = &screen.preview {
+            self.last_shown = Some(PickerShownPreview {
+                text: shown.text.clone(),
+                display: shown.display.clone(),
+            });
+        } else if !screen.preview_pending {
+            self.last_shown = None;
+        }
+        screen.shown_preview = screen.preview_pending.then(|| self.last_shown.clone()).flatten();
         screen.notice = if palette.is_some() { None } else { notice };
         let added = entries.iter().filter(|entry| entry.added).count();
         let added_label = (added > 1)

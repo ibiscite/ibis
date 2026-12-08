@@ -354,6 +354,8 @@ pub struct Connection<'a> {
     history_document: Option<PickerHistoryDocument>,
     site: Option<AppId>,
     session: PickerSession,
+    /// The shell asks for each citation preview after the rows (`rows_first`).
+    rows_first: bool,
     home: crate::home::Session,
     spotlight: crate::system_actions::Spotlight,
     practice: Option<PickerPractice>,
@@ -399,6 +401,7 @@ impl<'a> Connection<'a> {
             history_document: None,
             site: None,
             session: PickerSession::default(),
+            rows_first: false,
             home: crate::home::Session::default(),
             spotlight: crate::system_actions::Spotlight::default(),
             practice: None,
@@ -1050,6 +1053,7 @@ impl<'a> Connection<'a> {
             )
         };
         self.history_document = request.history_document;
+        self.rows_first = request.rows_first;
         let fresh = editor.is_none() && request.summoned.unwrap_or(!request.resume);
         let saved = settings::load(&self.settings);
         let profile = saved
@@ -1401,18 +1405,30 @@ impl<'a> Connection<'a> {
         {
             self.session.refresh(&self.engine);
         }
+        // Typing and moving answer with the rows; the shell asks for the citation.
+        self.session.defer_preview(
+            self.rows_first
+                && matches!(
+                    intent,
+                    Some(PickerIntent::Type { .. } | PickerIntent::Move { .. } | PickerIntent::Highlight { .. })
+                ),
+        );
         let format_choice = match &intent {
             Some(PickerIntent::UseFormat { id }) => id.clone(),
             _ => None,
         };
-        let mut state = match intent {
-            Some(PickerIntent::ReopenLast) => {
-                let last = self.history().last(&self.settings).ok_or(ErrorCode::NotFound)?;
-                self.session.reopen_last(&self.engine, last)?
-            }
-            Some(intent) => self.session.act(&self.engine, intent)?,
-            None => self.session.state(&self.engine),
+        let state = match intent {
+            Some(PickerIntent::ReopenLast) => self
+                .history()
+                .last(&self.settings)
+                .ok_or_else(|| ErrorCode::NotFound.into())
+                .and_then(|last| self.session.reopen_last(&self.engine, last)),
+            Some(intent) => self.session.act(&self.engine, intent),
+            None => Ok(self.session.state(&self.engine)),
         };
+        // A refused intent leaves nothing deferred for the next reply.
+        self.session.defer_preview(false);
+        let mut state = state?;
         if let Some(id) = format_choice {
             self.history().record_format(&id);
         }

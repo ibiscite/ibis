@@ -180,10 +180,10 @@ final class PickerAnnouncementTests: XCTestCase {
                         deliveryPlan: DeliveryPlan(action: .copy, reason: nil, recovery: nil, shortTitle: "", targetLabel: nil, title: ""),
                         empty: nil, emptySearchHint: nil, enterAction: nil, expanded: true, filters: [],
                         formatAccessibilityLabel: "", formatContext: nil, formatName: "", formatOwner: nil,
-                        keys: [], noMatchActions: [], notice: notice, preview: nil, referenceList: nil, rememberedFormatOwner: nil,
+                        keys: [], noMatchActions: [], notice: notice, preview: nil, previewPending: nil, referenceList: nil, rememberedFormatOwner: nil,
                         rowMenus: [], scopeSuggestions: nil, searchPrompt: "",
                         sections: [PickerSection(kind: .best, rows: [lantern, bridge])],
-                        showActionRow: true, sort: .relevance, sortOptions: [], tokens: []), status: [],
+                        showActionRow: true, shownPreview: nil, sort: .relevance, sortOptions: [], tokens: []), status: [],
                     zoteroHighlight: nil, zoteroHighlightPending: false)
     }
 
