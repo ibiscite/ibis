@@ -172,6 +172,8 @@ final class HomeStore: ObservableObject {
     }
 
     func select(_ section: HomeSection) {
+        // Share is a sheet over the shown section, not a page of its own.
+        if section == .share { sharing = true; return }
         guard self.section != section else { return }
         self.section = section
         if !busy { refresh() }
@@ -208,7 +210,7 @@ final class HomeStore: ObservableObject {
         chosen = references
         shareSource = .references
         clearShareReport()
-        select(.share)
+        sharing = true
     }
 
     func cancel() { cancelRequested = true }
@@ -266,7 +268,7 @@ final class HomeStore: ObservableObject {
         let panel = NSOpenPanel()
         panel.prompt = model.words.chooseDocument
         panel.allowedContentTypes = model.documentExtensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
-        let sharing = section == .share && shareSource == .document
+        let sharing = self.sharing && shareSource == .document
         panel.beginSheetModal(for: window) { [weak self] result in
             guard result == .OK, let url = panel.url else { return }
             if sharing { self?.run(.chooseDocument(path: url.path)) }
