@@ -102,15 +102,7 @@ refusal-proposal-unreadable = تعذّرت قراءة ملف هذا الاقتر
     .app = { -proposal-ask-again }
 refusal-store-unreadable = تعذّر على Ibis قراءة مجلد الاقتراحات. تحقّق من أن Ibis يستطيع قراءته، ثم حاول مجددًا.
 refusal-not-saved = تعذّر حفظ الاقتراح بجانب إعدادات Ibis. تحقّق من أن Ibis يستطيع الكتابة هناك، ثم حاول مجددًا.
-refusal-too-many =
-    { $count ->
-        [zero] لا اقتراحات منتظرة.
-        [one] اقتراح واحد منتظر بالفعل.
-        [two] اقتراحان منتظران بالفعل.
-        [few] { $count } اقتراحات منتظرة بالفعل.
-        [many] { $count } اقتراحًا منتظرًا بالفعل.
-       *[other] { $count } اقتراح منتظر بالفعل.
-    }
+refusal-too-many = الاقتراحات المنتظرة بالفعل: { $count }.
     .app = أكّد إضافة منتظرة أو ارفضها لإفساح المجال.
 refusal-too-large = يحمل الاقتراح { $kib } كيبيبايت كحد أقصى.
 refusal-decided = طُبّق هذا الاقتراح أو رُفض بالفعل.
@@ -980,15 +972,7 @@ picker-native-format-project-blocked = افتح { $name } في منتقي سطح
 picker-native-use-usual = استخدم { $format } مجددًا
 picker-native-forget-format = انسَ التنسيق لـ { $app }
 picker-assistant-output = اقترح { $app } { $title }.
-picker-assistant-output-more =
-    { $count ->
-        [zero] اقترح { $app } { $title }.
-        [one] اقترح { $app } { $title } وعنصرًا آخر.
-        [two] اقترح { $app } { $title } وعنصرين آخرين.
-        [few] اقترح { $app } { $title } و{ $count } عناصر أخرى.
-        [many] اقترح { $app } { $title } و{ $count } عنصرًا آخر.
-       *[other] اقترح { $app } { $title } و{ $count } عنصر آخر.
-    }
+picker-assistant-output-more = اقترح { $app } { $title } وعناصر أخرى عددها { $count }.
 picker-assistant-insert = راجع الاستشهاد
 picker-assistant-export = احفظ التصدير…
 picker-assistant-export-done = حُفظ التصدير المقترح.
@@ -1103,15 +1087,7 @@ palette-use-this-paste = استخدمه لهذا اللصق
 palette-style-unavailable = غير متاح الآن
 palette-preview-example = مثلًا
 palette-preview-key = ما يلصقه Ibis
-palette-preview-more =
-    { $count ->
-        [zero] ولا شيء آخر
-        [one] وواحد آخر
-        [two] واثنان آخران
-        [few] و{ $count } أخرى
-        [many] و{ $count } أخرى
-       *[other] و{ $count } أخرى
-    }
+palette-preview-more = و{ $count } أخرى
 palette-preview-unavailable = لا معاينة لهذا التنسيق.
 palette-words-source = افتح ملف مجلد مكتبة اعرض open file folder zotero show library
 palette-words-reveal-source = مجلد ملف موقع finder explorer folder file location
@@ -2422,24 +2398,8 @@ home-cited-group = { $document } · { $app }
 home-no-reference-link = تعذّر على Ibis العثور على ملف أو رابط لفتح هذا المرجع.
 home-copied = نُسخ الاستشهاد.
 home-no-draft = ابدأ استشهادًا في المنتقي، ثم اختر «شارك هذه المراجع».
-home-pack-preview =
-    { $files ->
-        [zero] لن تحتوي هذه الحزمة على أي ملف.
-        [one] ستحتوي هذه الحزمة على ملف واحد.
-        [two] ستحتوي هذه الحزمة على ملفين.
-        [few] ستحتوي هذه الحزمة على { $files } ملفات.
-        [many] ستحتوي هذه الحزمة على { $files } ملفًا.
-       *[other] ستحتوي هذه الحزمة على { $files } ملف.
-    }
-home-pack-saved =
-    { $files ->
-        [zero] حُفظت حزمة مشاركة بلا ملفات.
-        [one] حُفظت حزمة مشاركة فيها ملف واحد.
-        [two] حُفظت حزمة مشاركة فيها ملفان.
-        [few] حُفظت حزمة مشاركة فيها { $files } ملفات.
-        [many] حُفظت حزمة مشاركة فيها { $files } ملفًا.
-       *[other] حُفظت حزمة مشاركة فيها { $files } ملف.
-    }
+home-pack-preview = عدد الملفات في هذه الحزمة: { $files }.
+home-pack-saved = حُفظت حزمة مشاركة. عدد الملفات: { $files }.
 home-pack-omissions = بعض المراجع بلا ملف PDF محلي أو تعذّرت كتابتها بكل التنسيقات.
 home-library-created = أُنشئ ملف مراجع.
 home-reference-library = اختر اسم ملف ‎.bib لمراجعك.
@@ -2522,15 +2482,7 @@ library-check = تحقّق من { $lines }.
 library-check-library = تحقّق من المكتبة.
 library-line = السطر { $line }
 library-line-why = السطر { $line }: { $why }
-library-and-more =
-    { $count ->
-        [zero] ولا شيء آخر
-        [one] وواحد آخر
-        [two] واثنان آخران
-        [few] و{ $count } أخرى
-        [many] و{ $count } أخرى
-       *[other] و{ $count } أخرى
-    }
+library-and-more = و{ $count } أخرى
 library-lines = الأسطر { $lines } و{ $last }
 library-lines-and-others = الأسطر { $lines } و{ $last }، وغيرها
 library-work-limit = المكتبة أكبر من أن تُقرأ كاملة.
@@ -2825,15 +2777,7 @@ key-close = أغلق
 key-footer = المفاتيح
 key-copy = انسخ
 key-copy-as = انسخ بتنسيق { $format }
-key-copy-several-as =
-    { $count ->
-        [zero] انسخ بتنسيق { $format }
-        [one] انسخ واحدًا بتنسيق { $format }
-        [two] انسخ اثنين بتنسيق { $format }
-        [few] انسخ { $count } بتنسيق { $format }
-        [many] انسخ { $count } بتنسيق { $format }
-       *[other] انسخ { $count } بتنسيق { $format }
-    }
+key-copy-several-as = انسخ { $count } بتنسيق { $format }
 key-add-to-citation = أضف إلى الاستشهاد
 key-remove-from-citation = أزل من الاستشهاد
 key-close-menu = أغلق القائمة
@@ -3033,15 +2977,7 @@ app-tray-library = المكتبة
 app-tray-no-library = لا مكتبة بعد
 app-tray-opening = يُفتح { $name }…
 app-tray-reading = تُقرأ { $name }…
-app-tray-count =
-    { $count ->
-        [zero] { $name } · لا مراجع
-        [one] { $name } · مرجع واحد
-        [two] { $name } · مرجعان
-        [few] { $name } · { $count } مراجع
-        [many] { $name } · { $count } مرجعًا
-       *[other] { $name } · { $count } مرجع
-    }
+app-tray-count = { $name } · المراجع: { $count }
 app-tray-count-one = { $name } · مرجع واحد
 app-tray-zotero-newer = يحتاج Zotero إلى إصدار أحدث من Ibis
 app-tray-file-missing = نُقل { $name } أو أنه غير متاح
@@ -3061,15 +2997,7 @@ app-tray-not-updated = تعذّر تحديث { $name }
 app-tray-not-opened = تعذّر فتح { $name }
 app-tray-version-copy-failed = تعذّر نسخ الإصدار. حاول مجددًا.
 app-tray-fix-problem = أصلح مشكلة واحدة…
-app-tray-fix-problems =
-    { $count ->
-        [zero] أصلح المشكلات…
-        [one] أصلح مشكلة واحدة…
-        [two] أصلح مشكلتين…
-        [few] أصلح { $count } مشكلات…
-        [many] أصلح { $count } مشكلة…
-       *[other] أصلح { $count } مشكلة…
-    }
+app-tray-fix-problems = أصلح المشكلات ({ $count })…
 app-tray-fix-failed = تعذّر فتح المكتبة للتعديل. افتحها من المنتقي لتحاول مجددًا.
 app-tray-spoken-reading = Ibis، يقرأ { $name }
 app-tray-spoken-problem = Ibis، { $problem }
@@ -3314,15 +3242,7 @@ import-preflight-title = افحص ملف الاستيراد
 import-preflight-help = اعرف أي المدخلات يستطيع Ibis استيرادها من ملف BibTeX أو RIS أو EndNote XML.
 import-preflight-choose = اختر ملف الاستيراد
 import-preflight-count = { $accepted } مقبول · { $rejected } مرفوض
-import-preflight-more =
-    { $count ->
-        [zero] لا مدخلات مرفوضة أخرى
-        [one] مدخل مرفوض آخر
-        [two] مدخلان مرفوضان آخران
-        [few] { $count } مدخلات مرفوضة أخرى
-        [many] { $count } مدخلًا مرفوضًا آخر
-       *[other] { $count } مدخل مرفوض آخر
-    }
+import-preflight-more = مدخلات مرفوضة أخرى: { $count }
 import-preflight-incomplete = بلغ القارئ حدّه. ما زالت بعض المدخلات بحاجة إلى فحص.
 import-preflight-line = السطر { $line }
 import-preflight-entry = مدخل بلا اسم
@@ -3548,15 +3468,7 @@ backup-value-default = الافتراضي
 backup-value-on = مفعّل
 backup-value-off = معطّل
 backup-value-zotero = Zotero، مكتبتي
-backup-value-zotero-many =
-    { $count ->
-        [zero] لا مكتبات Zotero
-        [one] مكتبة Zotero واحدة
-        [two] مكتبتا Zotero
-        [few] { $count } مكتبات Zotero
-        [many] { $count } مكتبة Zotero
-       *[other] { $count } مكتبة Zotero
-    }
+backup-value-zotero-many = مكتبات Zotero: { $count }
 backup-value-zotero-group = مجموعة Zotero { $id }
 backup-problem-not-downloaded = لم تُنزَّل النسخة الاحتياطية إلى هذا الحاسوب بعد. دع مجلد السحابة ينزّلها، ثم حاول مجددًا.
 backup-problem-unreadable = تعذّر على Ibis قراءة ذلك الملف. لم يتغيّر شيء.
