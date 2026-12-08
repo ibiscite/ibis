@@ -671,7 +671,6 @@ enum CopyReason: String, Codable, Hashable, Sendable {
     case virtualMachine = "virtual-machine"
     case nonstandardShortcut = "nonstandard-shortcut"
     case noPermission = "no-permission"
-    case unknownApp = "unknown-app"
     case secureInput = "secure-input"
     case pasteUnavailable = "paste-unavailable"
     case accessibilityRequired = "accessibility-required"

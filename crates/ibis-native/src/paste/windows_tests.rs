@@ -294,14 +294,14 @@ fn nothing_is_posted_when_the_paste_is_unsafe_or_unproven() {
             Fake::new("[@synthetic]"),
             writer("org.example.other"),
             true,
-            copied("unknown-app"),
+            copied("target-changed"),
         ),
         // A macOS bundle ID does not describe a known Windows executable.
         (
             Fake::new("[@synthetic]"),
             writer("com.microsoft.word"),
             true,
-            copied("unknown-app"),
+            copied("target-changed"),
         ),
         // Another app replaced the clipboard.
         (

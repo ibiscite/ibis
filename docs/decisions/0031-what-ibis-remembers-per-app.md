@@ -20,6 +20,8 @@ has, and reduces it to that name before anything else sees it: no path, query,
 title or full address is kept, logged or sent. Paste choices, identity bindings
 and projects stay keyed to the browser.
 
+Unlisted apps paste by default and Copy only wins (maintainer, 2026-12-08, decision 0009); the binding below only guards a remembered Paste choice.
+
 Unlisted-app Paste approval binds the OS app ID, platform and exact OS-reported
 app location with SHA-256. The remembered app can store that fingerprint so
 Settings can offer Paste. Only that fingerprint persists or crosses IPC; the

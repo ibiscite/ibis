@@ -338,8 +338,7 @@ impl From<CopyReason> for IbisDelivery {
         match reason {
             CopyReason::PasteOff => Self::PasteOff,
             CopyReason::NoTarget => Self::NoTarget,
-            CopyReason::UnknownApp
-            | CopyReason::CopyOnly
+            CopyReason::CopyOnly
             | CopyReason::Terminal
             | CopyReason::RemoteDesktop
             | CopyReason::VirtualMachine

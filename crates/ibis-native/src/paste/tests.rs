@@ -864,7 +864,6 @@ fn unsafe_unproven_and_disabled_targets_only_copy() {
         "no-target"
     };
     for (captured, enabled, reason) in [
-        (Some(writer("org.example.other")), true, "unknown-app"),
         (Some(writer("com.microsoft.word")), false, "paste-off"),
         (None, true, no_target),
     ] {
@@ -876,7 +875,7 @@ fn unsafe_unproven_and_disabled_targets_only_copy() {
 }
 
 #[test]
-fn unknown_app_approval_is_frozen_before_io_and_each_fresh_enter_pastes_once() {
+fn unknown_app_pastes_and_a_copy_only_choice_is_frozen_before_io() {
     let last = LastTarget::default();
     let approved = Cell::new(None);
     let desk = Fake {
@@ -889,24 +888,24 @@ fn unknown_app_approval_is_frozen_before_io_and_each_fresh_enter_pastes_once() {
             desk.stamp.get(),
             |_| Ok(approved.get()),
             || {
-                // Even an approval arriving during the write cannot release this copy.
-                approved.set(Some(AppPaste::Paste));
+                // A choice arriving during the write cannot change this copy.
+                approved.set(Some(AppPaste::CopyOnly));
                 Ok(Some(COUNT))
             },
         )
         .unwrap_or_else(|e| panic!("{e}"));
     let before = last.take_ticket(Some(token)).unwrap_or_else(|| panic!("copy proof"));
-    assert_eq!(deliver(&desk, Some(&before), consent(true)), copied("unknown-app"));
-    assert!(desk.posts.borrow().is_empty());
+    desk.presentation.set(before.target.presentation);
+    assert_eq!(deliver(&desk, Some(&before), consent(true)), pasted());
+    assert_eq!(*desk.posts.borrow(), [42]);
     let token = last
         .copy_at(desk.stamp.get(), |_| Ok(approved.get()), || Ok(Some(COUNT)))
         .unwrap_or_else(|e| panic!("{e}"));
     let after = last
         .take_ticket(Some(token))
         .unwrap_or_else(|| panic!("fresh copy proof"));
-    desk.presentation.set(after.target.presentation);
-    assert_eq!(deliver(&desk, Some(&after), consent(true)), pasted());
-    assert_eq!(*desk.posts.borrow(), [42]);
+    assert_eq!(deliver(&desk, Some(&after), consent(true)), copied("copy-only"));
+    assert_eq!(*desk.posts.borrow(), [42], "the fresh copy never posted");
     assert!(last.take_ticket(Some(token)).is_none(), "one delivery per fresh copy");
 }
 

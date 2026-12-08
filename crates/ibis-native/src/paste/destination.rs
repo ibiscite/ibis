@@ -29,7 +29,7 @@ pub fn policy_decision(captured: &Captured, permission: PastePermission) -> Deci
     if let Err(reason) = captured.paste
         && matches!(
             decision,
-            Decision::Paste | Decision::Copy(CopyReason::NoPermission | CopyReason::UnknownApp)
+            Decision::Paste | Decision::Copy(CopyReason::NoPermission)
         )
     {
         return Decision::Copy(reason);

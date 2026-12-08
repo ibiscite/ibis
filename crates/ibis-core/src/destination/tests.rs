@@ -55,16 +55,40 @@ const ON: PastePermission = PastePermission {
 };
 
 #[test]
-fn an_unrecognised_app_never_gets_a_blind_paste() {
+fn an_unrecognised_app_pastes_like_an_ordinary_one() {
     for app in [mac("org.example.remote"), windows("unknown-viewer.exe")] {
-        for granted in [true, false] {
-            let decision = decide(&target(app.clone()), PastePermission { granted, ..ON });
-            assert_eq!(
-                serde_json::to_value(decision).unwrap_or_default(),
-                serde_json::json!({ "action": "copy", "reason": "unknown-app" })
-            );
-        }
+        let target = target(app);
+        assert_eq!(decide(&target, ON), Decision::Paste);
+        assert_eq!(
+            decide(&target, PastePermission { granted: false, ..ON }),
+            Decision::Copy(CopyReason::NoPermission)
+        );
+        assert_eq!(
+            decide(&target, PastePermission { enabled: false, ..ON }),
+            Decision::Copy(CopyReason::PasteOff)
+        );
+        let copy_only = PastePermission {
+            app: Some(AppPaste::CopyOnly),
+            ..ON
+        };
+        assert_eq!(decide(&target, copy_only), Decision::Copy(CopyReason::CopyOnly));
     }
+}
+
+#[test]
+fn an_unrecognised_app_still_copies_in_a_secure_field_or_elevated() {
+    let mut secure = target(mac("org.example.remote"));
+    secure.secure_field = true;
+    assert_eq!(decide(&secure, ON), Decision::Copy(CopyReason::SecureField));
+    let mut elevated = target(windows("unknown-viewer.exe"));
+    elevated.elevated = true;
+    assert_eq!(decide(&elevated, ON), Decision::Copy(CopyReason::ElevatedApp));
+}
+
+#[test]
+fn rex_is_a_terminal_and_only_copies() {
+    let rex = target(mac("com.superlogical.Rex"));
+    assert_eq!(decide(&rex, ON), Decision::Copy(CopyReason::Terminal));
 }
 
 #[test]
@@ -245,7 +269,7 @@ fn a_destination_says_what_the_app_gets_and_how() -> Result<(), serde_json::Erro
     for running in [System::Macos, System::Windows] {
         let unknown = at("com.example.unknown", running);
         assert_eq!(unknown.name, None);
-        assert_eq!(unknown.delivery, Decision::Copy(CopyReason::UnknownApp));
+        assert_eq!(unknown.delivery, Decision::Paste);
     }
     let linux = at("com.example.unknown", System::Linux);
     assert_eq!(linux.delivery, Decision::Copy(CopyReason::UnsupportedSystem));
