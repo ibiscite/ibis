@@ -392,7 +392,7 @@ pub fn word_pane_words(language: Language) -> WordPaneWords {
         .collect();
     WordPaneWords {
         language: language.tag(),
-        direction: match language.direction() {
+        direction: match crate::catalogue::direction_in(language) {
             ibis_core::contract::Direction::RightToLeft => "rtl",
             ibis_core::contract::Direction::LeftToRight => "ltr",
         },
