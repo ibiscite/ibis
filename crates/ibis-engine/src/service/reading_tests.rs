@@ -379,3 +379,106 @@ fn a_quotation_matches_across_typography_hyphenation_and_page_breaks() {
         [None]
     );
 }
+
+/// A one-reference library whose PDF the stand-in extractor reads as `pages`, with `labels`.
+#[cfg(unix)]
+fn quoting(labels: &str, pages: &[&str]) -> (Engine, tempfile::TempDir, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let (engine, directory, _) =
+        engine_with("@book{atlas,title={Invented atlas},author={Lee, Ada},year={2026},file={atlas.pdf}}\n");
+    let labels: serde_json::Value = serde_json::from_str(labels).unwrap();
+    let read = json!({"read": {"pages": pages.len(), "labels": labels, "text": pages}});
+    let program = directory.path().join("invented-ibis");
+    std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\nprintf '%s' '{read}'\n")).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
+    engine.reload_files(None, &Cancellation::default()).unwrap();
+    let engine = engine.with_pdf_reader(program);
+    let id = outline(&engine, "atlas").unwrap().attachments[0].id.clone();
+    (engine, directory, id)
+}
+
+#[cfg(unix)]
+fn quote_across(
+    engine: &Engine,
+    attachment: &str,
+    quote: &str,
+    pages: (u32, Option<u32>),
+    printed: (Option<&str>, Option<&str>),
+) -> Result<QuoteResult, EngineError> {
+    let request = crate::request::QuoteRequest {
+        attachment: attachment.into(),
+        quote: quote.into(),
+        pdf_page: Some(pages.0),
+        page: printed.0.map(str::to_owned),
+        last_pdf_page: pages.1,
+        last_page: printed.1.map(str::to_owned),
+        style: None,
+        expected_cite: None,
+    };
+    engine
+        .quote(&request, &Cancellation::default())
+        .map(|checked| checked.value)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_quotation_across_a_page_break_cites_both_printed_pages() {
+    let pages = [
+        "Invented front matter.",
+        "The harbour lanterns burned all night and guided the late light-",
+        "house keepers home through the fog.",
+    ];
+    let (engine, _directory, id) = quoting(r#"["213","215","216"]"#, &pages);
+    let words = "guided the late lighthouse keepers home";
+    let across = quote_across(&engine, &id, words, (2, Some(3)), (None, None)).unwrap();
+    assert_eq!(across.quote, words);
+    assert_eq!((across.pdf_page, across.cite_page.as_deref()), (2, Some("215")));
+    // The style writes the range, with its own dash.
+    assert_eq!(
+        across.text.as_deref(),
+        Some("“guided the late lighthouse keepers home” (Lee, 2026, pp. 215–216)")
+    );
+    assert_eq!(across.notice, "Found across PDF pages 2 and 3, printed pages 215–216.");
+    // Words within one of the two pages cite that page alone.
+    let within = quote_across(&engine, &id, "through the fog", (2, Some(3)), (None, None)).unwrap();
+    assert_eq!(within.text.as_deref(), Some("“through the fog” (Lee, 2026, p. 216)"));
+    // Only the next page continues a quotation.
+    for (pages, printed) in [((1, Some(3)), (None, None)), ((2, None), (None, Some("216")))] {
+        let refused = quote_across(&engine, &id, "late light", pages, printed).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::BadInput);
+    }
+
+    let (engine, _directory, id) = quoting(r#"["x","xi","xii"]"#, &pages);
+    let roman = quote_across(&engine, &id, "late lighthouse", (2, Some(3)), (None, None)).unwrap();
+    assert_eq!(roman.text.as_deref(), Some("“late lighthouse” (Lee, 2026, pp. xi–xii)"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_quotation_across_pages_the_reader_numbers_cites_the_first_page_without_both_numbers() {
+    let pages = ["Invented opening.", "The lanterns guided", "the ships home."];
+    let (engine, _directory, id) = quoting("null", &pages);
+    let words = "lanterns guided the ships";
+    let both = quote_across(&engine, &id, words, (2, Some(3)), (Some("215"), Some("216"))).unwrap();
+    assert_eq!(
+        both.text.as_deref(),
+        Some("“lanterns guided the ships” (Lee, 2026, pp. 215–216)")
+    );
+    // Without the next page's number, the first page is cited as for one page, and nothing more is said.
+    let first = quote_across(&engine, &id, words, (2, Some(3)), (Some("215"), None)).unwrap();
+    assert_eq!(
+        first.text.as_deref(),
+        Some("“lanterns guided the ships” (Lee, 2026, p. 215)")
+    );
+    assert_eq!(
+        first.notice,
+        "Found on PDF page 2. Printed page unknown. Citing page 215 as supplied."
+    );
+    let unnumbered = quote_across(&engine, &id, words, (2, Some(3)), (None, Some("216"))).unwrap();
+    assert_eq!(unnumbered.text, None);
+    assert_eq!(
+        unnumbered.notice,
+        "Found on PDF page 2. Check the printed page before citing."
+    );
+}

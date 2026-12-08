@@ -397,6 +397,8 @@ fn quote(
         quote: text_argument(arguments, "quote")?.to_owned(),
         pdf_page: page_argument(arguments, "pdf_page")?,
         page: optional_text("page")?,
+        last_pdf_page: None,
+        last_page: None,
         style: optional_text("style")?,
         expected_cite: None,
     };

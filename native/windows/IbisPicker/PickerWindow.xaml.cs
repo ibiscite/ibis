@@ -54,8 +54,17 @@ public sealed partial class PickerWindow : Window
     {
         InitializeComponent();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
+        Title = SettingsDeclaration.Text("pickerWindow");
         Search.PlaceholderText = SettingsDeclaration.Text("search");
         AutomationProperties.SetName(Search, Search.PlaceholderText);
+        AutomationProperties.SetName(Results, SettingsDeclaration.Text("searchResults"));
+        // The engine's screen replaces these once it arrives; until then they name each control.
+        FormatLabel.Text = SettingsDeclaration.Text("formatLabel");
+        AutomationProperties.SetName(FormatChooser, FormatLabel.Text);
+        ActionsButton.Content = SettingsDeclaration.Text("actionsTitle");
+        AutomationProperties.SetName(ActionsButton, (string)ActionsButton.Content);
+        Hint(ActionsButton, null, "Ctrl+K");
+        CopyCitation.Content = SettingsDeclaration.Text("editCopy");
         dispatcher = DispatcherQueue;
         ConfigurePopup();
         ConfigureCommands();

@@ -181,6 +181,10 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("add", "key-add-to-citation"),
         ("remove", "key-remove-from-citation"),
         ("actionsTitle", "palette-actions-title"),
+        ("searchResults", "picker-search-results"),
+        ("formatLabel", "picker-format-label"),
+        ("pickerWindow", "app-window-picker"),
+        ("settingsWindow", "app-window-settings"),
         ("settingsSearch", "settings-search"),
         ("settingsSearchResults", "settings-results"),
         ("startupDisabledByUser", "settings-windows-startup-disabled-by-user"),
@@ -268,6 +272,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("serviceNeedsPassage", "app-service-needs-passage"),
         ("serviceNeedsDoi", "app-service-needs-doi"),
         ("unsupportedManuscript", "verify-unsupported-file"),
+        ("readerOpenInZotero", "reader-open-in-zotero"),
+        ("readerOpenInZoteroTip", "reader-open-in-zotero-tip"),
     ];
     let with_args = with_args();
     let login_item = [
@@ -335,6 +341,41 @@ pub fn system_words(language: Language) -> BTreeMap<&'static str, BTreeMap<Strin
             .insert(key, crate::catalogue::say(language, &id, &args));
     }
     tables
+}
+
+/// The Obsidian plugin's words: every `obsidian-*` message, named by the rest
+/// of its id in camel case, with each variable left as `{name}` for the
+/// plugin to fill in.
+pub fn obsidian_words(language: Language) -> BTreeMap<String, String> {
+    crate::catalogue::parity::variables(crate::catalogue::SOURCE)
+        .into_iter()
+        .filter_map(|(id, variables)| {
+            let rest = id.strip_prefix("obsidian-")?;
+            let placeholders: Vec<(String, String)> = variables
+                .iter()
+                .map(|name| (name.clone(), format!("{{{name}}}")))
+                .collect();
+            let args: Vec<(&str, &str)> = placeholders
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str()))
+                .collect();
+            Some((camel(rest), crate::catalogue::say(language, &id, &args)))
+        })
+        .collect()
+}
+
+/// `kebab-case` as `camelCase`.
+fn camel(kebab: &str) -> String {
+    let mut parts = kebab.split('-');
+    let mut name = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let mut letters = part.chars();
+        if let Some(first) = letters.next() {
+            name.extend(first.to_uppercase());
+            name.push_str(letters.as_str());
+        }
+    }
+    name
 }
 
 /// Words with two values, in the order the shell passes them.
@@ -420,5 +461,31 @@ mod tests {
             }
         }
         assert_eq!(found, Vec::<String>::new());
+    }
+
+    /// The plugin fills in each variable as it is, so no translation may
+    /// choose a form by one (decision 0080).
+    #[test]
+    fn no_obsidian_word_selects_on_what_the_plugin_fills_in() {
+        let mut found = Vec::new();
+        for (id, variables) in parity::variables(crate::catalogue::SOURCE) {
+            if !id.starts_with("obsidian-") {
+                continue;
+            }
+            for language in Language::ALL {
+                for name in parity::selectors(source(language), &id).intersection(&variables) {
+                    found.push(format!("{id} selects on ${name} in {}", language.tag()));
+                }
+            }
+        }
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
+    fn obsidian_words_leave_variables_for_the_plugin() {
+        let words = obsidian_words(Language::English);
+        assert_eq!(words["noMatches"], "No matching references");
+        assert_eq!(words["openNoteFor"], "Open note for {key}");
+        assert!(words.keys().all(|name| !name.contains('-')));
     }
 }

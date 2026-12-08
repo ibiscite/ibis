@@ -1,8 +1,7 @@
 <Window
     x:Class="IbisPicker.SettingsWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="Ibis Settings">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- A 200 sidebar with no toggle; below 680 it folds behind the top bar, as Windows Settings does. -->
     <NavigationView x:Name="Navigation" Loaded="SizeOnOpen" KeyDown="SettingsKeyDown"
                     PaneDisplayMode="Auto" OpenPaneLength="200" IsBackButtonVisible="Collapsed"

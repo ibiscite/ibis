@@ -89,6 +89,7 @@ enum PickerWord {
     case formatForOne
     case formatForget
     case formatHeld
+    case formatLabel
     case formatLibraryUsual
     case formatOptions
     case formatPreview
@@ -147,6 +148,7 @@ enum PickerWord {
     case pasted
     case peek
     case peekKey
+    case pickerWindow
     case pinFormat
     case practiceConfirm
     case practiceResult
@@ -161,6 +163,8 @@ enum PickerWord {
     case readerMatch
     case readerNextMatch
     case readerNoMatches
+    case readerOpenInZotero
+    case readerOpenInZoteroTip
     case readerPage
     case readerPageOf
     case readerPageThumbnails
@@ -202,6 +206,7 @@ enum PickerWord {
     case search
     case searchFormats
     case searchFromScreen
+    case searchResults
     case secureInputShortcut
     case serviceNeedsDoi
     case serviceNeedsPassage
@@ -214,6 +219,7 @@ enum PickerWord {
     case settingsSaveFailed
     case settingsSearch
     case settingsSearchResults
+    case settingsWindow
     case shortcut
     case shortcutAltGr
     case shortcutCardChange
@@ -796,6 +802,23 @@ enum PickerWords {
     /// language picked for Ibis in System Settings (decision 0080).
     static let language = negotiate(Locale.preferredLanguages)
 
+    /// Whether the interface language runs right to left.
+    static let rightToLeft = ([] as Set<Language>).contains(language)
+
+    /// Lays AppKit and SwiftUI out in the interface language's direction,
+    /// whatever the system's language: call it before NSApplication starts.
+    /// AppKit reads these keys only from the argument domain or the app's
+    /// saved defaults, so they go in the argument domain for this launch and
+    /// nothing is saved. A launch argument such as the review shots' wins.
+    static func useDirection() {
+        let defaults = UserDefaults.standard
+        var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        for key in ["AppleTextDirection", "NSForceRightToLeftWritingDirection"] where arguments[key] == nil {
+            arguments[key] = rightToLeft
+        }
+        defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+    }
+
     /// The engine's choice for these tags, best first, so the words shown
     /// before the engine starts are in the language it will choose.
     static func negotiate(_ preferred: [String]) -> Language {
@@ -915,6 +938,7 @@ enum PickerWords {
             .formatForOne: "This paste only",
             .formatForget: "Forget format for {IBIS_VALUE}",
             .formatHeld: "{IBIS_VALUE} applies to this paste only.",
+            .formatLabel: "Citation format",
             .formatLibraryUsual: "Use {IBIS_VALUE} again",
             .formatOptions: "Format Options",
             .formatPreview: "Preview",
@@ -973,6 +997,7 @@ enum PickerWords {
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .peekKey: "Key",
+            .pickerWindow: "Ibis Picker",
             .pinFormat: "Pin Format",
             .practiceConfirm: "Practice Citation",
             .practiceResult: "Your practice citation",
@@ -987,6 +1012,8 @@ enum PickerWords {
             .readerMatch: "{IBIS_VALUE} of {IBIS_VALUE_2}",
             .readerNextMatch: "Next Match",
             .readerNoMatches: "No matches",
+            .readerOpenInZotero: "Open in Zotero",
+            .readerOpenInZoteroTip: "Open this page in Zotero",
             .readerPage: "Page",
             .readerPageOf: "PDF page {IBIS_VALUE} of {IBIS_VALUE_2}",
             .readerPageThumbnails: "Page thumbnails",
@@ -1028,6 +1055,7 @@ enum PickerWords {
             .search: "Search references",
             .searchFormats: "Search formats",
             .searchFromScreen: "Search from Screen",
+            .searchResults: "Search results",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .serviceNeedsDoi: "Select one DOI to look up.",
             .serviceNeedsPassage: "Select a short passage to search for references.",
@@ -1040,6 +1068,7 @@ enum PickerWords {
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
+            .settingsWindow: "Ibis Settings",
             .shortcut: "Shortcut",
             .shortcutAltGr: "Ctrl+Alt with a typing key is used for AltGr on Windows. Try another shortcut.",
             .shortcutCardChange: "Change Shortcut",

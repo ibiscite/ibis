@@ -2628,6 +2628,7 @@ struct PickerPeekPdf: Codable, Hashable, Sendable {
     let place: PickerPdfPlace?
     let quoteStyle: String?
     let uri: String
+    let zoteroAttachment: String?
 
     enum CodingKeys: String, CodingKey {
         case attachment = "attachment"
@@ -2635,6 +2636,7 @@ struct PickerPeekPdf: Codable, Hashable, Sendable {
         case place = "place"
         case quoteStyle = "quote_style"
         case uri = "uri"
+        case zoteroAttachment = "zotero_attachment"
     }
 }
 

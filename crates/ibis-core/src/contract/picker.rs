@@ -272,6 +272,9 @@ pub struct PickerPeekPdf {
     /// Where the person was in this PDF, kept while Recent citations is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<PickerPdfPlace>,
+    /// The attachment's key when Zotero keeps this PDF: `zotero-link` opens it there at a page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zotero_attachment: Option<String>,
 }
 
 /// The page last read in one previewed PDF, and how its printed pages run.
