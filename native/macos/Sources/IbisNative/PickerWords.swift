@@ -17,6 +17,7 @@ enum PickerWord {
     case accessWhy
     case actionsTitle
     case add
+    case addReferenceMenu
     case after
     case afterExample
     case aiAdded
@@ -134,6 +135,7 @@ enum PickerWord {
     case open
     case openIbisWindow
     case openLibrary
+    case openLibraryFile
     case openSource
     case openSystemSettings
     case ownLibrary
@@ -201,6 +203,8 @@ enum PickerWord {
     case searchFormats
     case searchFromScreen
     case secureInputShortcut
+    case serviceNeedsDoi
+    case serviceNeedsPassage
     case settings
     case settingsNoResults
     case settingsPasteAccessNeeded
@@ -226,6 +230,7 @@ enum PickerWord {
     case shortcutReserved
     case shortcuts
     case showAs
+    case showPreview
     case snipNoText
     case snipUnavailable
     case sortResults
@@ -238,13 +243,16 @@ enum PickerWord {
     case startupDisabledByUser
     case startupEnabledByPolicy
     case startupReadFailed
+    case switchLibrary
     case system
     case tipTitle
     case token
     case tryAgain
     case undo
     case unpinFormat
+    case unsupportedManuscript
     case useCopiedScreenshot
+    case useOnce
     case useOwnLibrary
     case usePreviousZotero
     case useZotero
@@ -824,6 +832,7 @@ enum PickerWords {
             .accessWhy: "{IBIS_VALUE} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Commands",
             .add: "Add to Citation",
+            .addReferenceMenu: "Add Reference…",
             .after: "Text after",
             .afterExample: "emphasis added",
             .aiAdded: "Added by AI",
@@ -941,6 +950,7 @@ enum PickerWords {
             .open: "Open Ibis",
             .openIbisWindow: "Open Ibis Window",
             .openLibrary: "Open Library",
+            .openLibraryFile: "Open {IBIS_VALUE}",
             .openSource: "Open Source",
             .openSystemSettings: "Open System Settings",
             .ownLibrary: "Use Your Own Library",
@@ -1008,6 +1018,8 @@ enum PickerWords {
             .searchFormats: "Search formats",
             .searchFromScreen: "Search from Screen",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
+            .serviceNeedsDoi: "Select one DOI to look up.",
+            .serviceNeedsPassage: "Select a short passage to search for references.",
             .settings: "Settings…",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
             .settingsPasteAccessNeeded: "Not allowed · Ibis copies instead",
@@ -1033,6 +1045,7 @@ enum PickerWords {
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
+            .showPreview: "Show preview",
             .snipNoText: "No text found in that area.",
             .snipUnavailable: "Windows could not open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.",
             .sortResults: "Sort Results",
@@ -1045,13 +1058,16 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis is turned off in Windows. Turn it on in Settings > Apps > Startup.",
             .startupEnabledByPolicy: "Windows policy keeps Ibis on at sign-in.",
             .startupReadFailed: "Ibis could not read the Windows startup setting.",
+            .switchLibrary: "Switch Library…",
             .system: "System",
             .tipTitle: "Did you know?",
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
             .undo: "Undo",
             .unpinFormat: "Unpin Format",
+            .unsupportedManuscript: "Choose a supported manuscript file.",
             .useCopiedScreenshot: "Use Copied Screenshot",
+            .useOnce: "Use Once",
             .useOwnLibrary: "Use Your Own Library…",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useZotero: "Use Zotero",

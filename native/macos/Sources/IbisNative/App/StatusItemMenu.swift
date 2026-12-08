@@ -280,7 +280,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         if state.secureInput { summary(PickerWords.text(.secureInputShortcut)) }
         else if let issue { summary(PickerWords.text(issue)) }
         if issue != nil { add(PickerWords.text(.shortcuts) + "…", action: .shortcuts) }
-        add(String(localized: "Add Reference…"), action: .addReference, key: "n", modifiers: .command)
+        add(PickerWords.text(.addReferenceMenu), action: .addReference, key: "n", modifiers: .command)
 
         if !state.recent.isEmpty {
             menu.addItem(.separator())
@@ -303,10 +303,10 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             let actions = NSMenu()
             if case let .source(name, selection) = state.library {
                 let target = selection?.file?.lastPathComponent ?? name
-                add(String(localized: "Open \(target)"), action: selection.map(Action.openLibrary) ?? .openSource,
+                add(PickerWords.text(.openLibraryFile, target), action: selection.map(Action.openLibrary) ?? .openSource,
                     to: actions)
                 add(PickerWords.text(.reload), action: .reloadLibrary, key: "r", modifiers: .command, to: actions)
-                add(String(localized: "Switch Library…"), action: .recover(.choose), to: actions)
+                add(PickerWords.text(.switchLibrary), action: .recover(.choose), to: actions)
             } else {
                 add(Recovery.choose.title, action: .recover(.choose), to: actions)
             }

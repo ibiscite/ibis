@@ -261,6 +261,13 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("readerPages", "reader-pages"),
         ("readerPageThumbnails", "reader-page-thumbnails"),
         ("readerRecentlyCited", "reader-recently-cited"),
+        ("addReferenceMenu", "picker-add-reference"),
+        ("switchLibrary", "picker-switch-library"),
+        ("useOnce", "picker-why-use-once"),
+        ("showPreview", "picker-why-show-preview"),
+        ("serviceNeedsPassage", "app-service-needs-passage"),
+        ("serviceNeedsDoi", "app-service-needs-doi"),
+        ("unsupportedManuscript", "verify-unsupported-file"),
     ];
     let with_args = with_args();
     let login_item = [
@@ -311,6 +318,7 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
         ("accessWhy", "picker-native-access-why", "app", VALUE),
         ("accessTurnOn", "picker-native-access-turn-on", "app", VALUE),
         ("findLibrary", "picker-native-find-library", "name", VALUE),
+        ("openLibraryFile", "app-tray-open-file", "name", VALUE),
         ("libraryMissing", "picker-native-library-missing", "name", VALUE),
         ("token", "picker-native-token", "citation", VALUE),
         ("settingsNoResults", "settings-no-results", "query", VALUE),

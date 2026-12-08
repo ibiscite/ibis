@@ -314,10 +314,10 @@ private struct HomeBibliographySection: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contextMenu {
                             Button(words.copyBibliography, action: store.copyBibliography)
-                            Menu("Save Bibliography") {
-                                Button("Rich Text…") { store.saveBibliography(rich: true) }
+                            Menu(words.saveBibliography) {
+                                Button(words.exportRichText) { store.saveBibliography(rich: true) }
                                     .disabled(store.bibliography?.rtf == nil)
-                                Button("Plain Text…") { store.saveBibliography(rich: false) }
+                                Button(words.exportText) { store.saveBibliography(rich: false) }
                             }
                         }
                 } else if store.busy {
@@ -413,7 +413,7 @@ private struct AddReferenceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: MacLayout.spacing) {
-            Text(String(localized: "Add Reference")).font(.headline)
+            Text(words.addReference).font(.headline)
             if let target = store.referenceTarget { Text(target) }
             TextField(words.referenceInput, text: $store.referenceInput, axis: .vertical)
                 .lineLimit(3...6)
@@ -457,9 +457,9 @@ private struct HomeCitedView: View {
                     NativeTextField(text: query, placeholder: PickerWords.text(.search), style: .search,
                                     change: { query = $0 })
                     if !searching {
-                        Picker("History", selection: Binding(get: { store.citedSinceOpening }, set: store.showCited)) {
-                            Text("All History").tag(false)
-                            Text("Since Opening").tag(true)
+                        Picker(words.history, selection: Binding(get: { store.citedSinceOpening }, set: store.showCited)) {
+                            Text(words.historyAll).tag(false)
+                            Text(words.historySinceOpening).tag(true)
                         }
                         .labelsHidden()
                         .pickerStyle(.menu)
