@@ -38,15 +38,20 @@ roots="${XDG_CONFIG_HOME:-$HOME/.config}/ibis/sweep-roots"
 label=org.ibiscite.sweep
 case "$(uname -s)" in Darwin) os=mac ;; MINGW*|MSYS*|CYGWIN*) os=windows ;; *) os=linux ;; esac
 
-# The schedule runs each installed checkout's own copy, so it follows main.
+# The schedule runs main's latest copy on each installed checkout, whatever
+# branch that checkout has out.
 if [ "$action" = scheduled ]; then
   # Keep the log short. The scheduler holds it open for appending.
   log="$HOME/.cache/ibis-sweep.log"
   [ -f "$log" ] && tail -n 400 "$log" > "$log.new" && cat "$log.new" > "$log" && rm -f "$log.new"
   date
   while IFS= read -r root; do
-    [ -f "$root/scripts/sweep.sh" ] && bash "$root/scripts/sweep.sh"
+    [ -d "$root" ] || continue
+    git -C "$root" fetch -q origin main 2>/dev/null
+    git -C "$root" show origin/main:scripts/sweep.sh > "$roots.run" 2>/dev/null || continue
+    IBIS_SWEEP_REPO=$root bash "$roots.run"
   done < "$roots"
+  rm -f "$roots.run"
   exit 0
 fi
 
@@ -131,7 +136,7 @@ idle=${IBIS_SWEEP_IDLE_MINUTES:-60}
 stale=$(( ${IBIS_SWEEP_STALE_DAYS:-3} * 24 * 60 ))
 cap=$(( ${IBIS_SWEEP_TARGET_MB:-20480} * 1024 ))
 gh=${IBIS_SWEEP_GH:-gh}
-common=$(git -C "$(dirname "$self")" rev-parse --path-format=absolute --git-common-dir) || exit 1
+common=$(git -C "${IBIS_SWEEP_REPO:-$(dirname "$self")}" rev-parse --path-format=absolute --git-common-dir) || exit 1
 cd "$common/.." || exit 1
 main=$(pwd -P)
 
