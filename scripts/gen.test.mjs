@@ -12,6 +12,7 @@ function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   const pickerWords = Object.fromEntries(WINDOWS_PICKER_WORDS.map((id) => [id, `Word ${id}`]));
   writeFileSync(join(folder, "picker-words.json"),
     JSON.stringify({ "en-US": { ...pickerWords, busy: "Ibis is busy.", open: "Open Ibis" } }));
+  writeFileSync(join(folder, "system-words.json"), JSON.stringify({ "en-US": { Localizable: { "intent-open-ibis": "Open Ibis" } } }));
   for (const schema of ["settings-schema.json"]) {
     writeFileSync(join(folder, schema), '{"title":"SettingsPage","type":"object","properties":{}}');
   }
@@ -23,7 +24,7 @@ function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
 
 import { csharpBindings } from "./gen-csharp.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
-import { swiftBindings, swiftWords } from "./gen-swift.mjs";
+import { appleLocalization, swiftBindings, swiftWords } from "./gen-swift.mjs";
 
 // One method whose request is a tagged union and whose reply holds a record,
 // a string enum, an alias and every property shape.
@@ -196,7 +197,7 @@ test("generation includes the native Settings words and CLI files", () => {
     assert.deepEqual(Object.keys(files), [
       "fixtures/engine-contract.schema.json", "fixtures/mcp-tools.json", "fixtures/cli-schema.json", "fixtures/cli-surface.json",
       "native/macos/Sources/IbisNative/EngineContract.swift", "native/macos/Sources/IbisNative/PickerWords.swift",
-      "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift",
+      "native/macos/SystemWords.json", "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift",
       "native/windows/IbisPicker/EngineContract.g.cs", "native/windows/IbisPicker/SettingsContract.g.cs",
       "native/macos/Sources/IbisNative/Picker/LayoutTokens.swift", "native/windows/IbisPicker/LayoutTokens.g.cs",
       "native/linux/src/layout_tokens.rs", "docs/cli.md",
@@ -221,6 +222,7 @@ test("native generation uses the engine inputs alone and emits only native shell
     assert.deepEqual(Object.keys(files), [
       "native/macos/Sources/IbisNative/EngineContract.swift",
       "native/macos/Sources/IbisNative/PickerWords.swift",
+      "native/macos/SystemWords.json",
       "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift",
       "native/windows/IbisPicker/EngineContract.g.cs",
       "native/windows/IbisPicker/SettingsContract.g.cs",
@@ -243,11 +245,8 @@ test("the Mac app offers exactly the engine's languages", () => {
       if (found) return found;
     }
   };
-  // Apple names English "en"; every other tag in the list is already an
-  // Apple localization name, such as zh-Hans or pt-BR.
-  const apple = (tag) => (tag === "en-US" ? "en" : tag);
   const plist = readFileSync(new URL("../native/macos/Info.plist", import.meta.url), "utf8");
   const list = plist.match(/<key>CFBundleLocalizations<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1] ?? "";
   const offered = [...list.matchAll(/<string>([^<]+)<\/string>/g)].map((match) => match[1]);
-  assert.deepEqual(offered.sort(), find(schema).map(apple).sort());
+  assert.deepEqual(offered.sort(), find(schema).map(appleLocalization).sort());
 });

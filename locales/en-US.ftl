@@ -478,6 +478,64 @@ app-saved-title = Save References Cited Since Opening
 app-saved-file = Cited since opening
 app-saved-page = References cited since opening
 
+## What macOS shows for Ibis outside its windows: Shortcuts, Spotlight, Siri
+## and the Control Center control. macOS reads these from the app's strings
+## files, which `node scripts/gen.mjs` writes. A message with variables is
+## keyed by its English text, as macOS keys phrases and summaries; keep each
+## variable, and `{ $applicationName }` in every phrase.
+intent-open-ibis = Open Ibis
+intent-open-picker = Open Ibis Picker
+intent-open-picker-summary = Open Ibis searching for { $query }
+intent-control-about = Search your library and cite a reference.
+intent-search-references = Search References
+intent-search-references-summary = Search references for { $query }
+intent-cite = Cite References
+intent-cite-summary = Cite { $references } in { $format }
+intent-cite-rich-text = Cite References as Rich Text
+intent-cite-rich-text-short = Cite as Rich Text
+intent-cite-rich-text-summary = Cite { $references } as rich text in { $format }
+intent-bibliography = Bibliography of References
+intent-bibliography-summary = Make a bibliography of { $references } in { $style }
+intent-document-bibliography = Bibliography of a Document
+intent-document-bibliography-summary = Make a bibliography of { $document } in { $style }
+intent-look-up = Look Up a DOI, arXiv ID, or ISBN
+intent-look-up-short = Look Up Identifier
+intent-look-up-summary = Look up { $identifier }
+intent-add-to-library = Add to Library
+intent-add-to-library-about = Review one BibTeX entry or identifier in Ibis before adding it.
+intent-add-to-library-summary = Add { $reference } to the library
+intent-check-document = Check Document
+intent-check-document-summary = Check citations in { $document }
+intent-check-citations = Check Citations
+intent-check-citations-summary = Check citations in { $text }
+intent-copy-mcp-setup = Copy MCP Setup
+intent-copy-mcp-setup-summary = Copy MCP setup for { $app }
+intent-search = Search
+intent-references = References
+intent-format = Format
+intent-style = Style
+intent-document = Document
+intent-identifier = Identifier
+intent-entry-or-identifier = BibTeX Entry or Identifier
+intent-text = Text
+intent-ai-app = AI App
+intent-reference = Reference
+intent-title = Title
+intent-authors = Authors
+intent-year = Year
+intent-citation-format = Citation Format
+intent-bibliography-style = Bibliography Style
+intent-phrase-open = Open the { $applicationName } picker
+intent-phrase-search = Search { $applicationName } references
+intent-phrase-cite = Cite references with { $applicationName }
+intent-phrase-cite-rich-text = Cite as rich text with { $applicationName }
+intent-phrase-bibliography = Make a bibliography with { $applicationName }
+intent-phrase-document-bibliography = Make a document bibliography with { $applicationName }
+intent-phrase-look-up = Look up an identifier with { $applicationName }
+intent-phrase-add = Add a reference to { $applicationName }
+intent-phrase-check = Check a document with { $applicationName }
+intent-phrase-mcp = Copy { $applicationName } MCP setup
+
 ## The app’s own words when a library cannot be read or a command fails.
 # Most are joined into a longer line, so they start in lower case.
 

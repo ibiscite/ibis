@@ -32,6 +32,11 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         serde_json::to_vec(&ShellMethod::schemas())?,
     )?;
     fs::write(directory.join("picker-words.json"), serde_json::to_vec(&picker_words)?)?;
+    let system_words: BTreeMap<_, _> = Language::ALL
+        .into_iter()
+        .map(|language| (language.tag(), picker::system_words(language)))
+        .collect();
+    fs::write(directory.join("system-words.json"), serde_json::to_vec(&system_words)?)?;
     fs::write(
         directory.join("layout.json"),
         serde_json::to_vec(ibis_engine::picker::layout::TOKENS)?,

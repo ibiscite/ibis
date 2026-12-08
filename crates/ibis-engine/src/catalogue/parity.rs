@@ -139,6 +139,16 @@ pub fn selectors(source: &str, id: &str) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
+/// Each message's variables, in its value or any attribute, by id.
+pub fn variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
+    entries(source)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(id, _)| !id.starts_with('-'))
+        .map(|(id, facts)| (id, facts.variables))
+        .collect()
+}
+
 /// The plural categories whole numbers take in this language.
 pub fn categories(tag: &str) -> BTreeSet<&'static str> {
     // CLDR keeps rules by language, and a few by region (`pt-PT`).

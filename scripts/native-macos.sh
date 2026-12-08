@@ -227,6 +227,23 @@ cp "$root/brand/exports/png/"ibis-menu-bar{,-raised,-dip-1,-dip-2}.png "$app/Con
 cp "$root/brand/exports/png/"ibis-menu-bar-colour{,-on-dark}{,-raised,-dip-1,-dip-2}.png "$app/Contents/Resources/"
 cp "$root/brand/exports/png/"ibis-mark{,-on-dark}-512.png "$app/Contents/Resources/"
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
+
+# What macOS shows for Ibis outside its windows (Shortcuts, Spotlight, Siri,
+# the control), as a strings file per localization the app lists
+# (decision 0080). The generated SystemWords.json holds every language.
+system_words() {
+  local resources=$1 count index localization table
+  count=$(plutil -extract CFBundleLocalizations raw -o - "$package/Info.plist")
+  for ((index = 0; index < count; index++)); do
+    localization=$(plutil -extract "CFBundleLocalizations.$index" raw -o - "$package/Info.plist")
+    mkdir -p "$resources/$localization.lproj"
+    for table in Localizable AppShortcuts; do
+      plutil -extract "$localization.$table" json -o - "$package/SystemWords.json" |
+        plutil -convert binary1 -o "$resources/$localization.lproj/$table.strings" -
+    done
+  done
+}
+system_words "$app/Contents/Resources"
 if [[ "$mode" == package || "$mode" == package-app ]]; then
   plutil -replace CFBundleIdentifier -string "$identifier" "$plist"
   plutil -replace CFBundleName -string "$product" "$plist"
@@ -312,6 +329,8 @@ extract_intents IbisPickerAction "$intents/shared"
 printf '%s\n' "$intents/shared/Metadata.appintents/extract.actionsdata" > "$intents/shared-metadata"
 extract_intents IbisNative "$app/Contents/Resources"
 extract_intents IbisControls "$controls/Resources"
+system_words "$controls/Resources"
+node "$root/scripts/macos-system-words.mjs" "$app"
 codesign --force --sign "$identity" --entitlements "$package/Controls.entitlements" "${controls%/Contents}"
 codesign --force --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"

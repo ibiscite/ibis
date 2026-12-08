@@ -16,7 +16,7 @@ import { contractShapes } from "./gen-contract.mjs";
 import { csharpBindings } from "./gen-csharp.mjs";
 import { OUTPUTS, PARITY_PAGE } from "./generated-paths.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
-import { fieldName, swiftBindings, swiftWords } from "./gen-swift.mjs";
+import { fieldName, swiftBindings, swiftWords, systemWords } from "./gen-swift.mjs";
 import { readLedger, renderLedger } from "./native-parity.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -118,6 +118,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const native = {
     [OUTPUTS.engineSwift]: swiftBindings(pickerSchema),
     [OUTPUTS.pickerWords]: swiftWords(pickerWords),
+    [OUTPUTS.macSystemWords]: systemWords(JSON.parse(made("system-words.json"))),
     [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes, onboarding("macos")),
     [OUTPUTS.windowsContract]: csharpBindings(pickerSchema),
     [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes, onboarding("windows")),
