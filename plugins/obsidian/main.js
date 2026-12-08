@@ -1119,8 +1119,11 @@ function livePreview(plugin) {
       build(editor) {
         if (!plugin.settings.render || !editor.state.field(editorLivePreviewField, false)) return view.Decoration.none;
         const selection = editor.state.selection.ranges;
+        const shown = editor.visibleRanges;
         const decorations = [];
         for (const range of this.ranges) {
+          // Only what is on screen is drawn; scrolling draws the rest.
+          if (!shown.some((one) => one.from <= range.to && one.to >= range.from)) continue;
           // The citation being written shows as it is, unmarked.
           if (selection.some((one) => one.from <= range.to && one.to >= range.from)) continue;
           if (!range.widget) {
