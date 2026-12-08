@@ -10,8 +10,9 @@
 #    the checkout's own files are idle for IBIS_SWEEP_STALE_DAYS (3). Past
 #    IBIS_SWEEP_TARGET_MB (20480), its incremental data goes first, then the rest.
 #    A target written in the last 30 minutes is building and stays.
-# 3. Scratch: ibis-* folders in the temporary folder untouched for a day, and
-#    Ibis Xcode DerivedData idle for the stale days.
+# 3. Scratch: ibis-* folders in the temporary folder untouched for a day, Ibis
+#    Xcode DerivedData idle for the stale days, and screenshots and clips in
+#    each checkout's .local/ untouched for the stale days. Notes there stay.
 #
 # Uncommitted work, notes, live locks and branches are never touched.
 # --install runs it every few hours (launchd, cron or Task Scheduler) for this
@@ -226,6 +227,23 @@ $dry || git worktree prune
 
 while IFS= read -r line; do
   case "$line" in 'worktree '*) [ -d "${line#worktree }" ] && trim "${line#worktree }" ;; esac
+done < <(git worktree list --porcelain)
+
+# Review captures that agents leave in .local/; they cannot delete them later
+# without asking. Notes and other files stay.
+media() {
+  find "$1" -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.gif' \
+    -o -iname '*.heic' -o -iname '*.tiff' -o -iname '*.mov' -o -iname '*.mp4' -o -iname '*.webm' \) -mmin "+$stale" "${@:2}" 2>/dev/null
+}
+while IFS= read -r line; do
+  case "$line" in 'worktree '*) ;; *) continue ;; esac
+  notes="${line#worktree }/.local"
+  [ -d "$notes" ] || continue
+  size=$(media "$notes" -print0 | xargs -0 du -sk 2>/dev/null | awk '{s += $1} END {print s + 0}')
+  [ "$size" -gt 0 ] || continue
+  say "clear $((size / 1024)) MB of old captures in $notes"
+  $dry || { media "$notes" -delete; find "$notes" -mindepth 1 -type d -empty -delete 2>/dev/null; }
+  freed=$((freed + size))
 done < <(git worktree list --porcelain)
 
 # Scratch from tests, captures and Xcode that nothing cleans up after a crash.

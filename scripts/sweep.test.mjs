@@ -119,8 +119,18 @@ test("the sweep caps build output and clears old scratch", { skip }, (t) => {
   writeFileSync(join(old, "shot.png"), "old");
   age(old, 30);
 
+  mkdirSync(join(main, ".local/website-review/live"), { recursive: true });
+  writeFileSync(join(main, ".local/website-review/live/home.png"), "old shot");
+  writeFileSync(join(main, ".local/handoff.md"), "old note");
+  writeFileSync(join(main, ".local/today.png"), "new shot");
+  age(join(main, ".local/website-review"), 24 * 4);
+  age(join(main, ".local/handoff.md"), 24 * 4);
+
   const result = sweep();
   assert.equal(result.status, 0, result.stderr);
+  assert.ok(!existsSync(join(main, ".local/website-review")), "old captures in notes go");
+  assert.ok(existsSync(join(main, ".local/handoff.md")), "old notes stay");
+  assert.ok(existsSync(join(main, ".local/today.png")), "new captures stay");
   assert.ok(!existsSync(join(main, "target/debug/incremental")), "incremental data goes past the cap");
   assert.ok(existsSync(join(main, "target/debug/ibis")), "the rest of an active build stays under the cap");
   assert.ok(!existsSync(join(idle, "target")) && !existsSync(join(idle, "native/linux/target")), "an idle checkout loses its builds");

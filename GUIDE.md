@@ -63,7 +63,8 @@ shared machine:
 - Run `bash scripts/sweep.sh --install` once per machine and checkout. Every
   few hours it removes merged, clean and idle worktrees, clears build output
   from checkouts idle for 3 days, keeps each `target/` under 20 GB and drops
-  day-old `ibis-*` scratch. It also runs when a Claude session starts here.
+  day-old `ibis-*` scratch and 3-day-old screenshots and clips in `.local/`
+  (notes stay). It also runs when a Claude session starts here.
   Claude sessions cap Cargo at four build jobs (`.claude/settings.json`).
 
 Windows and Linux Nightlies can ship after the
