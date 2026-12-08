@@ -14,4 +14,5 @@ node fixtures/cayw/record.mjs > fixtures/cayw/vscode-zotero-citation-picker.json
 ```
 
 A replay proves Ibis reads the request a client sends; it does not prove that
-the client inserts the answer. That needs the client itself, against Ibis.
+the client inserts the answer. That needs the client itself, against Ibis:
+[Editors](../../docs/compatibility.md#editors-cite-as-you-write) lists what was checked.
