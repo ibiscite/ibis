@@ -28,6 +28,9 @@ ibis-csl = { path = "../ibis-csl" }
 notify = "8.2.0"
 # Words every front end shows, from the one catalogue at locales/ (#1675).
 fluent-bundle = "0.16.0"
+# The parity check reads translations as Fluent syntax.
+fluent-syntax = "0.12.0"
+intl_pluralrules = "7.0.2"
 unic-langid = "0.9.6"
 # A pack of references travels as one zip file (#1953); stored entries only.
 zip = { version = "9.0.5", default-features = false }
