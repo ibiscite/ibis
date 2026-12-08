@@ -275,6 +275,7 @@ app-file-dialog-formats = { -library-formats }
 
 ## The app’s native windows and dialogs, and its words about other apps.
 
+app-window-picker = Ibis Picker
 app-window-settings = Ibis Settings
 picker-native-settings-libraries = Libraries
 picker-native-settings-paste-access = Paste access

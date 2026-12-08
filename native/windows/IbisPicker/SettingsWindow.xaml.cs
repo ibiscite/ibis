@@ -45,6 +45,7 @@ public sealed partial class SettingsWindow : Window
             else
                 chooseFile(this, Rows, fix == PickerFix.LocateLibrary ? Rows.LibraryPath : null);
         };
+        Title = Text("settingsWindow");
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
         AboutButton.Content = Text("about");
