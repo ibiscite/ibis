@@ -69,7 +69,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "abou
   "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreview", "formatPreviewUnavailable", "copyVersion", "versionCopied", "versionCopyFailed",
   "searchFromScreen", "snipNoText",
   "snipUnavailable", "useCopiedScreenshot", "readingScreenText", "copiedScreenshot",
-  "best", "closest", "chosenReferences", "citedHere", "recentlyAdded", "pasted", "cited", "removedToken", "referenceCount", "token",
+  "best", "closest", "chosenReferences", "citedHere", "recentlyAdded", "pasted", "cited", "removedToken", "token",
   "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
   "showAs", "formatDefault", "formatForOne", "formatForget", "formatLibraryUsual", "formatRememberFor",
   "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "copyDiagnostics", "diagnosticsCopied",

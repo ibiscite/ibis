@@ -2962,6 +2962,7 @@ struct PickerSortOption: Codable, Hashable, Sendable {
 }
 
 struct PickerState: Codable, Hashable, Sendable {
+    let addedLabel: String?
     let canKeepOrder: Bool
     let canRedo: Bool
     let canUndo: Bool
@@ -2988,6 +2989,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let zoteroHighlightPending: Bool
 
     enum CodingKeys: String, CodingKey {
+        case addedLabel = "added_label"
         case canKeepOrder = "can_keep_order"
         case canRedo = "can_redo"
         case canUndo = "can_undo"
