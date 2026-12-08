@@ -48,6 +48,7 @@ pub mod epoch;
 pub mod identifier;
 pub mod locator;
 pub mod model;
+pub mod pseudo;
 pub mod ris;
 mod scan;
 pub mod search;

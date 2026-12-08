@@ -43,6 +43,15 @@ The command checks column alignment and measures text contrast from the
 current PNGs. `screencapture` needs Screen Recording permission for the
 terminal once.
 
+`IBIS_PSEUDO_LANGUAGE=en-XA scripts/native-macos.sh shots` takes the shots in
+accented English ([decision 0080](../../docs/decisions/0080-languages.md)):
+every word from the catalogue comes out accented and 30 to 40% longer, so
+plain English is text that skipped the catalogue and a clipped label is one
+that would clip in German. It works in debug builds only. It skips the
+contrast check, which finds native controls by their English words. Each
+shot starts its own engine, which reads the variable too; an engine that is
+already running does not.
+
 The build produces `target/native-macos/Ibis.app` with the bundle ID
 `com.ibiscite.ibis.native` and a local ad-hoc signature. Opening Ibis manually
 shows the picker. `--show` only affects an update relaunch, when it opens the

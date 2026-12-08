@@ -808,8 +808,19 @@ enum PickerWords {
     }
 
     static func text(_ key: PickerWord, _ value: String? = nil) -> String {
-        let template = words[language]?[key] ?? ""
+        let template = pseudo(words[language]?[key] ?? "")
         return value.map { template.replacingOccurrences(of: "{IBIS_VALUE}", with: $0) } ?? template
+    }
+
+    /// A pseudo-language for review, when IBIS_PSEUDO_LANGUAGE names one.
+    private static let pseudoOn = ibis_native_pseudo_on()
+
+    /// The template in the pseudo-language that is on, placeholders kept.
+    static func pseudo(_ template: String) -> String {
+        guard pseudoOn, !template.isEmpty else { return template }
+        var bytes = [UInt8](repeating: 0, count: template.utf8.count * 6 + 16)
+        let length = withUtf8(template) { ibis_native_pseudo($0, &bytes, bytes.count) }
+        return length == 0 ? template : String(decoding: bytes.prefix(length), as: UTF8.self)
     }
 
     static func text(_ key: PickerWord, _ value: String, _ second: String) -> String {

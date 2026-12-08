@@ -9,6 +9,7 @@
 //! `error-source-unavailable`.
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue, concurrent::FluentBundle};
 use ibis_core::contract::{EngineError, ErrorCode, Language};
+use ibis_core::pseudo::Pseudo;
 use serde::Serialize;
 use std::sync::OnceLock;
 
@@ -90,18 +91,20 @@ fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
         .iter()
         .position(|each| *each == language)
         .unwrap_or_default();
-    BUNDLES[index].get_or_init(|| {
-        // A message that does not parse is left out, so English says it.
-        let resource = FluentResource::try_new(source(language).to_owned()).unwrap_or_else(|(resource, _)| resource);
-        let tag: unic_langid::LanguageIdentifier = language.tag().parse().unwrap_or_default();
-        let mut bundle = FluentBundle::new_concurrent(vec![tag]);
-        // Terminals, agents, native menus and accessible names read plain
-        // text: no invisible direction marks around arguments.
-        bundle.set_use_isolating(false);
-        // A duplicate id keeps the first; the catalogue tests refuse both.
-        let _ = bundle.add_resource(resource);
-        bundle
-    })
+    BUNDLES[index].get_or_init(|| new_bundle(source(language), language))
+}
+
+fn new_bundle(source: &str, language: Language) -> FluentBundle<FluentResource> {
+    // A message that does not parse is left out, so English says it.
+    let resource = FluentResource::try_new(source.to_owned()).unwrap_or_else(|(resource, _)| resource);
+    let tag: unic_langid::LanguageIdentifier = language.tag().parse().unwrap_or_default();
+    let mut bundle = FluentBundle::new_concurrent(vec![tag]);
+    // Terminals, agents, native menus and accessible names read plain
+    // text: no invisible direction marks around arguments.
+    bundle.set_use_isolating(false);
+    // A duplicate id keeps the first; the catalogue tests refuse both.
+    let _ = bundle.add_resource(resource);
+    bundle
 }
 
 /// The bundle that says `id` in this language: its own when it has the
@@ -109,7 +112,39 @@ fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
 /// message falls back whole, so a translated sentence never carries an
 /// English fix. `.cli` and `.agent` are English's alone.
 fn bundle_for(language: Language, id: &str, attribute: Option<&str>) -> &'static FluentBundle<FluentResource> {
-    choose(bundle_in(language), bundle_in(Language::English), id, attribute)
+    let own = pseudo().map_or_else(|| bundle_in(language), pseudo_bundle);
+    choose(own, bundle_in(Language::English), id, attribute)
+}
+
+/// The pseudo-language this process speaks in place of every language, from
+/// [`ibis_core::pseudo::VARIABLE`] in a debug build: a review aid that never
+/// ships.
+fn pseudo() -> Option<Pseudo> {
+    static CHOSEN: OnceLock<Option<Pseudo>> = OnceLock::new();
+    // Review builds only: a release never reads it.
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    *CHOSEN.get_or_init(|| {
+        std::env::var(ibis_core::pseudo::VARIABLE)
+            .ok()
+            .and_then(|tag| Pseudo::from_tag(&tag))
+    })
+}
+
+/// English rewritten in a pseudo-language, with English plural rules. Only
+/// pattern text changes: names, titles and counts read as they are.
+fn pseudo_bundle(pseudo: Pseudo) -> &'static FluentBundle<FluentResource> {
+    static BUNDLES: [OnceLock<FluentBundle<FluentResource>>; Pseudo::ALL.len()] =
+        [const { OnceLock::new() }; Pseudo::ALL.len()];
+    let index = Pseudo::ALL.iter().position(|each| *each == pseudo).unwrap_or_default();
+    BUNDLES[index].get_or_init(|| {
+        let mut bundle = new_bundle(SOURCE, Language::English);
+        bundle.set_transform(Some(match pseudo {
+            Pseudo::Accented => ibis_core::pseudo::accented,
+        }));
+        bundle
+    })
 }
 
 fn choose<'b>(
@@ -515,6 +550,50 @@ mod tests {
                 language.tag()
             );
         }
+    }
+
+    #[test]
+    fn a_pseudo_language_rewrites_the_words_but_not_what_fills_them() {
+        let pseudo = pseudo_bundle(Pseudo::Accented);
+        let english = bundle_in(Language::English);
+        let say = |id: &str, attribute: Option<&str>, args: &[(&str, &str)]| {
+            let chosen = choose(pseudo, english, id, attribute);
+            let message = chosen.get_message(id)?;
+            let pattern = match attribute {
+                Some(name) => message.get_attribute(name)?.value(),
+                None => message.value()?,
+            };
+            let mut values = FluentArgs::new();
+            for (name, value) in args {
+                values.set(*name, FluentValue::from(*value));
+            }
+            Some(
+                chosen
+                    .format_pattern(pattern, Some(&values), &mut Vec::new())
+                    .into_owned(),
+            )
+        };
+        assert_eq!(
+            say("picker-native-read-prefix", None, &[("text", "see")]).as_deref(),
+            Some("“see” ƀééƒööŕéé"),
+        );
+        assert_eq!(
+            say("reader-page-of", None, &[])
+                .as_deref()
+                .map(|text| text.starts_with("ÞĐƑ þààĝéé")),
+            Some(true)
+        );
+        // Terminals and agents read English.
+        assert_eq!(
+            say("error-usage", Some("cli"), &[]).as_deref(),
+            Some("See: ibis --help")
+        );
+        assert_eq!(
+            say("error-usage", Some("agent"), &[])
+                .as_deref()
+                .map(|text| text.starts_with("The ")),
+            Some(true)
+        );
     }
 
     #[test]
