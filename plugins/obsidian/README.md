@@ -95,6 +95,10 @@ The first time, Ibis makes it from your template or its own: title, authors,
 year, DOI and abstract. It never changes a note that is already there. The
 panel's **note** link opens the same note.
 
+With a reference note open, the panel also lists the notes that cite it, as
+Backlinks lists the notes that link to one. Any note whose `citekey` property
+names a key gets this list.
+
 It needs Obsidian 1.8.7 or later on a desktop and an `ibis` command that
 supports `cite --request --for-app` ([install](https://github.com/ibiscite/ibis/blob/main/docs/cli.md#install)). It does not run on Obsidian's phone
 and tablet apps.
