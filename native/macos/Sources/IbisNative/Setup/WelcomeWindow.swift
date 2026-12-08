@@ -126,7 +126,7 @@ private final class WelcomeHostWindow: NSWindow {
 
 /// Welcome's steps, one page each; Office shows only where it is installed.
 enum WelcomeStep: CaseIterable {
-    case intro, writing, library, shortcut, office, features, ready
+    case intro, writing, library, shortcut, paste, office, features, ready
 }
 
 @MainActor
@@ -239,6 +239,13 @@ private struct WelcomeView: View {
             } content: {
                 WelcomeForm { startup }
             }
+        case .paste:
+            WelcomePage(title: text("settings-welcome-paste-title"), line: text("settings-welcome-paste-line"),
+                        hero: MacLayout.welcomeMark) {
+                pastePicture
+            } content: {
+                WelcomeForm { pasteSetup }
+            }
         case .office:
             WelcomePage(title: text("settings-welcome-office-step"), line: text(declaration.officeLine),
                         hero: MacLayout.welcomeHero) {
@@ -302,6 +309,26 @@ private struct WelcomeView: View {
         .padding(.horizontal, scale.inset)
         .fixedSize()
         .glassEffect(.regular, in: Capsule())
+    }
+
+    /// A sentence with its citation just pasted at the cursor, beside the shortcut's picture.
+    private var pastePicture: some View {
+        let scale = PickerScale(.larger)
+        return HStack(spacing: scale.tightSpacing) {
+            Text(text("settings-welcome-paste-sentence")).foregroundStyle(settingsSupportingInk)
+            Text(text("settings-welcome-paste-citation"))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, scale.tightSpacing)
+                .background(MacLayout.welcomeInk.opacity(0.12), in: RoundedRectangle(cornerRadius: scale.tightSpacing))
+            WelcomeCaret(height: scale.iconWidth, still: reduceMotion)
+        }
+        .font(scale.font(.title2))
+        .environment(\.pickerScale, scale)
+        .padding(.vertical, scale.spacing)
+        .padding(.horizontal, scale.inset)
+        .fixedSize()
+        .glassEffect(.regular, in: Capsule())
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Rows
@@ -392,6 +419,49 @@ private struct WelcomeView: View {
                   loginItem.status != .unavailable ? text(declaration.loginLine) : nil].compactMap { $0 }
                 .joined(separator: " "))
                 .foregroundStyle(supportingInk)
+        }
+    }
+
+    /// Pasting is on unless turned off here. macOS asks once for access; the row
+    /// shows it as it changes, so the page answers before the person comes back.
+    private var pasteSetup: some View {
+        let on = model.saved?.preferences.paste ?? true
+        return Section {
+            LabeledContent {
+                Toggle(isOn: Binding(get: { on }, set: { model.change(.paste, .boolean($0)) })) {
+                    Text(text("general-paste-label"))
+                }
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .disabled(model.saved == nil)
+            } label: {
+                Text(text("general-paste-label"))
+            }
+            if on {
+                LabeledContent {
+                    if model.pasteGranted {
+                        Label {
+                            Text(text("settings-welcome-paste-allowed"))
+                        } icon: {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        }
+                            .symbolEffect(.bounce, options: .nonRepeating, isActive: !reduceMotion)
+                            .transition(.opacity)
+                    } else {
+                        Button(text("general-paste-open")) {
+                            PermissionHelper.shared.openList { [model] in model.refreshPasteAccess() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .transition(.opacity)
+                    }
+                } label: {
+                    Text(text("picker-native-settings-paste-access"))
+                }
+                .animation(reduceMotion ? nil : .smooth, value: model.pasteGranted)
+            }
+        } footer: {
+            Text([text("general-paste-guide-why"), text("settings-welcome-paste-footer")].joined(separator: " "))
+                .foregroundStyle(settingsSupportingInk)
         }
     }
 
@@ -671,5 +741,26 @@ private struct WelcomeForm<Rows: View>: View {
                 height = measured
             }
             .frame(maxHeight: height)
+    }
+}
+
+/// A text caret that blinks as a document's does; still when motion is reduced.
+private struct WelcomeCaret: View {
+    let height: CGFloat
+    let still: Bool
+
+    var body: some View {
+        if still {
+            caret(visible: true)
+        } else {
+            TimelineView(.periodic(from: .now, by: 0.53)) { context in
+                caret(visible: Int(context.date.timeIntervalSinceReferenceDate / 0.53).isMultiple(of: 2))
+            }
+        }
+    }
+
+    private func caret(visible: Bool) -> some View {
+        Capsule().fill(Color.accentColor).frame(width: 2, height: height).opacity(visible ? 1 : 0)
+            .accessibilityHidden(true)
     }
 }

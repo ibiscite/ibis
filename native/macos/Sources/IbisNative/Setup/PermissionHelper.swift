@@ -34,6 +34,15 @@ final class PermissionHelper {
         showGuide(granted: granted)
     }
 
+    /// For a page that has already said why: open the list and the guide, no alert.
+    func openList(granted: @escaping @MainActor () -> Void = {}) {
+        guard !isGranted else { return granted() }
+        if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(pane)
+        }
+        showGuide(granted: granted)
+    }
+
     /// The guide stays until access is granted, the wait ends or it is closed.
     func showGuide(granted: @escaping @MainActor () -> Void = {}) {
         guide.start()
