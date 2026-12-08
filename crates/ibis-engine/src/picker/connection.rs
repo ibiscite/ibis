@@ -1361,11 +1361,17 @@ impl<'a> Connection<'a> {
             self.shown_output = None;
             self.leave_editor();
         }
+        // What these intents teach or forget of answered notices is saved, so
+        // the next launch remembers it too.
         let before = matches!(
             intent,
-            PickerIntent::Type { .. } | PickerIntent::OpenPalette | PickerIntent::InputUsed { mouse: false, .. }
+            PickerIntent::Type { .. }
+                | PickerIntent::OpenPalette
+                | PickerIntent::InputUsed { mouse: false, .. }
+                | PickerIntent::NoticeContext { .. }
         )
         .then(|| self.session.notice_memory().retired.clone());
+        let crash_report = self.session.notice_crash_report();
         if let PickerIntent::NoticeFeedback {
             opening,
             prompt,
@@ -1375,7 +1381,7 @@ impl<'a> Connection<'a> {
             && self
                 .owner()
                 .change(|saved| {
-                    saved.device.picker_notices.record(*prompt, *feedback);
+                    saved.device.picker_notices.record(*prompt, *feedback, crash_report);
                     Ok::<_, settings::SettingsError>(())
                 })
                 .is_err()
@@ -1412,17 +1418,17 @@ impl<'a> Connection<'a> {
         }
         self.show_format_choices(&mut state);
         if let Some(before) = before {
-            let mut learned = self
-                .session
-                .notice_memory()
-                .retired
-                .difference(&before)
-                .cloned()
-                .peekable();
-            if learned.peek().is_some() {
+            let after = &self.session.notice_memory().retired;
+            let learned: Vec<_> = after.difference(&before).cloned().collect();
+            let forgot: Vec<_> = before.difference(after).cloned().collect();
+            if !learned.is_empty() || !forgot.is_empty() {
                 let _ = self.owner().change(|saved| {
+                    let memory = &mut saved.device.picker_notices;
                     for prompt in learned {
-                        saved.device.picker_notices.retire_id(prompt);
+                        memory.retire_id(prompt);
+                    }
+                    for prompt in &forgot {
+                        memory.retired.remove(prompt);
                     }
                     Ok::<_, settings::SettingsError>(())
                 });

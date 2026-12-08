@@ -24,17 +24,21 @@ final class CrashReportsTests: XCTestCase {
         }
     }
 
-    func testFirstLaunchOffersNothingThenANewReportIsOfferedOnce() throws {
+    func testFirstLaunchOffersNothingAndANewReportOutlastsLaunchesUntilAnswered() throws {
         let start = Date(timeIntervalSince1970: 1_000_000)
         let folder = try folder([("IbisNative-old.ips", start.addingTimeInterval(-60))])
         let defaults = TestDefaults()
-        XCTAssertNil(CrashReports.fresh(defaults: defaults, folders: [folder], now: start))
+        XCTAssertNil(CrashReports.latest(defaults: defaults, folders: [folder], now: start))
         try Data("new".utf8).write(to: folder.appendingPathComponent("IbisNative-new.ips"))
         try FileManager.default.setAttributes([.modificationDate: start.addingTimeInterval(30)],
                                               ofItemAtPath: folder.appendingPathComponent("IbisNative-new.ips").path)
-        let report = try XCTUnwrap(CrashReports.fresh(defaults: defaults, folders: [folder], now: start.addingTimeInterval(60)))
-        XCTAssertEqual(report.url.lastPathComponent, "IbisNative-new.ips")
-        XCTAssertEqual(CrashReports.text(of: report), "new")
-        XCTAssertNil(CrashReports.fresh(defaults: defaults, folders: [folder], now: start.addingTimeInterval(120)))
+        // Opened at login and quit before the picker ever showed it: the next launch still finds it.
+        for launch in [60.0, 120] {
+            let report = try XCTUnwrap(CrashReports.latest(defaults: defaults, folders: [folder],
+                                                           now: start.addingTimeInterval(launch)))
+            XCTAssertEqual(report.url.lastPathComponent, "IbisNative-new.ips")
+            XCTAssertEqual(report.written, 1_000_030, "the engine knows a report by when it was written")
+            XCTAssertEqual(CrashReports.text(of: report), "new")
+        }
     }
 }

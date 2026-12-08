@@ -66,3 +66,4 @@ Read the record for the decision and its rationale. The linked guides own curren
 - [0077 Ibis serves the Word add-in on localhost](decisions/0077-word-localhost.md)
 - [0078 Reference additions use open metadata providers](decisions/0078-reference-addition-providers.md)
 - [0079 Work with established tools, and never change them](decisions/0079-established-tools.md)
+- [0080 Every language, right to left, with English beneath](decisions/0080-languages.md)

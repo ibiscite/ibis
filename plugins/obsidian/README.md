@@ -3,9 +3,17 @@
 One command, **Ibis: Insert citation**, searches your references with the
 `ibis` command and inserts the citation at the cursor, in the format Ibis uses
 for Obsidian: Pandoc keys such as `[@vale2024lanterns]` unless you chose
-another in Ibis. If your selection changes in the library before you insert
-it, Ibis leaves the note alone and asks you to search again. Assign the
-command a hotkey in Obsidian's settings.
+another in Ibis. Assign the command a hotkey in Obsidian's settings.
+
+- **Enter** inserts the reference you chose.
+- **Shift+Enter** adds it and clears the search for the next one; Enter then
+  cites them all together, in order: `[@vale2024lanterns; @fen2023clouds]`.
+  **Backspace** in an empty search takes back the last one.
+- A page or a signal typed with the search goes into the citation:
+  `see vale lanterns p 12` inserts `[see @vale2024lanterns, p. 12]`.
+
+If a reference changes in the library before you insert it, Ibis leaves the
+note alone and asks you to search again.
 
 It needs Obsidian 1.5.7 or later on a desktop and an `ibis` command that
 supports `cite --request --for-app` ([install](../../docs/cli.md#install)). It does not run on Obsidian's phone
@@ -30,10 +38,12 @@ To turn the inserted keys into a document, export with Pandoc and the
 [Ibis filter](../pandoc/README.md), for example through the Pandoc plugin for
 Obsidian.
 
-The plugin is plain JavaScript with no build step and no dependencies, and it
-only starts `ibis search` and `ibis cite`. It reads no file itself and opens
-no network connection.
+The plugin is plain JavaScript with no build step and no dependencies. While
+it is on, it keeps one `ibis serve --stdio` running so results follow your
+typing, and stops it when Obsidian closes or the plugin is turned off. It
+starts `ibis cite` to insert, and `ibis search` only to explain a search that
+failed. It reads no file itself and opens no network connection.
 
-The plugin sends the selected item's ID and full `expected_cite` fingerprint in
-the JSON for `ibis cite --request --for-app ID`. Omit `output` from that request
-so Ibis supplies the app's format.
+The plugin sends each chosen item's ID, full `expected_cite` fingerprint, and
+any page and signal in the JSON for `ibis cite --request --for-app ID`. Omit
+`output` from that request so Ibis supplies the app's format.

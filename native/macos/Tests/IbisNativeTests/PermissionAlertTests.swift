@@ -44,6 +44,35 @@ final class PermissionAlertTests: XCTestCase {
         XCTAssertGreaterThan(icon.frame.width, 0)
     }
 
+    /// macOS's own prompt comes once, across launches, and never after the
+    /// person answered Welcome's paste step: later pastes only copy.
+    @MainActor
+    func testAPasteAsksMacOSOnceAndNeverAfterWelcomeAnswered() {
+        var requests = 0
+        func launch(_ defaults: TestDefaults) -> PermissionHelper {
+            PermissionHelper(defaults: defaults, granted: { false }, requestAccess: { requests += 1 })
+        }
+
+        let pasted = TestDefaults()
+        launch(pasted).showAtPaste()
+        XCTAssertEqual(requests, 1, "the first paste without access asks")
+        let helper = launch(pasted)
+        helper.showAtPaste()
+        XCTAssertEqual(requests, 1, "the next launch's paste copies without asking again")
+        XCTAssertTrue(helper.asked)
+
+        // Welcome's paste step was left, access allowed or not.
+        let welcomed = TestDefaults()
+        launch(welcomed).recordAsked()
+        launch(welcomed).showAtPaste()
+        XCTAssertEqual(requests, 1, "a paste after Welcome copies without asking")
+
+        let granted = PermissionHelper(defaults: TestDefaults(), granted: { true }, requestAccess: { requests += 1 })
+        granted.showAtPaste()
+        XCTAssertEqual(requests, 1, "nothing to ask once access is allowed")
+        XCTAssertFalse(granted.asked)
+    }
+
     @MainActor
     func testIbisStaysBusyUntilTheGuideCloses() throws {
         let helper = PermissionHelper()

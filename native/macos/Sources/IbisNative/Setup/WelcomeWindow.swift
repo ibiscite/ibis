@@ -8,12 +8,14 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     private let model: SettingsModel
     private let shortcuts: OpeningShortcuts
     private let loginItem: LoginItem
-    private let setup = WelcomeSetup()
+    private let setup: WelcomeSetup
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem, libraries: LibrarySources,
          updates: UpdateStatus?, chooseLibrary: @escaping (NSWindow, URL?) -> Void,
          openPicker: @escaping () -> Void, tryPractice: @escaping () -> Void, tour: @escaping () -> Void,
-         applied: @escaping (SettingsResult) -> Void) {
+         permissions: PermissionHelper = .shared, applied: @escaping (SettingsResult) -> Void) {
+        let setup = WelcomeSetup(permissions: permissions)
+        self.setup = setup
         let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts] saved in
             shortcuts?.restore(saved.shortcut)
             applied(saved)
@@ -133,11 +135,24 @@ enum WelcomeStep: CaseIterable {
 private final class WelcomeSetup: ObservableObject {
     @Published var sample = false
     @Published var openAtLogin = true
-    @Published var step = WelcomeStep.intro
+    @Published var step = WelcomeStep.intro {
+        didSet {
+            // Leaving the paste step forward answers it, allowed or not: a later
+            // paste copies rather than ask macOS again on its own.
+            let order = WelcomeStep.allCases
+            if oldValue == .paste, (order.firstIndex(of: step) ?? 0) > (order.firstIndex(of: .paste) ?? 0),
+               ReviewState.requested == nil {
+                permissions.recordAsked()
+            }
+        }
+    }
+    let permissions: PermissionHelper
     /// Where the person writes, in the order chosen.
     @Published var places: [WritingPlace] = []
     var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
     var checks: CGRect?
+
+    init(permissions: PermissionHelper) { self.permissions = permissions }
 }
 
 /// The chosen rows' checks, together: Welcome's review reads them as pictures.
@@ -449,7 +464,7 @@ private struct WelcomeView: View {
                             .transition(.opacity)
                     } else {
                         Button(text("general-paste-open")) {
-                            PermissionHelper.shared.openList { [model] in model.refreshPasteAccess() }
+                            setup.permissions.openList { [model] in model.refreshPasteAccess() }
                         }
                         .buttonStyle(.borderedProminent)
                         .transition(.opacity)

@@ -98,7 +98,7 @@ Track remaining work for native parity. Kept outcomes link to their implementati
 | Use the picker with keys, including moving to results and delivering without a mouse. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Find picker actions and learn their keys inside Ibis. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | Open. Redo is in the command palette and Settings shows its fixed shortcut. Full command coverage remains open. |
 | Hear the focused reference and new picker notices with a screen reader. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerAnnouncement.swift) | Open | [Kept](../native/linux/src/main.rs) |
-| Follow the system language and use Ibis in English, German or Arabic with right-to-left layout. | Open. English only until the string freeze (decision 0073). | Open | Open |
+| Follow the system language and use Ibis in English, German or Arabic with right-to-left layout. | Open. English only for now; machine-drafted languages are coming (decision 0080). | Open | Open |
 | Choose a different interface language in Settings. | Open | Open | Open |
 | Follow the system’s appearance or choose light or dark. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsWindow.swift) | Open | Open |
 | Choose compact spacing, a text size and which details each result row shows. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsWindow.swift) | Open | Open. Row details are kept; spacing and text size are open. |

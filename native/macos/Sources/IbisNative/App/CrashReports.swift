@@ -1,17 +1,22 @@
+import CIbisNative
 import Foundation
 
 /// Local crash capture. macOS writes its own report when Ibis crashes, and the
-/// daemon leaves a small one when it panics. At launch Ibis looks for a report
-/// newer than the last it knew of, and the next picker offers to copy it, so the
-/// person can paste it into an issue. Nothing is read beyond its name and date until the person
-/// asks, and nothing is ever sent (decision 0008).
+/// daemon leaves a small one when it panics. At launch Ibis looks for the newest
+/// report since it first ran, and the picker offers to copy it, so the person can
+/// paste it into an issue. The engine remembers which report was answered, so each
+/// is offered until it is copied or dismissed. Nothing is read beyond its name and
+/// date until the person asks, and nothing is ever sent (decision 0008).
 struct CrashReport: Equatable {
     let url: URL
     let date: Date
+
+    /// When it was written, in whole seconds since 1970: the engine's name for it.
+    var written: UInt64 { UInt64(max(0, date.timeIntervalSince1970)) }
 }
 
 enum CrashReports {
-    private static let seenKey = "lastCrashReportSeen"
+    private static let sinceKey = "crashReportsSince"
     /// A copied report is cut at this size.
     static let copyLimit = 2 * 1_024 * 1_024
 
@@ -44,14 +49,16 @@ enum CrashReports {
         return found
     }
 
-    /// A new report since the last launch, remembered so it is offered once. The
-    /// first launch only records the time: reports from before Ibis knew of them are not news.
-    static func fresh(defaults: PreferenceStore = UserDefaults.standard, folders: [URL] = folders,
-                      now: Date = .now) -> CrashReport? {
-        let seen = defaults.dictionary(forKey: seenKey)?["date"] as? Date
-        let report = seen.flatMap { newest(after: $0, in: folders) }
-        defaults.set(["date": report?.date ?? now], forKey: seenKey)
-        return report
+    /// The newest report since Ibis first ran, for the picker to offer. The first
+    /// launch only records the time: reports from before Ibis knew of them are not
+    /// news. Finding one consumes nothing; the engine keeps which one was answered.
+    static func latest(defaults: PreferenceStore = UserDefaults.standard, folders: [URL] = folders,
+                       now: Date = .now) -> CrashReport? {
+        guard let since = defaults.dictionary(forKey: sinceKey)?["date"] as? Date else {
+            defaults.set(["date": now], forKey: sinceKey)
+            return nil
+        }
+        return newest(after: since, in: folders)
     }
 
     /// The report's text for the clipboard, bounded.
@@ -60,5 +67,11 @@ enum CrashReports {
         defer { try? handle.close() }
         guard let data = try? handle.read(upToCount: copyLimit) else { return nil }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Put the report on the clipboard: false if it could not be read or copied.
+    static func copy(_ report: CrashReport) -> Bool {
+        guard let text = text(of: report) else { return false }
+        return withUtf8(text) { ibis_native_copy_text($0) }
     }
 }
