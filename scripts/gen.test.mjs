@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -231,4 +231,23 @@ test("native generation uses the engine inputs alone and emits only native shell
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test("the Mac app offers exactly the engine's languages", () => {
+  const schema = JSON.parse(readFileSync(new URL("../fixtures/cli-schema.json", import.meta.url), "utf8"));
+  const find = (value) => {
+    if (!value || typeof value !== "object") return undefined;
+    if (value.Language?.enum) return value.Language.enum;
+    for (const inner of Object.values(value)) {
+      const found = find(inner);
+      if (found) return found;
+    }
+  };
+  // Apple names English "en"; every other tag in the list is already an
+  // Apple localization name, such as zh-Hans or pt-BR.
+  const apple = (tag) => (tag === "en-US" ? "en" : tag);
+  const plist = readFileSync(new URL("../native/macos/Info.plist", import.meta.url), "utf8");
+  const list = plist.match(/<key>CFBundleLocalizations<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1] ?? "";
+  const offered = [...list.matchAll(/<string>([^<]+)<\/string>/g)].map((match) => match[1]);
+  assert.deepEqual(offered.sort(), find(schema).map(apple).sort());
 });
