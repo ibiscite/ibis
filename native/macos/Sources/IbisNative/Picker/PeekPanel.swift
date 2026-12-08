@@ -29,6 +29,11 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
 
     override var canBecomeKey: Bool { reader != nil }
 
+    /// ⌘+ (with or without Shift), ⌘−, Actual Size ⌘0 and Zoom to Fit ⌘9, as in Preview.
+    private static let zoom: [String: PeekPDFReader.Zoom] = [
+        "=": .larger, "+": .larger, "-": .smaller, "0": .actualSize, "9": .fitWidth,
+    ]
+
     func windowDidResignKey(_ notification: Notification) { readerLostFocus?() }
 
     override func sendEvent(_ event: NSEvent) {
@@ -40,6 +45,11 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
             if modifiers == .command, event.charactersIgnoringModifiers == "f" {
                 reader.openFind()
+                return
+            }
+            // Preview's zoom keys. The picker's text size keeps them while the picker has the keyboard.
+            if modifiers.subtracting(.shift) == .command, let zoom = Self.zoom[event.charactersIgnoringModifiers ?? ""] {
+                reader.zoom(zoom)
                 return
             }
             if reader.findOpen, modifiers.isEmpty, event.characters == "\u{1b}" {

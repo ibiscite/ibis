@@ -257,31 +257,59 @@ final class LibraryEngine: @unchecked Sendable {
                                page: page, citeFingerprint: attachment.source.citeFingerprint)
     }
 
+    /// Words that run on to the next PDF page name it, with its printed page when the reader knows one.
     func quote(attachment: String, text: String, pdfPage: UInt32, page: String?, citeFingerprint: String,
-               style: String? = nil) async throws -> LibraryQuote {
+               style: String? = nil, nextPage: (pdfPage: UInt32, printed: String?)? = nil) async throws -> LibraryQuote {
         struct Quote: Encodable {
             let attachment: String
             let quote: String
             let pdfPage: UInt32
             let page: String?
+            let lastPdfPage: UInt32?
+            let lastPage: String?
             let expectedCite: String
             let style: String?
 
             enum CodingKeys: String, CodingKey {
                 case attachment, quote, page, style
                 case pdfPage = "pdf_page"
+                case lastPdfPage = "last_pdf_page"
+                case lastPage = "last_page"
                 case expectedCite = "expected_cite"
             }
         }
 
         do {
-            return try await call("quote", Quote(attachment: attachment, quote: text, pdfPage: pdfPage,
-                                                page: page, expectedCite: citeFingerprint, style: style))
+            return try await call("quote", Quote(attachment: attachment, quote: text, pdfPage: pdfPage, page: page,
+                                                lastPdfPage: nextPage?.pdfPage, lastPage: nextPage?.printed,
+                                                expectedCite: citeFingerprint, style: style))
         } catch let rejection as Rejected where rejection.data?.strictCause?.error == "changed-item" {
             throw LibraryEvidenceError.referenceChanged
         } catch let rejection as Rejected where rejection.attachmentChanged {
             throw LibraryEvidenceError.changed
         }
+    }
+
+    /// Zotero's own link to one of a reference's PDFs, opening at a PDF page.
+    func zoteroLink(item: ItemRef, attachment: String, pdfPage: UInt32) async throws -> String {
+        struct Link: Encodable {
+            struct Selector: Encodable {
+                let by = "id"
+                let value: ItemRef
+            }
+            struct Target: Encodable {
+                let kind = "pdf"
+                let attachment: String
+                let page: UInt32
+            }
+            let item: Selector
+            let target: Target
+        }
+        struct Opened: Decodable { let uri: String }
+
+        let opened: Opened = try await call("zotero-link", Link(item: .init(value: item),
+                                                              target: .init(attachment: attachment, page: pdfPage)))
+        return opened.uri
     }
 
     private struct Request<Params: Encodable>: Encodable {

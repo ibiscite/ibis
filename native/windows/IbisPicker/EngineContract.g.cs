@@ -3023,7 +3023,8 @@ public sealed partial record PickerPeekPdf(
     [property: JsonPropertyName("attachment")] string? Attachment = null,
     [property: JsonPropertyName("page_labels")] string?[]? PageLabels = null,
     [property: JsonPropertyName("place")] PickerPdfPlace? Place = null,
-    [property: JsonPropertyName("quote_style")] string? QuoteStyle = null);
+    [property: JsonPropertyName("quote_style")] string? QuoteStyle = null,
+    [property: JsonPropertyName("zotero_attachment")] string? ZoteroAttachment = null);
 
 public sealed partial record PickerPeekRequest(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,

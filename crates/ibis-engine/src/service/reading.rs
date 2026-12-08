@@ -260,17 +260,28 @@ impl Engine {
                 page: None,
                 offset: None,
             }),
+            zotero_attachment: None,
         };
+        let mut zotero = None;
         let verified = (|| {
             let state = self.state().ok()?;
             let parent = state.index.snapshot().get(item)?;
-            let revision = library_revision(&state, &item.library).ok()?;
             let owner = self.owner(&state, parent).ok()?;
             let listed = self
                 .listed(&state, &owner, parent)
                 .ok()?
                 .into_iter()
                 .find(|child| child.key == pdf.key)?;
+            // A Zotero reference's own PDF, as `zotero_link` opens it, whether or not its text reads.
+            let in_zotero = state
+                .libraries
+                .get(&item.library)
+                .is_some_and(|info| info.zotero.is_some())
+                && matches!(parent.object, LibraryObject::Record(_))
+                && !listed.link_only
+                && listed.media_type.eq_ignore_ascii_case("application/pdf");
+            zotero = in_zotero.then(|| listed.key.clone());
+            let revision = library_revision(&state, &item.library).ok()?;
             let text = self.text(&owner, parent, &listed, cancel).ok()?;
             let id = attachment_id(parent, &listed, &revision, Some(&text));
             if let TextState::Text(text) = text
@@ -285,6 +296,7 @@ impl Engine {
             view.attachment = Some(id);
             view.page_labels = labels;
         }
+        view.zotero_attachment = zotero;
         (!cancel.is_cancelled()).then_some(view)
     }
 

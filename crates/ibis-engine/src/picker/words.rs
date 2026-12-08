@@ -268,6 +268,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("serviceNeedsPassage", "app-service-needs-passage"),
         ("serviceNeedsDoi", "app-service-needs-doi"),
         ("unsupportedManuscript", "verify-unsupported-file"),
+        ("readerOpenInZotero", "reader-open-in-zotero"),
+        ("readerOpenInZoteroTip", "reader-open-in-zotero-tip"),
     ];
     let with_args = with_args();
     let login_item = [
