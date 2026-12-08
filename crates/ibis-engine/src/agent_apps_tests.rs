@@ -488,3 +488,101 @@ fn zed_connects_and_disconnects_inside_its_commented_settings() {
             .is_none()
     );
 }
+
+/// An invented `claude` that runs `script` with only shell builtins: the
+/// home's PATH holds nothing else.
+#[cfg(unix)]
+fn fake_claude(home: &mut Home, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = home.root.join("client-bin");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("claude");
+    fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    home.program_dirs.push(dir);
+}
+
+#[cfg(unix)]
+fn claude_code(home: &Home) -> SettingsAiApp {
+    settings(home)
+        .apps
+        .into_iter()
+        .find(|app| app.id == "claude-code")
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_error_reaches_the_terminal_and_settings_keeps_only_the_reason() {
+    let mut home = AgentHome::new().unwrap();
+    known_command(&mut home);
+    fake_claude(
+        &mut home,
+        "printf '\\033[31minvented: no room for ibis\\033[0m\\nsecond line\\n' >&2\nexit 1",
+    );
+    let change = plan(&home, &["claude-code"])
+        .remove(0)
+        .connect(&home, true, false, false);
+    assert_eq!(change.outcome, Outcome::Failed);
+    assert!(
+        change
+            .detail
+            .contains("did not succeed: invented: no room for ibis. Set it up by hand"),
+        "{}",
+        change.detail
+    );
+    let action = claude_code(&home).action.unwrap();
+    let shown = change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request)
+        .unwrap()
+        .outcome
+        .unwrap();
+    assert!(shown.contains("did not succeed"), "{shown}");
+    assert!(!shown.contains("invented: no room"), "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_settings_file_says_so_and_is_left_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = AgentHome::new().unwrap();
+    let path = home.root.join(".cursor").join("mcp.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "{}\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    let change = plan(&home, &["cursor"]).remove(0).connect(&home, true, false, false);
+    assert_eq!(change.outcome, Outcome::Failed);
+    assert!(
+        change
+            .detail
+            .starts_with("the file could not be written (the file is read-only)"),
+        "{}",
+        change.detail
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{}\n");
+}
+
+#[test]
+fn reasons_name_the_kind_of_failure_and_never_a_path() {
+    use std::io::{Error, ErrorKind};
+    assert_eq!(
+        because(
+            "the file could not be written",
+            None,
+            &ErrorKind::PermissionDenied.into()
+        ),
+        "the file could not be written (permission denied)"
+    );
+    assert_eq!(
+        cause(None, &ErrorKind::WouldBlock.into()).as_deref(),
+        Some("another program is using it")
+    );
+    assert_eq!(
+        cause(None, &Error::from_raw_os_error(1_000_000)).as_deref(),
+        Some("system error 1000000")
+    );
+    assert_eq!(cause(None, &Error::other("/invented/private/path")), None);
+    assert_eq!(
+        first_line(b"\n\x1b[1;31m  error:\x07 invented\x1b[0m  \nnext").as_deref(),
+        Some("error: invented")
+    );
+}

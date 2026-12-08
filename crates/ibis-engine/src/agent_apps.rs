@@ -484,13 +484,18 @@ fn toml_servers(text: &str) -> Result<Value, String> {
 fn read_file(path: &Path) -> Result<Option<String>, String> {
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err("its settings file can't be read".into()),
+        Err(error) => Err(unreadable(&error)),
         Ok(meta) if meta.file_type().is_symlink() => Err("its settings file is a link, so Ibis leaves it alone".into()),
         Ok(meta) if !meta.is_file() => Err("its settings file is not a regular file".into()),
-        Ok(_) => fs::read_to_string(path)
-            .map(Some)
-            .map_err(|_| "its settings file can't be read as text".into()),
+        Ok(_) => fs::read_to_string(path).map(Some).map_err(|error| match error.kind() {
+            std::io::ErrorKind::InvalidData => "its settings file can't be read as text".into(),
+            _ => unreadable(&error),
+        }),
     }
+}
+
+fn unreadable(error: &std::io::Error) -> String {
+    because("its settings file can't be read", None, error)
 }
 
 fn plugin_installed(home: &Home) -> bool {
@@ -541,7 +546,7 @@ fn state(client: &Client, home: &Home) -> Found {
             // Only read, so a linked dotfile is fine; the app's own command writes it.
             let servers = match fs::read_to_string(file(home)) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Value::Null,
-                Err(_) => return Found::Blocked("its settings file can't be read".into()),
+                Err(error) => return Found::Blocked(unreadable(&error)),
                 Ok(text) => match read(&text) {
                     Ok(servers) => servers,
                     Err(reason) => return Found::Blocked(reason),
@@ -655,11 +660,82 @@ impl Outcome {
 pub struct Change {
     pub outcome: Outcome,
     pub detail: String,
+    /// What Settings may show of a failure: the reason, without the client's
+    /// own output, the setup guide or a replaced entry's private settings.
+    #[serde(skip)]
+    shown: Option<String>,
 }
 
 impl Change {
     fn new(outcome: Outcome, detail: String) -> Self {
-        Self { outcome, detail }
+        Self {
+            outcome,
+            detail,
+            shown: None,
+        }
+    }
+
+    /// The terminal gets the client's output and, for setup, the guide.
+    fn failed(failure: Failure, guide: bool) -> Self {
+        let output = failure.output.map(|output| format!(": {output}")).unwrap_or_default();
+        let guide = if guide {
+            format!(". Set it up by hand: {GUIDE}")
+        } else {
+            String::new()
+        };
+        Self {
+            outcome: Outcome::Failed,
+            detail: format!("{}{output}{guide}", failure.reason),
+            shown: Some(failure.reason),
+        }
+    }
+}
+
+/// A step that failed: a reason anyone may read, and the client command's
+/// own error output, which only the terminal shows.
+#[derive(Debug)]
+struct Failure {
+    reason: String,
+    output: Option<String>,
+}
+
+impl From<String> for Failure {
+    fn from(reason: String) -> Self {
+        Self { reason, output: None }
+    }
+}
+
+/// A short, translated reason for a file error. It never carries a path or
+/// the file's contents, only the kind of failure or the system's error number.
+fn cause(path: Option<&Path>, error: &std::io::Error) -> Option<String> {
+    use std::io::ErrorKind::*;
+    let id = match error.kind() {
+        // A read-only file is refused before the folder is asked.
+        PermissionDenied
+            if path.is_some_and(|path| fs::metadata(path).is_ok_and(|meta| meta.permissions().readonly())) =>
+        {
+            "ai-apps-cause-read-only"
+        }
+        PermissionDenied => "ai-apps-cause-permission",
+        ReadOnlyFilesystem => "ai-apps-cause-read-only-disk",
+        WouldBlock | ResourceBusy => "ai-apps-cause-in-use",
+        StorageFull | QuotaExceeded => "ai-apps-cause-full",
+        Unsupported => "ai-apps-cause-unsafe-disk",
+        // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION.
+        _ if cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)) => "ai-apps-cause-in-use",
+        _ => {
+            let code = error.raw_os_error()?.to_string();
+            return Some(crate::catalogue::say(None, "ai-apps-cause-system", &[("code", &code)]));
+        }
+    };
+    Some(crate::catalogue::say(None, id, &[]))
+}
+
+/// `what` failed, with its short reason when one is known.
+fn because(what: &str, path: Option<&Path>, error: &std::io::Error) -> String {
+    match cause(path, error) {
+        Some(cause) => format!("{what} ({cause})"),
+        None => what.to_owned(),
     }
 }
 
@@ -1024,7 +1100,8 @@ pub(crate) fn change_settings(
             _ if change.detail.is_empty() => crate::catalogue::say(None, "ai-apps-failed", &[]),
             _ => {
                 let guide = format!(". Set it up by hand: {GUIDE}");
-                let detail = change.detail.strip_suffix(&guide).unwrap_or(&change.detail);
+                let detail = change.shown.as_deref().unwrap_or(&change.detail);
+                let detail = detail.strip_suffix(&guide).unwrap_or(detail);
                 // The terminal's recovery text can include the old server's private settings.
                 let detail = detail.split_once(RESTORE_ENTRY).map_or(detail, |(reason, _)| reason);
                 crate::catalogue::say(None, "ai-apps-failed-detail", &[("detail", detail)])
@@ -1105,10 +1182,7 @@ impl AgentApp {
             AgentAppState::Different => Outcome::Different,
             AgentAppState::Blocked => Outcome::Blocked,
         };
-        Change {
-            outcome,
-            detail: self.detail.clone(),
-        }
+        Change::new(outcome, self.detail.clone())
     }
 
     /// Replacement is explicit; operations never prompt.
@@ -1161,37 +1235,45 @@ impl AgentApp {
         let done = match client.store {
             Store::Json { file, key, .. } => file(home)
                 .ok_or_else(|| "its settings folder is unknown here".to_owned())
-                .and_then(|path| edit_json(home, &path, key, planned.entry(), Some(wanted))),
+                .and_then(|path| edit_json(home, &path, key, planned.entry(), Some(wanted)))
+                .map_err(Failure::from),
             Store::Toml { file } => edit_toml(
                 home,
                 &file(home),
                 planned.entry(),
                 Some((&command(client, home), &args)),
-            ),
+            )
+            .map_err(Failure::from),
             Store::Program {
                 program, add, remove, ..
             } => {
                 let removed = if replacing.is_some() {
-                    run_program(home, program, remove)
+                    run_program(home, program, remove, None)
                 } else {
                     Ok(())
                 };
                 removed.and_then(|()| {
                     let command = command(client, home);
-                    run_program(home, program, &add_args(add, &command, &args)).map_err(|reason| match &replacing {
-                        Some(old) => {
-                            format!("{reason}. The previous Ibis connection was removed.{RESTORE_ENTRY}\"ibis\": {old}")
-                        }
-                        None => reason,
-                    })
+                    run_program(home, program, &add_args(add, &command, &args), None).map_err(
+                        |failure| match &replacing {
+                            Some(old) => Failure {
+                                reason: format!(
+                                    "{}. The previous Ibis connection was removed.{RESTORE_ENTRY}\"ibis\": {old}",
+                                    failure.reason
+                                ),
+                                ..failure
+                            },
+                            None => failure,
+                        },
+                    )
                 })
             }
         };
         match (done, replacing) {
             (Ok(()), Some(_)) => Change::new(Outcome::Replaced, diff.unwrap_or_default()),
             (Ok(()), None) => Change::new(Outcome::Connected, "added; start a new session in the app".into()),
-            (Err(reason), _) if reason == CHANGED => Change::new(Outcome::Failed, reason),
-            (Err(reason), _) => Change::new(Outcome::Failed, format!("{reason}. Set it up by hand: {GUIDE}")),
+            (Err(failure), _) if failure.reason == CHANGED => Change::new(Outcome::Failed, failure.reason),
+            (Err(failure), _) => Change::failed(failure, true),
         }
     }
 
@@ -1228,18 +1310,24 @@ impl AgentApp {
         let done = match client.store {
             Store::Json { file, key, .. } => file(home)
                 .ok_or_else(|| "its settings folder is unknown here".to_owned())
-                .and_then(|path| edit_json(home, &path, key, planned.entry(), None)),
-            Store::Toml { file } => edit_toml(home, &file(home), planned.entry(), None),
-            Store::Program { program, remove, .. } => run_program(home, program, remove),
+                .and_then(|path| edit_json(home, &path, key, planned.entry(), None))
+                .map_err(Failure::from),
+            Store::Toml { file } => edit_toml(home, &file(home), planned.entry(), None).map_err(Failure::from),
+            Store::Program { program, remove, .. } => run_program(home, program, remove, None),
         };
         match done {
             Ok(()) => Change::new(Outcome::Removed, String::new()),
-            Err(reason) => Change::new(Outcome::Failed, reason),
+            Err(failure) => Change::failed(failure, false),
         }
     }
 }
 
-fn run_program(home: &Home, program: &str, args: &[&str]) -> Result<(), String> {
+/// Error output kept from a client command, enough for its first lines.
+const OUTPUT_LIMIT: u64 = 4096;
+
+/// Run the app's own command, giving it `input` on standard input. A failure
+/// keeps the first line of what it printed as an error, for the terminal.
+fn run_program(home: &Home, program: &str, args: &[&str], input: Option<&[u8]>) -> Result<(), Failure> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let path = home
         .client_program(program)
@@ -1256,21 +1344,74 @@ fn run_program(home: &Home, program: &str, args: &[&str]) -> Result<(), String> 
     if let Some(config) = &home.config {
         command.env("APPDATA", config).env("XDG_CONFIG_HOME", config);
     }
-    let child = command
+    let mut child = command
         .args(args)
         .env("HOME", &home.root)
         .env("USERPROFILE", &home.root)
         .env("CODEX_HOME", home.codex())
         .env(
             "PATH",
-            std::env::join_paths(&home.path).map_err(|_| "the command PATH could not be used")?,
+            std::env::join_paths(&home.path).map_err(|_| "the command PATH could not be used".to_owned())?,
         )
-        .stdin(std::process::Stdio::null())
+        .stdin(if input.is_some() {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::null()
+        })
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|_| format!("{program} could not be started"))?;
-    finish_program(child, program, args, deadline)
+        .map_err(|error| because(&format!("{program} could not be started"), None, &error))?;
+    // Threads, so neither a full pipe nor a client that never reads can
+    // stall the deadline below; each ends when its pipe closes.
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+        let input = input.to_vec();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
+    let (sender, output) = std::sync::mpsc::channel();
+    if let Some(mut stderr) = child.stderr.take() {
+        std::thread::spawn(move || {
+            use std::io::Read;
+            let mut kept = Vec::new();
+            let _ = (&mut stderr).take(OUTPUT_LIMIT).read_to_end(&mut kept);
+            let _ = sender.send(kept);
+            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        });
+    }
+    finish_program(child, program, args, deadline).map_err(|reason| Failure {
+        reason,
+        // A helper the client left running may hold the pipe open.
+        output: output
+            .recv_timeout(Duration::from_millis(500))
+            .ok()
+            .and_then(|bytes| first_line(&bytes)),
+    })
+}
+
+/// The first line a client printed, without terminal colours or control
+/// characters, cut to a sentence's length.
+fn first_line(bytes: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(bytes);
+    text.lines().find_map(|line| {
+        let mut plain = String::new();
+        let mut chars = line.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\u{1b}' {
+                // Skip an escape sequence through its final letter.
+                for next in chars.by_ref() {
+                    if next.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            } else if !ch.is_control() {
+                plain.push(ch);
+            }
+        }
+        let plain = plain.trim();
+        (!plain.is_empty()).then(|| plain.chars().take(200).collect())
+    })
 }
 
 /// Kill and reap a client that hangs, so later changes can proceed.
@@ -1422,32 +1563,40 @@ fn json_edited(text: &str, key: &str, expected: Option<&Value>, entry: Option<St
 /// backup of what was there, and only if nothing changed it meanwhile.
 fn edit_file(home: &Home, path: &Path, edit: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|_| "its settings folder could not be created")?;
+        fs::create_dir_all(parent)
+            .map_err(|error| because("its settings folder could not be created", None, &error))?;
     }
     // Serialize Ibis writers of this file, including separate CLI and daemon processes.
     let lock_error = "its settings file could not be locked";
+    let locked = |error: std::io::Error| because(lock_error, None, &error);
     let locks = home.locks.as_ref().ok_or(lock_error)?;
-    fs::create_dir_all(locks).map_err(|_| lock_error)?;
+    fs::create_dir_all(locks).map_err(locked)?;
     let target = fs::canonicalize(path.parent().ok_or(lock_error)?)
-        .map_err(|_| lock_error)?
+        .map_err(locked)?
         .join(path.file_name().ok_or(lock_error)?);
     let key = Fingerprint::of_bytes(target.as_os_str().as_encoded_bytes());
-    let lock = ibis_os::atomic_file::open_private(&locks.join(key.as_str())).map_err(|_| lock_error)?;
-    ibis_os::atomic_file::lock_within(&lock, Duration::from_millis(500)).map_err(|_| CHANGED.to_owned())?;
+    let lock = ibis_os::atomic_file::open_private(&locks.join(key.as_str())).map_err(locked)?;
+    // Another Ibis window or command is changing this file.
+    ibis_os::atomic_file::lock_within(&lock, Duration::from_millis(500)).map_err(locked)?;
     let before = read_file(path)?;
     let text = before.as_deref().unwrap_or_default();
     let written = edit(text)?;
-    let staged = ibis_os::atomic_file::AtomicFile::new(path, written.as_bytes())
-        .map_err(|_| "the file could not be written".to_owned())?;
+    let unwritten = |error: std::io::Error| because("the file could not be written", Some(path), &error);
+    let staged = ibis_os::atomic_file::AtomicFile::new(path, written.as_bytes()).map_err(unwritten)?;
     let backup = if before.is_some() {
-        let message = "a backup of the file could not be written; nothing was changed";
-        let (backup, mut file) = ibis_os::atomic_file::create_numbered(path, ".ibis-backup").map_err(|_| message)?;
+        let unsaved = |error: std::io::Error| {
+            format!(
+                "{}; nothing was changed",
+                because("a backup of the file could not be written", None, &error)
+            )
+        };
+        let (backup, mut file) = ibis_os::atomic_file::create_numbered(path, ".ibis-backup").map_err(unsaved)?;
         file.write_all(text.as_bytes())
             .and_then(|()| file.sync_all())
             .inspect_err(|_| {
                 let _ = fs::remove_file(&backup);
             })
-            .map_err(|_| message)?;
+            .map_err(unsaved)?;
         Some(backup)
     } else {
         None
@@ -1475,11 +1624,11 @@ fn edit_file(home: &Home, path: &Path, edit: impl FnOnce(&str) -> Result<String,
         staged.create()
     };
     // A backup is kept only beside a change that was made.
-    written.map_err(|_| {
+    written.map_err(|error| {
         if let Some(backup) = backup {
             let _ = fs::remove_file(backup);
         }
-        "the file could not be written".to_owned()
+        unwritten(error)
     })
 }
 

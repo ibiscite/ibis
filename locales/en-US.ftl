@@ -3148,6 +3148,14 @@ ai-apps-read-failed = Couldn’t check AI app connections. Refresh to try again.
 ai-apps-change-failed = Couldn’t confirm the connection change.
 ai-apps-failed = Could not change the AI app connection. Check the app’s settings and folder permissions, then try again.
 ai-apps-failed-detail = Could not change the AI app connection. { $detail }
+# Short reasons inside a connection failure. They never quote a file.
+ai-apps-cause-permission = permission denied
+ai-apps-cause-read-only = the file is read-only
+ai-apps-cause-read-only-disk = the disk is read-only
+ai-apps-cause-in-use = another program is using it
+ai-apps-cause-full = the disk is full
+ai-apps-cause-unsafe-disk = this disk can’t save it safely
+ai-apps-cause-system = system error { $code }
 ai-apps-kept = Other servers and settings are kept. A backup is kept beside each changed file, the same as ibis agents in a terminal.
 app-failure-agent-apps = { ai-apps-failed }
 app-failure-connect-agent-app = { ai-apps-failed }
