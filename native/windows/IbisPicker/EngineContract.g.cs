@@ -1952,7 +1952,7 @@ internal sealed class NoticeFeedbackConverter : JsonConverter<NoticeFeedback>
 }
 
 [JsonConverter(typeof(NoticePromptConverter))]
-public enum NoticePrompt { OpenAtLogin, RestartToUpdate, ShorthandTip, PageTip, AddTip, ActionsTip, CommandsTip, PeekTip, LookupTip, DragTip, DetailsTip, BibliographyTip, VerifyTip, FieldTip }
+public enum NoticePrompt { OpenAtLogin, RestartToUpdate, ShorthandTip, PageTip, AddTip, ActionsTip, CommandsTip, PeekTip, LookupTip, DragTip, DetailsTip, BibliographyTip, VerifyTip, FieldTip, CrashReport }
 
 internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
 {
@@ -1972,6 +1972,7 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
         "bibliography-tip" => NoticePrompt.BibliographyTip,
         "verify-tip" => NoticePrompt.VerifyTip,
         "field-tip" => NoticePrompt.FieldTip,
+        "crash-report" => NoticePrompt.CrashReport,
         _ => null,
     };
 
@@ -1991,6 +1992,7 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
         NoticePrompt.BibliographyTip => "bibliography-tip",
         NoticePrompt.VerifyTip => "verify-tip",
         NoticePrompt.FieldTip => "field-tip",
+        NoticePrompt.CrashReport => "crash-report",
         _ => throw new JsonException($"Unknown NoticePrompt {value}"),
     };
 

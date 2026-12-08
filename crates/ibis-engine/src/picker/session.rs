@@ -1555,6 +1555,7 @@ impl PickerSession {
                     NoticePrompt::RestartToUpdate => {
                         crate::catalogue::say(language, "picker-native-notice-restart", &[])
                     }
+                    NoticePrompt::CrashReport => crate::catalogue::say(language, "picker-native-notice-crash", &[]),
                     _ => return None,
                 };
                 Some((*prompt, notice::prompt(text, *prompt)))

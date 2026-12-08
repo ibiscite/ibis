@@ -3214,6 +3214,8 @@ picker-native-login-offer-turn-on = Turn On
 picker-native-login-offer-not-now = Not Now
 picker-native-notice-restart = An Ibis update is ready.
 picker-native-notice-restart-action = Restart to Update
+picker-native-notice-crash = Ibis quit unexpectedly last time.
+picker-native-notice-crash-action = Copy Report
 picker-native-notice-dismiss = Dismiss Notice
 picker-native-focus-footer = Focus Picker Footer
 picker-native-choose-sources = Choose Zotero or a library file.
@@ -3516,10 +3518,6 @@ mcp-error-paused = AI access is paused. Resume it in Ibis Settings.
 mcp-error-search-disabled = Search and cite is off for this assistant.
 settings-library-include = Include in picker search
 settings-library-include-line = Search this saved library when opening Ibis.
-settings-crash-title = Ibis quit unexpectedly
-settings-crash-line = Ibis stopped working on { $value }. You can copy a report to paste into an issue. Nothing is sent anywhere.
-settings-crash-copy = Copy Crash Report
-settings-crash-dismiss = Not Now
 
 ## .bib tools: one line summing up a change before it is made.
 bib-change-changed = { $count ->

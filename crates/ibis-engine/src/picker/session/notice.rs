@@ -77,7 +77,10 @@ pub(super) fn learned(intent: &ibis_core::contract::picker::PickerIntent) -> Vec
 }
 
 pub(super) fn is_tip(prompt: NoticePrompt) -> bool {
-    !matches!(prompt, NoticePrompt::OpenAtLogin | NoticePrompt::RestartToUpdate)
+    !matches!(
+        prompt,
+        NoticePrompt::OpenAtLogin | NoticePrompt::RestartToUpdate | NoticePrompt::CrashReport
+    )
 }
 
 pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language) {
@@ -94,6 +97,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
         Some(PickerNoticeAction::Respond) => match notice.prompt {
             Some(NoticePrompt::OpenAtLogin) => Some("picker-native-login-offer-turn-on"),
             Some(NoticePrompt::RestartToUpdate) => Some("picker-native-notice-restart-action"),
+            Some(NoticePrompt::CrashReport) => Some("picker-native-notice-crash-action"),
             _ => None,
         },
         None if matches!(notice.kind, PickerNoticeKind::ResumedDraft) => Some("picker-native-start-over"),
@@ -393,12 +397,15 @@ pub fn today(now: std::time::SystemTime) -> u32 {
 }
 
 impl NoticeMemory {
-    /// A restart is answered for one update only. Once the app stops offering
-    /// one, Ibis runs that update, and the next update may offer a restart
-    /// again. True when this forgets an answer, so the caller saves it.
+    /// A restart is answered for one update only, and a crash report for one
+    /// crash. Once the app stops offering one, the next update or crash may
+    /// offer it again. True when this forgets an answer, so the caller saves it.
     pub fn offered(&mut self, offers: &[NoticePrompt]) -> bool {
-        !offers.contains(&NoticePrompt::RestartToUpdate)
-            && self.retired.remove(&prompt_id(NoticePrompt::RestartToUpdate))
+        let mut forgot = false;
+        for prompt in [NoticePrompt::RestartToUpdate, NoticePrompt::CrashReport] {
+            forgot |= !offers.contains(&prompt) && self.retired.remove(&prompt_id(prompt));
+        }
+        forgot
     }
 
     pub fn record(&mut self, prompt: NoticePrompt, feedback: NoticeFeedback) {
@@ -514,6 +521,19 @@ mod tests {
             NoticeOpening::begin(&mut memory).choose(restart(), "", &memory),
             Some("restart")
         );
+    }
+
+    #[test]
+    fn a_copied_crash_report_returns_for_the_next_crash() {
+        let mut memory = NoticeMemory::default();
+        memory.record(CrashReport, NoticeFeedback::Answered);
+        // While the app still offers this crash's report, the answer stands.
+        assert!(!memory.offered(&[CrashReport]));
+        assert!(memory.is_retired(CrashReport));
+        // The app offers it no longer: the next crash may offer a report again.
+        assert!(memory.offered(&[]));
+        assert!(!memory.is_retired(CrashReport));
+        assert!(!is_tip(CrashReport));
     }
 
     #[test]
