@@ -97,8 +97,9 @@ the other languages.
    are. `catalogue::say` and app-audience sentences are marked, and shell
    and plugin tables mark their placeholders. Terminals, agents, files and
    anything copied or pasted stay unmarked (`catalogue::text`). The Mac's
-   menus and windows show the marks as nothing. VoiceOver is checked with
-   them before the first right-to-left language ships.
+   menus and windows show the marks as nothing. Checking VoiceOver and the
+   other screen readers with them is deferred: the maintainer asked to ship
+   Arabic first and check screen readers later.
 8. **Digits stay Latin and dates follow the interface language.** Numbers in
    interface text use Latin digits (`-u-nu-latn`), as citations, keys and
    pages do. Dates and relative times use the platform's formatter with the
@@ -133,3 +134,6 @@ French (`fr`), German (`de`), Japanese (`ja`), Russian (`ru`) and Bengali
 (`bn`). Arabic comes first, end to end, because it tests right to left and
 six plural forms. Each language first covers the interface people see: the
 picker, Settings, Welcome, the Ibis window, menus, notices and the Word pane.
+Arabic is listed on the Mac, Windows and Linux at once, as the maintainer
+asked. Its Settings row on the Mac opens Language & Region, and says the
+language is a machine translation while it is one.
