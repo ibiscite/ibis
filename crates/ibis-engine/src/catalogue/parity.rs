@@ -1,0 +1,274 @@
+//! A translation follows English message for message (decision 0080).
+//!
+//! A translation may lack a message, which English then says. What it has
+//! must fit English: the same ids, variables, references and attributes, no
+//! `.cli` or `.agent` (English's alone), and every plural form its language
+//! needs.
+use fluent_syntax::ast::{CallArguments, Entry, Expression, InlineExpression, Pattern, PatternElement, VariantKey};
+use fluent_syntax::parser;
+use intl_pluralrules::{PluralCategory, PluralRuleType, PluralRules};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// CLDR's plural category names, as Fluent variant keys spell them.
+const CATEGORIES: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
+
+/// Attributes only English carries: what to do at a terminal or as an agent.
+const ENGLISH_ONLY: [&str; 4] = ["cli", "agent", "cli-form", "cli-options"];
+
+#[derive(Default)]
+struct Facts {
+    attributes: BTreeSet<String>,
+    variables: BTreeSet<String>,
+    references: BTreeSet<String>,
+    /// Each plural selector's variable and the category keys it lists.
+    plurals: Vec<(String, BTreeSet<String>)>,
+}
+
+fn inline(expression: &InlineExpression<&str>, facts: &mut Facts) {
+    match expression {
+        InlineExpression::VariableReference { id } => {
+            facts.variables.insert(id.name.to_owned());
+        }
+        InlineExpression::MessageReference { id, .. } => {
+            facts.references.insert(id.name.to_owned());
+        }
+        InlineExpression::TermReference { id, arguments, .. } => {
+            facts.references.insert(format!("-{}", id.name));
+            if let Some(arguments) = arguments {
+                call(arguments, facts);
+            }
+        }
+        InlineExpression::FunctionReference { arguments, .. } => call(arguments, facts),
+        InlineExpression::Placeable { expression } => placeable(expression, facts),
+        InlineExpression::StringLiteral { .. } | InlineExpression::NumberLiteral { .. } => {}
+    }
+}
+
+fn call(arguments: &CallArguments<&str>, facts: &mut Facts) {
+    for argument in &arguments.positional {
+        inline(argument, facts);
+    }
+    for argument in &arguments.named {
+        inline(&argument.value, facts);
+    }
+}
+
+/// The variable a selector reads, through `NUMBER($count)` too.
+fn selected(selector: &InlineExpression<&str>) -> Option<String> {
+    match selector {
+        InlineExpression::VariableReference { id } => Some(id.name.to_owned()),
+        InlineExpression::FunctionReference { arguments, .. } => arguments.positional.first().and_then(selected),
+        _ => None,
+    }
+}
+
+fn placeable(expression: &Expression<&str>, facts: &mut Facts) {
+    match expression {
+        Expression::Inline(expression) => inline(expression, facts),
+        Expression::Select { selector, variants } => {
+            inline(selector, facts);
+            let keys: BTreeSet<String> = variants
+                .iter()
+                .filter_map(|variant| match &variant.key {
+                    VariantKey::Identifier { name } => Some((*name).to_owned()),
+                    VariantKey::NumberLiteral { .. } => None,
+                })
+                .collect();
+            if let Some(variable) = selected(selector)
+                && keys
+                    .iter()
+                    .any(|key| CATEGORIES.contains(&key.as_str()) && key != "other")
+            {
+                facts.plurals.push((variable, keys));
+            }
+            for variant in variants {
+                pattern(&variant.value, facts);
+            }
+        }
+    }
+}
+
+fn pattern(pattern: &Pattern<&str>, facts: &mut Facts) {
+    for element in &pattern.elements {
+        if let PatternElement::Placeable { expression } = element {
+            placeable(expression, facts);
+        }
+    }
+}
+
+/// Each message's and term's facts, by id (`-name` for a term).
+fn entries(source: &str) -> Result<BTreeMap<String, Facts>, String> {
+    let resource = parser::parse(source).map_err(|(_, errors)| {
+        errors
+            .first()
+            .map(|error| format!("does not parse: {error:?}"))
+            .unwrap_or_default()
+    })?;
+    let mut all = BTreeMap::new();
+    for entry in &resource.body {
+        let (id, value, attributes) = match entry {
+            Entry::Message(message) => (message.id.name.to_owned(), message.value.as_ref(), &message.attributes),
+            Entry::Term(term) => (format!("-{}", term.id.name), Some(&term.value), &term.attributes),
+            _ => continue,
+        };
+        let mut facts = Facts::default();
+        if let Some(value) = value {
+            pattern(value, &mut facts);
+        }
+        for attribute in attributes {
+            facts.attributes.insert(attribute.id.name.to_owned());
+            pattern(&attribute.value, &mut facts);
+        }
+        all.insert(id, facts);
+    }
+    Ok(all)
+}
+
+/// The plural categories whole numbers take in this language.
+pub fn categories(tag: &str) -> BTreeSet<&'static str> {
+    // CLDR keeps rules by language, and a few by region (`pt-PT`).
+    let Some(rules) = [tag, tag.split('-').next().unwrap_or(tag)]
+        .into_iter()
+        .filter_map(|tag| tag.parse::<unic_langid::LanguageIdentifier>().ok())
+        .find_map(|language| PluralRules::create(language, PluralRuleType::CARDINAL).ok())
+    else {
+        return BTreeSet::from(["other"]);
+    };
+    (0..=1000_u32)
+        .filter_map(|number| rules.select(number).ok())
+        .map(|category| match category {
+            PluralCategory::ZERO => "zero",
+            PluralCategory::ONE => "one",
+            PluralCategory::TWO => "two",
+            PluralCategory::FEW => "few",
+            PluralCategory::MANY => "many",
+            PluralCategory::OTHER => "other",
+        })
+        // Fractions take `other` where whole numbers never do (Russian).
+        .chain(["other"])
+        .collect()
+}
+
+/// What in `translation`, a catalogue for `tag`, does not fit `english`.
+pub fn problems(english: &str, translation: &str, tag: &str) -> Vec<String> {
+    let english = match entries(english) {
+        Ok(english) => english,
+        Err(error) => return vec![format!("English {error}")],
+    };
+    let translation = match entries(translation) {
+        Ok(translation) => translation,
+        Err(error) => return vec![format!("{tag} {error}")],
+    };
+    let needed = categories(tag);
+    let mut found = Vec::new();
+    for (id, facts) in &translation {
+        let Some(source) = english.get(id) else {
+            found.push(format!("{id}: English has no such message"));
+            continue;
+        };
+        for attribute in &facts.attributes {
+            if ENGLISH_ONLY.contains(&attribute.as_str()) {
+                found.push(format!("{id}: .{attribute} is English's alone"));
+            } else if !source.attributes.contains(attribute) {
+                found.push(format!("{id}: English has no .{attribute}"));
+            }
+        }
+        for attribute in &source.attributes {
+            if !ENGLISH_ONLY.contains(&attribute.as_str()) && !facts.attributes.contains(attribute) {
+                found.push(format!("{id}: .{attribute} is missing"));
+            }
+        }
+        for variable in facts.variables.difference(&source.variables) {
+            found.push(format!("{id}: English has no ${variable}"));
+        }
+        for reference in &facts.references {
+            if !english.contains_key(reference) {
+                found.push(format!("{id}: refers to {reference}, which English lacks"));
+            }
+        }
+        for (variable, keys) in &facts.plurals {
+            let missing: Vec<_> = needed.iter().filter(|category| !keys.contains(**category)).collect();
+            if !missing.is_empty() {
+                found.push(format!("{id}: ${variable} lacks the {tag} plural forms {missing:?}"));
+            }
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ENGLISH: &str = "\
+-brand = Ibis
+kept = { $count ->
+    [one] Kept one PDF.
+   *[other] Kept { $count } PDFs.
+}
+open = Open { -brand }
+    .app = Choose a library.
+    .cli = See: ibis --help
+";
+
+    #[test]
+    fn a_fitting_translation_passes_and_may_leave_messages_to_english() {
+        let arabic = "\
+kept = { $count ->
+    [zero] لم يُحفظ أي ملف.
+    [one] حُفظ ملف واحد.
+    [two] حُفظ ملفان.
+    [few] حُفظت { $count } ملفات.
+    [many] حُفظ { $count } ملفًا.
+   *[other] حُفظ { $count } ملف.
+}
+";
+        assert_eq!(problems(ENGLISH, arabic, "ar"), Vec::<String>::new());
+        assert_eq!(
+            problems(
+                ENGLISH,
+                "open = Abrir { -brand }\n    .app = Elija una biblioteca.\n",
+                "es"
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn misfits_are_named() {
+        let german = "\
+kept = { $count ->
+   *[other] { $total } PDFs behalten.
+}
+open = Öffnen { -name }
+    .cli = Siehe: ibis --help
+extra = Nicht in Englisch
+";
+        assert_eq!(
+            problems(ENGLISH, german, "de"),
+            [
+                "extra: English has no such message",
+                "kept: English has no $total",
+                "open: .cli is English's alone",
+                "open: .app is missing",
+                "open: refers to -name, which English lacks",
+            ]
+        );
+        let russian = "kept = { $count ->\n    [one] Один.\n   *[other] { $count }.\n}\n";
+        assert_eq!(
+            problems(ENGLISH, russian, "ru"),
+            [r#"kept: $count lacks the ru plural forms ["few", "many"]"#]
+        );
+    }
+
+    #[test]
+    fn languages_have_their_cldr_categories() {
+        assert_eq!(
+            categories("ar"),
+            BTreeSet::from(["zero", "one", "two", "few", "many", "other"])
+        );
+        assert_eq!(categories("ja"), BTreeSet::from(["other"]));
+        assert_eq!(categories("en-US"), BTreeSet::from(["one", "other"]));
+        assert_eq!(categories("ru"), BTreeSet::from(["one", "few", "many", "other"]));
+    }
+}
