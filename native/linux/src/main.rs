@@ -18,7 +18,6 @@ mod tray;
 use adw::prelude::*;
 use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
-use ibis_core::contract::ItemRef;
 use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
@@ -32,6 +31,7 @@ use ibis_core::contract::picker::{
 use ibis_core::contract::settings::{
     Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
 };
+use ibis_core::contract::{Direction, ItemRef};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
@@ -91,7 +91,15 @@ fn main() -> ExitCode {
     app.connect_startup(glib::clone!(
         #[strong]
         picker,
-        move |app| picker.start(app)
+        move |app| {
+            // GTK took its direction from the system's locale when it started;
+            // lay out in the interface language's (decision 0080).
+            gtk::Widget::set_default_direction(match catalogue::direction() {
+                Direction::LeftToRight => gtk::TextDirection::Ltr,
+                Direction::RightToLeft => gtk::TextDirection::Rtl,
+            });
+            picker.start(app)
+        }
     ));
     app.connect_activate(glib::clone!(
         #[strong]
