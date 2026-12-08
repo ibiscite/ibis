@@ -1508,6 +1508,11 @@ function citationHover(plugin, el, one) {
   el.addEventListener("mouseover", () => {
     if (parent.hoverPopover) return;
     const popover = new HoverPopover(parent, el, 300);
+    // A citation redrawn while hovered never gets its mouseleave: close the card.
+    const watch = window.setInterval(() => {
+      if (parent.hoverPopover !== popover) window.clearInterval(watch);
+      else if (!el.isConnected) popover.hide();
+    }, 500);
     const body = popover.hoverEl.createDiv({ cls: "ibis-hover" });
     if (one.note && one.runs) runsInto(body.createDiv({ cls: "ibis-hover-note" }), one.runs);
     body.createEl("code", { cls: "ibis-hover-source", text: one.source });
@@ -1525,17 +1530,22 @@ function citationHover(plugin, el, one) {
  */
 async function renderCitations(plugin, el, ctx) {
   if (!plugin.settings.render) return;
+  // Reading view gives the section's source. A callout, table cell or embed
+  // that Live Preview draws gives none: its rendered text keeps the citations.
   const info = ctx.getSectionInfo?.(el);
-  if (!info || !info.text.includes("@")) return;
+  const text = info ? info.text : el.textContent || "";
+  if (!text.includes("@")) return;
   let found;
   try {
-    found = await written(plugin, info.text, ctx.sourcePath);
+    found = await written(plugin, text, ctx.sourcePath);
   } catch {
     return;
   }
+  // A note style numbers citations across the whole note, which a part cannot.
+  if (!info && found.notes) return;
   for (const one of found.citations) {
     const line = one.cited.place.line - 1;
-    if (!one.source || line < info.lineStart || line > info.lineEnd) continue;
+    if (!one.source || (info && (line < info.lineStart || line > info.lineEnd))) continue;
     if (one.runs) replaceText(el, one.source, (span) => writtenInto(plugin, span, one));
     else if (one.missing.length) {
       replaceText(el, one.source, (span) => {
